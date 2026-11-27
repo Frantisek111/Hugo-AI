@@ -11,3 +11,5 @@ data/statistiky/
 data/upozorneni.jsonl*
 data/zive.json*
 data/*.tmp
+data/parovani.json
+data/firmware/
