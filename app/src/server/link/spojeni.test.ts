@@ -1,0 +1,520 @@
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { START } from '../events/testovaci-jadro.js';
+import { az, FalesnyMedvidek, MAC, MAC2, testovaciSpojeni, zavritVse, type TestovaciSpojeni } from './testovaci-medvidek.js';
+
+afterEach(async () => { await zavritVse(); vi.restoreAllMocks(); });
+
+const TS = Math.floor(START / 1000);
+const CONFIG_KLICE = ['hlasitost', 'jas', 'jmeno', 'model', 'nazev', 'preruseni', 'rychlost_hlasu', 'typ', 'vek', 'vysetreni'];
+const snimek = (t: TestovaciSpojeni) => t.hacky.snapshot();
+const zarizeni = (t: TestovaciSpojeni, id = 'hugo-01') => t.hacky.overlay([...t.zarizeni.values()]).find((d) => d.id === id)!;
+
+describe('hello a párování', () => {
+  it('neznámý medvídek dostane sparovani_ceka a čeká v aplikaci', async () => {
+    const t = await testovaciSpojeni();
+    const m = await t.pripoj();
+    m.hello({ mac: MAC.toLowerCase() });
+    await m.cekej('sparovani_ceka');
+    expect(snimek(t).cekajiciNaParovani).toEqual([{ mac: MAC, fw: '28.11. 00:30 (test)', ip: '192.168.1.77', rssi: -54, od: new Date(START).toISOString() }]);
+    expect(await m.nic('config')).toBe(true);
+    await m.odpoj();
+    await az(() => snimek(t).cekajiciNaParovani!.length === 0, 'zmizel z čekajících');
+  });
+
+  it('POST /api/parovani založí zařízení, pošle sparovano + celý config a token uloží jen jako hash', async () => {
+    const t = await testovaciSpojeni();
+    const m = await t.pripoj();
+    m.hello();
+    await m.cekej('sparovani_ceka');
+    const r = await t.sparovat({ mac: MAC, nazev: 'Medvídek Nový', oddeleni: 'EKG', umisteni: 'pokoj 3' });
+    expect(r.statusCode).toBe(200);
+    const d = r.json();
+    expect(d).toMatchObject({ nazev: 'Medvídek Nový', oddeleni: 'EKG', umisteni: 'pokoj 3', mac: MAC, stav: 'online', baterie: null });
+    const sparovano = await m.cekej('sparovano');
+    expect(sparovano.id).toBe(d.id);
+    expect(sparovano.token.length).toBeGreaterThanOrEqual(32);
+    const config = await m.cekej('config');
+    expect(Object.keys(config).sort()).toEqual(CONFIG_KLICE);
+    expect(config).toMatchObject({ nazev: 'Medvídek Nový', preruseni: true, hlasitost: 75 });
+    expect(m.vse.map((z) => z.typ)).toEqual(['sparovani_ceka', 'sparovano', 'config']);
+    expect(snimek(t).cekajiciNaParovani).toEqual([]);
+    expect(snimek(t).spojeni![d.id]).toMatchObject({ pripojeno: true });
+    const soubor = fs.readFileSync(path.join(t.dir, 'parovani.json'), 'utf8');
+    expect(soubor).not.toContain(sparovano.token);
+    expect(soubor).toContain(createHash('sha256').update(sparovano.token).digest('hex'));
+    expect(JSON.stringify(snimek(t))).not.toContain(sparovano.token);
+  });
+
+  it('připojení s tokenem → vitej + config; po restartu serveru taky', async () => {
+    const t = await testovaciSpojeni();
+    const { m, token } = await t.sparovany();
+    await m.odpoj();
+    const m2 = await t.pripoj();
+    m2.hello({ token, id: 'hugo-01' });
+    expect(await m2.cekej('vitej')).toEqual({ typ: 'vitej', id: 'hugo-01' });
+    expect(Object.keys(await m2.cekej('config')).sort()).toEqual(CONFIG_KLICE);
+
+    const po = await testovaciSpojeni({ dir: t.dir });
+    po.zarizeni.set('hugo-01', t.zarizeni.get('hugo-01')!);
+    const m3 = await po.pripoj();
+    m3.hello({ token });
+    await m3.cekej('vitej');
+  });
+
+  it('špatný token → odmitnuto a zavřít; spárovaný medvídek tím nepřijde o spojení', async () => {
+    const t = await testovaciSpojeni();
+    const { m } = await t.sparovany();
+    const cizi = await t.pripoj();
+    cizi.hello({ token: 'spatny-token' });
+    expect(await cizi.cekej('odmitnuto')).toEqual({ typ: 'odmitnuto', duvod: 'neplatný token' });
+    await cizi.zavreno;
+    expect(t.spravce.pripojeno('hugo-01')).toBe(true);
+    expect(m.ws.readyState).toBe(WebSocket.OPEN);
+  });
+
+  it.each([
+    ['spárovaný MAC bez tokenu (po resetu flash)', { token: '' }],
+    ['neznámý MAC se starým tokenem', { mac: MAC2, token: 'stary-token' }],
+  ])('%s → sparovani_ceka', async (_n, hello) => {
+    const t = await testovaciSpojeni();
+    const { m } = await t.sparovany();
+    await m.odpoj();
+    const m2 = await t.pripoj();
+    m2.hello(hello);
+    await m2.cekej('sparovani_ceka');
+    expect(snimek(t).cekajiciNaParovani).toHaveLength(1);
+  });
+
+  it('platný token k zařízení smazanému z yaml → čeká na spárování (token mu nemažeme)', async () => {
+    const t = await testovaciSpojeni();
+    const { m, token } = await t.sparovany();
+    await m.odpoj();
+    t.zarizeni.delete('hugo-01');
+    const m2 = await t.pripoj();
+    m2.hello({ token });
+    await m2.cekej('sparovani_ceka');
+  });
+
+  it('spárování na zařízení, které už jiného medvídka má, starého odpojí a zneplatní', async () => {
+    const t = await testovaciSpojeni();
+    const prvni = await t.sparovany('hugo-01', MAC);
+    const druhy = await t.sparovany('hugo-01', MAC2);
+    expect((await prvni.m.cekej('odmitnuto')).typ).toBe('odmitnuto');
+    await prvni.m.zavreno;
+    expect(t.spravce.overToken(prvni.token)).toBeNull();
+    expect(t.spravce.overToken(druhy.token)).toBe('hugo-01');
+    expect(t.zarizeni.get('hugo-01')!.mac).toBe(MAC2);
+  });
+
+  it('přesun medvídka na jiné zařízení smaže MAC u původního', async () => {
+    const t = await testovaciSpojeni();
+    const { m, token } = await t.sparovany('hugo-01');
+    await m.odpoj();
+    await t.sparovany('hugo-02');
+    expect(t.zarizeni.get('hugo-01')!.mac).toBe('');
+    expect(t.zarizeni.get('hugo-02')!.mac).toBe(MAC);
+    expect(t.spravce.overToken(token)).toBeNull();
+  });
+
+  it('stejný medvídek se připojí znovu → staré spojení se zavře', async () => {
+    const t = await testovaciSpojeni();
+    const { m, token } = await t.sparovany();
+    const m2 = await t.pripoj();
+    m2.hello({ token });
+    await m2.cekej('vitej');
+    await m.zavreno;
+    expect(t.spravce.pripojeno('hugo-01')).toBe(true);
+  });
+
+  it('DELETE /api/parovani/:mac čekajícího odmítne a 10 minut ho nenabízí', async () => {
+    const t = await testovaciSpojeni();
+    const m = await t.pripoj();
+    m.hello();
+    await m.cekej('sparovani_ceka');
+    const r = await t.api.inject({ method: 'DELETE', url: `/api/parovani/${MAC}`, headers: t.hlavicky });
+    expect(r.json()).toEqual({ ok: true });
+    await m.cekej('odmitnuto');
+    await m.zavreno;
+    const m2 = await t.pripoj();
+    m2.hello();
+    await m2.cekej('sparovani_ceka');
+    expect(snimek(t).cekajiciNaParovani).toEqual([]);
+    await m2.odpoj();
+    t.hodiny.ted += 11 * 60_000;
+    const m3 = await t.pripoj();
+    m3.hello();
+    await m3.cekej('sparovani_ceka');
+    expect(snimek(t).cekajiciNaParovani).toHaveLength(1);
+  });
+
+  it('chyby párování jsou česky a vyžadují relaci', async () => {
+    const t = await testovaciSpojeni();
+    for (const [method, url] of [['POST', '/api/parovani'], ['DELETE', `/api/parovani/${MAC}`], ['POST', '/api/zarizeni/hugo-01/odparovat']] as const) {
+      expect((await t.api.inject({ method, url, payload: method === 'POST' ? {} : undefined })).statusCode).toBe(401);
+    }
+    expect((await t.sparovat({ mac: MAC, nazev: 'x', oddeleni: '', umisteni: '' })).statusCode).toBe(404); // nečeká
+    expect((await t.sparovat({ mac: 'x', nazev: '', oddeleni: '', umisteni: '' })).statusCode).toBe(400);
+    const m = await t.pripoj();
+    m.hello();
+    await m.cekej('sparovani_ceka');
+    const r = await t.sparovat({ mac: MAC, id: 'hugo-77', nazev: 'x', oddeleni: '', umisteni: '' });
+    expect(r.statusCode).toBe(404);
+    expect(r.json().chyba).toMatch(/Zařízení/);
+    expect((await t.api.inject({ method: 'DELETE', url: `/api/parovani/${MAC2}`, headers: t.hlavicky })).statusCode).toBe(404);
+  });
+
+  it('odpárování pošle prikaz odparovat a token přestane platit (i offline)', async () => {
+    const t = await testovaciSpojeni();
+    const { m, token } = await t.sparovany();
+    const hotovo = t.api.inject({ method: 'POST', url: '/api/zarizeni/hugo-01/odparovat', headers: t.hlavicky });
+    const p = await m.cekej('prikaz');
+    expect(p.prikaz).toBe('odparovat');
+    m.posli({ typ: 'ack', id: p.id, ok: true });
+    expect((await hotovo).json()).toEqual({ ok: true });
+    expect(t.spravce.overToken(token)).toBeNull();
+    expect(t.zarizeni.get('hugo-01')!.mac).toBe('');
+    await m.zavreno;
+    const offline = await t.sparovany('hugo-02');
+    await offline.m.odpoj();
+    expect((await t.api.inject({ method: 'POST', url: '/api/zarizeni/hugo-02/odparovat', headers: t.hlavicky })).statusCode).toBe(200);
+    expect(t.spravce.overToken(offline.token)).toBeNull();
+  });
+});
+
+describe('hygiena protokolu', () => {
+  it('prohlížeč (hlavička Origin) ani jiná cesta se nepřipojí', async () => {
+    const t = await testovaciSpojeni();
+    const status = await new Promise<number>((ok) => {
+      void import('node:http').then(({ request }) => {
+        const q = request({ port: t.port, host: '127.0.0.1', path: '/ws/zarizeni', headers: { Connection: 'Upgrade', Upgrade: 'websocket', 'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==', 'Sec-WebSocket-Version': '13', Origin: 'http://evil.example' } });
+        q.on('response', (r) => ok(r.statusCode!));
+        q.on('upgrade', () => ok(101));
+        q.on('error', () => ok(0));
+        q.end();
+      });
+    });
+    expect(status).toBe(403);
+    await expect(FalesnyMedvidek.pripoj(t.port, '/ws/jina')).rejects.toThrow();
+    expect((await fetch(`http://127.0.0.1:${t.port}/api/stav`)).status).toBe(404);
+  });
+
+  it('přijme handshake přesně jako firmware (pevný Sec-WebSocket-Key)', async () => {
+    const t = await testovaciSpojeni();
+    const status = await new Promise<number>((ok) => {
+      void import('node:net').then(({ connect }) => {
+        const s = connect(t.port, '127.0.0.1', () => s.write('GET /ws/zarizeni HTTP/1.1\r\nHost: x:3001\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n'));
+        s.once('data', (d) => { ok(Number(String(d).split(' ')[1])); s.destroy(); });
+      });
+    });
+    expect(status).toBe(101);
+  });
+
+  it.each([
+    ['první zpráva není hello', { typ: 'replika', kdo: 'dite', text: 'x' }],
+    ['rozbitý JSON', '{"typ":'],
+    ['hello s nesmyslným MAC', { typ: 'hello', mac: 'nesmysl' }],
+  ])('%s → spojení zavřeno', async (_n, prvni) => {
+    const t = await testovaciSpojeni();
+    const m = await t.pripoj();
+    m.posli(prvni);
+    await m.zavreno;
+  });
+
+  it('bez hello do limitu, po příliš velké zprávě nebo po dlouhém tichu spojení zavře', async () => {
+    const t = await testovaciSpojeni({ casy: { helloMs: 80, necinnostMs: 250 } });
+    await (await t.pripoj()).zavreno;
+    const velky = await t.pripoj();
+    velky.posli(JSON.stringify({ typ: 'hello', x: 'a'.repeat(80_000) }));
+    await velky.zavreno;
+    const tichy = await t.pripoj();
+    tichy.hello();
+    await tichy.cekej('sparovani_ceka');
+    await tichy.zavreno;
+  });
+
+  it('čekajících je nejvýš 20', async () => {
+    const t = await testovaciSpojeni();
+    for (let i = 0; i < 22; i++) {
+      const m = await t.pripoj();
+      m.hello({ mac: `AA:AA:AA:AA:AA:${i.toString(16).padStart(2, '0')}` });
+    }
+    await new Promise((r) => setTimeout(r, 200));
+    expect(snimek(t).cekajiciNaParovani).toHaveLength(20);
+  });
+
+  it('nespárovaný medvídek nemůže nic zapsat; neznámé zprávy spárovaného spojení neshodí', async () => {
+    const t = await testovaciSpojeni();
+    const ceka = await t.pripoj();
+    ceka.hello({ mac: MAC2 });
+    await ceka.cekej('sparovani_ceka');
+    ceka.posli({ typ: 'replika', kdo: 'dite', text: 'táta mě bije', ts: TS });
+    ceka.posli({ typ: 'upozorneni', id: 'x', uroven: 'nalehave', popis: 'p', citace: 'c', ts: TS });
+    expect(await ceka.nic('upozorneni_ack')).toBe(true);
+    expect(t.f2.upozorneni.vse()).toEqual([]);
+
+    const { m } = await t.sparovany();
+    m.posli({ typ: 'neco_noveho' });
+    m.posli('nesmysl');
+    m.posli({ typ: 'upozorneni', id: 'u1', uroven: 'info', popis: 'p', citace: 'c', ts: TS });
+    await m.cekej('upozorneni_ack');
+  });
+});
+
+describe('události', () => {
+  const stav = (navic = {}) => ({ typ: 'stav', stav: 'mluví', v_rozhovoru: true, hlasitost: 60, jas: 70, ram_kb: 150, uptime_s: 99, rssi: -61, fw: '28.11.', ts: TS, ...navic });
+
+  it('stav → snapshot.spojeni a přehled (online/chyba, aktivita, baterie neznámá); po odpojení offline', async () => {
+    const t = await testovaciSpojeni();
+    t.zarizeni.set('hugo-01', { ...t.zarizeni.get('hugo-01')!, baterie: 90, stav: 'nabíjí' });
+    expect(zarizeni(t)).toMatchObject({ stav: 'offline', aktivita: 'klid', baterie: null, posledni_aktivita: '' });
+    const { m } = await t.sparovany();
+    const zmeny = t.zmeny.pocet;
+    m.posli(stav());
+    await az(() => snimek(t).spojeni!['hugo-01'].stav === 'mluví');
+    expect(t.zmeny.pocet).toBeGreaterThan(zmeny);
+    expect(snimek(t).spojeni!['hugo-01']).toEqual({ pripojeno: true, posledni_kontakt: new Date(START).toISOString(), stav: 'mluví', v_rozhovoru: true, hlasitost: 60, jas: 70, ram_kb: 150, uptime_s: 99, rssi: -61, fw: '28.11.', ip: '192.168.1.77', ota: null });
+    expect(t.spravce.spojeni('hugo-01')?.v_rozhovoru).toBe(true);
+    expect(zarizeni(t)).toMatchObject({ stav: 'online', aktivita: 'mluví', baterie: null, firmware_verze: '28.11.', posledni_aktivita: new Date(START).toISOString() });
+
+    m.posli(stav({ stav: 'chyba' }));
+    await az(() => zarizeni(t).stav === 'chyba');
+    m.posli(stav({ stav: 'něco nového' }));
+    await az(() => zarizeni(t).stav === 'online' && zarizeni(t).aktivita === 'klid');
+
+    t.hodiny.ted += 5000;
+    await m.odpoj();
+    await az(() => !t.spravce.pripojeno('hugo-01'));
+    expect(zarizeni(t)).toMatchObject({ stav: 'offline', aktivita: 'klid', posledni_aktivita: new Date(START).toISOString() });
+    expect(snimek(t).spojeni!['hugo-01']).toMatchObject({ pripojeno: false, stav: null, v_rozhovoru: false, hlasitost: null, rssi: null });
+    // „naposledy viděn" přežije restart, ale od startu se neozval
+    const po = await testovaciSpojeni({ dir: t.dir });
+    expect(zarizeni(po)).toMatchObject({ stav: 'offline', posledni_aktivita: new Date(START).toISOString() });
+    expect(snimek(po).spojeni!['hugo-01'].posledni_kontakt).toBeNull();
+  });
+
+  it('přepis, klasifikace a latence tečou jako dřív; dlouhý text se zkrátí, neztratí', async () => {
+    const t = await testovaciSpojeni();
+    const { m } = await t.sparovany();
+    m.posli({ typ: 'rozhovor_start', ts: TS });
+    m.posli({ typ: 'replika', kdo: 'dite', text: 'Já se moc bojím', stt_ms: 400, ts: TS + 1 });
+    m.posli({ typ: 'replika', kdo: 'hugo', text: 'x'.repeat(3500), claude_ms: 900, tts_ms: 300, ts: TS + 2 });
+    m.posli({ typ: 'chyba', faze: 'claude', zprava: 'HTTP 529', ts: TS + 3 });
+    m.posli({ typ: 'chyba', faze: 'soniox', zprava: 'spadlo', ts: TS + 3 });
+    m.posli({ typ: 'rozhovor_konec', duvod: 'chyby', delka_s: 30, kol: 2, ts: TS + 4 });
+    await az(() => t.f2.prepisy.nacti('hugo-01').length === 6, 'všech 6 událostí');
+    await t.f2.dokoncit();
+    const p = t.f2.prepisy.nacti('hugo-01') as any[];
+    expect(p.map((u) => u.typ)).toEqual(['rozhovor_start', 'replika', 'replika', 'chyba', 'chyba', 'rozhovor_konec']);
+    expect(p[1]).toMatchObject({ text: 'Já se moc bojím', stt_ms: 400, uroven: 'dulezite', cas: new Date(START + 1000).toISOString() });
+    expect(p[2]).toMatchObject({ claude_ms: 900, tts_first_ms: 300 });
+    expect(p[2].text).toHaveLength(2000);
+    expect([p[3].faze, p[4].faze]).toEqual(['llm', 'stt']);
+    expect(p[5]).toMatchObject({ delka_s: 30, repliky: 2, duvod: 'chyba' });
+    expect(t.f2.upozorneni.vse()).toMatchObject([{ uroven: 'dulezite', zdroj: 'klasifikator', zarizeni: 'hugo-01' }]);
+  });
+
+  it('upozornění: uloží, hned potvrdí, opakování potvrdí znovu bez duplicity – i po restartu', async () => {
+    const t = await testovaciSpojeni();
+    const { m, token } = await t.sparovany();
+    const u = { typ: 'upozorneni', id: '9f3a00aa0001e240', uroven: 'nalehave', popis: 'p'.repeat(250), citace: 'c'.repeat(1500), ts: TS };
+    m.posli(u);
+    expect(await m.cekej('upozorneni_ack')).toEqual({ typ: 'upozorneni_ack', id: u.id });
+    expect(t.f2.upozorneni.vse()).toHaveLength(1); // uložené dřív, než přišlo potvrzení
+    m.posli(u);
+    await m.cekej('upozorneni_ack');
+    expect(t.f2.upozorneni.vse()).toHaveLength(1);
+    expect(t.f2.upozorneni.vse()[0].popis).toHaveLength(200);
+
+    const po = await testovaciSpojeni({ dir: t.dir });
+    const m2 = await po.pripoj();
+    m2.hello({ token });
+    await m2.cekej('vitej');
+    m2.posli(u);
+    await m2.cekej('upozorneni_ack');
+    expect(po.f2.upozorneni.vse()).toHaveLength(1);
+    expect(po.f2.prepisy.nacti('hugo-01').filter((x) => x.typ === 'upozorneni')).toHaveLength(1);
+  });
+
+  it('neznámá úroveň se bere jako důležité, chybějící ts jako teď', async () => {
+    const t = await testovaciSpojeni();
+    const { m } = await t.sparovany();
+    m.posli({ typ: 'upozorneni', id: 42, uroven: 'panika', popis: 'p', citace: 'c', ts: 12 });
+    expect(await m.cekej('upozorneni_ack')).toEqual({ typ: 'upozorneni_ack', id: '42' });
+    expect(t.f2.upozorneni.vse()[0]).toMatchObject({ uroven: 'dulezite', cas: new Date(START).toISOString() });
+  });
+
+  it('když upozornění nejde uložit, nepotvrdí ho (medvídek ho pošle znovu)', async () => {
+    const t = await testovaciSpojeni();
+    const { m } = await t.sparovany();
+    fs.mkdirSync(path.join(t.dir, 'upozorneni.jsonl'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const u = { typ: 'upozorneni', id: 'a1', uroven: 'nalehave', popis: 'p', citace: 'c', ts: TS };
+    m.posli(u);
+    expect(await m.nic('upozorneni_ack')).toBe(true);
+    fs.rmdirSync(path.join(t.dir, 'upozorneni.jsonl'));
+    m.posli(u);
+    await m.cekej('upozorneni_ack');
+    expect(t.f2.upozorneni.vse()).toHaveLength(1);
+  });
+
+  it('paměť: přidání do yaml a smazání všeho', async () => {
+    const t = await testovaciSpojeni();
+    const { m } = await t.sparovany();
+    m.posli({ typ: 'pamet', akce: 'pridano', fakt: 'má psa Bertíka', ts: TS });
+    await az(() => t.fakta.length === 1);
+    expect(t.fakta).toEqual([['hugo-01', 'má psa Bertíka']]);
+    t.zarizeni.set('hugo-01', { ...t.zarizeni.get('hugo-01')!, pamet: ['má psa Bertíka'] });
+    m.posli({ typ: 'pamet', akce: 'smazano_vse', fakt: '' });
+    await az(() => t.zarizeni.get('hugo-01')!.pamet.length === 0);
+  });
+
+  it('výsledek aktualizace firmwaru je vidět ve spojení i po restartu medvídka', async () => {
+    const t = await testovaciSpojeni();
+    const { m } = await t.sparovany();
+    m.posli({ typ: 'ota', ok: false, zprava: 'HTTP 404' });
+    await az(() => snimek(t).spojeni!['hugo-01'].ota !== null);
+    await m.odpoj();
+    await az(() => !t.spravce.pripojeno('hugo-01'));
+    expect(snimek(t).spojeni!['hugo-01'].ota).toEqual({ ok: false, zprava: 'HTTP 404', cas: new Date(START).toISOString() });
+  });
+
+  it('do konzole nejde token ani slova dítěte', async () => {
+    const vypisy: unknown[] = [];
+    for (const m of ['log', 'warn', 'error', 'info', 'debug'] as const) vi.spyOn(console, m).mockImplementation((...a) => { vypisy.push(...a); });
+    const t = await testovaciSpojeni();
+    const { m, token } = await t.sparovany();
+    m.posli({ typ: 'replika', kdo: 'dite', text: 'x'.repeat(5000) + ' tajna veta', ts: TS });
+    m.posli('{"typ":"replika","text":"tajna veta');
+    m.posli({ typ: 'upozorneni', id: 'z', uroven: 'nalehave', popis: 'tajny popis', citace: 'tajna veta', ts: TS });
+    await m.cekej('upozorneni_ack');
+    await m.odpoj();
+    const cizi = await t.pripoj();
+    cizi.hello({ token: 'hadany-token-123' });
+    await cizi.cekej('odmitnuto');
+    const text = vypisy.map(String).join('\n');
+    for (const tajne of [token, 'hadany-token-123', 'tajna veta', 'tajny popis']) expect(text).not.toContain(tajne);
+  });
+});
+
+describe('config a příkazy', () => {
+  it('změna živého pole v yaml pošle jen rozdíl; jiná pole nic', async () => {
+    const t = await testovaciSpojeni();
+    const { m } = await t.sparovany();
+    const zmen = (zmena: Record<string, unknown>) => { t.zarizeni.set('hugo-01', { ...t.zarizeni.get('hugo-01')!, ...zmena }); t.jadro.notifyChange(); };
+    zmen({ poznamka: 'nová', MIC_GAIN_DB: 30 });
+    expect(await m.nic('config')).toBe(true);
+    zmen({ DEFAULT_VOLUME: 40, CHILD_NAME: 'Tom', BARGE_IN: 0 });
+    expect(await m.cekej('config')).toEqual({ typ: 'config', hlasitost: 40, jmeno: 'Tom', preruseni: false });
+    t.jadro.notifyChange();
+    expect(await m.nic('config')).toBe(true);
+  });
+
+  it('posliConfig: celý nebo jen zadaná pole; offline false', async () => {
+    const t = await testovaciSpojeni();
+    expect(t.spravce.posliConfig('hugo-01')).toBe(false);
+    const { m } = await t.sparovany();
+    expect(t.spravce.posliConfig('hugo-01')).toBe(true);
+    expect(Object.keys(await m.cekej('config')).sort()).toEqual(CONFIG_KLICE);
+    expect(t.spravce.posliConfig('hugo-01', { hlasitost: 10 })).toBe(true);
+    expect(await m.cekej('config')).toEqual({ typ: 'config', hlasitost: 10 });
+  });
+
+  it('příkaz čeká na ack se stejným id: potvrzení, odmítnutí, ticho, offline, odpojení', async () => {
+    const t = await testovaciSpojeni();
+    expect(await t.spravce.prikaz('hugo-01', { prikaz: 'najit' })).toEqual({ ok: false, zprava: 'Medvídek je offline.' });
+    const { m } = await t.sparovany();
+    const a = t.spravce.prikaz('hugo-01', { prikaz: 'hlasitost', hodnota: 55 });
+    const b = t.spravce.prikaz('hugo-01', { prikaz: 'zacit' });
+    const pa = await m.cekej('prikaz');
+    const pb = await m.cekej('prikaz');
+    expect(pa).toMatchObject({ prikaz: 'hlasitost', hodnota: 55 });
+    expect(pa.id).not.toBe(pb.id);
+    m.posli({ typ: 'ack', id: pb.id, ok: false, zprava: 'rozhovor už běží' });
+    m.posli({ typ: 'ack', id: pa.id, ok: true });
+    expect(await a).toEqual({ ok: true, zprava: '' });
+    expect(await b).toEqual({ ok: false, zprava: 'rozhovor už běží' });
+    expect(await t.spravce.prikaz('hugo-01', { prikaz: 'najit' })).toEqual({ ok: false, zprava: 'Medvídek neodpověděl.' });
+    const c = t.spravce.prikaz('hugo-01', { prikaz: 'ukoncit' });
+    await m.cekej('prikaz');
+    await m.cekej('prikaz');
+    await m.odpoj();
+    expect(await c).toEqual({ ok: false, zprava: 'Medvídek je offline.' });
+  });
+
+  it('„vrátit" offline se nezapomene: pošle se po připojení (i po restartu serveru), jen do potvrzení', async () => {
+    const t = await testovaciSpojeni();
+    const { m, token } = await t.sparovany();
+    await m.odpoj();
+    await az(() => !t.spravce.pripojeno('hugo-01'));
+    expect(await t.spravce.prikaz('hugo-01', { prikaz: 'vratit' })).toEqual({ ok: false, zprava: 'Medvídek je offline.' });
+
+    const po = await testovaciSpojeni({ dir: t.dir });
+    const m2 = await po.pripoj();
+    m2.hello({ token });
+    await m2.cekej('vitej');
+    const p = await m2.cekej('prikaz');
+    expect(m2.vse.map((z) => z.typ)).toEqual(['vitej', 'config', 'prikaz']);
+    expect(p.prikaz).toBe('vratit');
+    await m2.odpoj(); // bez ack: musí přijít znovu
+    const m3 = await po.pripoj();
+    m3.hello({ token });
+    const p2 = await m3.cekej('prikaz');
+    m3.posli({ typ: 'ack', id: p2.id, ok: true });
+    await new Promise((r) => setTimeout(r, 50));
+    await m3.odpoj();
+    const m4 = await po.pripoj();
+    m4.hello({ token });
+    await m4.cekej('config');
+    expect(await m4.nic('prikaz')).toBe(true);
+  });
+
+  it('nepotvrzené „vydat" se pošle znovu s aktuálními údaji z yaml, bez zahájení rozhovoru a bez údajů v parovani.json', async () => {
+    const t = await testovaciSpojeni();
+    const { m, token } = await t.sparovany();
+    const v = t.spravce.prikaz('hugo-01', { prikaz: 'vydat', jmeno: 'Tajnička', vek: '5', vysetreni: 'ekg', zacit: true });
+    await m.cekej('prikaz');
+    expect((await v).zprava).toBe('Medvídek neodpověděl.');
+    expect(fs.readFileSync(path.join(t.dir, 'parovani.json'), 'utf8')).not.toContain('Tajnička');
+    await m.odpoj();
+    t.zarizeni.set('hugo-01', { ...t.zarizeni.get('hugo-01')!, CHILD_NAME: 'Ondra', CHILD_AGE: '8', PROCEDURE: 'uzv' });
+    const m2 = await t.pripoj();
+    m2.hello({ token });
+    expect(await m2.cekej('prikaz')).toMatchObject({ prikaz: 'vydat', jmeno: 'Ondra', vek: '8', vysetreni: 'uzv', zacit: false });
+  });
+
+  it('novější vrácení přebije čekající vydání a starý ack ho nezruší', async () => {
+    const t = await testovaciSpojeni();
+    const { m, token } = await t.sparovany();
+    const a = t.spravce.prikaz('hugo-01', { prikaz: 'vydat', jmeno: 'A', vek: '', vysetreni: '', zacit: false });
+    const pa = await m.cekej('prikaz');
+    const b = t.spravce.prikaz('hugo-01', { prikaz: 'vratit' });
+    await m.cekej('prikaz');
+    m.posli({ typ: 'ack', id: pa.id, ok: true });
+    await a;
+    await b; // vrácení zůstalo bez odpovědi
+    await m.odpoj();
+    const m2 = await t.pripoj();
+    m2.hello({ token });
+    expect((await m2.cekej('prikaz')).prikaz).toBe('vratit');
+  });
+
+  it('smazání zařízení medvídka odpáruje', async () => {
+    const t = await testovaciSpojeni();
+    const { m, token } = await t.sparovany();
+    t.zarizeni.delete('hugo-01');
+    await t.hacky.smazano('hugo-01');
+    expect((await m.cekej('prikaz')).prikaz).toBe('odparovat');
+    expect(t.spravce.overToken(token)).toBeNull();
+    expect(snimek(t).spojeni).toEqual({});
+  });
+
+  it('overToken pozná jen token spárovaného medvídka', async () => {
+    const t = await testovaciSpojeni();
+    const { token } = await t.sparovany();
+    expect(t.spravce.overToken(token)).toBe('hugo-01');
+    for (const spatny of ['', 'x', `${token}x`, token.slice(1)]) expect(t.spravce.overToken(spatny)).toBeNull();
+  });
+});

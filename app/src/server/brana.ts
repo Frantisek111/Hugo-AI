@@ -1,53 +1,51 @@
 /**
- * Brána pro medvídky: samostatný server na celé síti (0.0.0.0:<nastaveni.brana.port>) jen se třemi
- * cestami, každá s hlavičkou X-Hugo-Token = DEVICE_TOKEN z .env. Nic dalšího z aplikace tu není.
+ * Brána pro medvídky: samostatný server na celé síti (0.0.0.0:<nastaveni.brana.port>).
+ * Má jen WebSocket /ws/zarizeni (ověření řeší link/spravce.ts) a HTTP cesty přidané přes
+ * pridejDoBrany() (OTA). Nic dalšího z aplikace tu není.
  */
-import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
-import { DeviceMeta, FirmwareConfig, type Device } from '../shared/schema.js';
-import { ZivaKonfigurace } from '../shared/udalosti.js';
-import type { Faze2Sluzby } from './events/faze2.js';
-import type { Jadro } from './events/jadro.js';
-import { stejneTajemstvi } from './events/soubory.js';
+import type { Duplex } from 'node:stream';
+import Fastify, { type FastifyInstance, type FastifyPluginAsync } from 'fastify';
+import { WebSocketServer, type WebSocket } from 'ws';
+import { WS_PATH } from '../shared/protokol.js';
 
-const MAX_TELO = 256 * 1024;
+const MAX_ZPRAVA = 64 * 1024;
+const pluginy: FastifyPluginAsync[] = [];
 
-export function vytvorBranu({ jadro, f2 }: { jadro: Jadro; f2: Pick<Faze2Sluzby, 'prijmout' | 'zive'> }): FastifyInstance {
-  // bez logování požadavků: těla obsahují slova dětí
-  const app = Fastify({ logger: false, bodyLimit: MAX_TELO, requestTimeout: 15_000 });
+/**
+ * Přidá HTTP cesty do brány (např. GET /ota/:soubor). Volat před spuštěním brány (spustitFazi2).
+ * Pozor: brána je dostupná z celé sítě, každá cesta si musí sama ověřit token (link.overToken).
+ */
+export function pridejDoBrany(plugin: FastifyPluginAsync): void {
+  pluginy.push(plugin);
+}
 
-  // před čtením těla, ať neověřený klient nedostane nic zpracovat
-  app.addHook('onRequest', async (request, reply) => {
-    const token = jadro.getSecret('DEVICE_TOKEN').trim();
-    if (!token) return reply.code(503).send({ chyba: 'Brána je vypnutá: v .env chybí DEVICE_TOKEN.' });
-    const zadany = request.headers['x-hugo-token'];
-    if (typeof zadany !== 'string' || !stejneTajemstvi(zadany, token)) return reply.code(401).send({ chyba: 'Neplatný token.' });
-    return undefined;
+function odmitnout(socket: Duplex, stav: string): void {
+  socket.end(`HTTP/1.1 ${stav}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+}
+
+export function vytvorBranu({ naSpojeni }: { naSpojeni: (ws: WebSocket, ip: string) => void }): FastifyInstance {
+  // bez logování požadavků: v hlavičkách je token medvídka
+  const app = Fastify({ logger: false, bodyLimit: MAX_ZPRAVA, requestTimeout: 15_000 });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_ZPRAVA, perMessageDeflate: false });
+
+  app.server.on('upgrade', (request, socket, head) => {
+    socket.on('error', () => socket.destroy());
+    if (request.url?.split('?')[0] !== WS_PATH) return odmitnout(socket, '404 Not Found');
+    // Hlavičku Origin posílá prohlížeč, medvídek ne: cizí webová stránka se za medvídka vydávat nesmí.
+    if (request.headers.origin !== undefined) return odmitnout(socket, '403 Forbidden');
+    wss.handleUpgrade(request, socket, head, (ws) => naSpojeni(ws, request.socket.remoteAddress ?? ''));
+  });
+  app.addHook('preClose', async () => {
+    for (const klient of wss.clients) klient.terminate();
   });
 
   app.setNotFoundHandler((_request, reply) => reply.code(404).send({ chyba: 'Neznámá cesta.' }));
   app.setErrorHandler((error: { statusCode?: number; code?: string; name: string }, _request, reply) => {
     const kod = error.statusCode && error.statusCode < 500 ? error.statusCode : 500;
     if (kod === 500) console.error(`Brána: požadavek se nepodařilo zpracovat (${error.code ?? error.name}).`);
-    // text chyby se neposílá ani neloguje: u rozbitého JSON obsahuje kus těla
-    void reply.code(kod).send({ chyba: kod === 413 ? 'Dávka je příliš velká.' : kod === 500 ? 'Chyba serveru.' : 'Požadavek má neplatný formát.' });
+    void reply.code(kod).send({ chyba: kod === 500 ? 'Chyba serveru.' : 'Požadavek nelze zpracovat.' });
   });
 
-  const sZarizenim = (id: string, reply: FastifyReply, odpoved: (d: Device) => unknown) => {
-    const d = DeviceMeta.shape.id.safeParse(id).success ? jadro.getDevice(id) : undefined;
-    return d ? odpoved(d) : reply.code(404).send({ chyba: 'Neznámé zařízení.' });
-  };
-  type P = { Params: { id: string } };
-
-  app.post<P>('/api/zarizeni/:id/udalosti', async (request, reply) => sZarizenim(request.params.id, reply, (d) => {
-    const vysledek = f2.prijmout(d.id, request.body);
-    return vysledek.ok ? vysledek : reply.code(400).send({ chyba: vysledek.chyba });
-  }));
-
-  app.get<P>('/api/zarizeni/:id/nastaveni-zive', async (request, reply) => sZarizenim(request.params.id, reply,
-    (d) => ZivaKonfigurace.parse({ ...d, nove_dite_seq: f2.zive.seq(d.id) })));
-
-  app.get<P>('/api/zarizeni/:id/config', async (request, reply) => sZarizenim(request.params.id, reply,
-    (d) => FirmwareConfig.parse(d)));
-
+  for (const plugin of pluginy) void app.register(plugin);
   return app;
 }

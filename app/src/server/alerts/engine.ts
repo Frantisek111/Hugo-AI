@@ -12,6 +12,9 @@ import { jakoRadky, nactiRadky, pridejRadek, zapisAtomicky } from '../events/sou
 /** značka medvídka a klasifikátor ke stejné větě v tomhle okně dají jedno upozornění */
 export const OKNO_SPOJENI_MS = 2 * 60_000;
 
+/** Věty se porovnávají podle začátku: citace od medvídka bývá zkrácená víc než uložená replika. */
+export const klicVety = (veta: string) => normalizujText(veta).slice(0, 600);
+
 export interface Hlaseni {
   zarizeni: string;
   nazev_zarizeni: string;
@@ -109,12 +112,12 @@ export class KnihaUpozorneni {
   }
 
   private najdiKeSpojeni(h: Hlaseni): Upozorneni | undefined {
-    const veta = normalizujText(h.citace);
+    const veta = klicVety(h.citace);
     const kdy = Date.parse(h.cas);
     return [...this.mapa.values()].reverse().find((u) =>
       u.zarizeni === h.zarizeni
       && Math.abs(Date.parse(u.cas) - kdy) <= OKNO_SPOJENI_MS
-      && normalizujText(u.citace) === veta
+      && klicVety(u.citace) === veta
       // bez citace spojíme jen opravdu totéž
       && (veta !== '' || u.popis === h.popis));
   }

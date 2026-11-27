@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { vyssiUroven, type Uroven, type UlozenaUdalost } from '../../shared/udalosti.js';
-import { normalizujText } from '../ai/klasifikator.js';
+import { klicVety } from '../alerts/engine.js';
 import { denZ, JE_DEN, jakoRadky, nactiRadky, pridejRadek, vypisSlozku, zapisAtomicky } from './soubory.js';
 
 interface Oznaceni { typ: 'oznaceni'; replika_id: string; uroven: Uroven }
@@ -69,10 +69,10 @@ export class Prepisy {
 
   /** nejnovější replika dítěte se stejnou větou v okně ± oknoMs */
   najdiRepliku(zarizeni: string, veta: string, kdy: number, oknoMs: number): string | undefined {
-    const hledana = normalizujText(veta);
+    const hledana = klicVety(veta);
     if (!hledana) return undefined;
     return this.nacti(zarizeni).reverse().find((u) =>
-      u.typ === 'replika' && u.kdo === 'dite' && Math.abs(Date.parse(u.cas) - kdy) <= oknoMs && normalizujText(u.text) === hledana)?.id;
+      u.typ === 'replika' && u.kdo === 'dite' && Math.abs(Date.parse(u.cas) - kdy) <= oknoMs && klicVety(u.text) === hledana)?.id;
   }
 
   smazatZarizeni(zarizeni: string): void {
