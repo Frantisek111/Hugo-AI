@@ -1,0 +1,222 @@
+/**
+ * FÁZE 2 – KONTRAKT: události z medvídka, upozornění, souhrny dne, živá konfigurace, relace personálu.
+ * Vlastník: orchestrátor. Firmware (hugo_arduino.ino) posílá přesně tyto tvary.
+ *
+ * BRÁNA PRO MEDVÍDKY (samostatný Fastify na 0.0.0.0:<nastaveni.brana.port>, výchozí 3001):
+ *   POST /api/zarizeni/:id/udalosti       hlavička X-Hugo-Token = DEVICE_TOKEN z .env
+ *                                         body UdalostiDavka -> 200 { ok: true, prijato: n }
+ *                                         (duplicity podle (boot, seq) se tiše přeskočí, i tak 200)
+ *   GET  /api/zarizeni/:id/nastaveni-zive  -> ZivaKonfigurace
+ *   GET  /api/zarizeni/:id/config          -> FirmwareConfig
+ *   Špatný/chybějící token -> 401; DEVICE_TOKEN není v .env -> 503 (brána vypnutá). Jiné cesty brána nemá.
+ *
+ * LOKÁLNÍ API (127.0.0.1:8787) – chráněné hlavičkou X-Hugo-Relace (token z POST /api/relace):
+ *   POST /api/relace                       body { jmeno, pin } -> Relace   (bez STAFF_PIN v .env stačí jméno)
+ *   GET  /api/upozorneni                   -> Upozorneni[] (nevyřízená naléhavost desc, pak čas desc)
+ *   POST /api/upozorneni/:id/prevzit       body { jmeno } -> Upozorneni
+ *   POST /api/upozorneni/:id/ponechat      body { ponechat: boolean } -> Upozorneni
+ *   GET  /api/zarizeni/:id/rozhovory       ?jen_dulezite=1 -> UlozenaUdalost[] (repliky + start/konec, čas asc)
+ *                                          každé zobrazení zapíše řádek do historie.log (kdo, kdy, které zařízení)
+ *   GET  /api/dnes                         -> Dnes
+ *   POST /api/dnes/:id/pregenerovat        -> SouhrnDne
+ *   (401 { chyba: 'Zadejte PIN personálu.' } bez platné relace)
+ *
+ * SSE /api/udalosti navíc posílá (vedle "snapshot"):
+ *   event "upozorneni"  data { akce: 'nove' | 'zmena', upozorneni: Upozorneni }   – hned, kvůli zvuku/toastu
+ *   event "rozhovor"    data { zarizeni: string }                                 – nová replika; klient si ji načte s relací
+ */
+import { z } from 'zod';
+import { FirmwareConfig } from './schema';
+
+/* ------------------------------------------------------------- úrovně */
+
+export const UROVNE = ['info', 'dulezite', 'nalehave'] as const;
+export const Uroven = z.enum(UROVNE);
+export type Uroven = z.infer<typeof Uroven>;
+export const UROVEN_PORADI: Record<Uroven, number> = { info: 1, dulezite: 2, nalehave: 3 };
+export const UROVEN_POPIS: Record<Uroven, string> = { info: 'Informace', dulezite: 'Důležité', nalehave: 'Naléhavé' };
+export const vyssiUroven = (a: Uroven, b: Uroven): Uroven => (UROVEN_PORADI[a] >= UROVEN_PORADI[b] ? a : b);
+
+/* ------------------------------------------- události z firmwaru (POST) */
+
+export const FW_STAVY = ['idle', 'listen', 'think', 'speak', 'error'] as const;
+export const FwStav = z.enum(FW_STAVY);
+export type FwStav = z.infer<typeof FwStav>;
+
+const zaklad = {
+  /** pořadové číslo od zapnutí (0, 1, 2 …) */
+  seq: z.number().int().nonnegative(),
+  /** náhodné číslo vylosované při startu medvídka – (boot, seq) je jedinečné */
+  boot: z.number().int().nonnegative(),
+  /** millis() v okamžiku vzniku události */
+  uptime_ms: z.number().int().nonnegative(),
+  /** unix ms z NTP, nebo 0 když čas ještě není synchronizovaný */
+  ts: z.number().int().nonnegative(),
+};
+
+export const EvStav = z.object({ ...zaklad, typ: z.literal('stav'),
+  stav: FwStav, rssi: z.number().int(), free_ram: z.number().int(), fw: z.string().max(40),
+  hlasitost: z.number().int().min(0).max(100), uptime_s: z.number().int().nonnegative() });
+export const EvRozhovorStart = z.object({ ...zaklad, typ: z.literal('rozhovor_start') });
+export const EvRozhovorKonec = z.object({ ...zaklad, typ: z.literal('rozhovor_konec'),
+  delka_s: z.number().int().nonnegative(), repliky: z.number().int().nonnegative(),
+  duvod: z.enum(['ticho', 'tlacitko', 'nove_dite', 'chyba', 'jine']) });
+export const EvReplika = z.object({ ...zaklad, typ: z.literal('replika'),
+  kdo: z.enum(['dite', 'hugo', 'system']), text: z.string().max(2000),
+  stt_ms: z.number().int().nonnegative().optional(),
+  claude_ms: z.number().int().nonnegative().optional(),
+  tts_first_ms: z.number().int().nonnegative().optional() });
+export const EvPamet = z.object({ ...zaklad, typ: z.literal('pamet'), fakt: z.string().max(300) });
+export const EvChyba = z.object({ ...zaklad, typ: z.literal('chyba'),
+  faze: z.enum(['wifi', 'stt', 'llm', 'tts', 'audio', 'jine']), zprava: z.string().max(300) });
+export const EvUpozorneni = z.object({ ...zaklad, typ: z.literal('upozorneni'),
+  uroven: Uroven, popis: z.string().max(200), citace: z.string().max(1000) });
+
+export const FirmwareUdalost = z.discriminatedUnion('typ', [EvStav, EvRozhovorStart, EvRozhovorKonec, EvReplika, EvPamet, EvChyba, EvUpozorneni]);
+export type FirmwareUdalost = z.infer<typeof FirmwareUdalost>;
+
+export const UdalostiDavka = z.object({
+  /** millis() v okamžiku odeslání – server z toho dopočítá čas událostí bez NTP */
+  odeslano_uptime_ms: z.number().int().nonnegative(),
+  udalosti: z.array(FirmwareUdalost).min(1).max(50),
+});
+export type UdalostiDavka = z.infer<typeof UdalostiDavka>;
+
+/** Řádek v data/udalosti/YYYY-MM-DD/<id>.jsonl (jen append). */
+export type UlozenaUdalost = FirmwareUdalost & {
+  /** `${boot}-${seq}` */
+  id: string;
+  zarizeni: string;
+  /** ISO čas vzniku: ts když > 0, jinak prijato − (odeslano_uptime_ms − uptime_ms) */
+  cas: string;
+  prijato: string;
+  /** u replik dítěte: úroveň upozornění, které k ní patří (pro zvýraznění v přepisu) */
+  uroven?: Uroven;
+};
+
+/* ------------------------------------------------- živá konfigurace (GET) */
+
+/** Co si medvídek stahuje po startu a každých 60 s. Mění se bez nahrávání firmwaru. */
+export const ZivaKonfigurace = FirmwareConfig.pick({
+  CHILD_NAME: true, CHILD_AGE: true, PROCEDURE: true, DEFAULT_VOLUME: true,
+  LED_BRIGHTNESS: true, LLM_MODEL: true, VOICE_SPEED: true,
+}).extend({
+  /** zvýší se při každém „Nové dítě". Medvídek si při startu číslo jen zapamatuje; když se později změní,
+   *  smaže historii rozhovoru i paměť. Server ho drží v data/zive.json, aby přežil restart. */
+  nove_dite_seq: z.number().int().nonnegative(),
+});
+export type ZivaKonfigurace = z.infer<typeof ZivaKonfigurace>;
+
+/** Poslední heartbeat medvídka (snapshot.zive[id]). Starší než 30 s = offline. */
+export interface ZivyStav {
+  posledni_heartbeat: string;
+  stav: FwStav;
+  rssi: number;
+  free_ram: number;
+  fw: string;
+  hlasitost: number;
+  uptime_s: number;
+}
+/** idle→klid, listen→poslouchá, think→přemýšlí, speak→mluví; error → stav 'chyba' */
+export const FW_NA_AKTIVITU = { idle: 'klid', listen: 'poslouchá', think: 'přemýšlí', speak: 'mluví', error: 'klid' } as const;
+
+/* ------------------------------------------------------- upozornění */
+
+export const Upozorneni = z.object({
+  id: z.string(),
+  zarizeni: z.string(),
+  nazev_zarizeni: z.string(),
+  umisteni: z.string(),
+  cas: z.string(),
+  uroven: Uroven,
+  /** krátký popis od medvídka nebo klasifikátoru */
+  popis: z.string(),
+  /** přesná poslední věta dítěte */
+  citace: z.string(),
+  /** id repliky dítěte v přepisu (UlozenaUdalost.id), když je známá */
+  replika_id: z.string().optional(),
+  zdroj: z.enum(['medvidek', 'klasifikator', 'oba']),
+  /** zdůvodnění klasifikátoru */
+  duvod: z.string().optional(),
+  stav: z.enum(['nove', 'prevzato']),
+  prevzal: z.string().optional(),
+  prevzato_cas: z.string().optional(),
+  /** naléhavé bez převzetí déle než nastaveni.upozorneni.eskalace_s */
+  eskalovano: z.boolean(),
+  /** „Ponechat pro hlášení" – retence ho nesmaže */
+  ponechat: z.boolean(),
+});
+export type Upozorneni = z.infer<typeof Upozorneni>;
+
+/** data/upozorneni.jsonl – jen append; stav se skládá přehráním řádků. */
+export type UpozorneniZaznam =
+  | { typ: 'nove'; upozorneni: Upozorneni }
+  | { typ: 'zmena'; id: string; cas: string; zmena: Partial<Upozorneni> }
+  | { typ: 'smazano'; id: string; cas: string };
+
+/** Výsledek klasifikátoru (Claude Haiku, temperature 0, JSON). 'zadne' = nic. */
+export const Klasifikace = z.object({
+  uroven: z.enum(['zadne', ...UROVNE]),
+  duvod: z.string(),
+});
+export type Klasifikace = z.infer<typeof Klasifikace>;
+
+/* ---------------------------------------------------------- souhrn dne */
+
+export const NALADY = ['klidná', 'nervózní', 'vystrašená', 'veselá'] as const;
+
+export const SouhrnDne = z.object({
+  zarizeni: z.string(),
+  den: z.string(),
+  vygenerovano: z.string(),
+  model: z.string(),
+  souhrn: z.string(),
+  nalada: z.enum(NALADY),
+  co_pomohlo: z.array(z.string()),
+  temata: z.array(z.string()),
+  dulezite_momenty: z.array(z.object({
+    cas: z.string(), uroven: Uroven, text: z.string(), citace: z.string(),
+    /** UlozenaUdalost.id – klik skočí na řádek v přepisu */
+    replika_id: z.string().optional(),
+  })),
+  doporuceni_pro_personal: z.string().optional(),
+});
+export type SouhrnDne = z.infer<typeof SouhrnDne>;
+
+/** Pás oddělení nahoře na obrazovce Dnes. Počítá se z anonymních denních statistik (data/statistiky/YYYY-MM-DD.json). */
+export interface PasOddeleni {
+  deti: number;
+  celkovy_cas_s: number;
+  upozorneni: Record<Uroven, number>;
+  /** průměr (stt_ms + claude_ms + tts_first_ms) přes repliky Huga, null když nejsou data */
+  prumerna_odezva_ms: number | null;
+}
+
+export interface DnesKarta {
+  zarizeni: string;
+  nazev: string;
+  umisteni: string;
+  oddeleni: string;
+  dite: { jmeno: string; vek: string; procedura: string };
+  souhrn: SouhrnDne | null;
+  /** souhrn se právě generuje */
+  generuje_se: boolean;
+  /** počet replik dnes */
+  repliky: number;
+  upozorneni: Upozorneni[];
+}
+
+export interface Dnes {
+  den: string;
+  pas: PasOddeleni;
+  karty: DnesKarta[];
+}
+
+/* -------------------------------------------------------- relace personálu */
+
+export interface Relace {
+  token: string;
+  jmeno: string;
+  /** ISO; relace platí 8 h */
+  plati_do: string;
+}

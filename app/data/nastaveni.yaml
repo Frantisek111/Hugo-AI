@@ -62,3 +62,22 @@ vychozi:
   SONIOX_MODEL: stt-rt-v6
   SONIOX_SENSITIVITY: -0.2
   SONIOX_MAX_END_MS: 1500
+
+# Upozornění a soukromí (fáze 2)
+upozorneni:
+  # Po kolika hodinách se smažou přepisy rozhovorů a souhrny.
+  # Nevyřízená naléhavá upozornění a upozornění „Ponechat pro hlášení" se nemažou nikdy.
+  retence_hodin: 24
+  # Po kolika sekundách bez převzetí se naléhavé upozornění eskaluje
+  eskalace_s: 120
+  # Push na telefon přes ntfy.sh (téma je v .env jako NTFY_TOPIC)
+  ntfy_zapnuto: false
+  ntfy_server: https://ntfy.sh
+  zvuk: true
+
+# Brána pro medvídky: sem posílají události (hlavička X-Hugo-Token = DEVICE_TOKEN z .env)
+brana:
+  port: 3001
+  # Adresa, kterou dostane medvídek v config.h jako APP_URL (IP tohoto počítače v síti).
+  # Prázdné = medvídek nic neposílá a funguje jako dřív.
+  app_url: ""

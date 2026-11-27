@@ -1,5 +1,6 @@
 /** Typovaný klient API. Kontrakt viz src/shared/api.ts. */
 import type { ApiError, Diagnostika, ExportNahled, NewDeviceRequest, ZapisVysledek } from '@shared/api';
+import type { Dnes, Relace, SouhrnDne, UlozenaUdalost, Upozorneni } from '@shared/udalosti';
 import type { Device, DevicePatch, HistoryEntry, Settings, SettingsPatch, Snapshot, TajnaHodnota } from '@shared/schema';
 
 export class ApiChyba extends Error {
@@ -8,18 +9,37 @@ export class ApiChyba extends Error {
   }
 }
 
+/* FÁZE 2: relace personálu (PIN). Token jen v sessionStorage – zavřením karty zmizí. */
+const RELACE_KEY = 'hugo-relace';
+export const relace = {
+  get(): Relace | null {
+    try {
+      const r = JSON.parse(sessionStorage.getItem(RELACE_KEY) ?? 'null') as Relace | null;
+      return r && new Date(r.plati_do) > new Date() ? r : null;
+    } catch { return null; }
+  },
+  set(r: Relace | null) {
+    try { r ? sessionStorage.setItem(RELACE_KEY, JSON.stringify(r)) : sessionStorage.removeItem(RELACE_KEY); } catch { /* soukromé okno */ }
+  },
+};
+
 async function call<T>(method: string, url: string, body?: unknown): Promise<T> {
   let res: Response;
+  const headers: Record<string, string> = {};
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const r = relace.get();
+  if (r) headers['X-Hugo-Relace'] = r.token;
   try {
     res = await fetch(url, {
       method,
-      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      headers,
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
     throw new ApiChyba(0, { chyba: 'Server neodpovídá. Běží HUGO Centrum (npm run dev)?' });
   }
   const data = await res.json().catch(() => null);
+  if (res.status === 401) relace.set(null);
   if (!res.ok) throw new ApiChyba(res.status, data ?? { chyba: `Neočekávaná chyba serveru (${res.status}).` });
   return data as T;
 }
@@ -44,4 +64,18 @@ export const api = {
   zmenitTajne: (klic: string, hodnota: string) => call<TajnaHodnota>('PUT', `/api/tajne/${e(klic)}`, { hodnota }),
   historie: (zarizeni?: string) => call<HistoryEntry[]>('GET', `/api/historie${zarizeni ? `?zarizeni=${e(zarizeni)}` : ''}`),
   otevritSlozku: () => call<{ ok: true }>('POST', '/api/system/otevrit-slozku'),
+
+  /* FÁZE 2 – chráněné relací personálu (ApiChyba.status 401 = zadat PIN) */
+  prihlasit: async (jmeno: string, pin: string) => {
+    const r = await call<Relace>('POST', '/api/relace', { jmeno, pin });
+    relace.set(r);
+    return r;
+  },
+  upozorneni: () => call<Upozorneni[]>('GET', '/api/upozorneni'),
+  prevzit: (id: string, jmeno: string) => call<Upozorneni>('POST', `/api/upozorneni/${e(id)}/prevzit`, { jmeno }),
+  ponechat: (id: string, ponechat: boolean) => call<Upozorneni>('POST', `/api/upozorneni/${e(id)}/ponechat`, { ponechat }),
+  rozhovory: (id: string, jenDulezite = false) =>
+    call<UlozenaUdalost[]>('GET', `/api/zarizeni/${e(id)}/rozhovory${jenDulezite ? '?jen_dulezite=1' : ''}`),
+  dnes: () => call<Dnes>('GET', '/api/dnes'),
+  pregenerovat: (id: string) => call<SouhrnDne>('POST', `/api/dnes/${e(id)}/pregenerovat`),
 };

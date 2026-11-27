@@ -17,7 +17,7 @@ export function getSnapshot(): Snapshot {
   const nastaveni = Settings.parse(YAML.parse(fs.readFileSync(NASTAVENI_YAML, 'utf8')));
   const raw = YAML.parse(fs.readFileSync(ZARIZENI_YAML, 'utf8')) as { zarizeni: Record<string, unknown>[] };
   const zarizeni = raw.zarizeni.map((d) => Device.parse({ ...nastaveni.vychozi, ...d }));
-  return { zarizeni, nastaveni, chybySouboru: [], demo: nastaveni.demo_rezim, cas: new Date().toISOString() };
+  return { zarizeni, nastaveni, chybySouboru: [], demo: nastaveni.demo_rezim, cas: new Date().toISOString(), upozorneni: [], zive: {}, pinNastaven: false };
 }
 
 export function onChange(listener: () => void): () => void {

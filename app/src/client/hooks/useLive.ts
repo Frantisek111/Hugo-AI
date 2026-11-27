@@ -7,7 +7,7 @@
  * snapshot je null jen do prvního načtení. Po výpadku se EventSource sám připojí znovu.
  * Po uložení přes api.* není nutné nic obnovovat – server pošle nový snapshot sám.
  */
-import { useSyncExternalStore } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 import type { Device, Snapshot } from '@shared/schema';
 
 export type Spojeni = 'pripojuji' | 'pripojeno' | 'odpojeno';
@@ -17,6 +17,19 @@ interface LiveState { snapshot: Snapshot | null; spojeni: Spojeni }
 let state: LiveState = { snapshot: null, spojeni: 'pripojuji' };
 const listeners = new Set<() => void>();
 let source: EventSource | null = null;
+
+/** FÁZE 2: další SSE události ("upozorneni", "rozhovor") – viz src/shared/udalosti.ts */
+const eventHandlers = new Map<string, Set<(data: unknown) => void>>();
+const attached = new Set<string>();
+function attach(name: string) {
+  if (!source || attached.has(name)) return;
+  attached.add(name);
+  source.addEventListener(name, (ev) => {
+    let data: unknown;
+    try { data = JSON.parse((ev as MessageEvent).data); } catch { return; }
+    eventHandlers.get(name)?.forEach((h) => h(data));
+  });
+}
 
 function set(next: Partial<LiveState>) {
   state = { ...state, ...next };
@@ -33,6 +46,7 @@ function connect() {
       /* poškozená zpráva – počkáme na další */
     }
   });
+  for (const name of eventHandlers.keys()) attach(name);
   source.onopen = () => set({ spojeni: 'pripojeno' });
   source.onerror = () => set({ spojeni: source?.readyState === EventSource.CLOSED ? 'odpojeno' : 'pripojuji' });
 }
@@ -50,4 +64,21 @@ export function useLive(): LiveState {
 export function useDevice(id: string | undefined): Device | undefined {
   const { snapshot } = useLive();
   return snapshot?.zarizeni.find((d) => d.id === id);
+}
+
+/**
+ * Odběr pojmenované SSE události, např.
+ *   useSseEvent<{ akce: 'nove' | 'zmena'; upozorneni: Upozorneni }>('upozorneni', (d) => ...)
+ */
+export function useSseEvent<T>(name: string, handler: (data: T) => void): void {
+  const ref = useRef(handler);
+  ref.current = handler;
+  useEffect(() => {
+    const h = (d: unknown) => ref.current(d as T);
+    if (!eventHandlers.has(name)) eventHandlers.set(name, new Set());
+    eventHandlers.get(name)!.add(h);
+    connect();
+    attach(name);
+    return () => { eventHandlers.get(name)?.delete(h); };
+  }, [name]);
 }
