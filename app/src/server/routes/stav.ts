@@ -1,20 +1,61 @@
-/** VLASTNÍK: backend lane. Dočasná verze ze scaffoldu. */
-import type { FastifyPluginAsync } from 'fastify';
-import { getSnapshot, onChange } from '../storage/index.js';
+﻿import type { FastifyPluginAsync, FastifyReply } from 'fastify';
+import { getSnapshot, onChange, storage, StorageError } from '../storage/index.js';
+
+const streams = new Set<FastifyReply['raw']>();
+
+export function publishSse(event: 'upozorneni' | 'rozhovor', data: unknown): void {
+  const frame = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+  for (const stream of streams) writeFrame(stream, frame);
+}
+
+export function writeFrame(stream: FastifyReply['raw'], frame: string): void {
+  if (stream.destroyed || stream.writableEnded) return;
+  if (stream.writableLength > 256 * 1024) stream.destroy();
+  else stream.write(frame);
+}
+
+export function sendApiError(error: unknown, reply: FastifyReply): void {
+  if (error instanceof StorageError) {
+    void reply.code(error.statusCode).send({ chyba: error.message, pole: error.pole });
+    return;
+  }
+  const status = error && typeof error === 'object' && 'statusCode' in error ? error.statusCode : undefined;
+  if (typeof status === 'number' && status >= 400 && status < 500) {
+    void reply.code(status).send({ chyba: 'Požadavek má neplatný formát.' });
+    return;
+  }
+  void reply.code(500).send({ chyba: 'Operaci se nepodařilo dokončit.' });
+}
 
 export const stavRoutes: FastifyPluginAsync = async (app) => {
-  app.get('/api/stav', async () => getSnapshot());
+  const stop = storage.start();
+  const connections = new Set<FastifyReply['raw']>();
+  app.addHook('preClose', async () => {
+    for (const stream of connections) stream.end();
+  });
+  app.addHook('onClose', async () => { await stop(); });
+  app.setErrorHandler((error, _request, reply) => sendApiError(error, reply));
+  app.get('/api/stav', async (_request, reply) => reply.header('Cache-Control', 'no-store').send(getSnapshot()));
 
-  app.get('/api/udalosti', (req, reply) => {
-    reply.raw.writeHead(200, {
+  app.get('/api/udalosti', (_request, reply) => {
+    reply.hijack();
+    const stream = reply.raw;
+    stream.writeHead(200, {
       'Content-Type': 'text/event-stream; charset=utf-8',
-      'Cache-Control': 'no-cache',
-      Connection: 'keep-alive',
+      'Cache-Control': 'no-store',
+      'X-Accel-Buffering': 'no',
     });
-    const send = () => reply.raw.write(`event: snapshot\ndata: ${JSON.stringify(getSnapshot())}\n\n`);
-    send();
+    const send = () => writeFrame(stream, `event: snapshot\ndata: ${JSON.stringify(getSnapshot())}\n\n`);
     const off = onChange(send);
-    const ping = setInterval(() => reply.raw.write(': ping\n\n'), 15000);
-    req.raw.on('close', () => { off(); clearInterval(ping); });
+    const ping = setInterval(() => writeFrame(stream, ': ping\n\n'), 15_000);
+    connections.add(stream);
+    streams.add(stream);
+    stream.once('close', () => {
+      off();
+      clearInterval(ping);
+      streams.delete(stream);
+      connections.delete(stream);
+    });
+    send();
   });
 };
