@@ -1,6 +1,8 @@
 /** Pomůcky pro testy spojení: falešný medvídek (skutečný WebSocket klient) a server nad falešným jádrem. */
 import path from 'node:path';
 import Fastify, { type FastifyInstance } from 'fastify';
+// balíček ws: globální WebSocket má Node až od verze 22, aplikace podporuje i 20
+import { WebSocket } from 'ws';
 import { WS_PATH } from '../../shared/protokol.js';
 import { vytvorBranu } from '../brana.js';
 import { testovaciFaze2 } from '../events/testovaci-jadro.js';

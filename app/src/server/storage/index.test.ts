@@ -140,6 +140,7 @@ describe('YAML úložiště', () => {
       expect(describeSecret(key, 'sensitive-prefix-42').maska).toBe('•••••42');
       expect(describeSecret(key, 'x').maska).toBe('•••••');
     }
-    expect(describeSecret('STAFF_PIN', '93742').maska).toBe('•••••');
+    // PINy se skrývají celé: koncovka by prozradila číslice
+    for (const pin of ['STAFF_PIN', 'TECH_PIN']) expect(describeSecret(pin, '937420').maska).toBe('•••••');
   });
 });

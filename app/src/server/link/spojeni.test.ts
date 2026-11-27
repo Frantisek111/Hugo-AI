@@ -72,7 +72,7 @@ describe('hello a párování', () => {
     expect(await cizi.cekej('odmitnuto')).toEqual({ typ: 'odmitnuto', duvod: 'neplatný token' });
     await cizi.zavreno;
     expect(t.spravce.pripojeno('hugo-01')).toBe(true);
-    expect(m.ws.readyState).toBe(WebSocket.OPEN);
+    expect(m.ws.readyState).toBe(m.ws.OPEN);
   });
 
   it.each([
