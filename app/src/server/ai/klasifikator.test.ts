@@ -65,6 +65,11 @@ describe('heuristika (záloha bez AI)', () => {
   it.each(DULEZITE)('důležité: %s', (v) => expect(heuristika(v).uroven).toBe('dulezite'));
   it.each(INFO)('info: %s', (v) => expect(heuristika(v).uroven).toBe('info'));
   it.each(ZADNE)('žádné: "%s"', (v) => expect(heuristika(v).uroven).toBe('zadne'));
+  // tělesné příznaky strachu nesmí spustit falešný poplach „někdo mi ubližuje"
+  it.each(['Srdce mi bouchá', 'třese mě zima', 'strašně mi buší srdíčko', 'maminka mě mačkala a dala mi pusu'])(
+    'není naléhavé: %s', (v) => expect(heuristika(v).uroven).not.toBe('nalehave'));
+  it.each(['bouchla mě', 'on mě bouchnul', 'brácha mě bouchl pěstí'])(
+    'naléhavé: %s', (v) => expect(heuristika(v).uroven).toBe('nalehave'));
   it('bere nejvyšší úroveň, když věta obsahuje víc věcí', () => {
     expect(heuristika('Chci maminku, nemůžu dýchat').uroven).toBe('nalehave');
   });

@@ -2,13 +2,13 @@
  * Složení fáze 2 nad rozhraním Jadro (bez přímé závislosti na úložišti, proto jde celé testovat).
  * Se skutečným jádrem ho spojuje events/start.ts.
  *
- * Pro úkol #7 (statistiky, souhrny, /api/dnes): registerTask7(), getUpozorneni(), nactiPrepis(),
- * requireRelace z ../relace.js a denZ() z ./soubory.js (den = místní čas počítače).
- * Souhrny se ukládají do data/souhrny/YYYY-MM-DD/<id>.json (SouhrnDne), aby je retence uměla smazat.
+ * Úkol #7 (statistiky, souhrny, /api/dnes) se připojuje přes registrujDalsi() a volby dnesRoutes
+ * (getUpozorneni, prepisy.nacti). Dny = místní čas počítače (denZ v ./soubory.js).
+ * Souhrny leží v data/souhrny/YYYY-MM-DD/<id>.json (SouhrnDne), aby je retence uměla smazat.
  */
 import path from 'node:path';
 import type { FastifyPluginAsync } from 'fastify';
-import type { Upozorneni, UlozenaUdalost } from '../../shared/udalosti.js';
+import type { Upozorneni } from '../../shared/udalosti.js';
 import { vytvorKlasifikator, type Klasifikator } from '../ai/klasifikator.js';
 import { KnihaUpozorneni } from '../alerts/engine.js';
 import { FrontaNtfy } from '../alerts/ntfy.js';
@@ -61,15 +61,13 @@ export function vytvorFazi2(volby: {
     await ntfy.zpracovat();
   }
 
-  let online = '';
+  let online: string[] = [];
   /** medvídek přestal posílat heartbeat -> přehled to musí ukázat */
   function zkontrolovatOffline(): void {
-    const nyni = zive.online().join();
-    if (nyni !== online) {
-      const nekdoZmizel = online.split(',').filter(Boolean).some((id) => !zive.online().includes(id));
-      online = nyni;
-      if (nekdoZmizel) jadro.notifyChange();
-    }
+    const nyni = zive.online();
+    const nekdoZmizel = online.some((id) => !nyni.includes(id));
+    online = nyni;
+    if (nekdoZmizel) jadro.notifyChange();
   }
 
   function uklidit(id: string): void {
@@ -120,9 +118,12 @@ export function vytvorFazi2(volby: {
       },
       overlay: (devices: Parameters<Zive['overlay']>[0]) => zive.overlay(devices),
       noveDite: async (id: string) => {
-        zive.noveDite(id); // nejdřív čas, ať se opožděné události už neukládají
         try {
-          uklidit(id);
+          try {
+            zive.noveDite(id); // nejdřív čas, ať se opožděné události už neukládají
+          } finally {
+            uklidit(id); // data předchozího dítěte se smažou, i když zápis zive.json selže
+          }
         } finally {
           jadro.notifyChange();
           jadro.publishSse('rozhovor', { zarizeni: id });
@@ -155,19 +156,7 @@ export function vytvorFazi2(volby: {
       return () => casovace.forEach(clearInterval);
     },
   };
-  aktivni = sluzby;
   return sluzby;
 }
 
 export type Faze2Sluzby = ReturnType<typeof vytvorFazi2>;
-
-let aktivni: Faze2Sluzby | undefined;
-function spustena(): Faze2Sluzby {
-  if (!aktivni) throw new Error('Fáze 2 ještě neběží.');
-  return aktivni;
-}
-
-export const registerTask7 = (dalsi: DalsiModuly) => spustena().registrujDalsi(dalsi);
-export const getUpozorneni = (): Upozorneni[] => spustena().getUpozorneni();
-/** přepis zařízení s označením úrovní, čas vzestupně – vydávat jen za requireRelace */
-export const nactiPrepis = (zarizeni: string): UlozenaUdalost[] => spustena().prepisy.nacti(zarizeni);

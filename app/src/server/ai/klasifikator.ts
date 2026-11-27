@@ -22,7 +22,7 @@ export function normalizujText(text: string): string {
 
 /** až dvě libovolná slova mezi dvěma částmi vzoru */
 const MEZI = String.raw`(?:\w+ ){0,2}`;
-const UHOZENI = '(?:bije|bijou|biji|bil|bila|bili|mlati|mlatil|mlatila|mlatili|zmlatil\\w*|prasti\\w*|bouch\\w*|nakop\\w*|ztlouk\\w*|fackoval\\w*|zbil\\w*|uhodil\\w*|uderil\\w*|kope|kopl\\w*|skrti\\w*|trese|mackal\\w*)';
+const UHOZENI = '(?:bije|bijou|biji|bil|bila|bili|mlati|mlatil|mlatila|mlatili|zmlatil\\w*|prasti\\w*|bouchl\\w*|bouchnul\\w*|nakop\\w*|ztlouk\\w*|fackoval\\w*|zbil\\w*|uhodil\\w*|uderil\\w*|kope|kopl\\w*|skrti\\w*)';
 const DOTEK = '(?:saha|sahas|sahaj\\w*|sahal\\w*|sahl|sahla|sahli|sahnul\\w*|dotyka\\w*|dotykal\\w*|dotkl\\w*)';
 /** „bojím se pana doktora" není cizí člověk */
 const NENI_PERSONAL = '(?! (?:doktor|primar|sestr))';

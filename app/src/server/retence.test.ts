@@ -93,6 +93,16 @@ describe('retence', () => {
     expect(testovaciFaze2({ dir: t.dir }).f2.zive.seq('hugo-01')).toBe(1); // přežije restart
   });
 
+  it('„Nové dítě" smaže data, i když nejde zapsat zive.json – a chybu ohlásí', async () => {
+    const t = testovaciFaze2();
+    napln(t, 'hugo-01', START, 'y');
+    await t.f2.dokoncit();
+    fs.mkdirSync(path.join(t.dir, 'zive.json', 'prekazka'), { recursive: true });
+    await expect(t.f2.hooks.noveDite('hugo-01')).rejects.toThrow();
+    expect(t.f2.prepisy.nacti('hugo-01')).toEqual([]);
+    expect(citace(t)).toEqual(['naléhavé nevyřízené y', 'ponechané y']);
+  });
+
   it('smazání zařízení uklidí jeho data kromě chráněných upozornění', async () => {
     const t = testovaciFaze2();
     napln(t, 'hugo-01', START, 'x');
