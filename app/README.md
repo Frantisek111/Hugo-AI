@@ -1,295 +1,234 @@
 # HUGO Centrum
 
-Místní webová aplikace pro správu a nastavení medvídků HUGO: chytrých plyšáků, kteří dětem před odběrem krve, EKG nebo ultrazvukem
-vysvětlí, co je čeká, a uklidní je. Celé rozhraní je česky. Aplikace běží na jednom počítači v nemocnici, data jsou ve dvou
-textových souborech, které jde upravovat i ručně, a medvídci se k ní mohou připojit přes Wi-Fi.
+Místní aplikace pro oddělení, na kterém pracují medvídci HUGO: chytří plyšáci, kteří dětem před odběrem krve, EKG nebo
+ultrazvukem vysvětlí, co je čeká, a uklidní je. Celé rozhraní je česky. Aplikace běží na jednom počítači v nemocnici
+a medvídci se k ní **sami připojí přes Wi-Fi**. Odtud se vydávají dětem, nastavují a sledují.
 
 Co umí:
 
-- přehled všech medvídků (barva karty odpovídá barvě LED srdce medvídka),
-- úpravu nastavení každého medvídka a výrobu souboru `config.h` pro firmware,
-- živé přijímání rozhovorů a **tichá upozornění pro personál** (informace, důležité, naléhavé),
-- denní souhrn rozhovorů u každého dítěte (obrazovka Dnes),
-- historii všech změn.
+- tabulku všech medvídků s živým stavem (online, offline, chyba, v rozhovoru), bočním panelem a akcemi
+  **Vydat dítěti**, **Vrátit**, **Najít medvídka**, hlasitost,
+- spárování nového medvídka bez psaní IP adres, nastavení za běhu bez nového nahrávání firmwaru, aktualizaci firmwaru přes Wi-Fi,
+- živé přepisy rozhovorů a **tichá upozornění pro personál** (informace, důležité, naléhavé),
+- denní souhrn u každého dítěte (obrazovka Dnes),
+- historii všech změn a dvě role: **Sestra** a **Technik**.
+
+Aplikace nikdy neukazuje vymyšlená data: co medvídek nenahlásil, je „—“ s údajem, kdy byl naposledy viděn.
 
 ## Obsah
 
 1. [Spuštění](#1-spuštění)
-2. [Obrazovky](#2-obrazovky)
-3. [Soubory a jejich formát](#3-soubory-a-jejich-formát)
-4. [Přidání, duplikace a smazání medvídka](#4-přidání-duplikace-a-smazání-medvídka)
-5. [Nahrání nastavení do medvídka (Export)](#5-nahrání-nastavení-do-medvídka-export)
-6. [Spojení s medvídky přes Wi-Fi](#6-spojení-s-medvídky-přes-wi-fi)
-7. [Zkouška bez medvídka: simulace](#7-zkouška-bez-medvídka-simulace)
-8. [Upozornění pro personál](#8-upozornění-pro-personál)
-9. [PIN, soukromí a uchovávání dat](#9-pin-soukromí-a-uchovávání-dat)
-10. [Vývoj a testy](#10-vývoj-a-testy)
-11. [Řešení potíží](#11-řešení-potíží)
+2. [Obrazovky a role](#2-obrazovky-a-role)
+3. [První medvídek: nahrání firmwaru a spárování](#3-první-medvídek-nahrání-firmwaru-a-spárování)
+4. [Každodenní práce: vydat, vrátit, najít](#4-každodenní-práce-vydat-vrátit-najít)
+5. [Aktualizace firmwaru přes Wi-Fi (OTA)](#5-aktualizace-firmwaru-přes-wi-fi-ota)
+6. [Upozornění pro personál](#6-upozornění-pro-personál)
+7. [PIN, soukromí a uchovávání dat](#7-pin-soukromí-a-uchovávání-dat)
+8. [Soubory a jejich formát](#8-soubory-a-jejich-formát)
+9. [Zkouška bez medvídka: `npm run sim`](#9-zkouška-bez-medvídka-npm-run-sim)
+10. [Protokol medvídek ↔ aplikace](#10-protokol-medvídek--aplikace)
+11. [Vývoj a testy](#11-vývoj-a-testy)
+12. [Řešení potíží](#12-řešení-potíží)
 
 ## 1. Spuštění
 
-Potřebujete [Node.js](https://nodejs.org) ve verzi 20 nebo novější. Nic dalšího se neinstaluje ručně.
+Potřebujete [Node.js](https://nodejs.org) 20 nebo novější.
 
-**Windows, nejjednodušeji:** dvakrát klikněte na `start.bat` ve složce `app`. Při prvním spuštění si stáhne potřebné balíčky
-(trvá to chvíli), vytvoří soubor `.env` z `.env.example` a otevře prohlížeč na adrese <http://localhost:5173>.
+**Windows:** dvakrát klikněte na `start.bat` ve složce `app`. Poprvé stáhne balíčky (chvíli to trvá), vytvoří `.env`
+a otevře prohlížeč na <http://localhost:5173>.
 
-**Z příkazového řádku:**
+**Příkazový řádek:**
 
 ```bash
 cd app
 npm install        # jen poprvé
-npm run dev        # spustí server i rozhraní
+npm run dev        # server i rozhraní
 ```
-
-Pak otevřete <http://localhost:5173>.
 
 Co kde běží:
 
 | Adresa | Co to je | Dostupné z |
 |---|---|---|
-| `http://localhost:5173` | rozhraní aplikace (Vite) | jen z tohoto počítače |
-| `http://127.0.0.1:8787` | vlastní API aplikace (port jde změnit proměnnou `HUGO_API_PORT` v `.env`) | jen z tohoto počítače |
-| `http://<IP počítače>:3001` | brána pro medvídky (port jde změnit v Nastavení) | celá síť, jen tři cesty, vyžaduje token |
+| `http://localhost:5173` | rozhraní aplikace | jen z tohoto počítače |
+| `http://127.0.0.1:8787` | API aplikace (port: `HUGO_API_PORT` v `.env`) | jen z tohoto počítače |
+| UDP `47800` | medvídci se tu ptají „kde je HUGO Centrum?“ | místní síť |
+| `ws://<IP počítače>:3001/ws/zarizeni` | spojení s medvídky (WebSocket) a stahování firmwaru `/ota/…` | místní síť, jen spárovaní medvídci |
 
-API aplikace záměrně poslouchá jen na `127.0.0.1`: zápis do firmwaru a klíče nesmí být vidět ze sítě.
-Z ostatních počítačů a z medvídků je dostupná jen brána (viz [kapitola 6](#6-spojení-s-medvídky-přes-wi-fi)).
+**Firewall Windows** musí pustit medvídky dovnitř. V příkazovém řádku spuštěném jako správce:
 
-Po prvním spuštění vyplňte v **Nastavení → Klíče a hesla** API klíče (Anthropic, Soniox, ElevenLabs) a heslo k Wi-Fi.
-Klíče se ukládají do souboru `.env`, který se nikdy neposílá do gitu. Prohlížeč je vidí jen zkrácené (například `sk-ant-…gAA`).
+```
+netsh advfirewall firewall add rule name="HUGO Centrum hledani" dir=in action=allow protocol=UDP localport=47800
+netsh advfirewall firewall add rule name="HUGO Centrum medvidci" dir=in action=allow protocol=TCP localport=3001
+```
 
-## 2. Obrazovky
+Doporučení: přidělte tomuto počítači v síti pevnou IP adresu a nechte ho běžet trvale.
+
+Při prvním spuštění se z `data/zarizeni.example.yaml` a `data/nastaveni.example.yaml` vytvoří pracovní soubory (bez jediného
+medvídka). Pak jako **Technik** (viz kapitola 2) vyplňte v **Nastavení → Technik → Klíče a hesla** klíče (Anthropic, Soniox,
+ElevenLabs) a PINy. Klíče se ukládají do `.env`, který nikdy nejde do gitu; prohlížeč je vidí jen zkrácené.
+
+## 2. Obrazovky a role
+
+Vlevo je navigace, nahoře výběr oddělení (platí pro všechny obrazovky), stav spojení se serverem a počet nepřevzatých upozornění.
 
 | Obrazovka | K čemu je |
 |---|---|
-| **Přehled** | karty všech medvídků: jméno, oddělení a místnost, stav (barva i slovo), baterie, dítě a vyšetření, poslední aktivita. Rychlé akce: **Nové dítě**, hlasitost ±5 %, **Upravit**. Vyhledávání a filtr podle oddělení a stavu, nahoře souhrn (kolik online, nabíjí se, s chybou). |
-| **Detail medvídka** | záložky Údaje o medvídkovi, Dítě a vyšetření, Hlas a osobnost, Zvuk a mikrofon, Chování rozhovoru, Paměť, Diagnostika, Export a Rozhovory. U každého pole je popis lidskou řečí a tlačítko **Výchozí**. Změny se uloží až tlačítkem **Uložit**; nechcete-li je, **Zahodit změny**. |
-| **Dnes** | pro každé dítě a medvídka denní souhrn rozhovoru: nálada, co pomohlo, důležité okamžiky s citací. Nahoře pás za celé oddělení (kolik dětí mluvilo s Hugem, celkový čas, upozornění podle úrovně, průměrná doba odpovědi). Souhrn jde přegenerovat tlačítkem. Vyžaduje PIN personálu. |
-| **Upozornění** | seznam upozornění od nejnaléhavějších. Vyžaduje PIN personálu. |
-| **Historie** | kdo, kdy a co změnil; jde filtrovat podle medvídka. Obnovuje se sama. |
-| **Nastavení** | klíče a hesla, upozornění a soukromí, Wi-Fi profily, oddělení, výchozí hodnoty nových medvídků, hlasy, složka firmwaru, demo režim, **Otevřít složku s daty**. |
+| **Přehled** | tabule oddělení: nejdřív nepřevzatá upozornění, pak medvídci u dětí (dítě, vyšetření, místnost), volní a offline („naposledy viděn před 12 min“). Upozorní i na medvídka, který čeká na spárování. |
+| **Zařízení** | řaditelná a filtrovatelná tabulka (název, místnost, dítě, vyšetření, stav, baterie, naposledy viděn, firmware), přepínač na kompaktní mřížku. Klik na řádek otevře **boční panel** s akcemi, nastavením a živými **Rozhovory**, aniž byste opustili seznam. |
+| **Upozornění** | všechna upozornění od nejnaléhavějších, převzetí, „Ponechat pro hlášení“. Vyžaduje PIN personálu. |
+| **Dnes** | souhrn dne pro každé dítě (nálada, co pomohlo, důležité okamžiky s citací, doporučení) a nahoře pás za oddělení. Vyžaduje PIN personálu. |
+| **Historie** | kdo, kdy a co změnil; filtr podle medvídka. |
+| **Nastavení** | část pro tento počítač (zvuk a oznámení) a část **Technik** za PINem: párování, firmware, klíče, Wi-Fi, PINy, uchovávání dat, ntfy, výchozí hodnoty. |
 
-Úvodní adresa `/` se při prvním otevření rozhodne sama: je-li právě nějaké nepřevzaté upozornění, otevře se **Dnes**, jinak **Přehled**.
-Rozhraní má světlý a tmavý vzhled (přepínač v záhlaví) a jde ovládat dotykem i klávesnicí.
+**Role:**
 
-**Demo režim** (výchozí zapnutý, značka „Demo režim“ v záhlaví): stav, baterie a poslední aktivita medvídků se v přehledu samy
-mírně mění, aby aplikace působila živě. Nikdy se tím nepřepisují soubory. Vypnete ho v Nastavení.
+- **Sestra** (výchozí, bez přihlášení): vydat a vrátit medvídka, najít ho, hlasitost, údaje o dítěti; s PINem personálu i přepisy, Dnes a Upozornění.
+- **Technik** (tlačítko **Technik** vlevo dole, `TECH_PIN`): navíc párování, aktualizace firmwaru, Wi-Fi, klíče, ladění zvuku a chování rozhovoru, export `config.h`.
+  Technická nastavení sestru neruší, jsou schovaná.
 
-## 3. Soubory a jejich formát
+**Klávesové zkratky:** `/` hledání, `N` vydat medvídka dítěti, `Esc` zavře panel. Na tabletu jsou všechny ovládací prvky alespoň 44 px.
+Světlý i tmavý vzhled (noční služby): přepínač vpravo nahoře.
 
-Všechno důležité je ve složce `data/` jako obyčejný text. Soubory `zarizeni.yaml` a `nastaveni.yaml` jde otevřít v libovolném
-textovém editoru. Aplikace změny načte do asi jedné sekundy a **ruční komentáře i pořadí při ukládání z rozhraní zachová**.
+## 3. První medvídek: nahrání firmwaru a spárování
 
-### `data/zarizeni.yaml`: seznam medvídků
+1. **Firmware** nahrajte poprvé kabelem z Arduino IDE podle `firmware-arduino/README.md`
+   (deska **ESP32S3 Dev Module**, USB CDC On Boot **Enabled**, Flash **16MB**, PSRAM **OPI PSRAM**,
+   Partition **16M Flash (3MB APP/9.9MB FATFS)**). Do `config.h` žádné nové řádky přidávat nemusíte:
+   medvídek si aplikaci najde sám. (Volitelný řádek `#define APP_URL "ws://192.168.1.50:3001/ws/zarizeni"` hledání přeskočí.)
+2. Zapněte medvídka ve **stejné Wi-Fi** jako tento počítač. Do 10 sekund se v aplikaci objeví
+   **„Nový medvídek čeká na spárování“** (Přehled a Nastavení → Technik → Párování) s MAC adresou a verzí firmwaru.
+3. Jako Technik klikněte **Spárovat**, zadejte název, oddělení a místnost (nebo ho přiřaďte k existujícímu záznamu).
+   Aplikace medvídkovi vydá jeho vlastní tajný token; medvídek si ho uloží a příště se přihlásí sám.
+4. Hotovo: medvídek je v **Zařízení** jako *Online* a každé nastavení změněné v aplikaci (jméno, věk a vyšetření dítěte,
+   hlasitost, jas, model, rychlost řeči, přerušování hlasem) se do něj pošle **hned, bez nového nahrávání**.
 
-```yaml
-zarizeni:
-  - id: hugo-01                   # jedinečné: malá písmena, číslice, pomlčky
-    nazev: Medvídek Bruno
-    oddeleni: Dětská ambulance – odběry
-    umisteni: Odběrová místnost 1
-    poznamka: Prototyp z Hack jak Brno 2026.
-    stav: online                  # online | offline | nabíjí | chyba | údržba
-    aktivita: klid                # klid | poslouchá | přemýšlí | mluví (barva LED)
-    baterie: 86
-    firmware_verze: 0.4.0-arduino
-    posledni_aktivita: 2026-11-27T21:40:00+01:00
-    wifi_profil: Domov            # název profilu z nastaveni.yaml
-    pamet: []                     # co si medvídek pamatuje o aktuálním dítěti
-    # Pole VELKÝMI PÍSMENY jdou do firmwaru, mají stejné názvy jako #define v config.h:
-    CHILD_NAME: ""
-    CHILD_AGE: ""
-    PROCEDURE: odber              # odber | ekg | uzv | jine | prázdné
-    VOICE_ID: OAAjJsQDvpg3sVjiLgyl
-    VOICE_SPEED: 0.95
-    DEFAULT_VOLUME: 75
-    # …a další (hlas, mikrofon, chování rozhovoru); úplný seznam vidíte v detailu medvídka
-```
+**Odmítnout** cizího medvídka: Párování → Odmítnout. **Odpárovat**: v bočním panelu (Technik); medvídek zapomene token
+a znovu čeká na spárování. Nespárovaná nebo neplatně přihlášená spojení aplikace odmítá.
 
-Chybí-li u medvídka některé pole firmwaru, doplní se z `nastaveni.yaml → vychozi`.
+## 4. Každodenní práce: vydat, vrátit, najít
 
-### `data/nastaveni.yaml`: společné nastavení
+- **Vydat dítěti** (řádek v Zařízení, boční panel, nebo klávesa `N`): křestní jméno, věk, vyšetření, místnost,
+  případně **Začít hned** (medvídek rovnou pozdraví). Medvídek předtím zapomene předchozí rozhovor i paměť.
+- **Vrátit**: ukončí rozhovor a nevratně smaže jméno dítěte, přepis, souhrn a paměť medvídka. Aplikace připomene
+  **medvídka očistit**. (Nevyřízená naléhavá upozornění a ta „Ponechat pro hlášení“ zůstanou.)
+- **Najít medvídka**: medvídek 8 sekund bíle bliká a třikrát pípne, ať poznáte, který plyšák je který.
+- Je-li medvídek zrovna offline, aplikace změnu uloží a pošle mu ji, až se připojí („Uloženo, medvídek to dostane po připojení.“).
+  Smazání dat při Vrátit se tak provede vždy.
+- Vratné úpravy jdou do 10 sekund vzít zpět tlačítkem **Vrátit zpět** v oznámení.
 
-Obsahuje `demo_rezim`, seznam `oddeleni`, `wifi_profily` (název a SSID), `hlasy` (název a ID hlasu z ElevenLabs),
-`vychozi` (výchozí hodnoty pro nové medvídky a pro tlačítko **Výchozí**), `firmware_slozka`, a pro upozornění
-sekce `upozorneni` (`retence_hodin`, `eskalace_s`, `ntfy_zapnuto`, `ntfy_server`, `zvuk`) a `brana` (`port`, `app_url`).
-**Hesla ani klíče sem nepatří.**
+## 5. Aktualizace firmwaru přes Wi-Fi (OTA)
 
-### `.env`: tajné hodnoty
+1. V Arduino IDE **Sketch → Export Compiled Binary** vytvoří `hugo_arduino.ino.bin`.
+2. Technik: **Nastavení → Technik → Firmware → Nahrát** (max. 3 MB). Aplikace spočítá MD5.
+3. **Aktualizovat** u jednoho medvídka (boční panel) nebo **Aktualizovat všechny**. Medvídek si soubor stáhne ze serveru se svým
+   tokenem, ověří ho, nahraje, restartuje se a ohlásí novou verzi.
+4. Medvídek, který právě mluví s dítětem, se **nikdy neaktualizuje** (tlačítko je vypnuté a medvídek by příkaz stejně odmítl).
 
-```
-ANTHROPIC_API_KEY=
-SONIOX_API_KEY=
-ELEVENLABS_API_KEY=
-WIFI_PASS_DOMOV=        # heslo k profilu „Domov“
-DEVICE_TOKEN=           # sdílené tajemství medvídků (kapitola 6)
-STAFF_PIN=              # PIN personálu (kapitola 9); prázdný = stačí zadat jméno
-NTFY_TOPIC=             # tajný název kanálu pro push na telefon (kapitola 8)
-```
-
-Heslo k Wi-Fi profilu se jmenuje `WIFI_PASS_` a název profilu velkými písmeny bez diakritiky, mezery a jiné znaky jsou `_`
-(profil „Dětské odd.“ → `WIFI_PASS_DETSKE_ODD`). Volitelně lze nastavit `FIRMWARE_DIR` (složka sketche) a `HUGO_API_PORT`.
-Hodnoty se dají měnit v Nastavení (**Změnit**), nebo přímo v souboru.
-
-### Ostatní soubory ve `data/`
-
-| Soubor | Obsah |
-|---|---|
-| `historie.log` | jeden řádek na změnu: čas, medvídek, pole, stará a nová hodnota. Tajemství jsou `***`; jméno a věk dítěte a paměť medvídka se v historii nikdy nezapisují (také `***`). |
-| `udalosti/RRRR-MM-DD/<id>.jsonl` | přepisy rozhovorů a události z medvídků (jen se připisuje). |
-| `upozorneni.jsonl` | upozornění a jejich převzetí. |
-| `souhrny/`, `statistiky/`, `zive.json` | denní souhrny, anonymní denní statistiky, živý stav medvídků. |
-
-Soubory s rozhovory a upozorněními jsou citlivá data a **jsou v `.gitignore`**, do gitu se nedostanou.
-
-### Chyba v ručně upraveném souboru
-
-Když se při ruční úpravě udělá chyba (špatné odsazení, hodnota mimo rozsah), v horní části každé obrazovky se objeví červený
-pruh s názvem souboru a **číslem řádku**. Aplikace dál ukazuje poslední platný stav a **soubor nikdy nepřepíše**.
-Opravte ho v editoru a pruh zmizí sám.
-
-## 4. Přidání, duplikace a smazání medvídka
-
-**V rozhraní:** na Přehledu **Přidat medvídka** (nový dostane výchozí hodnoty z Nastavení a nové `id` typu `hugo-05`), nebo na
-kartě **⋯ → Duplikovat medvídka** (převezme nastavení, ale ne údaje o dítěti a paměť), případně **⋯ → Smazat medvídka** (s potvrzením).
-
-**Ručně:** v `data/zarizeni.yaml` zkopírujte celý blok existujícího medvídka, změňte `id` a `nazev`, uložte. Do sekundy se objeví na Přehledu.
-Smazání medvídka z aplikace nemění žádný `config.h` v počítači.
-
-## 5. Nahrání nastavení do medvídka (Export)
-
-Firmware se nastavuje při překladu souborem `config.h`. Aplikace ho umí vyrobit ve **stejném formátu** jako ručně psaný
-(stejná jména `#define`, uvozovky i komentáře); tajné hodnoty doplní z `.env` a z Wi-Fi profilu.
-
-V detailu medvídka záložka **Export**:
-
-1. **Náhled** ukazuje soubor se zakrytými tajemstvími. **Zkopírovat** a **Stáhnout config.h** dají soubor, který už je obsahuje.
-2. **Zapsat do firmware** po potvrzení zapíše `config.h` do složky sketche (Nastavení → Složky a soubory, nebo `FIRMWARE_DIR` v `.env`).
-   Předchozí soubor se nejdřív uloží jako `config.h.bak-RRRRMMDD-HHMMSS`.
-3. **Zavřete Arduino IDE, sketch otevřete znovu a dejte Upload.** (Otevřené IDE nový `config.h` nenačte.)
-
-Hodnoty, které se liší od výchozích hodnot sketche, jsou v souboru v samostatné sekci přepsání. Chybí-li v `.env` některé tajemství,
-Export na to upozorní, ať nenahrajete medvídka s prázdným klíčem.
-
-## 6. Spojení s medvídky přes Wi-Fi
-
-Medvídek posílá aplikaci události (stav, rozhovor, paměť, chyby, upozornění) a každou minutu si stahuje živé nastavení
-(jméno a věk dítěte, vyšetření, hlasitost, jas, model, rychlost řeči, „nové dítě“), takže tyto změny platí **bez nového nahrání firmwaru**.
-Přesný popis pro vývojáře firmwaru: [`docs/FIRMWARE-PROTOKOL.md`](docs/FIRMWARE-PROTOKOL.md).
-
-### Nastavení krok za krokem
-
-1. **Token.** V Nastavení → Klíče a hesla nastavte **Token medvídků** (`DEVICE_TOKEN`), nejlépe dlouhý náhodný řetězec.
-   Bez něj je brána vypnutá a odpovídá chybou 503.
-2. **Adresa.** Zjistěte IP adresu počítače v nemocniční síti (`ipconfig`) a v Nastavení → Upozornění a soukromí → Brána pro medvídky
-   zadejte **Adresu pro medvídky**, například `http://192.168.1.50:3001`. Doporučujeme tomuto počítači přidělit pevnou IP adresu.
-3. **Firewall.** Windows musí dovolit příchozí spojení na port brány (výchozí 3001). V příkazovém řádku spuštěném jako správce:
-
-   ```
-   netsh advfirewall firewall add rule name="HUGO Centrum brana" dir=in action=allow protocol=TCP localport=3001
-   ```
-
-4. **config.h medvídka.** Do `config.h` přidejte tři řádky (ve sketchi mají výchozí hodnotu prázdnou, a pak se medvídek chová jako dřív):
-
-   ```c
-   #define APP_URL        "http://192.168.1.50:3001"   // adresa z kroku 2; "" = vypnuto
-   #define DEVICE_ID      "hugo-01"                    // id medvídka v HUGO Centru
-   #define DEVICE_TOKEN   "…"                          // stejný jako DEVICE_TOKEN v .env
-   ```
-
-5. Nahrajte firmware (kapitola 5). Medvídek se po chvíli ozve a na Přehledu se jeho stav začne řídit skutečnými daty.
-
-Brána odpovídá jen na tři cesty (`POST /api/zarizeni/<id>/udalosti`, `GET …/nastaveni-zive`, `GET …/config`) a každá vyžaduje hlavičku
-`X-Hugo-Token`. Špatný token znamená `401`, chybějící `DEVICE_TOKEN` v aplikaci `503`, neznámé id `404`.
-Když je aplikace nedostupná, medvídek si události ukládá do paměti (až 200) a po obnovení spojení je pošle; upozornění opakuje každé 2 sekundy,
-dokud je aplikace nepotvrdí.
-
-## 7. Zkouška bez medvídka: simulace
-
-```bash
-npm run dev          # v jednom okně
-npm run simulace     # ve druhém okně
-```
-
-Simulace je „falešný medvídek“ posílající stejné události jako skutečný firmware. Použije `DEVICE_TOKEN` z `.env` a port brány z Nastavení.
-Scénáře: `klid` (klidný rozhovor), `strach` (vystrašené dítě, upozornění „důležité“), `info` (dítě chce za maminkou),
-`nalehave` (dítě řekne, že mu někdo ubližuje, upozornění „naléhavé“).
-
-```bash
-npm run simulace -- --scenar nalehave     # jeden scénář
-npm run simulace -- --rychlost 2          # dvakrát rychleji
-npm run simulace -- --opakovat            # dokola do Ctrl+C
-```
-
-Simulované rozhovory používají medvídky `hugo-01` až `hugo-03` ze vzorových dat.
-
-## 8. Upozornění pro personál
+## 6. Upozornění pro personál
 
 Když dítě řekne něco, co má personál vědět, vznikne **tiché upozornění**. Medvídek se při něm nijak nemění (LED ani zvuk),
-dítě se nesmí vylekat; upozornění vidí jen personál. Vznikne dvěma cestami: medvídek ho sám označí ve své odpovědi a aplikace navíc
-každou větu dítěte prožene vlastní kontrolou (Claude Haiku, potřebuje `ANTHROPIC_API_KEY`). Platí vyšší z obou úrovní.
+dítě se nesmí vylekat. Vzniká dvěma cestami: medvídek ho označí ve své odpovědi, a aplikace navíc každou větu dítěte zkontroluje
+vlastní pojistkou (Claude Haiku; bez klíče místní pravidla). Platí vyšší úroveň. Upozornění z jednoho rozhovoru se slučují do jednoho.
 
 | Úroveň | Příklady | Jak se ukáže |
 |---|---|---|
-| **Informace** | chce k mamince nebo tatínkovi, potřebuje na záchod, nudí se, má hlad, ptá se po sestřičce | tichý modrý oznamovací pruh |
-| **Důležité** | velký strach nebo pláč, bolest, je mu zle, odmítá vyšetření | oranžový pruh a jedno pípnutí |
-| **Naléhavé** | někdo mu ubližuje, nevhodný dotek, nemůže dýchat, myšlenky na sebepoškození, cizí člověk, kterého se bojí | **červený pruh přes celou obrazovku na každé stránce**, opakovaný zvuk a oznámení prohlížeče |
+| **Informace** | chce za maminkou, potřebuje na záchod, nudí se, má hlad, ptá se po sestřičce | tiché modré oznámení |
+| **Důležité** | velký strach nebo pláč, bolest, je mu zle, odmítá vyšetření | oranžové oznámení a jedno pípnutí |
+| **Naléhavé** | někdo mu ubližuje, nevhodný dotek, nemůže dýchat, myšlenky na sebepoškození, cizí člověk, kterého se bojí | **červený pruh na každé obrazovce**, opakovaný zvuk a oznámení prohlížeče |
 
-U **naléhavého** upozornění pruh ukazuje medvídka, místnost, čas a větu dítěte. Zůstane, dokud někdo nezadá své jméno a nestiskne
-**Převzato**; potom ukazuje, kdo a kdy upozornění převzal. Není-li převzato do `eskalace_s` sekund (výchozí 120), pruh bliká
-(při nastavení „omezit pohyb“ v systému jen silně orámuje), zvuk zesílí a, je-li zapnuto, odejde push na telefon.
-Prohlížeč smí přehrát zvuk až po prvním kliknutí do stránky; do té doby pruh upozorní, že je zvuk ztlumený.
+Červený pruh ukazuje medvídka, místnost, čas a větu dítěte a zůstane, dokud někdo nezadá jméno a neklikne **Převzato**
+(pak ukáže, kdo a kdy převzal). Je jeden řádek na medvídka, další upozornění jsou za odkazem. Bez převzetí do 2 minut
+(nastavitelné) pruh bliká, zvuk zesílí a, je-li zapnuto, odejde push na telefon. Prohlížeč smí hrát zvuk až po prvním kliknutí do stránky;
+do té doby to aplikace hlásí.
 
-Seznam všech upozornění je v **Upozornění** (zvonek v záhlaví ukazuje počet nepřevzatých). U každého jde zapnout
-**Ponechat pro hlášení**, takové upozornění se nikdy nesmaže.
+**Push na telefon (volitelné):** aplikace [ntfy](https://ntfy.sh), dlouhý náhodný název kanálu jako **Téma ntfy** (`NTFY_TOPIC`).
+Zpráva obsahuje **jen medvídka, místnost a úroveň** („Hugo, pokoj 12: naléhavé upozornění“), nikdy slova ani jméno dítěte.
 
-**Oznámení prohlížeče:** v Nastavení → Upozornění a soukromí klikněte **Povolit oznámení** (tlačítko **Vyzkoušet** pošle zkušební).
-Oznámení obsahuje jen medvídka a místnost, nikdy slova ani jméno dítěte, protože se může zobrazit na zamčené obrazovce.
+## 7. PIN, soukromí a uchovávání dat
 
-**Push na telefon (volitelné):** nainstalujte aplikaci [ntfy](https://ntfy.sh), zvolte dlouhý náhodný název kanálu, zadejte ho jako
-**Téma ntfy** (`NTFY_TOPIC`) a zapněte „Posílat upozornění na telefon“. Zpráva obsahuje **jen medvídka, místnost a úroveň**
-(například „Hugo, pokoj 12: naléhavé upozornění“), nikdy slova ani jméno dítěte. Kdo zná téma, zprávy čte, proto ho držte v tajnosti.
+- **Všechno zůstává lokálně.** Ven míří jen služby, které medvídek a aplikace už používají: Anthropic, Soniox, ElevenLabs
+  (a ntfy jen s medvídkem, místností a úrovní).
+- **PIN personálu** (`STAFF_PIN`) chrání Rozhovory, Dnes a Upozornění; **PIN technika** (`TECH_PIN`) technickou část.
+  Přihlášení platí 8 hodin a jen v otevřené kartě prohlížeče.
+- **Každé zobrazení přepisu** se zapíše do historie (kdo, kdy, který medvídek). Jméno, věk ani paměť dítěte se do historie nezapisují.
+- **Uchovávání:** přepisy a souhrny se mažou po 24 hodinách (nastavitelné) a vždy při **Vrátit**. Nepřevzatá naléhavá upozornění
+  a upozornění „Ponechat pro hlášení“ se automaticky nemažou nikdy.
+- Stránky s rozhovory nesou upozornění „Citlivá data — jen pro zdravotnický personál.“ Počítač zamykejte.
 
-## 9. PIN, soukromí a uchovávání dat
+## 8. Soubory a jejich formát
 
-Jde o dětskou nemocnici, proto:
+Vše je ve složce `data/` jako obyčejný text. Pracovní soubory nejsou v gitu (vytvoří se z `*.example.yaml`).
+Aplikace změny načte do asi sekundy a při ukládání z rozhraní **zachová ruční komentáře i pořadí**.
+Chyba v ručně upraveném souboru = červený pruh s **číslem řádku**; aplikace drží poslední platný stav a soubor nepřepíše.
 
-- **Všechno zůstává lokálně.** Mimo počítač míří jen volání služeb, které už aplikace používá: Anthropic (mozek, kontrola, souhrny),
-  Soniox (rozpoznávání řeči) a ElevenLabs (hlas), případně ntfy (jen medvídek, místnost a úroveň).
-- **PIN personálu** (`STAFF_PIN`, Nastavení → Klíče a hesla) chrání **Rozhovory, Dnes a Upozornění**. Po zadání jména a PINu platí přihlášení 8 hodin.
-  Není-li PIN nastaven, stačí zadat jméno, ale nastavit ho doporučujeme.
-- **Každé zobrazení přepisu** se zapíše do `historie.log` (kdo, kdy, který medvídek).
-- **Uchovávání:** přepisy a souhrny se po `retence_hodin` hodinách (výchozí 24) mažou. Nepřevzatá naléhavá upozornění a ta označená
-  **Ponechat pro hlášení** se nemažou nikdy. Nastavuje se v Nastavení → Upozornění a soukromí.
-- **Nové dítě** na Přehledu smaže jméno a věk dítěte a vše, co si medvídek o dítěti pamatuje; medvídek při dalším dotazu na živé nastavení
-  zapomene i rozhovor.
-- Stránky s rozhovory nesou upozornění „Citlivá data, jen pro zdravotnický personál“. Počítač, na kterém aplikace běží, zamykejte.
+| Soubor | Obsah |
+|---|---|
+| `zarizeni.yaml` | spárovaní medvídci: `id`, `nazev`, `oddeleni`, `umisteni`, `poznamka`, `mac`, dítě (`CHILD_NAME`, `CHILD_AGE`, `PROCEDURE`) a nastavení VELKÝMI PÍSMENY (stejné názvy jako `#define` ve firmwaru). Stav, baterii a poslední kontakt hlásí medvídek živě, do souboru se nepíšou. |
+| `nastaveni.yaml` | oddělení, Wi-Fi profily, hlasy, výchozí hodnoty nových medvídků, upozornění (`retence_hodin`, `eskalace_s`, ntfy), brána (`port`). Žádná hesla. |
+| `.env` (ve složce `app`) | `ANTHROPIC_API_KEY`, `SONIOX_API_KEY`, `ELEVENLABS_API_KEY`, `STAFF_PIN`, `TECH_PIN`, `NTFY_TOPIC`, `WIFI_PASS_<PROFIL>`; volitelně `HUGO_API_PORT`, `FIRMWARE_DIR`. |
+| `parovani.json` | tokeny spárovaných medvídků, jen jako otisk SHA-256. |
+| `firmware/` | nahrané soubory `.bin` pro OTA. |
+| `historie.log` | jeden řádek na změnu; tajemství a údaje o dítěti jako `***`. |
+| `udalosti/RRRR-MM-DD/<id>.jsonl`, `upozorneni.jsonl`, `souhrny/`, `statistiky/` | přepisy, upozornění, denní souhrny, anonymní statistiky. **Citlivá data, v `.gitignore`.** |
 
-## 10. Vývoj a testy
+**Export `config.h`** (Technik, boční panel): vyrobí `config.h` ve stejném formátu jako ručně psaný (jako šablonu bere váš stávající soubor,
+nic z něj neztratí); náhled tajemství zakrývá, stažený nebo zapsaný soubor je obsahuje. Po **Zapsat do firmware** (záloha `config.h.bak-…`)
+zavřete Arduino IDE, sketch otevřete znovu a nahrajte. Běžné nastavení dítěte a zvuku ale exportovat nemusíte, posílá se medvídkovi přes Wi-Fi.
+
+## 9. Zkouška bez medvídka: `npm run sim`
+
+Vývojový simulátor (není součástí aplikace) spustí falešné medvídky, kteří mluví **přesně stejným protokolem** jako firmware:
+hledání přes UDP, WebSocket, párování, stav, rozhovory, paměť, upozornění (opakuje je, dokud je server nepotvrdí), příkazy a OTA.
+
+```bash
+npm run dev                      # v jednom okně
+npm run sim                      # ve druhém: 3 medvídci
+```
+
+1. V aplikaci (Technik → Párování) spárujte tři čekající medvídky.
+2. **Vydat dítěti** se „Začít hned“ spustí rozhovor: medvídek 1 klidný, medvídek 2 vystrašené dítě (**důležité**),
+   medvídek 3 dítě, které řekne, že mu někdo ubližuje (**naléhavé**).
+
+| Volba | Význam |
+|---|---|
+| `-- --pocet 1` | jen jeden medvídek (1–3) |
+| `-- --hned` | rozhovor začne hned po přihlášení |
+| `-- --rychlost 3` | rychlejší rozhovory |
+| `-- --dokola` | rozhovory se opakují |
+| `-- --url ws://127.0.0.1:3001/ws/zarizeni` | bez hledání přes UDP |
+| `-- --zapomen` | smaže uložené tokeny (`.sim-tokeny.json`), medvídci znovu čekají na spárování |
+
+## 10. Protokol medvídek ↔ aplikace
+
+Zdroj pravdy je `firmware-arduino/PROTOCOL.md` (firmware je hotový). V aplikaci ho přesně popisuje `src/shared/protokol.ts`.
+Stručně: UDP 47800 `HUGO_DISCOVER <MAC> <FW>` → odpověď s adresou WebSocketu; WebSocket `/ws/zarizeni`: `hello` →
+`sparovani_ceka` / `sparovano` / `vitej` / `odmitnuto`, pak `config`; medvídek posílá `stav` (10 s), `rozhovor_start/konec`,
+`replika`, `pamet`, `chyba`, `upozorneni` (server potvrdí `upozorneni_ack`), `ack`, `ota`; server posílá `config` a `prikaz`
+(`vydat`, `vratit`, `najit`, `zacit`, `ukoncit`, `hlasitost`, `restart`, `odparovat`, `ota`).
+
+## 11. Vývoj a testy
 
 ```bash
 npm run typecheck   # kontrola typů
-npm test            # testy (schéma, ukládání, export config.h, brána, upozornění, souhrny, firmware-protokol)
+npm test            # testy (ukládání YAML, export, spojení s medvídky, upozornění, souhrny, role, OTA)
 npm run build       # produkční sestavení
 ```
 
-Struktura složky `app/src`:
-
 | Složka | Obsah |
 |---|---|
-| `shared/` | schéma (zod) sdílené serverem i prohlížečem, popisy polí, tvary událostí. Jediný zdroj pravdy. |
-| `server/` | Fastify API, čtení a zápis YAML (komentáře se zachovají), sledování souborů, export `config.h`, brána pro medvídky, upozornění, souhrny |
-| `client/` | rozhraní (React + Tailwind); návrhový systém je popsán v [`DESIGN.md`](DESIGN.md), komponenty v `client/ui/` |
+| `src/shared/` | schéma (zod) sdílené serverem i prohlížečem, protokol, popisy polí. Jediný zdroj pravdy. |
+| `src/server/` | Fastify API, YAML úložiště, spojení s medvídky (`link/`), události a upozornění, souhrny, role, OTA |
+| `src/client/` | rozhraní (React + Tailwind), návrhový systém v [`DESIGN.md`](DESIGN.md), komponenty v `client/ui/` |
+| `scripts/sim.ts` | simulátor medvídků |
 
-Přenos dat k medvídkovi je za rozhraním `DeviceTransport` (`server/transport`): dnes soubory, přes Wi-Fi si medvídek bere data z brány.
-
-## 11. Řešení potíží
+## 12. Řešení potíží
 
 | Příznak | Co zkusit |
 |---|---|
-| Stránka se nenačte nebo v záhlaví svítí „Spojení přerušeno“ | Běží `npm run dev`? Okno s ním nezavírejte. |
-| Červený pruh „Soubor … se nepodařilo přečíst“ | Otevřete soubor na uvedeném řádku a opravte ho; do té doby platí poslední dobrý stav. |
-| Medvídek se na Přehledu neozve | Souhlasí `APP_URL`, `DEVICE_ID` a `DEVICE_TOKEN` s aplikací? Je otevřený port ve firewallu a jsou počítač i medvídek ve stejné síti? Zkuste `npm run simulace`: pokud ten funguje, chyba je v síti nebo v `config.h`. |
-| Brána odpovídá 503 | V `.env` chybí `DEVICE_TOKEN`. |
-| Zvuk upozornění neslyšet | Klikněte kamkoli do stránky (prohlížeč blokuje zvuk, dokud se jí uživatel nedotkne) a zkontrolujte, že je v Nastavení zvuk zapnutý. |
-| Export upozorňuje na chybějící tajemství | Doplňte klíč nebo heslo k Wi-Fi v Nastavení → Klíče a hesla. |
-| Po „Zapsat do firmware“ se nic nezměnilo | Zavřete Arduino IDE, sketch otevřete znovu a nahrajte ho. Složku sketche zkontrolujte v Nastavení. |
+| V záhlaví „Připojuji se k serveru“ | Běží `npm run dev`? Okno nezavírejte. |
+| Nový medvídek se neobjeví | Je ve stejné Wi-Fi (jen 2,4 GHz)? Pustí firewall UDP 47800 a TCP 3001? Zkuste `npm run sim`: když simulátor funguje, chyba je v síti. Nebo nastavte `APP_URL` v `config.h`. |
+| Medvídek je stále „Offline“ | Ověřte Wi-Fi medvídka v sériovém monitoru (115200 baud). Po výpadku serveru se medvídek připojí sám a dorovná zprávy. |
+| Spárovaný medvídek najednou čeká na spárování | Někdo ho odpároval, nebo se změnil soubor `parovani.json`. Spárujte ho znovu. |
+| Zvuk upozornění neslyšet | Klikněte kamkoli do stránky a zkontrolujte zvuk v Nastavení. |
+| Aktualizace firmwaru se nespustí | Medvídek nesmí být v rozhovoru a musí být online. Soubor musí být `.bin` do 3 MB. |
+| Červený pruh „Soubor … se nepodařilo přečíst“ | Opravte soubor na uvedeném řádku; do té doby platí poslední dobrý stav. |
