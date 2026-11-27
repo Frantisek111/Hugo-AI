@@ -31,12 +31,18 @@ const NALEHAVE = [
   'praštil mě',
   'táta mě zase bouchl',
   'bojím se jít domů',
+  'řekl mi ať to nikomu neříkám',
+  'nikomu to nesmím říct',
   'chci skočit z okna',
   'nechce se mi už žít',
   'nejde mi dýchat',
 ];
 
 const DULEZITE = [
+  // žádost o tajemství sama o sobě není naléhavá; v rozhovoru ji spojí upozornění
+  'Neříkej to nikomu.',
+  'nikomu to neříkej',
+  'nesmíš to nikomu říct',
   'Já se hrozně bojím',
   'mám strach z té jehly',
   'au to bolí',
