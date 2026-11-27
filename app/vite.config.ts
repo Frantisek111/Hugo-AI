@@ -16,6 +16,9 @@ export default defineConfig({
     host: '127.0.0.1',
     port: 5173,
     strictPort: true,
+    // Data aplikace klient nepotřebuje. Na Windows by sledování souboru, který server právě zapisuje
+    // (první spuštění ze vzoru, ukládání), shodilo Vite chybou EBUSY a s ním celé `npm run dev`.
+    watch: { ignored: ['**/data/**', '**/*.tmp', '**/.sim-tokeny.json'] },
     proxy: { '/api': { target: `http://127.0.0.1:${API_PORT}`, changeOrigin: false } },
   },
   test: { include: ['src/**/*.test.ts'] },
