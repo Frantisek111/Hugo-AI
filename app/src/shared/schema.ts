@@ -7,6 +7,7 @@
  *  - pole firmwaru     = VELKÁ PÍSMENA přesně jako #define v config.h
  */
 import { z } from 'zod';
+import type { Upozorneni, ZivyStav } from './udalosti';
 
 /* ------------------------------------------------------------------ výčty */
 
@@ -134,6 +135,23 @@ export const Settings = z.object({
   vychozi: FirmwareConfig,
   /** složka sketche, relativně ke složce app (nebo absolutní). Přebíjí ji FIRMWARE_DIR v .env */
   firmware_slozka: z.string().min(1),
+  /** FÁZE 2: upozornění a soukromí */
+  upozorneni: z.object({
+    /** po kolika hodinách se mažou přepisy a souhrny (nevyřízená naléhavá a „ponechat" nikdy) */
+    retence_hodin: z.number().int().min(1).max(720).default(24),
+    /** po kolika sekundách bez převzetí se naléhavé upozornění eskaluje */
+    eskalace_s: z.number().int().min(30).max(1800).default(120),
+    /** push na telefon přes ntfy (téma je tajné, v .env NTFY_TOPIC) */
+    ntfy_zapnuto: z.boolean().default(false),
+    ntfy_server: z.string().url('Zadej celou adresu, např. https://ntfy.sh').default('https://ntfy.sh'),
+    zvuk: z.boolean().default(true),
+  }).default({}),
+  /** FÁZE 2: brána, přes kterou medvídci posílají události (0.0.0.0:port, token DEVICE_TOKEN v .env) */
+  brana: z.object({
+    port: z.number().int().min(1024).max(65535).default(3001),
+    /** APP_URL, kterou dostane medvídek v config.h, např. http://192.168.1.50:3001; prázdné = medvídek nic neposílá */
+    app_url: z.string().default(''),
+  }).default({}),
 });
 export type Settings = z.infer<typeof Settings>;
 
@@ -142,8 +160,8 @@ export type SettingsPatch = z.infer<typeof SettingsPatch>;
 
 /* ------------------------------------------------------ tajné hodnoty */
 
-export const PEVNE_TAJNE = ['ANTHROPIC_API_KEY', 'SONIOX_API_KEY', 'ELEVENLABS_API_KEY'] as const;
-export const TajnyKlic = z.string().regex(/^(ANTHROPIC_API_KEY|SONIOX_API_KEY|ELEVENLABS_API_KEY|WIFI_PASS_[A-Z0-9_]+)$/, 'Neznámý klíč');
+export const PEVNE_TAJNE = ['ANTHROPIC_API_KEY', 'SONIOX_API_KEY', 'ELEVENLABS_API_KEY', 'DEVICE_TOKEN', 'STAFF_PIN', 'NTFY_TOPIC'] as const;
+export const TajnyKlic = z.string().regex(/^(ANTHROPIC_API_KEY|SONIOX_API_KEY|ELEVENLABS_API_KEY|DEVICE_TOKEN|STAFF_PIN|NTFY_TOPIC|WIFI_PASS_[A-Z0-9_]+)$/, 'Neznámý klíč');
 
 /** Co server o tajemství prozradí prohlížeči – nikdy celou hodnotu. */
 export const TajnaHodnota = z.object({
@@ -191,6 +209,12 @@ export interface Snapshot {
   demo: boolean;
   /** ISO čas vytvoření snapshotu */
   cas: string;
+  /** FÁZE 2: nevyřízená upozornění + převzatá za posledních 24 h (banner, zvonek, toasty) */
+  upozorneni: Upozorneni[];
+  /** FÁZE 2: poslední heartbeat skutečných medvídků podle id (jen ti, co se ozvali) */
+  zive: Record<string, ZivyStav>;
+  /** FÁZE 2: true když je v .env STAFF_PIN */
+  pinNastaven: boolean;
 }
 
 /* ----------------------------------------------------------- pomocníci */
