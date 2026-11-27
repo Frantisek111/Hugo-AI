@@ -68,6 +68,9 @@ export function slozMomenty(souhrn: SouhrnDne | null, upozorneni: Upozorneni[]):
   );
 }
 
+/** Server hlásí chybějící klíč jen českým textem (karta.chyba i odpověď 503). */
+export const jeChybaKlice = (zprava: string) => /ANTHROPIC_API_KEY|klíč/i.test(zprava);
+
 export const neprevzateNalehave = (karta: DnesKarta) =>
   karta.upozorneni.filter((u) => u.uroven === 'nalehave' && u.stav === 'nove');
 

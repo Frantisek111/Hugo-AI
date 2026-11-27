@@ -1,14 +1,13 @@
 /** Obrazovka „Dnes": pás oddělení a předávací list pro každé dítě, které dnes mluvilo s Hugem. */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Lock, MessagesSquare, RefreshCw, ServerOff } from 'lucide-react';
 import { relace } from '../../api';
-import { Banner, Button, cn, EmptyState, PageHeader } from '../../ui';
+import { Banner, Button, cn, EmptyState, PageHeader, PinGate, usePinGate } from '../../ui';
 import { BUTTON_SIZE, BUTTON_VARIANT } from '../../ui/Button';
 import { DiteKarta } from './DiteKarta';
 import { kratkyCas, nadpisDne, seradKarty } from './model';
 import { Pas } from './Pas';
-import { PinBrana } from './PinBrana';
 import { useDnes } from './useDnes';
 
 function Hlavicka({ den }: { den?: string }) {
@@ -23,9 +22,33 @@ function Hlavicka({ den }: { den?: string }) {
   );
 }
 
-function Obsah({ onOdhlasen }: { onOdhlasen: () => void }) {
-  const { data, chyba, nacteno, bezKlice, generovane, chybyKaret, nacist, pregenerovat } = useDnes(onOdhlasen);
+/** Relace platí omezeně – na odloženém tabletu nesmí slova dětí zůstat viset na obrazovce. */
+function useHlidaniRelace(vyprsela: () => void) {
+  useEffect(() => {
+    const zkontrolovat = () => {
+      if (relace.get() === null) vyprsela();
+    };
+    const t = window.setInterval(zkontrolovat, 15_000);
+    document.addEventListener('visibilitychange', zkontrolovat);
+    return () => {
+      window.clearInterval(t);
+      document.removeEventListener('visibilitychange', zkontrolovat);
+    };
+  }, [vyprsela]);
+}
+
+function Obsah({ onDen }: { onDen: (den: string | undefined) => void }) {
+  // zamčením se obsah odpojí, takže data dětí nezůstanou ani v paměti obrazovky
+  const { vyprsela } = usePinGate();
+  useHlidaniRelace(vyprsela);
+  const { data, chyba, nacteno, bezKlice, generovane, chybyKaret, nacist, pregenerovat } = useDnes(vyprsela);
   const karty = useMemo(() => seradKarty(data?.karty ?? []), [data]);
+
+  const den = data?.den;
+  useEffect(() => {
+    onDen(den);
+    return () => onDen(undefined);
+  }, [den, onDen]);
 
   const znovu = (
     <Button icon={<RefreshCw className="h-4 w-4" aria-hidden />} onClick={() => void nacist()}>
@@ -34,22 +57,15 @@ function Obsah({ onOdhlasen }: { onOdhlasen: () => void }) {
   );
 
   if (!data) {
-    return (
-      <>
-        <Hlavicka />
-        {chyba ? (
-          <EmptyState icon={<ServerOff className="h-6 w-6" />} title="Dnešní souhrn se nepodařilo načíst" text={chyba} action={znovu} />
-        ) : (
-          <p role="status" className="py-20 text-center text-text-muted">Načítám dnešní souhrn…</p>
-        )}
-      </>
+    return chyba ? (
+      <EmptyState icon={<ServerOff className="h-6 w-6" />} title="Dnešní souhrn se nepodařilo načíst" text={chyba} action={znovu} />
+    ) : (
+      <p role="status" className="py-20 text-center text-text-muted">Načítám dnešní souhrn…</p>
     );
   }
 
   return (
     <>
-      <Hlavicka den={data.den} />
-
       {chyba ? (
         <Banner tone="warn" title="Údaje nemusí být aktuální" action={znovu}>
           {chyba}
@@ -81,8 +97,8 @@ function Obsah({ onOdhlasen }: { onOdhlasen: () => void }) {
                 karta={k}
                 bezKlice={bezKlice}
                 generujiTady={generovane.has(k.zarizeni)}
-                chyba={chybyKaret[k.zarizeni]}
-                onPregenerovat={() => void pregenerovat(k.zarizeni, k.dite.jmeno.trim() || k.nazev)}
+                chyba={chybyKaret[k.zarizeni]?.souhrnZ === k.souhrn?.vygenerovano ? chybyKaret[k.zarizeni]?.text : undefined}
+                onPregenerovat={() => void pregenerovat(k.zarizeni, k.dite.jmeno.trim() || k.nazev, k.souhrn?.vygenerovano)}
               />
             </li>
           ))}
@@ -93,38 +109,13 @@ function Obsah({ onOdhlasen }: { onOdhlasen: () => void }) {
 }
 
 export default function DnesScreen() {
-  const [prihlasen, setPrihlasen] = useState(() => relace.get() !== null);
-
-  // zamčením se obsah odpojí, takže data dětí nezůstanou ani v paměti obrazovky
-  const zamknout = useCallback(() => {
-    relace.set(null);
-    setPrihlasen(false);
-  }, []);
-
-  // relace platí omezeně – na odloženém tabletu nesmí obsah zůstat viset
-  useEffect(() => {
-    if (!prihlasen) return;
-    const zkontrolovat = () => {
-      if (relace.get() === null) zamknout();
-    };
-    const t = window.setInterval(zkontrolovat, 15_000);
-    document.addEventListener('visibilitychange', zkontrolovat);
-    return () => {
-      window.clearInterval(t);
-      document.removeEventListener('visibilitychange', zkontrolovat);
-    };
-  }, [prihlasen, zamknout]);
-
+  const [den, setDen] = useState<string>();
   return (
     <div className="flex flex-col gap-6">
-      {prihlasen ? (
-        <Obsah onOdhlasen={zamknout} />
-      ) : (
-        <>
-          <Hlavicka />
-          <PinBrana onPrihlaseno={() => setPrihlasen(true)} />
-        </>
-      )}
+      <Hlavicka den={den} />
+      <PinGate titulek="Souhrn dne je jen pro zdravotnický personál">
+        <Obsah onDen={setDen} />
+      </PinGate>
     </div>
   );
 }

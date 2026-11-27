@@ -1,7 +1,7 @@
 /** Pás oddělení: dnešek jedním pohledem. Jeden povrch, ne řada stejných dlaždic. */
 import { Link } from 'react-router-dom';
 import { UROVNE, UROVEN_POPIS, type PasOddeleni } from '@shared/udalosti';
-import { Card, cn, TONE_SOFT } from '../../ui';
+import { Card, cn } from '../../ui';
 import { odezva, popisDeti, trvani } from './model';
 import { UROVEN_VZHLED } from './Momenty';
 
@@ -49,14 +49,14 @@ export function Pas({ pas }: { pas: PasOddeleni }) {
         <ul className="flex flex-wrap gap-2">
           {[...UROVNE].reverse().map((u) => {
             const pocet = pas.upozorneni[u];
-            const { Ikona, barvaIkony, ton } = UROVEN_VZHLED[u];
+            const { Ikona, barvaIkony, blok } = UROVEN_VZHLED[u];
             return (
               <li
                 key={u}
                 className={cn(
                   'inline-flex min-h-9 items-center gap-2 rounded-sm border px-3 text-sm font-semibold',
                   // nula nekřičí barvou; ikona a slovo úroveň drží dál
-                  pocet > 0 ? TONE_SOFT[ton] : 'border-border bg-surface-1 text-text-muted',
+                  pocet > 0 ? blok : 'border-border bg-surface-1 text-text-muted',
                 )}
               >
                 <Ikona className={cn('h-4 w-4', pocet === 0 && barvaIkony)} aria-hidden />

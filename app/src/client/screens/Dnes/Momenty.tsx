@@ -2,13 +2,14 @@
 import { Link } from 'react-router-dom';
 import { ChevronRight, Info, OctagonAlert, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { UROVEN_POPIS, type Uroven } from '@shared/udalosti';
-import { cn, TONE_SOFT, type Tone } from '../../ui';
+import { cn } from '../../ui';
 import { cestaDoPrepisu, kratkyCas, type Moment } from './model';
 
-export const UROVEN_VZHLED: Record<Uroven, { ton: Tone; Ikona: LucideIcon; barvaIkony: string; najeti: string }> = {
-  nalehave: { ton: 'danger', Ikona: OctagonAlert, barvaIkony: 'text-danger', najeti: 'hover:border-danger' },
-  dulezite: { ton: 'warn', Ikona: TriangleAlert, barvaIkony: 'text-warn', najeti: 'hover:border-warn' },
-  info: { ton: 'info', Ikona: Info, barvaIkony: 'text-info', najeti: 'hover:border-info' },
+/* Vlastní podbarvení: čím závažnější, tím výraznější (naléhavé má plný rámeček). */
+export const UROVEN_VZHLED: Record<Uroven, { blok: string; Ikona: LucideIcon; barvaIkony: string; najeti: string }> = {
+  nalehave: { blok: 'border-danger bg-danger/15 text-danger-ink', Ikona: OctagonAlert, barvaIkony: 'text-danger', najeti: 'hover:bg-danger/20' },
+  dulezite: { blok: 'border-warn/35 bg-warn/15 text-warn-ink', Ikona: TriangleAlert, barvaIkony: 'text-warn', najeti: 'hover:border-warn' },
+  info: { blok: 'border-info/30 bg-info/10 text-info-ink', Ikona: Info, barvaIkony: 'text-info', najeti: 'hover:border-info' },
 };
 
 /** Stav převzetí jen u naléhavých – tam na něm záleží. */
@@ -19,7 +20,7 @@ function Prevzeti({ moment }: { moment: Moment }) {
   const u = moment.upozorneni.find((x) => x.prevzal);
   if (!u) return null;
   return (
-    <span className="block text-text-muted">
+    <span className="block text-text">
       Převzato: {u.prevzal}
       {u.prevzato_cas ? `, ${kratkyCas(u.prevzato_cas)}` : ''}
     </span>
@@ -30,14 +31,14 @@ export function Momenty({ momenty, zarizeni }: { momenty: Moment[]; zarizeni: st
   return (
     <ul className="flex flex-col gap-3">
       {momenty.map((m) => {
-        const { ton, Ikona, najeti } = UROVEN_VZHLED[m.uroven];
+        const { blok, Ikona, najeti } = UROVEN_VZHLED[m.uroven];
         return (
           <li key={m.klic}>
             <Link
               to={cestaDoPrepisu(zarizeni, m.replika_id)}
               className={cn(
                 'group flex min-h-11 items-stretch gap-2 rounded border py-3 pl-4 pr-2 transition-colors duration-150',
-                TONE_SOFT[ton],
+                blok,
                 najeti,
               )}
             >

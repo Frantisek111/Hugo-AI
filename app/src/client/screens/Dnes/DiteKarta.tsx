@@ -5,7 +5,7 @@ import { CloudRain, KeyRound, Leaf, MessageSquareText, RefreshCw, Smile, Waves, 
 import type { DnesKarta, SouhrnDne } from '@shared/udalosti';
 import { Badge, Button, Card, cn, TONE_SOFT, type Tone } from '../../ui';
 import { BUTTON_SIZE, BUTTON_VARIANT } from '../../ui/Button';
-import { cestaDoPrepisu, kratkyCas, neprevzateNalehave, popisDitete, slozMomenty } from './model';
+import { cestaDoPrepisu, jeChybaKlice, kratkyCas, neprevzateNalehave, popisDitete, slozMomenty } from './model';
 import { Momenty } from './Momenty';
 
 /* Klidné tóny – červená patří jen naléhavým upozorněním. */
@@ -68,7 +68,7 @@ function BezKlice() {
         Chybí klíč pro Anthropic API
       </p>
       <p className="text-[0.95rem] text-text">
-        Bez něj nejde souhrn vytvořit. V Nastavení doplňte klíč ANTHROPIC_API_KEY a potom zvolte Přegenerovat. Rozhovory a
+        Bez něj nejde souhrn vytvořit. Doplňte ANTHROPIC_API_KEY v Nastavení mezi tajnými klíči a potom zvolte Přegenerovat. Rozhovory a
         upozornění se zaznamenávají dál.
       </p>
       <Link to="/nastaveni" className={cn(odkazTlacitko, BUTTON_VARIANT.secondary)}>
@@ -83,14 +83,18 @@ export interface DiteKartaProps {
   bezKlice: boolean;
   /** právě běží přegenerování spuštěné z této obrazovky */
   generujiTady: boolean;
+  /** chyba posledního pokusu z této obrazovky; chyba ze serveru je v karta.chyba */
   chyba?: string;
   onPregenerovat: () => void;
 }
 
-export function DiteKarta({ karta, bezKlice, generujiTady, chyba, onPregenerovat }: DiteKartaProps) {
+export function DiteKarta({ karta, bezKlice: klicChybiVNastaveni, generujiTady, chyba: chybaTady, onPregenerovat }: DiteKartaProps) {
   const nadpisId = useId();
   const { souhrn } = karta;
   const generuje = generujiTady || karta.generuje_se;
+  // dokud se generuje, stará chyba už neplatí
+  const chyba = generuje ? undefined : (chybaTady ?? karta.chyba);
+  const bezKlice = !generuje && (chyba ? jeChybaKlice(chyba) : klicChybiVNastaveni);
   const momenty = slozMomenty(souhrn, karta.upozorneni);
   const horiPocet = neprevzateNalehave(karta).length;
   const jmeno = karta.dite.jmeno.trim() || 'Dítě beze jména';
@@ -120,8 +124,8 @@ export function DiteKarta({ karta, bezKlice, generujiTady, chyba, onPregenerovat
       <div className="grid grid-cols-1 gap-x-8 gap-y-6 px-5 py-5 sm:px-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
         <div className="flex min-w-0 flex-col gap-5">
           {chyba && !bezKlice ? (
-            <div className={cn('rounded border px-4 py-3 text-[0.95rem]', TONE_SOFT.danger)}>
-              <p className="font-semibold">Nový souhrn se nepovedlo vytvořit.</p>
+            <div className="rounded border border-danger/35 bg-danger/10 px-4 py-3 text-[0.95rem] text-danger-ink">
+              <p className="font-semibold">{souhrn ? 'Nový souhrn se nepovedlo vytvořit.' : 'Souhrn se nepovedlo vytvořit.'}</p>
               <p className="text-text">{chyba}</p>
             </div>
           ) : null}
@@ -146,7 +150,7 @@ export function DiteKarta({ karta, bezKlice, generujiTady, chyba, onPregenerovat
             </>
           ) : generuje ? (
             <Kostra />
-          ) : bezKlice ? null : (
+          ) : bezKlice || chyba ? null : (
             <div>
               <p className="font-semibold">Souhrn zatím není.</p>
               <p className="mt-1 max-w-[60ch] text-text-muted">

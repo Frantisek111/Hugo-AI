@@ -4,6 +4,7 @@ import type { Dnes } from '@shared/udalosti';
 import { api, ApiChyba } from '../../api';
 import { useLive, useSseEvent } from '../../hooks/useLive';
 import { useToast } from '../../ui';
+import { jeChybaKlice } from './model';
 
 const ODKLAD_MS = 2_000;
 /** během živého rozhovoru chodí události pořád – déle než takto obnovení neodkládáme */
@@ -11,7 +12,12 @@ const NEJDELE_MS = 10_000;
 /** dokud se některý souhrn generuje, ptáme se i bez události */
 const DOTAZOVANI_MS = 4_000;
 
-const jeChybaKlice = (e: unknown) => e instanceof ApiChyba && /ANTHROPIC_API_KEY|klíč/i.test(e.message);
+/** Chyba pokusu platí jen pro verzi souhrnu, nad kterou vznikla – novější souhrn ji zruší. */
+export interface ChybaKarty {
+  text: string;
+  souhrnZ: string | undefined;
+}
+
 const zpravaChyby = (e: unknown) => (e instanceof ApiChyba ? e.message : 'Něco se nepovedlo. Zkuste to znovu.');
 
 export function useDnes(onOdhlasen: () => void) {
@@ -21,7 +27,7 @@ export function useDnes(onOdhlasen: () => void) {
   const [nacteno, setNacteno] = useState<Date | null>(null);
   const [bezKlice, setBezKlice] = useState(false);
   const [generovane, setGenerovane] = useState<ReadonlySet<string>>(new Set());
-  const [chybyKaret, setChybyKaret] = useState<Record<string, string>>({});
+  const [chybyKaret, setChybyKaret] = useState<Record<string, ChybaKarty>>({});
 
   const poradi = useRef(0);
   const zije = useRef(true);
@@ -84,13 +90,18 @@ export function useDnes(onOdhlasen: () => void) {
   useSseEvent('rozhovor', naplanovat);
   useSseEvent('upozorneni', naplanovat);
 
-  // po výpadku spojení mohly události utéct
+  // po výpadku spojení mohly události utéct; první připojení po načtení stránky výpadek není
   const { spojeni } = useLive();
-  const byloOdpojeno = useRef(false);
+  const bylPripojen = useRef(false);
+  const byloPreruseno = useRef(false);
   useEffect(() => {
-    if (spojeni !== 'pripojeno') byloOdpojeno.current = true;
-    else if (byloOdpojeno.current) {
-      byloOdpojeno.current = false;
+    if (spojeni !== 'pripojeno') {
+      byloPreruseno.current = bylPripojen.current;
+      return;
+    }
+    bylPripojen.current = true;
+    if (byloPreruseno.current) {
+      byloPreruseno.current = false;
       naplanovat();
     }
   }, [spojeni, naplanovat]);
@@ -103,7 +114,7 @@ export function useDnes(onOdhlasen: () => void) {
   }, [serverGeneruje, nacist]);
 
   const pregenerovat = useCallback(
-    async (id: string, kdo: string) => {
+    async (id: string, kdo: string, souhrnZ?: string) => {
       setGenerovane((s) => new Set(s).add(id));
       setChybyKaret(({ [id]: _, ...zbytek }) => zbytek);
       try {
@@ -119,8 +130,8 @@ export function useDnes(onOdhlasen: () => void) {
           odhlasit.current();
           return;
         }
-        if (jeChybaKlice(e)) setBezKlice(true);
-        setChybyKaret((c) => ({ ...c, [id]: zpravaChyby(e) }));
+        if (jeChybaKlice(zpravaChyby(e))) setBezKlice(true);
+        setChybyKaret((c) => ({ ...c, [id]: { text: zpravaChyby(e), souhrnZ } }));
         toast.show({ tone: 'danger', text: `Souhrn se nepovedlo vytvořit: ${kdo}. ${zpravaChyby(e)}`, durationMs: 8000 });
       } finally {
         if (zije.current)
