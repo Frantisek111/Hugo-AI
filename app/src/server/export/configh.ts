@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { maskSecret, wifiPassEnvKey, type Device, type FirmwareConfig, type FirmwareKey, type Settings } from '../../shared/schema.js';
+import { wifiPassEnvKey, type Device, type FirmwareConfig, type FirmwareKey, type Settings } from '../../shared/schema.js';
+import { describeSecret } from '../secrets.js';
 
 const reference = readFileSync(new URL('../../../firmware-ref/config.h.reference', import.meta.url), 'utf8')
   .replace(/\r\n/g, '\n');
@@ -22,7 +23,9 @@ type SketchKey = keyof typeof sketchDefaults;
 type Secrets = Record<string, string | undefined>;
 const sketchKeys = Object.keys(sketchDefaults) as SketchKey[];
 const floats = new Set<FirmwareKey>(['VOICE_SPEED', 'BARGE_FACTOR', 'SONIOX_SENSITIVITY']);
-const defines = /^(#define[ \t]+([A-Z0-9_]+)[ \t]+)("(?:[^"\\]|\\.)*"|[^\s/]+)(.*)$/gm;
+const defines = /^([ \t]*#[ \t]*define[ \t]+([A-Z0-9_]+)[ \t]+)([^\r\n]*)/gm;
+const credential = /(?:TOKEN|SECRET|PASSWORD|PASS(?:_|$)|API_KEY|ACCESS_KEY|PRIVATE_KEY|CREDENTIAL)/i;
+const tokens = /"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\/\/|\/\*/g;
 
 export function sketchOverrides(device: Device): SketchKey[] {
   return sketchKeys.filter((key) => device[key] !== sketchDefaults[key]);
@@ -35,11 +38,11 @@ export function firmwareSecrets(device: Device, settings: Settings, secrets: Sec
     ['WIFI_PASS', wifiPassEnvKey(profile?.nazev ?? device.wifi_profil)],
     ...apiKeys.map((key): [string, string] => [key, key]),
   ];
-  if (settings.brana.app_url) pairs.push(['DEVICE_TOKEN', 'DEVICE_TOKEN']);
+  pairs.push(['DEVICE_TOKEN', 'DEVICE_TOKEN']);
   return {
     ssid: profile?.ssid ?? '',
     values: Object.fromEntries(pairs.map(([define, key]) => [define, secrets[key] ?? ''])),
-    missing: pairs.filter(([, key]) => !secrets[key]).map(([, key]) => key),
+    missing: pairs.filter(([, key]) => !secrets[key] && (key !== 'DEVICE_TOKEN' || settings.brana.app_url)).map(([, key]) => key),
   };
 }
 
@@ -58,23 +61,47 @@ function literal(key: string, value: number | string): string {
 const section = (title: string, values: [string, string | number][]) =>
   `\n// ======= ${title} =======\n${values.map(([key, value]) => `#define ${key.padEnd(22)} ${literal(key, value)}\n`).join('')}`;
 
-export function generateConfigH(device: Device, settings: Settings, secrets: Secrets, { mask }: { mask: boolean }): string {
+function valueAndComment(body: string): [string, string] {
+  const comment = Array.from(body.matchAll(tokens)).find(([token]) => token === '//' || token === '/*');
+  const value = body.slice(0, comment?.index ?? body.length).trimEnd();
+  return [value, body.slice(value.length)];
+}
+
+export function generateConfigH(
+  device: Device, settings: Settings, secrets: Secrets,
+  { mask, template = reference }: { mask: boolean; template?: string },
+): string {
   const { ssid, values } = firmwareSecrets(device, settings, secrets);
   const protectedValues = Object.fromEntries(Object.entries(values).map(([key, value]) =>
-    [key, mask ? maskSecret(value) : value]));
+    [key, mask ? describeSecret(key, value).maska : value]));
   const config: FirmwareConfig = device;
-  const replacements = { ...config, WIFI_SSID: ssid, ...protectedValues } as Record<string, string | number>;
-  let output = reference.replace(defines, (line, prefix: string, key: string, _old: string, suffix: string) =>
-    Object.hasOwn(replacements, key) ? prefix + literal(key, replacements[key]) + suffix : line);
+  const bridge: [string, string][] = [
+    ['APP_URL', settings.brana.app_url], ['DEVICE_ID', device.id], ['DEVICE_TOKEN', protectedValues.DEVICE_TOKEN],
+  ];
+  const replacements: Record<string, string | number> = {
+    ...config, WIFI_SSID: ssid, ...protectedValues, APP_URL: settings.brana.app_url, DEVICE_ID: device.id,
+  };
+  const seen = new Set<string>();
+  let extra = '';
+  const output = template.replace(defines, (line, prefix: string, key: string, body: string) => {
+    seen.add(key);
+    const known = Object.hasOwn(replacements, key);
+    if (!known && !(mask && credential.test(key))) return line;
+    const [value, suffix] = valueAndComment(body);
+    if (known) {
+      if (!mask && value === literal(key, replacements[key])) return line;
+      return prefix + literal(key, replacements[key]) + suffix;
+    }
+    return prefix + literal(key, '•••••') + suffix;
+  });
 
-  const overrides = sketchOverrides(device);
+  const overrides = sketchOverrides(device).filter((key) => !seen.has(key));
   if (overrides.length) {
-    output += section('Chování rozhovoru (přepisuje výchozí hodnoty ve sketchi)', overrides.map((key) => [key, device[key]]));
+    extra += section('Chování rozhovoru (přepisuje výchozí hodnoty ve sketchi)', overrides.map((key) => [key, device[key]]));
   }
-  if (settings.brana.app_url) {
-    output += section('Spojení s HUGO Centrem', [
-      ['APP_URL', settings.brana.app_url], ['DEVICE_ID', device.id], ['DEVICE_TOKEN', protectedValues.DEVICE_TOKEN],
-    ]);
-  }
-  return output;
+  const missing = settings.brana.app_url ? bridge.filter(([key]) => !seen.has(key)) : [];
+  if (missing.length) extra += section('Spojení s HUGO Centrem', missing);
+  if (!extra) return output;
+  const lineEnd = template.includes('\r\n') ? '\r\n' : '\n';
+  return output + (output.endsWith('\n') ? '' : lineEnd) + extra.replace(/\n/g, lineEnd);
 }

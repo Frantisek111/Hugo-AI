@@ -11,7 +11,10 @@ import { exportRoutes } from '../routes/export.js';
 import { generateConfigH, sketchOverrides } from './configh.js';
 
 const testEnv = vi.hoisted(() => ({ FIRMWARE_DIR: '', ANTHROPIC_API_KEY: 'test-only-placeholder' }));
-vi.mock('../secrets.js', () => ({ readSecrets: () => testEnv }));
+vi.mock('../secrets.js', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../secrets.js')>(),
+  readSecrets: () => testEnv,
+}));
 vi.mock('../history.js', () => ({ appendHistory: vi.fn() }));
 
 const reference = readFileSync(new URL('../../../firmware-ref/config.h.reference', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
@@ -50,9 +53,25 @@ describe('export config.h', () => {
     const secrets = { ...placeholderSecrets, DEVICE_TOKEN: 'test-only-device-token' };
     const preview = generateConfigH(device, live, secrets, { mask: true });
     for (const value of Object.values(secrets)) expect(preview).not.toContain(value);
+    expect(preview).toMatch(/^#define DEVICE_TOKEN\s+"•••••en"$/m);
     const download = generateConfigH(device, live, secrets, { mask: false });
     expect(download).toMatch(/^#define DEVICE_ID\s+"hugo-01"$/m);
     expect(download).toContain(secrets.DEVICE_TOKEN);
+  });
+
+  it('zachová přidané definice a nahradí stávající APP_URL bez duplikátu', () => {
+    const live = { ...settings, brana: { ...settings.brana, app_url: 'http://192.168.1.50:3001' } };
+    const addition = '#define EXTRA_SETTING "ponechat" // ruční doplnění';
+    const token = '#define SENSOR_TOKEN "do-not-show"';
+    const template = reference + addition + '\n' + token + '\n#define APP_URL "http://old.example:3001" // brána\n';
+    const text = generateConfigH(device, live, placeholderSecrets, { mask: false, template });
+    expect(text).toContain(addition);
+    expect(text).toContain(token);
+    expect(text.match(/^#define APP_URL\b/gm)).toHaveLength(1);
+    expect(text).toContain('#define APP_URL "http://192.168.1.50:3001" // brána');
+    const preview = generateConfigH(device, live, placeholderSecrets, { mask: true, template });
+    expect(preview).toContain(addition);
+    expect(preview).not.toContain('do-not-show');
   });
 });
 
@@ -64,7 +83,8 @@ it('stáhne skutečnou konfiguraci, uloží předchozí verzi a nahradí soubor'
   try {
     await app.register(exportRoutes);
     const target = path.join(folder, 'config.h');
-    writeFileSync(target, '// Předchozí konfigurace\r\n');
+    const previous = (reference + '#define EXTRA_SETTING 1 // nová položka\n').replace(/\n/g, '\r\n');
+    writeFileSync(target, previous);
 
     const preview = await app.inject(base + '/export');
     const config = await app.inject(base + '/config');
@@ -76,13 +96,14 @@ it('stáhne skutečnou konfiguraci, uloží předchozí verzi a nahradí soubor'
     expect(inline.body).not.toContain(testEnv.ANTHROPIC_API_KEY);
     expect(download.headers['content-disposition']).toBe('attachment; filename="config.h"');
     expect(download.body).toContain(testEnv.ANTHROPIC_API_KEY);
+    expect(download.body).toContain('#define EXTRA_SETTING 1 // nová položka');
 
     const write = await app.inject({ method: 'POST', url: base + '/zapsat-firmware' });
     expect(write.statusCode).toBe(200);
     const { zaloha } = write.json();
     expect(zaloha).toMatch(/config\.h\.bak-\d{8}-\d{6}$/);
-    expect(readFileSync(zaloha, 'utf8')).toBe('// Předchozí konfigurace\r\n');
-    expect(readFileSync(target, 'utf8').replace(/\r\n/g, '\n')).toBe(download.body);
+    expect(readFileSync(zaloha, 'utf8')).toBe(previous);
+    expect(readFileSync(target, 'utf8')).toBe(download.body);
     expect(JSON.stringify(vi.mocked(appendHistory).mock.calls)).not.toContain(testEnv.ANTHROPIC_API_KEY);
 
     testEnv.FIRMWARE_DIR = path.join(folder, 'neexistuje');
