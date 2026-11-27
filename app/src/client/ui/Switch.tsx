@@ -26,23 +26,23 @@ export function Switch({ checked, onChange, children, disabled, id, ariaLabel, c
       aria-describedby={f?.describedBy}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      className={cn('group inline-flex min-h-11 items-center gap-3 rounded text-left disabled:cursor-not-allowed disabled:opacity-50', className)}
+      className={cn('group inline-flex min-h-9 items-center gap-3 rounded text-left disabled:cursor-not-allowed disabled:opacity-50 coarse:min-h-11', className)}
     >
       <span
         aria-hidden
         className={cn(
-          'relative inline-block h-7 w-12 shrink-0 rounded-full border transition-colors duration-150',
+          'relative inline-block h-6 w-11 shrink-0 rounded border transition-colors duration-150',
           checked ? 'border-accent bg-accent' : 'border-border-strong bg-surface-3',
         )}
       >
         <span
           className={cn(
-            'absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-surface-1 shadow-sm transition-transform duration-150',
+            'absolute left-0.5 top-0.5 h-[1.1rem] w-[1.1rem] rounded-sm bg-surface-1 transition-transform duration-150',
             checked ? 'translate-x-5' : 'translate-x-0',
           )}
         />
       </span>
-      {children ? <span>{children}</span> : <span className="font-semibold">{checked ? 'Zapnuto' : 'Vypnuto'}</span>}
+      {children ? <span>{children}</span> : <span className="font-medium">{checked ? 'Zapnuto' : 'Vypnuto'}</span>}
     </button>
   );
 }

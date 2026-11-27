@@ -9,7 +9,7 @@ export interface CardProps extends HTMLAttributes<HTMLElement> {
   interactive?: boolean;
 }
 
-const PAD = { none: '', md: 'p-5', lg: 'p-6 sm:p-8' } as const;
+const PAD = { none: '', md: 'p-4', lg: 'p-5 sm:p-6' } as const;
 
 /** Povrch: světlá plocha, 1px rámeček, žádný stín (stín mají jen plovoucí vrstvy). */
 export function Card({ as: Tag = 'div', padding = 'md', interactive, className, ...rest }: CardProps) {
@@ -18,7 +18,7 @@ export function Card({ as: Tag = 'div', padding = 'md', interactive, className, 
       className={cn(
         'rounded-lg border border-border bg-surface-1',
         PAD[padding],
-        interactive && 'transition-colors duration-150 hover:border-border-strong hover:bg-surface-2/60',
+        interactive && 'transition-colors duration-150 hover:border-border-strong hover:bg-surface-2',
         className,
       )}
       {...rest}
