@@ -9,7 +9,7 @@ import { Zvonek } from '../alerts/Zvonek';
 const NAV = [
   { to: '/', label: 'Přehled', end: true },
   { to: '/dnes', label: 'Dnes', end: false },
-  { to: '/historie', label: 'Historie změn', end: false },
+  { to: '/historie', label: 'Historie', end: false },
   { to: '/nastaveni', label: 'Nastavení', end: false },
 ];
 
@@ -40,7 +40,7 @@ export function AppHeader() {
               end={n.end}
               className={({ isActive }) =>
                 cn(
-                  'inline-flex min-h-11 items-center whitespace-nowrap rounded px-4 font-semibold transition-colors duration-150',
+                  'inline-flex min-h-11 items-center whitespace-nowrap rounded px-3 font-semibold sm:px-4 transition-colors duration-150',
                   isActive ? 'bg-accent-soft text-accent-ink' : 'text-text-muted hover:bg-surface-2 hover:text-text',
                 )
               }
