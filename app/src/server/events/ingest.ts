@@ -69,15 +69,12 @@ export class Prijem {
     const konce: string[] = [];
     let pocet = 0;
     let novaReplika = false;
-    let heartbeat = false;
 
     for (const ev of platne) {
       const klic = `${ev.boot}-${ev.seq}`;
       if (videne.has(klic)) continue;
-      if (ev.typ === 'stav') {
-        this.d.zive.heartbeat(id, ev);
-        heartbeat = true;
-      } else {
+      // heartbeat se do přepisu neukládá; živý stav řeší link/spravce.ts
+      if (ev.typ !== 'stav') {
         const kdy = casUdalosti(ev, obalka.data.odeslano_uptime_ms, prijato);
         const u: UlozenaUdalost = { ...ev, id: klic, zarizeni: id, cas: new Date(kdy).toISOString(), prijato: new Date(prijato).toISOString() };
         // Vzniklo před „Nové dítě": patří předchozímu dítěti. Neukládá se, projdou jen naléhavé věci.
@@ -102,7 +99,6 @@ export class Prijem {
       pocet++;
     }
 
-    if (heartbeat) this.d.jadro.notifyChange();
     if (novaReplika) this.d.jadro.publishSse('rozhovor', { zarizeni: id });
     for (const cas of konce) {
       // souhrn až po klasifikaci replik z téže dávky, ať v něm jsou zvýrazněné

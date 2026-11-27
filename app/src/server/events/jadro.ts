@@ -1,12 +1,19 @@
-/** Co fáze 2 potřebuje od jádra (storage, SSE, historie, tajemství). Naplní events/start.ts, v testech falešné. */
-import type { Device, Settings } from '../../shared/schema.js';
+/** Co fáze 2 a spojení s medvídky potřebují od jádra (storage, SSE, historie, tajemství). Naplní events/start.ts, v testech falešné. */
+import type { Device, DevicePatch, Settings } from '../../shared/schema.js';
 
-export type KlicTajemstvi = 'ANTHROPIC_API_KEY' | 'DEVICE_TOKEN' | 'STAFF_PIN' | 'NTFY_TOPIC';
+export type KlicTajemstvi = 'ANTHROPIC_API_KEY' | 'STAFF_PIN' | 'NTFY_TOPIC';
 
 export interface Jadro {
   getDevice(id: string): Device | undefined;
   getSettings(): Settings;
+  seznamZarizeni(): Device[];
+  /** nové zařízení s výchozím nastavením */
+  pridejZarizeni(zadani: { nazev: string; oddeleni: string }): Device;
+  upravZarizeni(id: string, zmena: DevicePatch): Device;
   pridatFakt(id: string, fakt: string): void;
+  smazatPamet(id: string): void;
+  /** po každé změně yaml i po notifyChange(); vrací odhlášení */
+  onChange(posluchac: () => void): () => void;
   /** pošle všem nový snapshot */
   notifyChange(): void;
   publishSse(event: 'upozorneni' | 'rozhovor', data: unknown): void;
