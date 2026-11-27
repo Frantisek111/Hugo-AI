@@ -42,33 +42,36 @@ function Menu({ vodorovne }: { vodorovne?: boolean }) {
           key={p.to}
           to={{ pathname: p.to, search: hledani }}
           end={p.end}
+          title={p.label}
           className={({ isActive }) =>
             cn(
               'inline-flex min-h-9 items-center gap-2.5 whitespace-nowrap rounded px-3 font-medium transition-colors duration-150 coarse:min-h-11',
+              !vodorovne && 'max-[899px]:justify-center max-[899px]:px-0',
               isActive ? 'bg-accent-soft text-accent-ink' : 'text-text-muted hover:bg-surface-2 hover:text-text',
             )
           }
         >
           {p.icon}
-          {p.label}
+          <span className={vodorovne ? undefined : 'max-[899px]:sr-only'}>{p.label}</span>
         </NavLink>
       ))}
     </nav>
   );
 }
 
-function RoleTlacitko() {
+/** V úzkém bočním panelu (pod 900 px) jen ikona; v horní liště na malém displeji s textem. */
+function RoleTlacitko({ kompaktni }: { kompaktni?: boolean }) {
   const { technik, jmeno } = useRole();
   const [dialog, setDialog] = useState(false);
   return (
     <>
       {technik ? (
-        <Button variant="ghost" icon={<LogOut className="h-4 w-4" />} onClick={() => relace.set(null)} title={jmeno ? `Přihlášen: ${jmeno}` : undefined}>
-          Odhlásit technika
+        <Button variant="ghost" icon={<LogOut className="h-4 w-4" />} onClick={() => relace.set(null)} title={jmeno ? `Přihlášen: ${jmeno}` : 'Odhlásit technika'} className={kompaktni ? 'max-[899px]:px-0' : undefined}>
+          <span className={kompaktni ? 'max-[899px]:sr-only' : undefined}>Odhlásit technika</span>
         </Button>
       ) : (
-        <Button variant="ghost" icon={<LockKeyhole className="h-4 w-4" />} onClick={() => setDialog(true)}>
-          Technik
+        <Button variant="ghost" icon={<LockKeyhole className="h-4 w-4" />} onClick={() => setDialog(true)} title="Přihlásit technika" className={kompaktni ? 'max-[899px]:px-0' : undefined}>
+          <span className={kompaktni ? 'max-[899px]:sr-only' : undefined}>Technik</span>
         </Button>
       )}
       <Dialog
@@ -95,14 +98,14 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="flex min-h-dvh">
-      <aside className="sticky top-0 hidden h-dvh w-52 shrink-0 flex-col gap-4 border-r border-border bg-surface-1 px-3 py-4 md:flex" aria-label="Postranní lišta">
-        <NavLink to="/" className="flex min-h-9 items-center gap-2.5 rounded px-2 coarse:min-h-11" aria-label="HUGO Centrum, přejít na přehled">
+      <aside className="sticky top-0 hidden h-dvh w-52 shrink-0 flex-col gap-4 border-r border-border bg-surface-1 px-3 py-4 md:flex max-[899px]:w-14 max-[899px]:px-2" aria-label="Postranní lišta">
+        <NavLink to="/" className="flex min-h-9 items-center gap-2.5 rounded px-2 coarse:min-h-11 max-[899px]:justify-center max-[899px]:px-0" aria-label="HUGO Centrum, přejít na přehled" title="HUGO Centrum">
           <Logo />
-          <span className="text-base font-medium tracking-tight">HUGO Centrum</span>
+          <span className="text-base font-medium tracking-tight max-[899px]:hidden">HUGO Centrum</span>
         </NavLink>
         <Menu />
         <div className="mt-auto flex flex-col gap-1">
-          <RoleTlacitko />
+          <RoleTlacitko kompaktni />
         </div>
       </aside>
 
