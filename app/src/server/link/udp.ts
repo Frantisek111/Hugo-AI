@@ -46,7 +46,8 @@ export async function lokalniIpPro(protejsek: string, rozhrani: () => Rozhrani =
 }
 
 export async function spustitHledani(volby: { portBrany: number; port?: number; rozhrani?: () => Rozhrani }): Promise<{ port: number; zavrit: () => void }> {
-  const sock = dgram.createSocket({ type: 'udp4', reuseAddr: true });
+  // bez reuseAddr: druhá spuštěná aplikace by jinak potichu brala hledání té první; takhle ohlásí chybu
+  const sock = dgram.createSocket('udp4');
   const ohlaseno = new Map<string, number>();
   let zavreny = false;
 

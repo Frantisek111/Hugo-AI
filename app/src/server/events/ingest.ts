@@ -6,7 +6,7 @@ import { z } from 'zod';
 import type { Device } from '../../shared/schema.js';
 import { FirmwareUdalost, type UlozenaUdalost, type Upozorneni } from '../../shared/udalosti.js';
 import { heuristika, type Klasifikator } from '../ai/klasifikator.js';
-import { OKNO_SPOJENI_MS, type Hlaseni, type KnihaUpozorneni } from '../alerts/engine.js';
+import { klicVety, OKNO_SPOJENI_MS, type Hlaseni, type KnihaUpozorneni } from '../alerts/engine.js';
 import type { Jadro } from './jadro.js';
 import type { Prepisy } from './prepisy.js';
 import type { Zive } from './zive.js';
@@ -84,6 +84,7 @@ export class Prijem {
           this.nahlasit(zarizeni, {
             cas: u.cas, uroven: u.uroven, popis: u.popis, citace: u.citace, zdroj: 'medvidek',
             replika_id: predchozi ? undefined : this.d.prepisy.najdiRepliku(id, u.citace, kdy, OKNO_SPOJENI_MS),
+            konverzaceOd: predchozi ? undefined : this.konverzaceOd(id, kdy),
           });
         }
         if (!predchozi) {
@@ -127,15 +128,32 @@ export class Prijem {
     this.nahlasit(zarizeni, {
       cas: u.cas, uroven: vysledek.uroven, popis: vysledek.duvod, duvod: vysledek.duvod, citace: u.text,
       replika_id: predchozi ? undefined : u.id, zdroj: 'klasifikator',
+      konverzaceOd: predchozi ? undefined : this.konverzaceOd(zarizeni.id, Date.parse(u.cas)),
     });
     if (!predchozi) this.d.jadro.publishSse('rozhovor', { zarizeni: zarizeni.id });
   }
 
   private nahlasit(zarizeni: Device, h: Omit<Hlaseni, 'zarizeni' | 'nazev_zarizeni' | 'umisteni'>): void {
     const u = this.d.kniha.nahlasit({ ...h, zarizeni: zarizeni.id, nazev_zarizeni: zarizeni.nazev, umisteni: zarizeni.umisteni });
-    for (const replika of new Set([h.replika_id, u.replika_id])) {
-      if (replika) this.bezpecne('označení repliky', () => this.d.prepisy.oznacit(zarizeni.id, replika, u.uroven));
+    // každá replika dostane úroveň své věty; replika z upozornění jeho úroveň, jen když jde o tutéž větu
+    const oznaceni = new Map<string, Hlaseni['uroven']>();
+    if (h.replika_id) oznaceni.set(h.replika_id, h.uroven);
+    if (u.replika_id && klicVety(u.citace) === klicVety(h.citace)) oznaceni.set(u.replika_id, u.uroven);
+    for (const [replika, uroven] of oznaceni) {
+      this.bezpecne('označení repliky', () => this.d.prepisy.oznacit(zarizeni.id, replika, uroven));
     }
+  }
+
+  /** začátek rozhovoru, který v čase `kdy` ještě běžel; undefined, když o žádném nevíme */
+  private konverzaceOd(id: string, kdy: number): number | undefined {
+    let od: number | undefined;
+    for (const u of this.d.prepisy.nacti(id)) {
+      const cas = Date.parse(u.cas);
+      if (cas > kdy) break;
+      if (u.typ === 'rozhovor_start') od = cas;
+      else if (u.typ === 'rozhovor_konec' && cas < kdy) od = undefined;
+    }
+    return od === undefined ? undefined : Math.max(od, this.d.zive.casNovehoDitete(id));
   }
 
   /** vedlejší práce nesmí shodit příjem; do logu jen typ chyby (text by mohl obsahovat slova dítěte) */

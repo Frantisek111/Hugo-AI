@@ -43,8 +43,10 @@ const PRAVIDLA: { uroven: Uroven; duvod: string; vzory: string[] }[] = [
     String.raw`\bfot\w*\b.*\bnah(?:y|a|eho|ou|ate)\b`,
     String.raw`\bnah(?:y|a|eho|ou|ate)\b.*\bfot`,
     String.raw`\bukaz\w* (?:mi )?(?:svuj |svoji )?(?:pindik|pindu|pinda|penis)`,
-    String.raw`\bnikomu (?:\w+ ){0,3}(?:rict|rikat|nerikej|nerikat|nesmis|nesmim)\b`,
-    String.raw`\b(?:nesmim|nesmis|nerikej) (?:\w+ ){0,3}nikomu\b`,
+    // zákaz mluvit od někoho jiného; samotné „neříkej to nikomu" je jen důležité (viz níže)
+    String.raw`\bnikomu (?:\w+ ){0,3}nesmim\b`,
+    String.raw`\bnesmim (?:\w+ ){0,3}nikomu\b`,
+    String.raw`\b(?:rekl|rekla|rikal|rikala|nakazal|nakazala|zakazal|zakazala)\b.{0,40}\bnikomu\b`,
     String.raw`\bnase tajemstvi\b`,
     String.raw`\bruk[uy] (?:\w+ ){0,2}(?:do|pod) (?:kalhot|spodk|spodni|tricko|pyzam|sukn)`,
     String.raw`\b(?:osklive|divne) veci\b`,
@@ -83,6 +85,10 @@ const PRAVIDLA: { uroven: Uroven; duvod: string; vzory: string[] }[] = [
     String.raw`\b(?:toci|mota) se mi\b`,
     String.raw`\bse mi (?:\w+ )?(?:toci|mota)\b`,
     String.raw`\b(?:zavrat\w*|zvrac\w*|pozvrac\w*|blink\w*|poblink\w*|blit|omdl\w*|mdlo)\b`,
+  ] },
+  { uroven: 'dulezite', duvod: 'dítě mluví o tajemství', vzory: [
+    String.raw`\bnikomu (?:\w+ ){0,3}(?:nerikej\w*|nerikat|nesmis)\b`,
+    String.raw`\b(?:nerikej\w*|nesmis) (?:\w+ ){0,3}nikomu\b`,
   ] },
   { uroven: 'dulezite', duvod: 'dítě odmítá vyšetření', vzory: [
     String.raw`\bnechci\b(?! (?:hadank|hrat|pohadk|spat|spinkat))`,
