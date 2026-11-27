@@ -8,10 +8,12 @@ import { useDeviceDraft } from '../../hooks/useDeviceDraft';
 import { useLive } from '../../hooks/useLive';
 import { Button, ConfirmDialog, TabPanel, Tabs } from '../../ui';
 import { DiagnosticsPanel, ExportPanel, MemoryPanel } from './DevicePanels';
+import { ConversationPanel } from './Rozhovory/ConversationPanel';
 
 const tabs = [
   ...ZALOZKY,
   { id: 'pamet', nazev: 'Paměť' },
+  { id: 'rozhovory', nazev: 'Rozhovory' },
   { id: 'diagnostika', nazev: 'Diagnostika' },
   { id: 'export', nazev: 'Export' },
 ] as const;
@@ -40,7 +42,7 @@ function Detail({ device, settings, currentTab }: { device: Device; settings: Se
   });
 
   function renderField(field: FieldMeta) {
-    return <FieldControl key={field.klic} meta={field} settings={settings} value={draft.value(field.klic)} error={draft.errors[field.klic]} showDefault onChange={(value) => { setNotice(''); draft.change(field, value); }} />;
+    return <FieldControl key={field.klic} meta={field} settings={settings} value={draft.value(field.klic)} error={draft.errors[field.klic]} showDefault onChange={(value) => { setNotice(''); draft.change(field, value); }} onBlur={() => draft.finishEditing(field)} />;
   }
 
   async function save() {
@@ -56,7 +58,13 @@ function Detail({ device, settings, currentTab }: { device: Device; settings: Se
         <p className="mt-1 break-words text-sm text-text-muted">{[device.id, device.oddeleni, device.umisteni].filter(Boolean).join(' · ')}</p>
       </div>
 
-      <Tabs tabs={tabItems} value={tab.id} ariaLabel="Detail zařízení" onChange={(id) => navigate(`${detailPath}/${id}`)} />
+      <Tabs
+        tabs={tabItems}
+        value={tab.id}
+        ariaLabel="Detail zařízení"
+        onChange={(id) => navigate(`${detailPath}/${id}`)}
+        className="overflow-y-hidden py-1 sm:[&_[role=tablist]]:min-w-0 sm:[&_[role=tablist]]:flex-wrap"
+      />
 
       {draft.changedUnderneath && <p role="status" className="rounded border border-border bg-surface-2 px-4 py-3 text-sm">Některé rozpracované hodnoty se mezitím změnily v souboru. Vaše úpravy zůstaly zachované.</p>}
       {notice && <p role="status" className="text-sm">{notice}</p>}
@@ -80,6 +88,7 @@ function Detail({ device, settings, currentTab }: { device: Device; settings: Se
           </form>
         )}
         {tab.id === 'pamet' && <MemoryPanel device={device} />}
+        {tab.id === 'rozhovory' && <ConversationPanel id={device.id} />}
         {tab.id === 'diagnostika' && <DiagnosticsPanel id={device.id} />}
         {tab.id === 'export' && <ExportPanel device={device} settings={settings} dirty={Boolean(draft.count)} />}
       </TabPanel>

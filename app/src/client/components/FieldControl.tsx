@@ -12,6 +12,7 @@ export interface FieldControlProps {
   error?: string;
   settings: Settings;
   onChange: (value: Value) => void;
+  onBlur?: () => void;
   showDefault?: boolean;
 }
 
@@ -26,7 +27,7 @@ function choicesFor(field: FieldMeta, settings: Settings): Moznost[] {
   return [...(field.moznosti ?? [])];
 }
 
-function Control({ meta: field, value, settings, onChange, customVoice, setCustomVoice }: FieldControlProps & {
+function Control({ meta: field, value, settings, onChange, onBlur, customVoice, setCustomVoice }: FieldControlProps & {
   customVoice: boolean;
   setCustomVoice: (open: boolean) => void;
 }) {
@@ -72,7 +73,7 @@ function Control({ meta: field, value, settings, onChange, customVoice, setCusto
         <>
           <div className={field.typ === 'rozsah' ? 'grid min-w-0 items-center gap-3 sm:grid-cols-[minmax(0,1fr)_7rem]' : 'w-28'}>
             {field.typ === 'rozsah' && min !== undefined && max !== undefined && <Slider id={`${extraId}-slider`} value={sliderValue} min={min} max={max} step={krok} ariaLabel={`${field.stitek}, posuvník`} valueText={`${cz(sliderValue)} ${jednotka ?? ''}`.trim()} onChange={onChange} />}
-            <TextInput aria-describedby={describedBy} className="tabular-nums" value={asText(value)} suffix={jednotka} inputMode={krok && krok >= 1 && (min ?? 0) >= 0 ? 'numeric' : 'decimal'} onChange={(event) => onChange(event.target.value)} />
+            <TextInput aria-describedby={describedBy} className="tabular-nums" value={asText(value)} suffix={jednotka} inputMode={krok && krok >= 1 && (min ?? 0) >= 0 ? 'numeric' : 'decimal'} onChange={(event) => onChange(event.target.value)} onBlur={onBlur} />
           </div>
           {min !== undefined && max !== undefined && <p id={extraId} className="text-sm text-text-muted">Rozsah {cz(min)} až {cz(max)}{jednotka ? ` ${jednotka}` : ''}</p>}
         </>
