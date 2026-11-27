@@ -4,8 +4,10 @@ import path from 'node:path';
 import Fastify from 'fastify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SouhrnDne, type UlozenaUdalost } from '../../shared/udalosti.js';
+import { testovaciZarizeni } from '../events/testovaci-jadro.js';
 import { dnesRoutes } from '../routes/dnes.js';
 import { denUdalosti, Statistiky } from '../statistiky.js';
+import { getSnapshot, storage } from '../storage/index.js';
 import { Souhrny } from './souhrn.js';
 
 const day = '2026-11-27';
@@ -142,6 +144,10 @@ describe('denní souhrny a anonymní statistiky', () => {
 });
 
 it('Dnes vyžaduje relaci a vrací jen karty s dnešní aktivitou', async () => {
+  // vlastní zařízení: datové soubory v data/ nejsou součástí repozitáře a ve vzoru žádní medvídci nejsou
+  const spy = vi.spyOn(storage, 'getSnapshot').mockReturnValue({
+    ...getSnapshot(), zarizeni: [testovaciZarizeni('hugo-01'), testovaciZarizeni('hugo-02')],
+  });
   const app = Fastify();
   try {
     await app.register(dnesRoutes, {
@@ -163,6 +169,7 @@ it('Dnes vyžaduje relaci a vrací jen karty s dnešní aktivitou', async () => 
       ],
     });
   } finally {
+    spy.mockRestore();
     await app.close();
   }
 });

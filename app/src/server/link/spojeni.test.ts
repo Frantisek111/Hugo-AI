@@ -150,10 +150,10 @@ describe('hello a párování', () => {
     expect(snimek(t).cekajiciNaParovani).toHaveLength(1);
   });
 
-  it('chyby párování jsou česky a vyžadují relaci', async () => {
+  it('chyby párování jsou česky a vyžadují technika', async () => {
     const t = await testovaciSpojeni();
     for (const [method, url] of [['POST', '/api/parovani'], ['DELETE', `/api/parovani/${MAC}`], ['POST', '/api/zarizeni/hugo-01/odparovat']] as const) {
-      expect((await t.api.inject({ method, url, payload: method === 'POST' ? {} : undefined })).statusCode).toBe(401);
+      expect((await t.api.inject({ method, url, payload: method === 'POST' ? {} : undefined })).statusCode).toBe(403);
     }
     expect((await t.sparovat({ mac: MAC, nazev: 'x', oddeleni: '', umisteni: '' })).statusCode).toBe(404); // nečeká
     expect((await t.sparovat({ mac: 'x', nazev: '', oddeleni: '', umisteni: '' })).statusCode).toBe(400);
@@ -314,6 +314,19 @@ describe('události', () => {
     expect([p[3].faze, p[4].faze]).toEqual(['llm', 'stt']);
     expect(p[5]).toMatchObject({ delka_s: 30, repliky: 2, duvod: 'chyba' });
     expect(t.f2.upozorneni.vse()).toMatchObject([{ uroven: 'dulezite', zdroj: 'klasifikator', zarizeni: 'hugo-01' }]);
+  });
+
+  it('hodiny medvídka o 40 s pozadu: časy se srovnají podle stavu, nic nového se nezahodí', async () => {
+    const t = await testovaciSpojeni();
+    const { m } = await t.sparovany();
+    await t.hacky.noveDite('hugo-01');
+    t.hodiny.ted += 10_000;
+    const hodinyMedvidka = Math.floor((t.hodiny.ted - 40_000) / 1000);
+    m.posli(stav({ stav: 'klid', ts: hodinyMedvidka }));
+    m.posli({ typ: 'rozhovor_start', ts: hodinyMedvidka });
+    m.posli({ typ: 'replika', kdo: 'hugo', text: 'ahoj', ts: hodinyMedvidka });
+    await az(() => t.f2.prepisy.nacti('hugo-01').length === 2, 'uložené obě');
+    expect(Math.abs(Date.parse(t.f2.prepisy.nacti('hugo-01')[0].cas) - t.hodiny.ted)).toBeLessThan(2000);
   });
 
   it('upozornění: uloží, hned potvrdí, opakování potvrdí znovu bez duplicity – i po restartu', async () => {
@@ -483,6 +496,41 @@ describe('config a příkazy', () => {
     const m2 = await t.pripoj();
     m2.hello({ token });
     expect(await m2.cekej('prikaz')).toMatchObject({ prikaz: 'vydat', jmeno: 'Ondra', vek: '8', vysetreni: 'uzv', zacit: false });
+  });
+
+  it('nepotvrzené smazání paměti zkouší znovu i bez odpojení, ne ale během rozhovoru', async () => {
+    const t = await testovaciSpojeni();
+    const { m } = await t.sparovany();
+    const v = t.spravce.prikaz('hugo-01', { prikaz: 'vratit' });
+    await m.cekej('prikaz');
+    await v; // bez ack
+    const stav = (vRozhovoru: boolean) => m.posli({ typ: 'stav', stav: 'klid', v_rozhovoru: vRozhovoru, ts: TS });
+    stav(false);
+    expect(await m.nic('prikaz')).toBe(true); // hned znovu ne
+    t.hodiny.ted += 31_000;
+    stav(true);
+    expect(await m.nic('prikaz')).toBe(true); // rozhovor se nepřeruší
+    stav(false);
+    const znovu = await m.cekej('prikaz');
+    expect(znovu.prikaz).toBe('vratit');
+    m.posli({ typ: 'ack', id: znovu.id, ok: true });
+    await new Promise((r) => setTimeout(r, 50));
+    t.hodiny.ted += 31_000;
+    stav(false);
+    expect(await m.nic('prikaz')).toBe(true);
+  });
+
+  it('bez potvrzení zkusí smazání na jednom spojení nejvýš třikrát', async () => {
+    const t = await testovaciSpojeni({ casy: { ackMs: 40, necinnostMs: 20_000 } });
+    const { m } = await t.sparovany();
+    await t.spravce.prikaz('hugo-01', { prikaz: 'vratit' });
+    await m.cekej('prikaz');
+    for (let i = 0; i < 6; i++) {
+      t.hodiny.ted += 31_000;
+      m.posli({ typ: 'stav', stav: 'klid', v_rozhovoru: false, ts: TS });
+      await new Promise((r) => setTimeout(r, 80));
+    }
+    expect(m.vse.filter((z) => z.typ === 'prikaz')).toHaveLength(4);
   });
 
   it('novější vrácení přebije čekající vydání a starý ack ho nezruší', async () => {

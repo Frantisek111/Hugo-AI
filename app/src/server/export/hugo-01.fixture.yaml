@@ -1,0 +1,45 @@
+# Testovací data: prototyp z hackathonu (hodnoty z jeho config.h, bez tajemství).
+zarizeni:
+  - id: hugo-01
+    nazev: Medvídek Bruno
+    oddeleni: Dětská ambulance – odběry
+    umisteni: Odběrová místnost 1
+    poznamka: Prototyp z Hack jak Brno 2026.
+    stav: online
+    aktivita: klid
+    baterie: 86
+    firmware_verze: 0.4.0-arduino
+    posledni_aktivita: 2026-11-27T21:40:00+01:00
+    wifi_profil: Domov
+    pamet: []
+    # Dítě a vyšetření
+    CHILD_NAME: ""
+    CHILD_AGE: ""
+    PROCEDURE: odber
+    # Hlas a osobnost
+    VOICE_ID: OAAjJsQDvpg3sVjiLgyl
+    TTS_MODEL: eleven_flash_v2_5
+    VOICE_SPEED: 0.95
+    LLM_MODEL: claude-haiku-5-5
+    STT_MODEL: scribe_v2
+    # Zvuk a mikrofon
+    DEFAULT_VOLUME: 75
+    MIC_GAIN_DB: 36
+    PA_ACTIVE_LEVEL: 1
+    MIC_USE_3_4: 0
+    LED_BRIGHTNESS: 70
+    # Chování rozhovoru (výchozí hodnoty ze sketche)
+    AUTO_START: 1
+    NUDGE_AFTER_MS: 7000
+    MAX_NUDGES: 5
+    NO_SPEECH_TIMEOUT_MS: 8000
+    SILENCE_END_MS: 1600
+    MAX_RECORD_SEC: 20
+    SHORT_UTT_EXTRA_MS: 700
+    BARGE_IN: 1
+    BARGE_FACTOR: 2.2
+    BARGE_MIN_RMS: 700
+    BARGE_MS: 260
+    SONIOX_MODEL: stt-rt-v6
+    SONIOX_SENSITIVITY: -0.3
+    SONIOX_MAX_END_MS: 2000

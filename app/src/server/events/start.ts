@@ -7,10 +7,12 @@ import { appendHistory } from '../history.js';
 import { registerLink } from '../link/index.js';
 import { inzerovatMdns } from '../link/mdns.js';
 import { SpravceSpojeni } from '../link/spravce.js';
-import { spustitHledani } from '../link/udp.js';
-import { DATA_DIR } from '../paths.js';
-import { requireRelace } from '../relace.js';
+import { lokalniIpPro, spustitHledani } from '../link/udp.js';
+import { DATA_DIR, FIRMWARE_SKLAD } from '../paths.js';
+import { requireRelace, requireTechnik } from '../relace.js';
+import { diagnostikaRoutes } from '../routes/diagnostika.js';
 import { dnesRoutes } from '../routes/dnes.js';
+import { firmwareRoutes, otaBrana } from '../routes/firmware.js';
 import { parovaniRoutes } from '../routes/parovani.js';
 import { publishSse, requireLocalRequest, sendApiError } from '../routes/stav.js';
 import { getSecret } from '../secrets.js';
@@ -42,15 +44,26 @@ export async function spustitFazi2(app: FastifyInstance): Promise<void> {
     await mistni.register(f2.routes);
     await mistni.register(async (parovani) => {
       parovani.setErrorHandler((error, _request, reply) => sendApiError(error, reply));
-      // úkol #16 (role): požadovat roli technika
-      await parovani.register(parovaniRoutes, { spravce, pristup: requireRelace });
+      await parovani.register(parovaniRoutes, { spravce, pristup: requireTechnik });
     });
   });
   await app.register(dnesRoutes, { requireRelace, getUpozorneni: f2.getUpozorneni, nactiPrepis: (id) => f2.prepisy.nacti(id) });
 
-  const zavirani: (() => unknown)[] = [() => spravce.zastavit()];
   const { port } = getSettings().brana;
-  const brana = vytvorBranu({ naSpojeni: (ws, ip) => spravce.prijmout(ws, ip) });
+  await app.register(diagnostikaRoutes, {
+    store: storage, link: spravce, nactiPrepis: (id) => f2.prepisy.nacti(id),
+    naposledy: (id) => { const d = getDevice(id); return d ? spravce.overlay([d])[0].posledni_aktivita : ''; },
+  });
+  await app.register(firmwareRoutes, {
+    store: storage, link: spravce, slozka: FIRMWARE_SKLAD, portBrany: () => port,
+    adresaProMedvidka: async (id) => spravce.adresaServeru(id) ?? lokalniIpPro(spravce.spojeni(id)?.ip ?? ''),
+  });
+
+  const zavirani: (() => unknown)[] = [() => spravce.zastavit()];
+  const brana = vytvorBranu({
+    naSpojeni: (ws, ip, mistni) => spravce.prijmout(ws, ip, mistni),
+    pluginy: [otaBrana({ slozka: FIRMWARE_SKLAD, overToken: (token) => spravce.overToken(token) })],
+  });
   try {
     await brana.listen({ port, host: '0.0.0.0' });
     console.log(`Brána pro medvídky běží na portu ${port}`);

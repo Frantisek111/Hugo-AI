@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import YAML from 'yaml';
 import { FIELDS } from './fields';
-import { Device, FIRMWARE_KEYS, FirmwareConfig, Settings, maskSecret, wifiPassEnvKey, nextDeviceId } from './schema';
+import { FIRMWARE_KEYS, FirmwareConfig, Settings, maskSecret, wifiPassEnvKey, nextDeviceId } from './schema';
 
-const settings = Settings.parse(YAML.parse(fs.readFileSync('data/nastaveni.yaml', 'utf8')));
+const settings = Settings.parse(YAML.parse(fs.readFileSync('data/nastaveni.example.yaml', 'utf8')));
 
 describe('fields.ts odpovídá schema.ts', () => {
   it('každé pole firmwaru má popis', () => {
@@ -23,12 +23,13 @@ describe('fields.ts odpovídá schema.ts', () => {
   });
 });
 
-describe('seed data', () => {
-  it('nastaveni.yaml je platné', () => expect(settings.vychozi.DEFAULT_VOLUME).toBe(75));
-  it('zarizeni.yaml je platné po doplnění výchozích hodnot', () => {
-    const raw = YAML.parse(fs.readFileSync('data/zarizeni.yaml', 'utf8'));
-    const list = raw.zarizeni.map((d: object) => Device.parse({ ...settings.vychozi, ...d }));
-    expect(list.map((d: Device) => d.id)).toEqual(['hugo-01', 'hugo-02', 'hugo-03', 'hugo-04']);
+describe('vzorová data pro první spuštění', () => {
+  it('nastaveni.example.yaml je platné a bez demo režimu', () => {
+    expect(settings.vychozi.DEFAULT_VOLUME).toBe(75);
+    expect(fs.readFileSync('data/nastaveni.example.yaml', 'utf8')).not.toMatch(/demo/i);
+  });
+  it('zarizeni.example.yaml neobsahuje žádné medvídky (ti přijdou párováním)', () => {
+    expect(YAML.parse(fs.readFileSync('data/zarizeni.example.yaml', 'utf8'))).toEqual({ zarizeni: [] });
   });
 });
 

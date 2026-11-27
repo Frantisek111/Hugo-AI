@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { pridejDoBrany, vytvorBranu } from './brana.js';
+import { vytvorBranu } from './brana.js';
 
 const apps: FastifyInstance[] = [];
 afterEach(async () => { await Promise.all(apps.splice(0).map((a) => a.close())); });
 
-function brana() {
-  const app = vytvorBranu({ naSpojeni: (ws) => ws.close() });
+function brana(pluginy: Parameters<typeof vytvorBranu>[0]['pluginy'] = []) {
+  const app = vytvorBranu({ naSpojeni: (ws) => ws.close(), pluginy });
   apps.push(app);
   return app;
 }
@@ -22,12 +22,11 @@ describe('brána pro medvídky (HTTP část)', () => {
     }
   });
 
-  it('cesty přidané přes pridejDoBrany() obsluhuje a jejich chyby neprozradí podrobnosti', async () => {
-    pridejDoBrany(async (a) => {
+  it('přidané cesty (OTA) obsluhuje a jejich chyby neprozradí podrobnosti', async () => {
+    const app = brana([async (a) => {
       a.get('/ota/:soubor', async (r) => (r.params as { soubor: string }).soubor);
       a.get('/ota-chyba', async () => { throw new Error('C:\\tajna\\cesta'); });
-    });
-    const app = brana();
+    }]);
     expect((await app.inject({ method: 'GET', url: '/ota/hugo.bin' })).body).toBe('hugo.bin');
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     const r = await app.inject({ method: 'GET', url: '/ota-chyba' });

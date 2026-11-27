@@ -1,7 +1,7 @@
 /**
  * Brána pro medvídky: samostatný server na celé síti (0.0.0.0:<nastaveni.brana.port>).
- * Má jen WebSocket /ws/zarizeni (ověření řeší link/spravce.ts) a HTTP cesty přidané přes
- * pridejDoBrany() (OTA). Nic dalšího z aplikace tu není.
+ * Má jen WebSocket /ws/zarizeni (ověření řeší link/spravce.ts) a HTTP cesty z `pluginy` (OTA).
+ * Brána je dostupná z celé sítě: každá přidaná cesta si musí sama ověřit token (link.overToken).
  */
 import type { Duplex } from 'node:stream';
 import Fastify, { type FastifyInstance, type FastifyPluginAsync } from 'fastify';
@@ -9,21 +9,15 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { WS_PATH } from '../shared/protokol.js';
 
 const MAX_ZPRAVA = 64 * 1024;
-const pluginy: FastifyPluginAsync[] = [];
-
-/**
- * Přidá HTTP cesty do brány (např. GET /ota/:soubor). Volat před spuštěním brány (spustitFazi2).
- * Pozor: brána je dostupná z celé sítě, každá cesta si musí sama ověřit token (link.overToken).
- */
-export function pridejDoBrany(plugin: FastifyPluginAsync): void {
-  pluginy.push(plugin);
-}
 
 function odmitnout(socket: Duplex, stav: string): void {
   socket.end(`HTTP/1.1 ${stav}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
 }
 
-export function vytvorBranu({ naSpojeni }: { naSpojeni: (ws: WebSocket, ip: string) => void }): FastifyInstance {
+export function vytvorBranu({ naSpojeni, pluginy = [] }: {
+  naSpojeni: (ws: WebSocket, ip: string, mistniAdresa?: string) => void;
+  pluginy?: FastifyPluginAsync[];
+}): FastifyInstance {
   // bez logování požadavků: v hlavičkách je token medvídka
   const app = Fastify({ logger: false, bodyLimit: MAX_ZPRAVA, requestTimeout: 15_000 });
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_ZPRAVA, perMessageDeflate: false });
@@ -33,7 +27,7 @@ export function vytvorBranu({ naSpojeni }: { naSpojeni: (ws: WebSocket, ip: stri
     if (request.url?.split('?')[0] !== WS_PATH) return odmitnout(socket, '404 Not Found');
     // Hlavičku Origin posílá prohlížeč, medvídek ne: cizí webová stránka se za medvídka vydávat nesmí.
     if (request.headers.origin !== undefined) return odmitnout(socket, '403 Forbidden');
-    wss.handleUpgrade(request, socket, head, (ws) => naSpojeni(ws, request.socket.remoteAddress ?? ''));
+    wss.handleUpgrade(request, socket, head, (ws) => naSpojeni(ws, request.socket.remoteAddress ?? '', request.socket.localAddress));
   });
   app.addHook('preClose', async () => {
     for (const klient of wss.clients) klient.terminate();

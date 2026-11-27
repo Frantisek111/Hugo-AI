@@ -44,7 +44,7 @@ export function vytvorFazi2(volby: {
   const now = volby.now ?? Date.now;
   const klasifikator = volby.klasifikator ?? vytvorKlasifikator({ apiKey: () => jadro.getSecret('ANTHROPIC_API_KEY') });
 
-  const relace = new SluzbaRelace(() => jadro.getSecret('STAFF_PIN'), now);
+  const relace = new SluzbaRelace(() => jadro.getSecret('STAFF_PIN'), now, () => jadro.getSecret('TECH_PIN'));
   pouzitRelaci(relace);
   const prepisy = new Prepisy(path.join(dataDir, 'udalosti'));
   const zive = new Zive(path.join(dataDir, 'zive.json'), now);
@@ -105,13 +105,15 @@ export function vytvorFazi2(volby: {
             .map((u) => bezCitlivych(u, pin)),
           zive: {}, // nahrazeno snapshot.spojeni (link/spravce.ts)
           pinNastaven: pin,
+          techPinNastaven: relace.techPinNastaven(),
         };
       },
       overlay: (devices: Device[]) => devices, // doplní link/spravce.ts
       noveDite: async (id: string) => {
         try {
           try {
-            zive.noveDite(id); // nejdřív čas, ať se opožděné události už neukládají
+            // nejdřív čas a stav rozhovoru (než se přepis smaže), ať se opožděné události už neukládají
+            zive.noveDite(id, prijem.rozhovorBezi(id));
           } finally {
             uklidit(id); // data předchozího dítěte se smažou, i když zápis zive.json selže
           }

@@ -11,6 +11,9 @@ data/statistiky/
 data/upozorneni.jsonl*
 data/zive.json*
 data/parovani.json*
+# skutečná data: obsahují údaje o dětech a pracovišti; v gitu jsou jen vzory *.example.yaml
+data/zarizeni.yaml
+data/nastaveni.yaml
 data/*.tmp
 data/parovani.json
 data/firmware/

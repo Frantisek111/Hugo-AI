@@ -8,7 +8,7 @@ import type { Device, Snapshot } from '../../shared/schema.js';
 type Faze2 = {
   /** doplní snapshot o upozornění, živé heartbeaty a pinNastaven */
   snapshot(): Pick<Snapshot, 'upozorneni' | 'zive' | 'pinNastaven' | 'spojeni' | 'cekajiciNaParovani' | 'techPinNastaven'>;
-  /** přepíše stav/aktivitu/posledni_aktivita podle heartbeatu skutečných medvídků (po demo overlay) */
+  /** přepíše stav/aktivitu/posledni_aktivita podle heartbeatu skutečných medvídků (z živého spojení) */
   overlay(devices: Device[]): Device[];
   /** staff klikl „Nové dítě": zvýší nove_dite_seq, smaže přepisy a souhrn zařízení (kromě chráněných upozornění) */
   noveDite(id: string): Promise<void>;

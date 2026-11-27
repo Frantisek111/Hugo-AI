@@ -4,7 +4,7 @@
  *
  * GET    /api/stav                         -> Snapshot
  * GET    /api/udalosti                     -> SSE; událost "snapshot" (data = Snapshot JSON) hned po připojení
- *                                             a po každé změně (soubor, uložení z UI, tik demo režimu ~3 s).
+ *                                             a po každé změně (soubor, uložení z UI, událost z medvídka).
  *                                             Keep-alive komentář ": ping" každých 15 s.
  * POST   /api/zarizeni                     body NewDeviceRequest -> Device (201)
  * PUT    /api/zarizeni/:id                 body DevicePatch (jen změněná pole) -> Device
@@ -12,7 +12,7 @@
  * POST   /api/zarizeni/:id/nove-dite       -> Device   (CHILD_NAME="", CHILD_AGE="", pamet=[]; PROCEDURE zůstává)
  * DELETE /api/zarizeni/:id/pamet/:index    -> Device   (smaže jeden fakt)
  * DELETE /api/zarizeni/:id/pamet           -> Device   (smaže všechny fakty)
- * GET    /api/zarizeni/:id/diagnostika     -> Diagnostika (ukázková data)
+ * GET    /api/zarizeni/:id/diagnostika     -> Diagnostika (jen skutečné údaje, neznámé = null)
  * GET    /api/zarizeni/:id/export          -> ExportNahled (náhled s maskovanými tajemstvími)
  * GET    /api/zarizeni/:id/config.h        -> text/plain; ?stahnout=1 přidá Content-Disposition attachment.
  *                                             Obsahuje skutečná tajemství (je to soubor k nahrání do medvídka);
@@ -43,8 +43,10 @@
  * POST   /api/firmware                     body = .bin (application/octet-stream), hlavička X-Nazev-Souboru -> FirmwareSoubor (technik, max 3 MB)
  * DELETE /api/firmware/:soubor             -> { ok: true }                      (technik)
  * POST   /api/zarizeni/:id/ota             body { soubor } -> PrikazVysledek    (technik; 409 když v_rozhovoru nebo offline)
- * Medvídek offline: vydat/vratit/config se uloží a pošlou po připojení (PrikazVysledek.odlozeno = true);
- * najit/zacit/ukoncit/hlasitost/ota vrátí 409 'Medvídek je offline.'
+ * Medvídek offline, nespárovaný nebo bez potvrzení: vydat/vratit se uloží a vrátí { ok: true, odlozeno: true,
+ * zprava } (spárovanému se příkaz pošle po připojení; config se pošle celý při připojení).
+ * najit/zacit/ukoncit/hlasitost/restart/ota offline vrátí 409 'Medvídek je offline.'
+ * Technik navíc: DELETE zařízení, otevřít složku s daty. config.h lze stáhnout i odkazem (lístek v cookie z /export).
  *
  * BRÁNA 0.0.0.0:3001 (nahrazuje HTTP POST událostí z fáze 2): WebSocket /ws/zarizeni + GET /ota/:soubor
  * (hlavička X-Hugo-Token = token spárovaného medvídka). UDP 47800 discovery + mDNS _hugo._tcp.
@@ -65,13 +67,19 @@ export interface NewDeviceRequest {
   oddeleni?: string;
 }
 
+/** Jen skutečné údaje ze spojení a uložených rozhovorů; null = neznámé (UI ukáže „—"). */
 export interface Diagnostika {
-  ukazkova: true;
-  firmware_verze: string;
-  prumerna_odezva_ms: number;
+  firmware_verze: string | null;
+  pripojeno: boolean;
+  posledni_kontakt: string | null;
+  /** spočítáno z doby běhu připojeného medvídka */
+  posledni_restart: string | null;
+  wifi_signal_dbm: number | null;
+  ram_kb: number | null;
+  /** průměr stt + claude + tts u odpovědí Huga v uložených rozhovorech */
+  prumerna_odezva_ms: number | null;
   rozhovoru_dnes: number;
-  wifi_signal_dbm: number;
-  posledni_restart: string;
+  /** nejnovější první, nejvýš 10 */
   posledni_chyby: { cas: string; zprava: string }[];
 }
 

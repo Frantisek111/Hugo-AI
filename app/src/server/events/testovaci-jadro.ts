@@ -31,7 +31,7 @@ export function testovaciFaze2(volby: { klasifikator?: Klasifikator; tajne?: Par
   const hodiny = { ted: START };
   const zarizeni = new Map([['hugo-01', testovaciZarizeni('hugo-01')], ['hugo-02', testovaciZarizeni('hugo-02', { nazev: 'Medvídek Fanda' })]]);
   const nastaveni = Settings.parse({
-    demo_rezim: false, oddeleni: [], wifi_profily: [], hlasy: [], vychozi: VYCHOZI, firmware_slozka: 'x',
+    oddeleni: [], wifi_profily: [], hlasy: [], vychozi: VYCHOZI, firmware_slozka: 'x',
   });
   const tajne: Partial<Record<KlicTajemstvi, string>> = { ...volby.tajne };
   const posluchaci = new Set<() => void>();

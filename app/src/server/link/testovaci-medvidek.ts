@@ -5,7 +5,7 @@ import { WS_PATH } from '../../shared/protokol.js';
 import { vytvorBranu } from '../brana.js';
 import { testovaciFaze2 } from '../events/testovaci-jadro.js';
 import { parovaniRoutes } from '../routes/parovani.js';
-import { requireRelace } from '../relace.js';
+import { requireTechnik } from '../relace.js';
 import { SpravceSpojeni, type CasyLinky } from './spravce.js';
 
 export const MAC = '24:58:7C:AB:12:34';
@@ -86,17 +86,17 @@ export async function testovaciSpojeni(volby: Parameters<typeof testovaciFaze2>[
     jadro: t.jadro, f2: t.f2, soubor: path.join(t.dir, 'parovani.json'), now: () => t.hodiny.ted,
     casy: { helloMs: 400, necinnostMs: 5000, ackMs: 300, ...volby.casy },
   });
-  const brana: FastifyInstance = vytvorBranu({ naSpojeni: (ws, ip) => spravce.prijmout(ws, ip) });
+  const brana: FastifyInstance = vytvorBranu({ naSpojeni: (ws, ip, mistni) => spravce.prijmout(ws, ip, mistni) });
   await brana.listen({ port: 0, host: '127.0.0.1' });
   const port = (brana.server.address() as { port: number }).port;
   const hacky = spravce.hacky(t.f2.hooks);
 
   const api = Fastify();
   await api.register(t.f2.routes);
-  await api.register(parovaniRoutes, { spravce, pristup: requireRelace });
+  await api.register(parovaniRoutes, { spravce, pristup: requireTechnik });
   uklid.push(async () => { spravce.zastavit(); await brana.close(); await api.close(); });
 
-  const relace = await api.inject({ method: 'POST', url: '/api/relace', payload: { jmeno: 'Technik', pin: '' } });
+  const relace = await api.inject({ method: 'POST', url: '/api/relace', payload: { jmeno: 'Technik', pin: '', role: 'technik' } });
   const hlavicky = { 'x-hugo-relace': (relace.json() as { token: string }).token };
   const sparovat = (telo: Zprava) => api.inject({ method: 'POST', url: '/api/parovani', headers: hlavicky, payload: telo });
 
