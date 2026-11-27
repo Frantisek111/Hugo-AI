@@ -9,8 +9,8 @@ export const TONE_SOFT: Record<Tone, string> = {
   accent: 'bg-accent-soft text-accent-ink border-accent/30',
   ok: 'bg-ok/15 text-ok-ink border-ok/30',
   warn: 'bg-warn/15 text-warn-ink border-warn/35',
-  danger: 'bg-danger/12 text-danger-ink border-danger/35',
-  info: 'bg-info/12 text-info-ink border-info/30',
+  danger: 'bg-danger/15 text-danger-ink border-danger/35',
+  info: 'bg-info/10 text-info-ink border-info/30',
 };
 
 export interface BadgeProps extends HTMLAttributes<HTMLSpanElement> {

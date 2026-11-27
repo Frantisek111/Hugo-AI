@@ -4,3 +4,9 @@ dist/
 data/historie.log
 data/*.bak
 *.log
+# runtime data (fáze 2) – přepisy, souhrny a upozornění jsou citlivá data, nikdy do gitu
+data/udalosti/
+data/souhrny/
+data/statistiky/
+data/upozorneni.jsonl
+data/zive.json
