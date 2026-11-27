@@ -144,7 +144,12 @@ export function vytvorKlasifikator(opts: {
   const limit = opts.timeoutMs ?? LIMIT_MS;
 
   async function zeptejSeModelu(apiKey: string, veta: string, signal: AbortSignal): Promise<Klasifikace> {
-    const klient = new Anthropic({ apiKey, maxRetries: 0, timeout: limit, logLevel: 'off', ...(opts.fetch ? { fetch: opts.fetch } : {}) });
+    // Slova dítěte jdou jen na API Anthropic: adresu ani jiný token nepřebije prostředí,
+    // a SDK nesmí nic logovat ani posílat do trasování.
+    const klient = new Anthropic({
+      apiKey, authToken: null, baseURL: 'https://api.anthropic.com', maxRetries: 0, timeout: limit,
+      logLevel: 'off', openTelemetry: false, ...(opts.fetch ? { fetch: opts.fetch } : {}),
+    });
     // Haiku 5.5 nepřijímá temperature (400); stálost drží schéma odpovědi a nízký effort.
     const odpoved = await klient.messages.create({
       model: MODEL_KLASIFIKATORU,

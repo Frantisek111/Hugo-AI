@@ -145,6 +145,25 @@ describe('vytvorKlasifikator', () => {
     expect((await k('nemůžu dýchat')).uroven).toBe('nalehave');
   });
 
+  it('věta dítěte jde jen na api.anthropic.com a jen s klíčem z .env, i když prostředí říká jinak', async () => {
+    vi.stubEnv('ANTHROPIC_BASE_URL', 'https://proxy.example');
+    vi.stubEnv('ANTHROPIC_AUTH_TOKEN', 'cizi-token');
+    let adresa = '';
+    let hlavicky = new Headers();
+    const k = vytvorKlasifikator({ apiKey: () => 'sk-test', fetch: (async (url: unknown, init?: RequestInit) => {
+      adresa = String(url);
+      hlavicky = new Headers(init?.headers);
+      return odpovedApi([textBlok('{"uroven":"zadne","duvod":""}')]);
+    }) as unknown as typeof fetch });
+    await k('ahoj');
+    vi.unstubAllEnvs();
+    expect(adresa).toMatch(/^https:\/\/api\.anthropic\.com\/v1\/messages/);
+    // SDK 1.x posílá klíč jako Bearer; nesmí to být cizí ANTHROPIC_AUTH_TOKEN
+    expect(hlavicky.get('authorization')).toBe('Bearer sk-test');
+    expect(JSON.stringify([...hlavicky])).not.toContain('cizi-token');
+    expect(hlavicky.get('traceparent')).toBeNull();
+  });
+
   it('prázdnou větu neposílá', async () => {
     const fetchMock = vi.fn();
     const k = vytvorKlasifikator({ apiKey: () => 'sk-test', fetch: fetchMock as unknown as typeof fetch });
