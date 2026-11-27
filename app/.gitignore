@@ -13,3 +13,4 @@ data/zive.json*
 data/*.tmp
 data/parovani.json
 data/firmware/
+.sim-tokeny.json
