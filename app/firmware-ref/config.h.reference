@@ -1,0 +1,37 @@
+#pragma once
+// ⚠️  OBSAHUJE TAJNÉ API KLÍČE – nesdílej tenhle soubor a nedávej ho na GitHub.
+
+// ======= Wi-Fi =======
+#define WIFI_SSID      "North Korea spying base"
+#define WIFI_PASS      "__WIFI_PASS__"
+
+// ======= API klíče (převzaté z voice-app/.env) =======
+#define ANTHROPIC_API_KEY  "__ANTHROPIC_API_KEY__"
+#define SONIOX_API_KEY     "__SONIOX_API_KEY__"   // rozpoznávání řeči (rychlé, streamované)
+#define ELEVENLABS_API_KEY "__ELEVENLABS_API_KEY__"
+
+// ======= Hlas a modely =======
+#define VOICE_ID       "OAAjJsQDvpg3sVjiLgyl"   // Denisa (CZ). Jiný hlas = jiné voice ID z ElevenLabs
+#define TTS_MODEL      "eleven_flash_v2_5"
+#define LLM_MODEL      "claude-haiku-5-5"
+#define STT_MODEL      "scribe_v2"
+#define VOICE_SPEED    0.95f   // 0.7-1.2 (děti ~0.9)
+
+// ======= Dítě (Hugo se podle toho chová) =======
+#define CHILD_NAME     ""      // např. "Ema" (prázdné = Hugo se zeptá)
+#define CHILD_AGE      ""      // např. "6"
+#define PROCEDURE      "odber" // "odber" | "ekg" | "uzv" | "jine" | ""
+
+// ======= ZVUK =======
+#define DEFAULT_VOLUME     75      // 0-100, tlačítko K3 přepíná 45/60/75/90
+#define MIC_GAIN_DB        36      // zesílení mikrofonů: 0-37 (krok 3 dB)
+#define PA_ACTIVE_LEVEL    1       // když z repráku nic nejde, zkus 0
+#define MIC_USE_3_4        0       // když mikrofony nahrávají ticho, zkus 1
+
+// ======= NAHRÁVÁNÍ =======
+#define MAX_RECORD_SEC        20
+#define SILENCE_END_MS        1600
+#define NO_SPEECH_TIMEOUT_MS  8000
+
+// ======= LED =======
+#define LED_BRIGHTNESS     70

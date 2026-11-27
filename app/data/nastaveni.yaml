@@ -1,0 +1,64 @@
+# HUGO Centrum – globální nastavení
+# Soubor jde upravovat ručně, aplikace změny načte sama do ~1 s.
+# Tajné hodnoty (API klíče, hesla k Wi-Fi) sem NEPATŘÍ – jsou v souboru .env.
+
+# Demo režim: stav, baterie a poslední aktivita se v přehledu samy mírně mění.
+# Do souborů se nic nezapisuje.
+demo_rezim: true
+
+# Seznam oddělení pro výběr u zařízení
+oddeleni:
+  - Dětská ambulance – odběry
+  - Kardiologie – EKG
+  - Ultrazvuk
+  - Dětské oddělení
+
+# Wi-Fi profily: heslo je v .env jako WIFI_PASS_<NÁZEV>, např. WIFI_PASS_DOMOV
+wifi_profily:
+  - nazev: Domov
+    ssid: North Korea spying base
+  - nazev: Nemocnice
+    ssid: FN-Pacienti
+
+# Hlasy ElevenLabs (název pro lidi + voice ID)
+hlasy:
+  - nazev: Denisa
+    id: OAAjJsQDvpg3sVjiLgyl
+
+# Složka sketche pro „Zapsat do firmware" (relativně ke složce app, nebo absolutní cesta).
+# Přebije ji proměnná FIRMWARE_DIR v .env.
+firmware_slozka: ../firmware-arduino/hugo_arduino
+
+# Výchozí hodnoty pro nová zařízení a pro tlačítko „Výchozí"
+vychozi:
+  # Dítě a vyšetření
+  CHILD_NAME: ""
+  CHILD_AGE: ""
+  PROCEDURE: odber
+  # Hlas a osobnost
+  VOICE_ID: OAAjJsQDvpg3sVjiLgyl
+  TTS_MODEL: eleven_flash_v2_5
+  VOICE_SPEED: 0.95
+  LLM_MODEL: claude-haiku-5-5
+  STT_MODEL: scribe_v2
+  # Zvuk a mikrofon
+  DEFAULT_VOLUME: 75
+  MIC_GAIN_DB: 30
+  PA_ACTIVE_LEVEL: 1
+  MIC_USE_3_4: 0
+  LED_BRIGHTNESS: 70
+  # Chování rozhovoru
+  AUTO_START: 1
+  NUDGE_AFTER_MS: 7000
+  MAX_NUDGES: 5
+  NO_SPEECH_TIMEOUT_MS: 8000
+  SILENCE_END_MS: 1600
+  MAX_RECORD_SEC: 20
+  SHORT_UTT_EXTRA_MS: 700
+  BARGE_IN: 1
+  BARGE_FACTOR: 3.0
+  BARGE_MIN_RMS: 700
+  BARGE_MS: 260
+  SONIOX_MODEL: stt-rt-v6
+  SONIOX_SENSITIVITY: -0.2
+  SONIOX_MAX_END_MS: 1500
