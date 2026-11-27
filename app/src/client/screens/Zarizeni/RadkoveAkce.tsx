@@ -1,0 +1,127 @@
+import { useState, type KeyboardEvent, type MouseEvent } from 'react';
+import { Download, LocateFixed, Minus, Plus, RotateCcw, UserPlus } from 'lucide-react';
+import { api, ApiChyba } from '../../api';
+import type { PohledZarizeni } from '../../lib/zarizeni';
+import { Button, IconButton, cn, useToast } from '../../ui';
+import { KROK_HLASITOSTI, duvodBezAktualizace, omezitHlasitost, vyhodnotit } from './model';
+
+const textChyby = (e: unknown, nahrada: string) => (e instanceof ApiChyba ? e.message : nahrada);
+const jeDostupny = (p: PohledZarizeni) => p.stav === 'online' || p.stav === 'chyba';
+
+/** „Najít medvídka“: bliká a pípá. Jen u připojeného medvídka. */
+export function NajitTlacitko({ pohled, popisek = 'Najít' }: { pohled: PohledZarizeni; popisek?: string }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const { device } = pohled;
+
+  async function najit() {
+    setBusy(true);
+    try {
+      toast.show(vyhodnotit(await api.prikaz(device.id, { prikaz: 'najit' }), 'Medvídek bliká a pípá.'));
+    } catch (e) {
+      toast.show({ tone: 'danger', text: textChyby(e, 'Medvídka se nepodařilo vyhledat.') });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Button
+      icon={<LocateFixed className="h-4 w-4" />}
+      loading={busy}
+      disabled={!jeDostupny(pohled)}
+      onClick={() => void najit()}
+      aria-label={`${popisek} medvídka ${device.nazev}`}
+      title={jeDostupny(pohled) ? 'Medvídek zabliká a zapípá' : 'Medvídek je offline'}
+    >
+      {popisek}
+    </Button>
+  );
+}
+
+/** Hlasitost po 10 %. Nová hodnota je vidět hned a drží se, dokud ji medvídek sám nenahlásí. */
+export function Hlasitost({ pohled }: { pohled: PohledZarizeni }) {
+  const toast = useToast();
+  const { device, spojeni } = pohled;
+  const hlasena = spojeni?.hlasitost ?? device.DEFAULT_VOLUME;
+  const [odeslana, setOdeslana] = useState<{ cil: number; puvodni: number } | null>(null);
+  const hodnota = odeslana && odeslana.puvodni === hlasena ? odeslana.cil : hlasena;
+  const dostupny = jeDostupny(pohled);
+
+  async function zmenit(delta: number) {
+    const cil = omezitHlasitost(hodnota + delta);
+    if (cil === hodnota) return;
+    setOdeslana({ cil, puvodni: hlasena });
+    try {
+      const v = vyhodnotit(await api.prikaz(device.id, { prikaz: 'hlasitost', hodnota: cil }), '');
+      // úspěch je vidět na čísle, oznámení jen když je co říct
+      if (v.tone !== 'ok') toast.show(v);
+      if (!v.hotovo) setOdeslana(null);
+    } catch (e) {
+      setOdeslana(null);
+      toast.show({ tone: 'danger', text: textChyby(e, 'Hlasitost se nepodařilo změnit.') });
+    }
+  }
+
+  return (
+    <span role="group" aria-label={`Hlasitost, ${device.nazev}`} className="inline-flex items-center">
+      <IconButton variant="secondary" label={`Ztišit ${device.nazev}`} icon={<Minus className="h-4 w-4" />} disabled={!dostupny || hodnota <= 0} onClick={() => void zmenit(-KROK_HLASITOSTI)} />
+      <span className={cn('num w-12 text-center', !dostupny && 'text-text-muted')} aria-live="polite">
+        {dostupny ? `${hodnota} %` : '—'}
+      </span>
+      <IconButton variant="secondary" label={`Zesílit ${device.nazev}`} icon={<Plus className="h-4 w-4" />} disabled={!dostupny || hodnota >= 100} onClick={() => void zmenit(KROK_HLASITOSTI)} />
+    </span>
+  );
+}
+
+export interface RadkoveAkceProps {
+  pohled: PohledZarizeni;
+  technik: boolean;
+  onVydat: (p: PohledZarizeni) => void;
+  onVratit: (p: PohledZarizeni) => void;
+  onFirmware: (p: PohledZarizeni) => void;
+  className?: string;
+}
+
+/** Klik ani Enter na tlačítku v řádku nesmí zároveň otevřít boční panel. */
+const nesiritKlik = (e: MouseEvent) => e.stopPropagation();
+const nesiritKlavesy = (e: KeyboardEvent) => {
+  if (['Enter', ' ', 'ArrowUp', 'ArrowDown'].includes(e.key)) e.stopPropagation();
+};
+
+/** Akce na jedno kliknutí v řádku tabulky i na dlaždici: Vydat / Vrátit, Najít, hlasitost, firmware (technik). */
+export function RadkoveAkce({ pohled, technik, onVydat, onVratit, onFirmware, className }: RadkoveAkceProps) {
+  const { device, vydan } = pohled;
+  const duvod = duvodBezAktualizace(pohled);
+  const duvodId = `ota-duvod-${device.id}`;
+
+  return (
+    <div className={cn('flex cursor-default flex-wrap items-center gap-1.5', className)} onClick={nesiritKlik} onKeyDown={nesiritKlavesy}>
+      {vydan ? (
+        <Button className="min-w-[7.5rem]" icon={<RotateCcw className="h-4 w-4" />} onClick={() => onVratit(pohled)} aria-label={`Vrátit medvídka ${device.nazev}`}>
+          Vrátit
+        </Button>
+      ) : (
+        <Button className="min-w-[7.5rem]" variant="primary" icon={<UserPlus className="h-4 w-4" />} onClick={() => onVydat(pohled)} aria-label={`Vydat dítěti: ${device.nazev}`}>
+          Vydat dítěti
+        </Button>
+      )}
+      <NajitTlacitko pohled={pohled} />
+      <Hlasitost pohled={pohled} />
+      {technik ? (
+        <span className="inline-flex flex-wrap items-center gap-x-2">
+          <Button
+            icon={<Download className="h-4 w-4" />}
+            disabled={duvod != null}
+            onClick={() => onFirmware(pohled)}
+            aria-label={`Aktualizovat firmware: ${device.nazev}`}
+            aria-describedby={duvod ? duvodId : undefined}
+          >
+            Firmware
+          </Button>
+          {duvod ? <span id={duvodId} className="text-xs text-text-muted">{duvod}</span> : null}
+        </span>
+      ) : null}
+    </div>
+  );
+}

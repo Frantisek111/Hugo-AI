@@ -61,6 +61,7 @@ export default function PrehledScreen() {
   const zavritPanel = () => {
     const next = new URLSearchParams(params);
     next.delete('zarizeni');
+    next.delete('tab');
     setParams(next, { replace: true });
   };
 

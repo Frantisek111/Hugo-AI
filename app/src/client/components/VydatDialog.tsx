@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { PROCEDURA_POPIS, PROCEDURY, type Device } from '@shared/schema';
 import { api, ApiChyba } from '../api';
+import { vyhodnotit } from '../screens/Zarizeni/model';
 import type { PohledZarizeni } from '../lib/zarizeni';
-import { Button, Dialog, Field, Select, Switch, TextInput, useToast } from '../ui';
+import { Button, Dialog, Field, Select, TextInput, useToast } from '../ui';
 
 export interface VydatDialogProps {
   open: boolean;
@@ -40,9 +41,10 @@ export function VydatDialog({ open, onClose, zarizeni, volni, onHotovo }: VydatD
     setUmisteni(zarizeni?.umisteni ?? volni[0]?.device.umisteni ?? '');
     setZacit(true);
     setChyby({});
-    // volni záměrně nesledujeme: seznam se mění živě a nesmí přepisovat to, co sestra právě píše
+    // volni ani objekt zařízení záměrně nesledujeme: mění se s každou zprávou od medvídka
+    // a nesmí přepisovat to, co sestra právě píše
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, zarizeni]);
+  }, [open, zarizeni?.id]);
 
   async function odeslat() {
     const e: typeof chyby = {};
@@ -56,15 +58,12 @@ export function VydatDialog({ open, onClose, zarizeni, volni, onHotovo }: VydatD
     setBusy(true);
     try {
       const r = await api.vydat(vybrany.id, { jmeno: jmeno.trim(), vek: vek.trim(), vysetreni, umisteni: umisteni.trim() || undefined, zacit });
-      if (!r.ok) {
-        setChyby({ server: r.zprava || 'Medvídek příkaz odmítl.' });
+      const v = vyhodnotit(r, `${vybrany.nazev} je vydaný. Dítě: ${jmeno.trim()}.`);
+      if (!v.hotovo) {
+        setChyby({ server: v.text });
         return;
       }
-      toast.show(
-        r.odlozeno
-          ? { tone: 'warn', text: `${vybrany.nazev} je offline. Údaje o dítěti se uložily a pošlou se po připojení.`, durationMs: 9000 }
-          : { tone: 'ok', text: `${vybrany.nazev} je vydán dítěti ${jmeno.trim()}.` },
-      );
+      toast.show(v);
       onClose();
       onHotovo?.(vybrany.id);
     } catch (err) {
@@ -133,7 +132,13 @@ export function VydatDialog({ open, onClose, zarizeni, volni, onHotovo }: VydatD
             <TextInput value={umisteni} onChange={(ev) => setUmisteni(ev.target.value)} maxLength={80} />
           </Field>
         </div>
-        <Switch checked={zacit} onChange={setZacit}>Medvídek dítě hned pozdraví</Switch>
+        <label className="flex min-h-9 cursor-pointer items-center gap-3 coarse:min-h-11">
+          <input type="checkbox" checked={zacit} onChange={(ev) => setZacit(ev.target.checked)} className="h-5 w-5 shrink-0 accent-[rgb(var(--accent))]" />
+          <span>
+            <span className="font-medium">Začít hned</span>
+            <span className="text-text-muted">, medvídek dítě pozdraví</span>
+          </span>
+        </label>
         {chyby.server ? <p role="alert" className="font-medium text-danger-ink">{chyby.server}</p> : null}
         <button type="submit" className="hidden" aria-hidden tabIndex={-1} />
       </form>

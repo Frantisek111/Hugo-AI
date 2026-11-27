@@ -5,7 +5,6 @@
 import { PROCEDURA_POPIS, type Device, type Snapshot } from '@shared/schema';
 import type { SpojeniZarizeni } from '@shared/udalosti';
 import type { DotTone } from '../ui';
-import { relativniCas } from './format';
 
 export type StavKlic = 'online' | 'chyba' | 'offline' | 'neznamy';
 
@@ -33,11 +32,12 @@ export function pohledZarizeni(device: Device, snapshot: Pick<Snapshot, 'spojeni
   let stav: StavKlic;
   let stavText: string;
   let tone: DotTone;
-  if (!spojeni) {
+  if (!spojeni && !device.mac) {
     stav = 'neznamy';
-    stavText = 'Neznámý stav';
+    stavText = 'Nespárovaný';
     tone = 'offline';
-  } else if (!spojeni.pripojeno) {
+  } else if (!spojeni?.pripojeno) {
+    // spárovaný medvídek, který se od startu serveru neozval, je prostě offline
     stav = 'offline';
     stavText = 'Offline';
     tone = 'offline';
@@ -48,23 +48,30 @@ export function pohledZarizeni(device: Device, snapshot: Pick<Snapshot, 'spojeni
   } else {
     stav = 'online';
     const akt = spojeni.stav ? AKTIVITA_TEXT[spojeni.stav] : undefined;
-    stavText = akt && akt !== 'v klidu' ? `Online, ${akt}` : 'Online';
+    stavText = spojeni.v_rozhovoru ? 'V rozhovoru' : akt && akt !== 'v klidu' ? `Online, ${akt}` : 'Online';
     tone = 'ok';
   }
   return { device, spojeni, stav, stavText, tone, videnoNaposled: spojeni?.posledni_kontakt ?? null, vydan, vRozhovoru: Boolean(spojeni?.pripojeno && spojeni.v_rozhovoru) };
 }
 
+const kratce = new Intl.RelativeTimeFormat('cs-CZ', { style: 'short' });
+
 /** „před 12 min“ nebo „—“, když medvídek od startu serveru nic neposlal */
 export function videnoText(p: PohledZarizeni, now: number): string {
   if (!p.videnoNaposled) return '—';
-  return p.stav === 'online' && Date.now() - new Date(p.videnoNaposled).getTime() < 45_000 ? 'právě teď' : relativniCas(p.videnoNaposled, now);
+  const cas = new Date(p.videnoNaposled).getTime();
+  if (Number.isNaN(cas)) return '—';
+  // `now` se obnovuje po 30 s, zpráva od medvídka tak může být o chvíli novější
+  const s = Math.max(0, Math.round((now - cas) / 1000));
+  if (s < 60) return 'právě teď';
+  if (s < 3600) return kratce.format(-Math.floor(s / 60), 'minute');
+  if (s < 86_400) return kratce.format(-Math.floor(s / 3600), 'hour');
+  return kratce.format(-Math.floor(s / 86_400), 'day');
 }
 
 /** „Medvídek je offline 12 min“ nebo „Online“ */
 export function stavVeVete(p: PohledZarizeni, now: number): string {
-  if (p.stav === 'offline' && p.videnoNaposled) {
-    return `Offline, naposledy viděn ${relativniCas(p.videnoNaposled, now)}`;
-  }
+  if (p.stav === 'offline') return `Offline, naposledy viděn ${videnoText(p, now)}`;
   return p.stavText;
 }
 

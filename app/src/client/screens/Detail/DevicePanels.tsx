@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react';
 import { cz } from '@shared/fields';
+import type { Diagnostika } from '@shared/api';
 import { FIRMWARE_KEYS, type Device, type Settings } from '@shared/schema';
 import { api, ApiChyba } from '../../api';
+import { useLive } from '../../hooks/useLive';
 import { Button, ConfirmDialog, useToast } from '../../ui';
 
 const actionClass = 'inline-flex min-h-touch items-center justify-center rounded border border-border bg-surface-1 px-3 text-sm font-semibold hover:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-60';
+const CHYBI = '—';
 const arduinoHint = 'Zavři Arduino IDE, pak sketch otevři znovu a dej Upload.';
 
 function errorMessage(error: unknown, fallback: string) {
@@ -86,30 +89,49 @@ export function MemoryPanel({ device }: { device: Device }) {
   );
 }
 
-export function DiagnosticsPanel({ id }: { id: string }) {
+function dobaBehu(sekundy: number) {
+  const hodiny = Math.floor(sekundy / 3600);
+  const minuty = Math.floor((sekundy % 3600) / 60);
+  return hodiny > 0 ? `${cz(hodiny)} h ${minuty} min` : `${minuty} min`;
+}
+
+/** Jen skutečné hodnoty: co medvídek poslal spojením a co server opravdu změřil. Neznámé je „—“. */
+export function DiagnosticsPanel({ id, mac }: { id: string; mac?: string }) {
   const { data, error, retry } = useResource(id, api.diagnostika);
+  const { snapshot } = useLive();
+  const spojeni = snapshot?.spojeni?.[id];
+  // odpověď označená jako ukázková se nezobrazuje vůbec
+  const zmereno: Partial<Diagnostika> | undefined = data && !(data as { ukazkova?: boolean }).ukazkova ? data : undefined;
+  const cislo = (n: number | null | undefined, jednotka: string) => (n == null ? CHYBI : `${cz(n)}${jednotka}`);
+  const chyby = zmereno?.posledni_chyby;
+  const rows: [string, string][] = [
+    ['Spojení', spojeni ? (spojeni.pripojeno ? 'Připojen' : 'Odpojen') : CHYBI],
+    ['Verze firmwaru', spojeni?.fw || CHYBI],
+    ['Signál Wi-Fi', cislo(spojeni?.rssi ?? zmereno?.wifi_signal_dbm, ' dBm')],
+    ['Adresa v síti', spojeni?.ip || CHYBI],
+    ['MAC adresa', mac || CHYBI],
+    ['Volná paměť', cislo(spojeni?.ram_kb, ' kB')],
+    ['Doba běhu', spojeni?.uptime_s == null ? CHYBI : dobaBehu(spojeni.uptime_s)],
+    ['Průměrná odezva', cislo(zmereno?.prumerna_odezva_ms, ' ms')],
+    ['Rozhovory dnes', cislo(zmereno?.rozhovoru_dnes, '')],
+    ['Poslední restart', zmereno?.posledni_restart ? formatTime(zmereno.posledni_restart) : CHYBI],
+    ['Poslední aktualizace', spojeni?.ota ? `${spojeni.ota.ok ? 'Povedla se' : 'Selhala'}: ${spojeni.ota.zprava}` : CHYBI],
+  ];
   return (
     <div className="space-y-4">
-      {data ? (
-        <>
-          <dl className="divide-y divide-border">
-            {[
-              ['Spojení', data.pripojeno ? 'Připojen' : 'Offline'],
-              ['Naposledy viděn', data.posledni_kontakt ? formatTime(data.posledni_kontakt) : '—'],
-              ['Verze firmwaru', data.firmware_verze ?? '—'],
-              ['Průměrná odezva', data.prumerna_odezva_ms == null ? '—' : `${cz(data.prumerna_odezva_ms)} ms`],
-              ['Rozhovory dnes', cz(data.rozhovoru_dnes)],
-              ['Signál Wi-Fi', data.wifi_signal_dbm == null ? '—' : `${cz(data.wifi_signal_dbm)} dBm`],
-              ['Volná paměť', data.ram_kb == null ? '—' : `${cz(data.ram_kb)} kB`],
-              ['Poslední restart', data.posledni_restart ? formatTime(data.posledni_restart) : '—'],
-            ].map(([label, value]) => (
-              <div key={label} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3"><dt className="text-text-muted">{label}</dt><dd className="font-medium tabular-nums">{value}</dd></div>
-            ))}
-          </dl>
-          <h3 className="font-semibold">Poslední chyby</h3>
-          {data.posledni_chyby.length ? <ul className="space-y-2">{data.posledni_chyby.map((entry, index) => <li key={index}><time dateTime={entry.cas} className="me-2 text-sm text-text-muted">{formatTime(entry.cas)}</time>{entry.zprava}</li>)}</ul> : <p className="text-text-muted">Žádné zaznamenané chyby.</p>}
-        </>
-      ) : <LoadStatus error={error} retry={retry} />}
+      <dl>
+        {rows.map(([label, value]) => (
+          <div key={label} className="grid grid-cols-[11rem_minmax(0,1fr)] gap-3 border-b border-border py-2 last:border-b-0">
+            <dt className="text-text-muted">{label}</dt>
+            <dd className="min-w-0 break-words tabular-nums">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <h3 className="font-semibold">Poslední chyby</h3>
+      {chyby?.length ? (
+        <ul className="space-y-2">{chyby.map((entry, index) => <li key={index}><time dateTime={entry.cas} className="me-2 text-sm text-text-muted">{formatTime(entry.cas)}</time>{entry.zprava}</li>)}</ul>
+      ) : <p className="text-text-muted">{chyby ? 'Žádné zaznamenané chyby.' : CHYBI}</p>}
+      {error ? <LoadStatus error={error} retry={retry} /> : null}
     </div>
   );
 }
