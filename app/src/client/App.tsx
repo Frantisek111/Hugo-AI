@@ -4,7 +4,7 @@ import { FileErrorBanner } from './components/FileErrorBanner';
 import { ToastProvider } from './ui';
 import { AlertsProvider } from './alerts/AlertsProvider';
 import { NalehaveBanner } from './alerts/NalehaveBanner';
-import Prehled from './pages/Prehled';
+import { DomovskaStranka } from './components/DomovskaStranka';
 import Historie from './pages/Historie';
 import Nastaveni from './pages/Nastaveni';
 import UpozorneniScreen from './screens/Upozorneni/UpozorneniScreen';
@@ -44,7 +44,7 @@ export const routes: RouteObject[] = [
   {
     element: <Shell />,
     children: [
-      { path: '/', element: <Prehled /> },
+      { path: '/', element: <DomovskaStranka /> },
       { path: '/zarizeni/:id/:tab?', element: <DetailScreen /> },
       { path: '/historie', element: <Historie /> },
       { path: '/nastaveni', element: <Nastaveni /> },

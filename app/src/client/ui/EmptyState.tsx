@@ -14,9 +14,9 @@ export interface EmptyStateProps {
 
 export function EmptyState({ icon, title, text, action, className }: EmptyStateProps) {
   return (
-    <div className={cn('flex flex-col items-center gap-3 rounded-lg border border-dashed border-border-strong px-6 py-12 text-center', className)}>
-      {icon ? <span aria-hidden className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-surface-2 text-text-muted">{icon}</span> : null}
-      <h3 className="text-lg">{title}</h3>
+    <div className={cn('flex flex-col items-center gap-2.5 rounded-lg border border-dashed border-border-strong px-6 py-10 text-center', className)}>
+      {icon ? <span aria-hidden className="inline-flex h-10 w-10 items-center justify-center rounded bg-surface-2 text-text-muted">{icon}</span> : null}
+      <h3 className="text-base">{title}</h3>
       {text ? <p className="max-w-md text-text-muted">{text}</p> : null}
       {action ? <div className="mt-1">{action}</div> : null}
     </div>

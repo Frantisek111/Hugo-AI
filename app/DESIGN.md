@@ -1,45 +1,54 @@
-# HUGO Centrum – design
+# HUGO Centrum, návrh v2
 
 Zdroj pravdy pro vzhled. Barvy a písma jsou jen v `src/client/styles/tokens.css`; komponenty používají třídy Tailwindu, které na tokeny odkazují (`bg-accent`, `text-text-muted`, `border-border`…). Žádná surová barva (`#fff`, `bg-red-500`, `rgb(...)`) mimo `tokens.css`.
 
 ## Charakter
 
-Klidné, teplé, čitelné z metru na tabletu v ambulanci. Papírová plocha místo bílé, jedna korálová barva z HUGO srdce, serifové nadpisy dodají lidskost, text je neutrální bezpatkový. Žádné gradienty, sklo, záře ani emoji. Důležité se pozná velikostí a mezerami, ne efekty.
+Klidný klinický software, ne vstupní stránka. Neutrální plochy, břidlicový text, **jeden** zdrženlivý akcent (sytá tyrkysová). Hustota jako u dobrých EHR a monitorovacích systémů: informace vedle sebe, ale s vzduchem. Žádné přechody, záře, sklo, velké hrdinské bloky, ilustrace, ikony „AI“, vykřičníky ani emoji. Korálová HUGO je **jen ve znaku**.
 
-- Hustota: přehledy dýchají (karty, mezery 16–24 px), formuláře jsou pevné řádky se stejnou výškou.
-- Jeden akcent: koral je primární akce, fokus, vybraná záložka. Ne dekorace.
-- Stav = barva + slovo. Barva LED sama nikdy nestačí.
+- Barva nese jen význam: stav zařízení (online zelená, offline šedá, chyba červená) a závažnost upozornění (informace modrá, důležité jantarová, naléhavé červená). Nikdy dekorace.
+- Stav = malý čtvereček + slovo (`StatusDot`), ne pilulka. Barva sama nikdy nestačí.
+- Neznámá hodnota je „—“, nikdy vymyšlená. U zařízení „naposledy viděno před 12 min“.
+- Text je krátký a věcný: „Medvídek je offline 12 min“, ne „Jejda, něco se pokazilo“.
 
-## Písma
+## Písmo a velikosti
 
-| Token | Použití | Zásobník |
-|---|---|---|
-| `--font-display` | h1–h3, názvy karet | Fraunces Variable, Iowan Old Style, Palatino Linotype, Georgia |
-| `--font-body` | vše ostatní | Figtree Variable, Segoe UI Variable, Segoe UI, system-ui |
+`--font-body` a `--font-display`: **Inter**, záloha Segoe UI a systémová písma. Inter se načítá z balíčku `@fontsource/inter` (offline, žádný web); dokud není nainstalovaný, aplikace použije systémová písma a je stejně použitelná.
 
-Fraunces a Figtree se použijí, když jsou nainstalované (`@fontsource-variable/*`); jinak aplikace spadne na systémová písma a funguje stejně. Základ 16 px, popisky a nápověda 14 px, nikdy menší. Štítky jsou běžné písmo, ne verzálky.
+- Základ **14 px** na počítači, **16 px** na dotykovém zařízení (`@media (pointer: coarse)`). Vše je v `rem`, takže se celé rozhraní zvětší samo.
+- Časy, procenta a počty mají tabulkové číslice (`time`, třída `num`, `tabular-nums`).
+- Věty začínají velkým písmenem, jinak malá; žádné verzálky ani rozšířené řádkování popisků.
+- Nadpisy: Inter 600. `h1` stránky `text-2xl`, sekce `text-lg`, panely `text-base`.
 
-## Barvy (světlý / tmavý režim)
+## Barvy (světlý a tmavý vzhled)
 
-Přepínač nastavuje `data-theme="dark"` na `<html>`; výchozí je podle systému, uživatelská volba se pamatuje.
+Přepínač nastavuje `data-theme="dark"` na `<html>`; výchozí podle systému, volba se pamatuje. Tmavý vzhled je pro noční služby a řídí se stejnými pravidly.
 
-| Token | Světlý | Použití |
-|---|---|---|
-| `bg` / `surface-1` / `surface-2` / `surface-3` | papír, karta, vsazená plocha, stopa posuvníku | kroky ploch místo stínů |
-| `border` / `border-strong` | rámečky karet / hrany vstupů | |
-| `text` / `text-muted` | 15:1 / 5,4:1 na `bg` | muted jen pro nápovědu |
-| `accent`, `accent-hover`, `accent-fg`, `accent-soft`, `accent-ink` | koral 5:1 s bílým textem | primární tlačítko, odkazy, fokus |
-| `led-klid` růžová, `led-posloucha` modrá, `led-premysli` oranžová, `led-mluvi` zelená, `led-chyba` červená, `led-offline` šedá | shodné s LED kruhem | `StatusDot`, okraj karty |
-| `ok`, `warn`, `danger`, `info` + `*-ink` | tón / text na světlém podkladu tónu | `Badge`, `Banner`, `Toast` |
+| Token | Použití |
+|---|---|
+| `bg`, `surface-1`, `surface-2`, `surface-3` | pozadí, panely a karty, vsazená plocha a hlavičky tabulek, stopy a oddělovače |
+| `border`, `border-strong` | rámečky panelů, hrany vstupů |
+| `text`, `text-muted` | 14:1 a 5,9:1 na `bg` |
+| `accent`, `accent-hover`, `accent-fg`, `accent-soft`, `accent-ink` | primární akce, odkazy, vybraný řádek, fokus; 5,9:1 s bílým textem |
+| `coral` | pouze znak HUGO |
+| `ok`, `warn`, `danger`, `info` a `*-ink` | stav a závažnost; `*-ink` je text na světlém podkladu tónu |
+| `led-*` | barvy stavu: aktivní zelená, `led-chyba` červená, `led-offline` šedá |
 
-Kontrast textu AA (4,5:1) i v tmavém režimu; bod LED je grafika (3:1) a vždy má slovo vedle sebe.
+Kontrast textu je AA (4,5:1) ve světlém i tmavém vzhledu. Čtvereček stavu je grafika (3:1) a vždy má slovo.
 
-## Tvar a pohyb
+## Tvar, rámečky, pohyb
 
-- Rádius: `sm` 6 (štítky, vstupy v řádku), `DEFAULT` 10 (tlačítka, vstupy), `lg` 16 (karty), `xl` 22 (dialogy). Žádný jiný.
-- Stín jen u plovoucích vrstev (`shadow-float`: dialog, toast).
-- Pohyb 160 ms `ease-out`, jen `opacity` a `transform`; `prefers-reduced-motion` vše vypne. Jediná opakující se animace je tep loga (`anim-heartbeat`).
-- Dotykové cíle ≥ 44 px (`min-h-11`), fokus `2px` v barvě `ring` s odsazením 2 px.
+- Rádius: `rounded` 4 px (vstupy, tlačítka), `rounded-lg` 6 px (panely, dialogy, tabulky), `rounded-sm` 2 px (štítky). Nic kulatějšího.
+- Struktura = rámeček 1 px a mezery. Stín mají jen plovoucí vrstvy (`shadow-float`: dialog, boční panel, oznámení).
+- Pohyb 140 až 180 ms, jen `opacity` a `transform`; `prefers-reduced-motion` vše vypne. Nic nepulzuje ani neskáče, kromě blikání pruhu naléhavého upozornění po eskalaci (při omezeném pohybu zůstane silný rámeček).
+- Velikost cílů: na počítači 36 px, na dotyku **44 px a víc** (varianta `coarse:` v Tailwindu: `min-h-9 coarse:min-h-11`).
+- Fokus: 2 px v barvě `ring`, odsazení 2 px.
+
+## Rozvržení aplikace
+
+Levé menu (Přehled, Zařízení, Upozornění, Dnes, Historie, Nastavení), horní lišta (výběr oddělení, spojení se serverem, počet upozornění), obsah do 1600 px. Seznam zařízení je **tabulka** (`Table`) a klik na řádek otevře **boční panel** (`SidePanel`), aby sestra neztratila kontext. Adresa nese stav panelu (`?zarizeni=hugo-02`).
+
+Zkratky na počítači: `/` hledání, `N` vydat medvídka, `Esc` zavře panel nebo dialog (`useShortcuts`).
 
 ## Komponenty (`@client/ui`)
 
@@ -51,24 +60,23 @@ Stabilní rozhraní, nepřejmenovávat bez domluvy.
 | `IconButton` | `label` (povinný), `icon`, `variant` |
 | `Card` | `as`, `padding: none \| md \| lg`, `interactive` |
 | `Badge` | `tone: neutral \| accent \| ok \| warn \| danger \| info`, `icon` |
-| `StatusDot` | `barva: LedBarva`, `size`, `popisek` (připojí slovo) |
-| `Tabs` + `TabPanel` | `tabs[{id,label,badge}]`, `value`, `onChange`, `ariaLabel`; šipky/Home/End |
-| `Dialog`, `ConfirmDialog` | `open`, `onClose`, `title`, `description`, `footer`, `size`; Confirm: `text`, `confirmLabel`, `danger`, `busy`, `onConfirm`, `onCancel` |
-| `ToastProvider`, `useToast()` | `show({ tone, text, durationMs })` |
+| `StatusDot` | `tone: ok \| offline \| danger \| warn \| info` nebo `barva: LedBarva`, `text`, `popisek` |
+| `Table` + `seraditRadky` | `columns[{id, header, cell, sort?, align?, hideBelow?}]`, `rows`, `rowKey`, `caption`, `sort`, `onSortChange`, `onRowClick`, `selectedKey`, `empty`; šipky + Enter |
+| `SidePanel` | `open`, `onClose`, `title`, `subtitle`, `footer`, `size: md \| lg`; Esc, fokus uvnitř |
+| `Tabs` + `TabPanel` | `tabs[{id,label,badge}]`, `value`, `onChange`, `ariaLabel` |
+| `Dialog`, `ConfirmDialog` | jen pro nevratné akce (smazání údajů dítěte, aktualizace firmwaru) |
+| `ToastProvider`, `useToast()` | `show({ tone, text, action? })`, **`undo(text, vratit)`**: akce se provede hned a 10 s nabízí „Vrátit zpět“ |
 | `Field` | `label`, `help`, `error`, `htmlFor`, `action`; vstupy si id/aria vezmou z kontextu |
-| `TextInput`, `NumberInput`, `Slider`, `Switch`, `Select` | `value`/`onChange`; `NumberInput` ukládá `number \| null`, čárka ok |
-| `EmptyState` | `icon`, `title`, `text`, `action` |
+| `TextInput` (`icon`, `suffix`), `NumberInput`, `Slider`, `Switch`, `Select` | `value`/`onChange` |
+| `Skeleton`, `SkeletonRows` | zástupné pruhy při načítání, drží výšku |
+| `EmptyState` | `icon`, `title`, `text`, `action`: vždy s konkrétním dalším krokem |
 | `Banner` | `tone`, `title`, `action`, `onDismiss` |
 | `PageHeader` | `title`, `description`, `actions` |
+| `PinGate`, `PinForm`, `usePinGate` | jméno + PIN personálu |
+| `useShortcuts` | `{ '/': fn, n: fn, Escape: fn }`, nereaguje při psaní do pole |
 
-Příklad pole:
-
-```tsx
-<Field label="Hlasitost" help="Hlasitost po zapnutí." error={chyby.DEFAULT_VOLUME} action={<Button variant="ghost" onClick={reset}>Výchozí</Button>}>
-  <Slider value={v} min={0} max={100} onChange={setV} valueText={`${v} %`} />
-</Field>
-```
+Každý stav je navržen: načítání (`Skeleton`), prázdný stav s dalším krokem, medvídek offline, server se znovu připojuje, chyby u pole inline (`Field error`).
 
 ## Texty
 
-Vše česky s diakritikou, věta začíná velkým písmenem, žádné vykřičníky ani „Začněme!". Prázdný stav = krátké vysvětlení + jedna užitečná akce. Chyby říkají, co je špatně a jak to opravit.
+Vše česky s diakritikou, krátce a věcně, věcný tón personálu. Uvozovky `„…“` (zavírací `“` je U+201C, ne ASCII `"`). Chyby říkají, co je špatně a jak to opravit.
