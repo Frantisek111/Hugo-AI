@@ -1,4 +1,4 @@
-﻿import { readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { parse } from 'dotenv';
 import { maskSecret, PEVNE_TAJNE, wifiPassEnvKey, type Settings, type TajnaHodnota } from '../shared/schema.js';
 import { ENV_FILE } from './paths.js';

@@ -1,4 +1,4 @@
-﻿import type { FastifyPluginAsync, FastifyReply } from 'fastify';
+import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { getSnapshot, onChange, storage, StorageError } from '../storage/index.js';
 
 const streams = new Set<FastifyReply['raw']>();
@@ -27,6 +27,15 @@ export function sendApiError(error: unknown, reply: FastifyReply): void {
   void reply.code(500).send({ chyba: 'Operaci se nepodařilo dokončit.' });
 }
 
+export function requireLocalRequest(request: FastifyRequest): void {
+  const host = request.headers.host ?? '';
+  const origin = request.headers.origin;
+  const loopback = /^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/i.test(host);
+  if (!loopback || request.headers['sec-fetch-site'] === 'cross-site' || (origin && origin !== `http://${host}`)) {
+    throw new StorageError(403, 'Tato funkce je dostupná pouze z místní aplikace.');
+  }
+}
+
 export const stavRoutes: FastifyPluginAsync = async (app) => {
   const stop = storage.start();
   const connections = new Set<FastifyReply['raw']>();
@@ -35,6 +44,7 @@ export const stavRoutes: FastifyPluginAsync = async (app) => {
   });
   app.addHook('onClose', async () => { await stop(); });
   app.setErrorHandler((error, _request, reply) => sendApiError(error, reply));
+  app.addHook('onRequest', async (request) => requireLocalRequest(request));
   app.get('/api/stav', async (_request, reply) => reply.header('Cache-Control', 'no-store').send(getSnapshot()));
 
   app.get('/api/udalosti', (_request, reply) => {

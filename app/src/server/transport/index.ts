@@ -1,4 +1,4 @@
-﻿import type { Device } from '../../shared/schema.js';
+import type { Device } from '../../shared/schema.js';
 import { storage, type YamlStorage } from '../storage/index.js';
 
 export interface DeviceTransport {

@@ -1,13 +1,14 @@
-﻿import type { FastifyPluginAsync } from 'fastify';
+import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 import type { Diagnostika } from '../../shared/api.js';
 import { DevicePatch } from '../../shared/schema.js';
 import { faze2 } from '../events/hooks.js';
 import { storage, StorageError, validBody } from '../storage/index.js';
-import { sendApiError } from './stav.js';
+import { requireLocalRequest, sendApiError } from './stav.js';
 
 export const zarizeniRoutes: FastifyPluginAsync = async (app) => {
   app.setErrorHandler((error, _request, reply) => sendApiError(error, reply));
+  app.addHook('onRequest', async (request) => requireLocalRequest(request));
 
   app.post('/api/zarizeni', async (request, reply) => reply.code(201).send(storage.add(request.body ?? {})));
 

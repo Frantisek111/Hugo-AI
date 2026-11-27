@@ -1,4 +1,4 @@
-﻿import { readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { watch } from 'chokidar';
 import YAML, { LineCounter, isNode, isSeq } from 'yaml';

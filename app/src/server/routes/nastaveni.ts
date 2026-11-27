@@ -1,14 +1,15 @@
-﻿import { spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 import { appendHistory, readHistory } from '../history.js';
 import { DATA_DIR } from '../paths.js';
 import { describeSecret, readSecrets, secretKeys, writeSecret } from '../secrets.js';
 import { getSettings, notifyChange, storage, StorageError, validBody } from '../storage/index.js';
-import { sendApiError } from './stav.js';
+import { requireLocalRequest, sendApiError } from './stav.js';
 
 export const nastaveniRoutes: FastifyPluginAsync = async (app) => {
   app.setErrorHandler((error, _request, reply) => sendApiError(error, reply));
+  app.addHook('onRequest', async (request) => requireLocalRequest(request));
 
   app.put('/api/nastaveni', async ({ body }) => storage.patchSettings(body));
 
