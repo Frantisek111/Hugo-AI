@@ -1,8 +1,9 @@
 import { useState, type ReactNode } from 'react';
 import { NavLink } from 'react-router-dom';
-import { Bell, CalendarDays, Cpu, History, LayoutDashboard, LockKeyhole, LogOut, Moon, Settings, Sun } from 'lucide-react';
+import { Bell, CalendarDays, Cpu, History, LayoutDashboard, LockKeyhole, LogOut, Moon, Settings, Sun, Volume2, VolumeX } from 'lucide-react';
 import { relace } from '../api';
 import { useAlerts } from '../alerts/AlertsProvider';
+import { useZtlumeni } from '../alerts/ztlumeni';
 import { useLive } from '../hooks/useLive';
 import { useOddeleni } from '../hooks/useOddeleni';
 import { useRole } from '../hooks/useRole';
@@ -90,7 +91,8 @@ function RoleTlacitko({ kompaktni }: { kompaktni?: boolean }) {
 /** Rám aplikace: levé menu, horní lišta (oddělení, server, počet upozornění, role, vzhled) a obsah. */
 export function AppShell({ children }: { children: ReactNode }) {
   const { snapshot, spojeni } = useLive();
-  const { nova, nalehave } = useAlerts();
+  const { nova, nalehave, zvukZapnut } = useAlerts();
+  const zt = useZtlumeni();
   const { oddeleni, nastavit } = useOddeleni();
   const { tema, prepnout } = useTheme();
   const s = SPOJENI[spojeni];
@@ -138,6 +140,18 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <Bell className="h-4 w-4" aria-hidden />
                 <span className="num">{nova.length}</span>
               </NavLink>
+              {zvukZapnut ? (
+                zt.ztlumeno ? (
+                  <Button variant="ghost" icon={<VolumeX className="h-4 w-4" />} onClick={zt.zapnout} title="Zapnout zvuk upozornění na tomto počítači">
+                    <span className="max-sm:sr-only">Zvuk ztlumen do {zt.text}</span>
+                    <span className="font-semibold underline underline-offset-2 max-sm:sr-only">Zapnout</span>
+                  </Button>
+                ) : (
+                  <Button variant="ghost" icon={<Volume2 className="h-4 w-4" />} onClick={() => zt.ztlumit()} title="Ztlumit zvuk upozornění na tomto počítači na 15 minut">
+                    <span className="max-sm:sr-only">Ztlumit na 15 min</span>
+                  </Button>
+                )
+              ) : null}
               <div className="md:hidden"><RoleTlacitko /></div>
               <IconButton
                 label={tema === 'dark' ? 'Přepnout na světlý vzhled' : 'Přepnout na tmavý vzhled'}
