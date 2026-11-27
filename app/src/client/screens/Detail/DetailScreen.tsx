@@ -8,10 +8,12 @@ import { useDeviceDraft } from '../../hooks/useDeviceDraft';
 import { useLive } from '../../hooks/useLive';
 import { Button, ConfirmDialog, TabPanel, Tabs } from '../../ui';
 import { DiagnosticsPanel, ExportPanel, MemoryPanel } from './DevicePanels';
+import { ConversationPanel } from './Rozhovory/ConversationPanel';
 
 const tabs = [
   ...ZALOZKY,
   { id: 'pamet', nazev: 'Paměť' },
+  { id: 'rozhovory', nazev: 'Rozhovory' },
   { id: 'diagnostika', nazev: 'Diagnostika' },
   { id: 'export', nazev: 'Export' },
 ] as const;
@@ -86,6 +88,7 @@ function Detail({ device, settings, currentTab }: { device: Device; settings: Se
           </form>
         )}
         {tab.id === 'pamet' && <MemoryPanel device={device} />}
+        {tab.id === 'rozhovory' && <ConversationPanel id={device.id} />}
         {tab.id === 'diagnostika' && <DiagnosticsPanel id={device.id} />}
         {tab.id === 'export' && <ExportPanel device={device} settings={settings} dirty={Boolean(draft.count)} />}
       </TabPanel>
