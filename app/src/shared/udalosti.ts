@@ -219,9 +219,86 @@ export interface Dnes {
 
 /* -------------------------------------------------------- relace personálu */
 
+export type Role = 'sestra' | 'technik';
+
 export interface Relace {
   token: string;
   jmeno: string;
+  /** FÁZE 3: technik smí navíc Wi-Fi, klíče, ladění zvuku, firmware, párování (TECH_PIN). Chybí = sestra. */
+  role?: Role;
   /** ISO; relace platí 8 h */
   plati_do: string;
+}
+
+/* ================================================================ FÁZE 3 */
+
+/** Živé spojení spárovaného medvídka (z WebSocketu, události stav). Nic z toho se nevymýšlí: neznámé = null. */
+export interface SpojeniZarizeni {
+  pripojeno: boolean;
+  /** ISO čas poslední zprávy od medvídka; null = od startu serveru se neozval */
+  posledni_kontakt: string | null;
+  /** stav z firmwaru: klid | poslouchá | přemýšlí | mluví | chyba | wifi | start */
+  stav: string | null;
+  v_rozhovoru: boolean;
+  hlasitost: number | null;
+  jas: number | null;
+  ram_kb: number | null;
+  uptime_s: number | null;
+  rssi: number | null;
+  fw: string | null;
+  ip: string | null;
+  /** výsledek poslední aktualizace firmwaru */
+  ota: { ok: boolean; zprava: string; cas: string } | null;
+}
+
+/** Medvídek připojený přes WS, kterého technik ještě nespároval. */
+export interface CekajiciMedvidek {
+  mac: string;
+  fw: string;
+  ip: string;
+  rssi: number;
+  /** ISO čas prvního hello */
+  od: string;
+}
+
+/** POST /api/parovani (technik) */
+export interface ParovaniRequest {
+  mac: string;
+  /** spárovat s existujícím zařízením (např. hugo-01); bez něj vznikne nové */
+  id?: string;
+  nazev: string;
+  oddeleni: string;
+  umisteni: string;
+}
+
+/** POST /api/zarizeni/:id/vydat – „Vydat dítěti“ */
+export interface VydatRequest {
+  jmeno: string;
+  vek: string;
+  vysetreni: 'odber' | 'ekg' | 'uzv' | 'jine' | '';
+  umisteni?: string;
+  /** medvídek rovnou pozdraví */
+  zacit: boolean;
+}
+
+/** POST /api/zarizeni/:id/prikaz – jednoduché příkazy */
+export type PrikazRequest =
+  | { prikaz: 'najit' | 'zacit' | 'ukoncit' | 'restart' }
+  | { prikaz: 'hlasitost'; hodnota: number };
+
+/** Výsledek příkazu: server čeká na ack medvídka max 8 s. */
+export interface PrikazVysledek {
+  /** true = medvídek potvrdil; false = odmítl (zprava) */
+  ok: boolean;
+  zprava: string;
+  /** true = medvídek je offline; změna (vydat/vrátit) se uložila a pošle se po připojení */
+  odlozeno?: boolean;
+}
+
+/** Nahraný firmware (.bin) pro OTA. */
+export interface FirmwareSoubor {
+  soubor: string;
+  velikost: number;
+  md5: string;
+  nahrano: string;
 }

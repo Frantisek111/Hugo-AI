@@ -14,6 +14,7 @@ const TOP: Record<LedBarva, string> = {
 };
 
 function Baterie({ d }: { d: Device }) {
+  if (d.baterie === null) return <span className="tabular-nums" aria-label="Baterie neznámá">—</span>;
   const nabijeni = d.stav === 'nabíjí';
   const Icon = nabijeni ? BatteryCharging : d.baterie < 20 ? BatteryLow : d.baterie < 60 ? BatteryMedium : Battery;
   const nizka = d.baterie < 20 && !nabijeni;
