@@ -40,7 +40,7 @@ export default function Historie() {
   }, [nacist]);
 
   // Živě: když se změní zařízení nebo nastavení (z UI nebo ručně v souboru), historie se po chvíli načte znovu.
-  // Simulované hodnoty demo režimu se nepočítají, jinak by se seznam obnovoval každé 3 sekundy.
+  // Pole, která se mění průběžně sama (stav, aktivita, baterie, poslední aktivita), se nepočítají, ať se seznam neobnovuje zbytečně.
   const podpis = useMemo(() => {
     if (!snapshot) return '';
     const bezDema = snapshot.zarizeni.map(({ stav: _s, aktivita: _a, baterie: _b, posledni_aktivita: _p, ...ostatni }) => ostatni);
