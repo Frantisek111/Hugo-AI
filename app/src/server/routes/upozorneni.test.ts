@@ -70,7 +70,7 @@ describe('relace personálu', () => {
     expect((await zkus({})).json()).toEqual({ chyba: 'Zadejte PIN personálu.' });
     expect((await zkus({ 'x-hugo-relace': 'nesmysl' })).statusCode).toBe(401);
     const h = await hlavicky();
-    expect((await zkus(h)).json()).toEqual({ jmeno: 'Sestra Jana' });
+    expect((await zkus(h)).json()).toEqual({ jmeno: 'Sestra Jana', role: 'sestra' });
     hodiny.ted += 8 * 3600_000 + 1;
     expect((await zkus(h)).statusCode).toBe(401);
     const h2 = await hlavicky();

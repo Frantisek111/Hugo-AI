@@ -2,9 +2,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { demoOverlay } from '../demo.js';
 import { appendHistory, readHistory } from '../history.js';
-import { NASTAVENI_YAML } from '../paths.js';
+import { NASTAVENI_VZOR, ZARIZENI_VZOR } from '../paths.js';
 import { describeSecret, readSecrets, writeSecret } from '../secrets.js';
 import { YamlStorage } from './index.js';
 
@@ -38,7 +37,7 @@ describe('YAML úložiště', () => {
     const settings = path.join(folder, 'nastaveni.yaml');
     devices = path.join(folder, 'zarizeni.yaml');
     history = path.join(folder, 'historie.log');
-    writeFileSync(settings, readFileSync(NASTAVENI_YAML));
+    writeFileSync(settings, readFileSync(NASTAVENI_VZOR));
     writeFileSync(devices, seed);
     storage = new YamlStorage({ settings, devices }, (changes) => appendHistory(changes, history));
   });
@@ -91,20 +90,37 @@ describe('YAML úložiště', () => {
     expect(storage.getDevice(added.id)).toBeUndefined();
   });
 
-  it('mění demo hodnoty pouze v přehledu', () => {
-    const device = storage.getDevice('hugo-01')!;
-    expect(demoOverlay([device], {}, 1, '2026-11-27T18:00:00Z')).not.toEqual([device]);
-    expect(readFileSync(devices, 'utf8')).toBe(seed);
+  it('žádná demo data: stav z yaml se v čase sám nemění a nové zařízení nemá vymyšlenou baterii', () => {
+    vi.useFakeTimers();
+    const stop = storage.start();
+    try {
+      const pred = storage.getSnapshot();
+      const zmeny = vi.fn();
+      storage.onChange(zmeny);
+      vi.advanceTimersByTime(60_000);
+      const po = storage.getSnapshot();
+      expect(po.zarizeni).toEqual(pred.zarizeni);
+      expect(po.demo).toBe(false);
+      expect(zmeny).not.toHaveBeenCalled();
+      expect(storage.add({ nazev: 'Nový' }).baterie).toBeNull();
+    } finally {
+      vi.useRealTimers();
+      void stop();
+    }
   });
 
-  it('demo ponechá poruchu, offline a údržbu a nabíjí bez změny aktivity', () => {
-    const device = storage.getDevice('hugo-01')!;
-    for (const stav of ['chyba', 'offline', 'údržba'] as const) {
-      const fixed = { ...device, stav };
-      expect(demoOverlay([fixed], {}, 11, '2026-11-27T18:00:00Z')).toEqual([fixed]);
-    }
-    const charging = { ...device, stav: 'nabíjí' as const };
-    expect(demoOverlay([charging], {}, 4, '2026-11-27T18:00:00Z')).toEqual([{ ...charging, baterie: 72 }]);
+  it('první spuštění: chybějící soubory vytvoří ze vzorů, existující nikdy nepřepíše', () => {
+    const cil = { settings: path.join(folder, 'data', 'nastaveni.yaml'), devices: path.join(folder, 'data', 'zarizeni.yaml') };
+    const vzory = { settings: NASTAVENI_VZOR, devices: ZARIZENI_VZOR };
+    const prvni = new YamlStorage(cil, () => {}, vzory);
+    expect(prvni.getSnapshot().chybySouboru).toEqual([]);
+    expect(readFileSync(cil.devices, 'utf8')).toBe(readFileSync(ZARIZENI_VZOR, 'utf8'));
+    expect(readFileSync(cil.settings, 'utf8')).toBe(readFileSync(NASTAVENI_VZOR, 'utf8'));
+    const nove = prvni.add({ nazev: 'Bruno' });
+    // do prázdného seznamu se přidává čitelným blokem, ne na jeden řádek v hranatých závorkách
+    expect(readFileSync(cil.devices, 'utf8')).toMatch(/zarizeni:\r?\n  - /);
+    expect(readFileSync(cil.devices, 'utf8')).toContain('# HUGO Centrum');
+    expect(new YamlStorage(cil, () => {}, vzory).getDevice(nove.id)?.nazev).toBe('Bruno');
   });
 
   it('zachová jiné řádky .env a předá klientovi jen masku', () => {

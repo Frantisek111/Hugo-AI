@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs';
+import { constants, copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { watch } from 'chokidar';
 import YAML, { LineCounter, isNode, isSeq } from 'yaml';
@@ -7,10 +8,9 @@ import {
   Device, DevicePatch, Settings, SettingsPatch, nextDeviceId, type FileError, type Snapshot,
 } from '../../shared/schema.js';
 import type { ApiError } from '../../shared/api.js';
-import { demoOverlay } from '../demo.js';
 import { faze2 } from '../events/hooks.js';
 import { appendHistory } from '../history.js';
-import { NASTAVENI_YAML, ZARIZENI_YAML } from '../paths.js';
+import { NASTAVENI_VZOR, NASTAVENI_YAML, ZARIZENI_VZOR, ZARIZENI_YAML } from '../paths.js';
 import { writeAtomic } from './atomic.js';
 
 export class StorageError extends Error {
@@ -58,7 +58,7 @@ const newDevice = z.object({
   zdroj: z.string().optional(), nazev: Device.shape.nazev.optional(), oddeleni: Device.shape.oddeleni.optional(),
 }).strict();
 const coldSettings = Settings.parse({
-  demo_rezim: false, oddeleni: [], wifi_profily: [], hlasy: [],
+  oddeleni: [], wifi_profily: [], hlasy: [],
   firmware_slozka: '../firmware-arduino/hugo_arduino',
   vychozi: {
     CHILD_NAME: '', CHILD_AGE: '', PROCEDURE: 'odber', VOICE_ID: 'OAAjJsQDvpg3sVjiLgyl',
@@ -159,22 +159,36 @@ function copyChanges(doc: Document, prefix: KeyPath, before: object, after: obje
   }
 }
 
+type Soubory = { settings: string; devices: string };
+
+/** První spuštění: chybějící datové soubory vytvoří ze vzorů. Existující nikdy nepřepíše. */
+function pripravitSoubory(soubory: Soubory, vzory: Soubory): void {
+  for (const klic of ['settings', 'devices'] as const) {
+    if (existsSync(soubory[klic]) || !existsSync(vzory[klic])) continue;
+    mkdirSync(path.dirname(soubory[klic]), { recursive: true });
+    copyFileSync(vzory[klic], soubory[klic], constants.COPYFILE_EXCL);
+  }
+}
+
 export class YamlStorage {
   private settings: Source<Settings> = { raw: null, value: coldSettings };
   private devices: Source<Device[]> = { raw: null, value: [] };
   private initialized = false;
-  private tick = 0;
   private listeners = new Set<() => void>();
 
-  private readonly paths: { settings: string; devices: string };
+  private readonly paths: Soubory;
   private readonly audit: Audit;
+  private readonly vzory?: Soubory;
 
-  constructor(paths = { settings: NASTAVENI_YAML, devices: ZARIZENI_YAML }, audit: Audit = appendHistory) {
+  constructor(paths: Soubory = { settings: NASTAVENI_YAML, devices: ZARIZENI_YAML }, audit: Audit = appendHistory, vzory?: Soubory) {
     this.paths = paths;
     this.audit = audit;
+    this.vzory = vzory;
   }
 
   reload(): void {
+    // jen při prvním načtení: soubor smazaný za běhu se nesmí potichu nahradit vzorem
+    if (!this.initialized && this.vzory) pripravitSoubory(this.paths, this.vzory);
     const settings = rawFile(this.paths.settings);
     const devices = rawFile(this.paths.devices);
     const settingsChanged = !this.initialized || settings !== this.settings.raw;
@@ -192,16 +206,7 @@ export class YamlStorage {
     });
     watcher.on('all', () => this.reload()).on('ready', () => this.reload());
     watcher.on('error', () => this.reload());
-    const timer = setInterval(() => {
-      if (this.settings.value.demo_rezim) {
-        this.tick++;
-        this.notifyChange();
-      } else {
-        this.tick = 0;
-      }
-    }, 3000);
-    timer.unref();
-    return async () => { clearInterval(timer); await watcher.close(); };
+    return async () => { await watcher.close(); };
   }
 
   onChange(listener: () => void): () => void {
@@ -227,11 +232,9 @@ export class YamlStorage {
     const nastaveni = this.getSettings();
     const phase = faze2.snapshot();
     const cas = new Date().toISOString();
-    const zarizeni = nastaveni.demo_rezim && this.tick
-      ? demoOverlay(this.devices.value, phase.zive, this.tick, cas)
-      : this.devices.value;
     const chybySouboru = [this.settings.error, this.devices.error].filter((error): error is FileError => error !== undefined);
-    return { nastaveni, zarizeni: faze2.overlay(zarizeni), chybySouboru, demo: nastaveni.demo_rezim, cas, ...phase };
+    // stav, aktivitu a poslední kontakt doplní spojení s medvídky; žádné simulované hodnoty
+    return { nastaveni, zarizeni: faze2.overlay(this.devices.value), chybySouboru, demo: false, cas, ...phase };
   }
 
   private editable<T>(source: Source<T>): Document {
@@ -259,10 +262,12 @@ export class YamlStorage {
       umisteni: '', poznamka: '', wifi_profil: '', ...this.settings.value.vychozi, ...source,
       id, nazev: request.nazev ?? (source ? `${source.nazev.slice(0, 52)} (kopie)` : `Medvídek ${id}`),
       oddeleni: request.oddeleni ?? source?.oddeleni ?? '',
-      stav: 'offline', aktivita: 'klid', baterie: 0, firmware_verze: '', posledni_aktivita: '',
+      stav: 'offline', aktivita: 'klid', baterie: null, mac: '', firmware_verze: '', posledni_aktivita: '',
       CHILD_NAME: source ? '' : this.settings.value.vychozi.CHILD_NAME,
       CHILD_AGE: source ? '' : this.settings.value.vychozi.CHILD_AGE, pamet: [],
     });
+    const seznam = doc.get('zarizeni', true);
+    if (isSeq(seznam)) seznam.flow = false; // prázdný vzor má "zarizeni: []"
     doc.addIn(['zarizeni'], doc.createNode(device));
     this.commit(this.paths.devices, this.devices, doc, [{ zarizeni: id, pole: 'zařízení', stara: '', nova: device.nazev }]);
     return device;
@@ -307,7 +312,7 @@ export class YamlStorage {
   }
 }
 
-export const storage = new YamlStorage();
+export const storage = new YamlStorage(undefined, undefined, { settings: NASTAVENI_VZOR, devices: ZARIZENI_VZOR });
 export const getSnapshot = () => storage.getSnapshot();
 export const getSettings = () => storage.getSettings();
 export const getDevice = (id: string) => storage.getDevice(id);

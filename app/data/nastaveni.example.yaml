@@ -2,10 +2,6 @@
 # Soubor jde upravovat ručně, aplikace změny načte sama do ~1 s.
 # Tajné hodnoty (API klíče, hesla k Wi-Fi) sem NEPATŘÍ – jsou v souboru .env.
 
-# Demo režim: stav, baterie a poslední aktivita se v přehledu samy mírně mění.
-# Do souborů se nic nezapisuje.
-demo_rezim: true
-
 # Seznam oddělení pro výběr u zařízení
 oddeleni:
   - Dětská ambulance – odběry
@@ -75,9 +71,10 @@ upozorneni:
   ntfy_server: https://ntfy.sh
   zvuk: true
 
-# Brána pro medvídky: sem posílají události (hlavička X-Hugo-Token = DEVICE_TOKEN z .env)
+# Brána pro medvídky: WebSocket server, ke kterému se medvídci sami připojí (po spárování).
+# Port musí povolit firewall (spolu s UDP 47800 pro hledání). Změna portu platí po restartu aplikace.
 brana:
   port: 3001
-  # Adresa, kterou dostane medvídek v config.h jako APP_URL (IP tohoto počítače v síti).
-  # Prázdné = medvídek nic neposílá a funguje jako dřív.
+  # Nepovinné: pevná adresa serveru zapsaná do config.h jako APP_URL (např. http://192.168.1.50:3001).
+  # Prázdné = medvídek si aplikaci v síti najde sám.
   app_url: ""

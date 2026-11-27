@@ -6,8 +6,10 @@ import { describe, expect, it, vi } from 'vitest';
 import YAML from 'yaml';
 import { Device, Settings } from '../../shared/schema.js';
 import { appendHistory } from '../history.js';
-import { NASTAVENI_YAML, ZARIZENI_YAML } from '../paths.js';
+import { NASTAVENI_VZOR } from '../paths.js';
+import { pouzitRelaci, relaceRoutes, SluzbaRelace } from '../relace.js';
 import { exportRoutes } from '../routes/export.js';
+import { YamlStorage } from '../storage/index.js';
 import { generateConfigH, sketchOverrides } from './configh.js';
 
 const testEnv = vi.hoisted(() => ({ FIRMWARE_DIR: '', ANTHROPIC_API_KEY: 'test-only-placeholder' }));
@@ -18,8 +20,9 @@ vi.mock('../secrets.js', async (importOriginal) => ({
 vi.mock('../history.js', () => ({ appendHistory: vi.fn() }));
 
 const reference = readFileSync(new URL('../../../firmware-ref/config.h.reference', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-const settings = Settings.parse(YAML.parse(readFileSync(NASTAVENI_YAML, 'utf8')));
-const raw = YAML.parse(readFileSync(ZARIZENI_YAML, 'utf8')).zarizeni[0];
+const settings = Settings.parse(YAML.parse(readFileSync(NASTAVENI_VZOR, 'utf8')));
+const PROTOTYP = new URL('./hugo-01.fixture.yaml', import.meta.url);
+const raw = YAML.parse(readFileSync(PROTOTYP, 'utf8')).zarizeni[0];
 const device = Device.parse({ ...settings.vychozi, ...raw });
 const placeholderSecrets = {
   WIFI_PASS_DOMOV: '__WIFI_PASS__',
@@ -83,15 +86,24 @@ it('stáhne skutečnou konfiguraci, uloží předchozí verzi a nahradí soubor'
   const app = Fastify();
   const base = '/api/zarizeni/hugo-01';
   try {
-    await app.register(exportRoutes);
+    const devices = path.join(folder, 'zarizeni.yaml');
+    const nastaveni = path.join(folder, 'nastaveni.yaml');
+    writeFileSync(devices, readFileSync(PROTOTYP));
+    writeFileSync(nastaveni, readFileSync(NASTAVENI_VZOR));
+    const relace = new SluzbaRelace(() => '', Date.now);
+    pouzitRelaci(relace);
+    await app.register(relaceRoutes(relace));
+    await app.register(exportRoutes, { store: new YamlStorage({ settings: nastaveni, devices }, () => {}) });
+    const { token } = (await app.inject({ method: 'POST', url: '/api/relace', payload: { jmeno: 'T', pin: '', role: 'technik' } })).json();
+    const technik = (url: string, method: 'GET' | 'POST' = 'GET') => app.inject({ method, url, headers: { 'x-hugo-relace': token } });
     const target = path.join(folder, 'config.h');
     const previous = (reference + '#define EXTRA_SETTING 1 // nová položka\n').replace(/\n/g, '\r\n');
     writeFileSync(target, previous);
 
-    const preview = await app.inject(base + '/export');
-    const config = await app.inject(base + '/config');
-    const inline = await app.inject(base + '/config.h');
-    const download = await app.inject(base + '/config.h?stahnout=1');
+    const preview = await technik(base + '/export');
+    const config = await technik(base + '/config');
+    const inline = await technik(base + '/config.h');
+    const download = await technik(base + '/config.h?stahnout=1');
     expect(preview.statusCode).toBe(200);
     expect(preview.body).not.toContain(testEnv.ANTHROPIC_API_KEY);
     expect(config.body).not.toContain(testEnv.ANTHROPIC_API_KEY);
@@ -100,7 +112,7 @@ it('stáhne skutečnou konfiguraci, uloží předchozí verzi a nahradí soubor'
     expect(download.body).toContain(testEnv.ANTHROPIC_API_KEY);
     expect(download.body).toContain('#define EXTRA_SETTING 1 // nová položka');
 
-    const write = await app.inject({ method: 'POST', url: base + '/zapsat-firmware' });
+    const write = await technik(base + '/zapsat-firmware', 'POST');
     expect(write.statusCode).toBe(200);
     const { zaloha } = write.json();
     expect(zaloha).toMatch(/config\.h\.bak-\d{8}-\d{6}$/);
@@ -109,7 +121,7 @@ it('stáhne skutečnou konfiguraci, uloží předchozí verzi a nahradí soubor'
     expect(JSON.stringify(vi.mocked(appendHistory).mock.calls)).not.toContain(testEnv.ANTHROPIC_API_KEY);
 
     testEnv.FIRMWARE_DIR = path.join(folder, 'neexistuje');
-    const missing = await app.inject({ method: 'POST', url: base + '/zapsat-firmware' });
+    const missing = await technik(base + '/zapsat-firmware', 'POST');
     expect(missing.statusCode).toBe(404);
     expect(missing.json().chyba).toContain('Složka se sketchem nebyla nalezena.');
   } finally {

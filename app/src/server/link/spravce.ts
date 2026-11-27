@@ -29,6 +29,12 @@ const MAX_SPOJENI = 100;
 const MAX_CEKAJICICH = 20;
 const SKRYT_ODMITNUTE_MS = 10 * 60_000;
 const ULOZIT_KONTAKT_MS = 60_000;
+/** větší rozdíl hodin medvídka a počítače se vyrovná (podle času ve zprávě stav) */
+const MAX_ODCHYLKA_MS = 3_000;
+/** jak často zkoušet nepotvrzené „vydat/vratit" u připojeného medvídka */
+const OPAKOVAT_CEKAJICI_MS = 30_000;
+/** a kolikrát za jedno připojení: kdyby se potvrzení pořád ztrácelo, nesmí „vydat" mazat paměť dokola */
+const MAX_OPAKOVANI = 3;
 
 const OFFLINE: PrikazVysledek = { ok: false, zprava: 'Medvídek je offline.' };
 
@@ -46,6 +52,13 @@ interface Spoj {
   cekajici?: CekajiciMedvidek;
   poslanyConfig?: ConfigZprava;
   ulozenKontakt: number;
+  /** adresa tohoto počítače, na kterou se medvídek připojil */
+  mistniAdresa?: string;
+  /** kdy naposledy odešel příkaz mazající paměť */
+  posledniMazani: number;
+  opakovani: number;
+  /** o kolik jdou hodiny počítače před hodinami medvídka (ms), změřeno z posledního stavu */
+  posunHodin?: number;
 }
 
 const bezUdaju = (pripojeno: boolean, zbytek: Partial<SpojeniZarizeni> = {}): SpojeniZarizeni => ({
@@ -82,10 +95,10 @@ export class SpravceSpojeni implements Link {
 
   /* ------------------------------------------------------------ spojení */
 
-  prijmout(ws: WebSocket, ip: string): void {
+  prijmout(ws: WebSocket, ip: string, mistniAdresa?: string): void {
     ws.on('error', () => {}); // např. příliš velká zpráva; následuje close
     if (this.spoje.size >= MAX_SPOJENI) { ws.terminate(); return; }
-    const spoj: Spoj = { ws, faze: 'hello', mac: '', id: '', ulozenKontakt: 0 };
+    const spoj: Spoj = { ws, faze: 'hello', mac: '', id: '', ulozenKontakt: 0, mistniAdresa, posledniMazani: 0, opakovani: 0 };
     this.spoje.add(spoj);
 
     const bezHello = setTimeout(() => { if (spoj.faze === 'hello') ws.terminate(); }, this.casy.helloMs);
@@ -250,12 +263,15 @@ export class SpravceSpojeni implements Link {
 
     switch (z.typ) {
       case 'stav':
+        // stav se neodkládá do fronty, takže jeho čas ukazuje hodiny medvídka právě teď
+        if (z.ts && z.ts > 0) spoj.posunHodin = this.now() - z.ts * 1000;
         Object.assign(stav, {
           stav: (BEAR_STAVY as readonly string[]).includes(z.stav) ? z.stav : 'klid',
           v_rozhovoru: z.v_rozhovoru, hlasitost: z.hlasitost ?? null, jas: z.jas ?? null, ram_kb: z.ram_kb ?? null,
           uptime_s: z.uptime_s ?? null, rssi: z.rssi ?? null, fw: z.fw ?? stav.fw,
         } satisfies Partial<SpojeniZarizeni>);
         this.d.jadro.notifyChange();
+        this.zopakovatMazani(spoj, z.v_rozhovoru);
         return;
       case 'ota':
         stav.ota = { ok: z.ok, zprava: z.zprava, cas: ted };
@@ -263,15 +279,15 @@ export class SpravceSpojeni implements Link {
         return;
       case 'upozorneni': {
         // potvrdit až po uložení; bez potvrzení ho medvídek pošle za 2 s znovu
-        if (this.ulozit(spoj.id, z, klicUpozorneni(spoj.mac, z.id))) this.poslat(spoj, { typ: 'upozorneni_ack', id: z.id });
+        if (this.ulozit(spoj, z, klicUpozorneni(spoj.mac, z.id))) this.poslat(spoj, { typ: 'upozorneni_ack', id: z.id });
         return;
       }
       case 'pamet':
         if (z.akce === 'smazano_vse') this.d.jadro.smazatPamet(spoj.id);
-        else this.ulozit(spoj.id, z, this.dalsiKlic());
+        else this.ulozit(spoj, z, this.dalsiKlic());
         return;
       default:
-        this.ulozit(spoj.id, z, this.dalsiKlic());
+        this.ulozit(spoj, z, this.dalsiKlic());
     }
   }
 
@@ -279,9 +295,12 @@ export class SpravceSpojeni implements Link {
     return { boot: this.boot, seq: this.seq++ };
   }
 
-  private ulozit(id: string, z: BearZprava, klic: Klic): boolean {
+  private ulozit(spoj: Spoj, z: BearZprava, klic: Klic): boolean {
     const udalost = naUdalost(z, klic);
-    return !!udalost && this.d.f2.prijmout(id, { odeslano_uptime_ms: 0, udalosti: [udalost] }).ok;
+    if (!udalost) return false;
+    const posun = spoj.posunHodin ?? 0;
+    if (udalost.ts && Math.abs(posun) > MAX_ODCHYLKA_MS) udalost.ts += Math.round(posun / 1000) * 1000;
+    return this.d.f2.prijmout(spoj.id, { odeslano_uptime_ms: 0, udalosti: [udalost] }).ok;
   }
 
   /* ---------------------------------------------------- config a příkazy */
@@ -341,7 +360,21 @@ export class SpravceSpojeni implements Link {
     if ((await this.odeslat(spoj, p)).ok) this.potvrzenyCekajici(spoj.mac, ceka.cislo);
   }
 
+  /** nepotvrzené smazání paměti zkouší i bez odpojení, ale nikdy neutne rozhovor */
+  private zopakovatMazani(spoj: Spoj, vRozhovoru: boolean): void {
+    if (vRozhovoru || spoj.opakovani >= MAX_OPAKOVANI || this.now() - spoj.posledniMazani < OPAKOVAT_CEKAJICI_MS
+      || !this.parovani.podleMac(spoj.mac)?.ceka_prikaz) return;
+    spoj.opakovani++;
+    void this.poslatCekajiciPrikaz(spoj).catch((e) => console.error(`Medvídek ${spoj.id}: čekající příkaz selhal (${typChyby(e)}).`));
+  }
+
+  /** adresa, na které medvídek vidí tento počítač (pro URL aktualizace firmwaru) */
+  adresaServeru(id: string): string | undefined {
+    return this.aktivni(id)?.mistniAdresa?.replace(/^::ffff:/, '');
+  }
+
   private odeslat(spoj: Spoj, p: PrikazBezId): Promise<PrikazVysledek> {
+    if (p.prikaz === 'vydat' || p.prikaz === 'vratit') spoj.posledniMazani = this.now();
     const cislo = this.dalsiPrikaz++;
     return new Promise((ok) => {
       const limit = setTimeout(() => {

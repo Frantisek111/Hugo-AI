@@ -188,6 +188,48 @@ describe('„Nové dítě" a opožděné události', () => {
     expect(obsahDisku(t.dir)).not.toContain('starý tajný');
   });
 
+  it('rozhovor, který běžel při „Nové dítě", dobíhá jako předchozí dítě – až do konce nebo nového začátku', async () => {
+    const t = testovaciFaze2();
+    t.f2.prijmout('hugo-01', davka(udalost({ typ: 'rozhovor_start' }, START - MIN)));
+    await t.f2.hooks.noveDite('hugo-01');
+    const po = START + 3000; // medvídek ještě dopovídá, časy už jsou po stisknutí
+    t.f2.prijmout('hugo-01', davka(
+      udalost({ typ: 'replika', kdo: 'hugo', text: 'starý tajný dozvuk' }, po),
+      udalost({ typ: 'pamet', fakt: 'starý tajný fakt' }, po),
+      udalost({ typ: 'upozorneni', uroven: 'dulezite', popis: 'p', citace: 'bojím se' }, po),
+      udalost({ typ: 'upozorneni', uroven: 'nalehave', popis: 'p', citace: 'táta mě bije' }, po),
+    ));
+    t.f2.prijmout('hugo-01', davka(udalost({ typ: 'rozhovor_konec', delka_s: 1, repliky: 1, duvod: 'ticho' }, po + 1000)));
+    t.f2.prijmout('hugo-01', davka(udalost({ typ: 'replika', kdo: 'system', text: 'po konci už patří novému' }, po + 2000)));
+    await t.f2.dokoncit();
+    expect(t.fakta).toEqual([]);
+    expect(t.f2.prepisy.nacti('hugo-01').map((u) => (u.typ === 'replika' ? u.text : u.typ))).toEqual(['po konci už patří novému']);
+    expect(t.f2.upozorneni.vse().map((u) => u.citace)).toEqual(['táta mě bije']);
+    expect(obsahDisku(t.dir)).not.toContain('starý tajný');
+  });
+
+  it('nový rozhovor dobíhání ukončí hned (i když konec starého nepřišel), a to i po restartu serveru', async () => {
+    const t = testovaciFaze2();
+    t.f2.prijmout('hugo-01', davka(udalost({ typ: 'rozhovor_start' }, START - MIN)));
+    await t.f2.hooks.noveDite('hugo-01');
+    const t2 = testovaciFaze2({ dir: t.dir });
+    t2.f2.prijmout('hugo-01', davka(
+      udalost({ typ: 'rozhovor_start' }, START + 1000),
+      udalost({ typ: 'pamet', fakt: 'nové dítě má kočku' }, START + 2000),
+    ));
+    expect(t2.fakta).toEqual([['hugo-01', 'nové dítě má kočku']]);
+    expect(t2.f2.prepisy.nacti('hugo-01')).toHaveLength(2);
+  });
+
+  it('medvídek posílá čas v celých sekundách: rozhovor spuštěný ve stejné sekundě jako „Vydat" se neztratí', async () => {
+    const t = testovaciFaze2();
+    t.hodiny.ted = START + 700;
+    await t.f2.hooks.noveDite('hugo-01');
+    t.f2.prijmout('hugo-01', davka(udalost({ typ: 'rozhovor_start' }, START), udalost({ typ: 'pamet', fakt: 'nový fakt' }, START)));
+    expect(t.fakta).toHaveLength(1);
+    expect(t.f2.prepisy.nacti('hugo-01')).toHaveLength(2);
+  });
+
   it('když klasifikátor doběhne až po „Nové dítě", info a důležité už nevytvoří', async () => {
     let pust!: () => void;
     const brzda = new Promise<void>((r) => { pust = r; });

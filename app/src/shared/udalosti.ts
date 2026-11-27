@@ -288,7 +288,7 @@ export type PrikazRequest =
 
 /** Výsledek příkazu: server čeká na ack medvídka max 8 s. */
 export interface PrikazVysledek {
-  /** true = medvídek potvrdil; false = odmítl (zprava) */
+  /** true = medvídek potvrdil (nebo je změna uložená a odložená); false = odmítl (zprava) */
   ok: boolean;
   zprava: string;
   /** true = medvídek je offline; změna (vydat/vrátit) se uložila a pošle se po připojení */

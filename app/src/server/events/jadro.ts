@@ -1,7 +1,7 @@
 /** Co fáze 2 a spojení s medvídky potřebují od jádra (storage, SSE, historie, tajemství). Naplní events/start.ts, v testech falešné. */
 import type { Device, DevicePatch, Settings } from '../../shared/schema.js';
 
-export type KlicTajemstvi = 'ANTHROPIC_API_KEY' | 'STAFF_PIN' | 'NTFY_TOPIC';
+export type KlicTajemstvi = 'ANTHROPIC_API_KEY' | 'STAFF_PIN' | 'TECH_PIN' | 'NTFY_TOPIC';
 
 export interface Jadro {
   getDevice(id: string): Device | undefined;

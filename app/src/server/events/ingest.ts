@@ -19,6 +19,8 @@ const Obalka = z.object({
 
 const MAX_STARI_MS = 7 * 86_400_000;
 const MAX_NAPRED_MS = 5 * 60_000;
+/** pojistka, kdyby konec ani začátek dalšího rozhovoru nedorazil */
+const MAX_DOBIHANI_MS = 10 * 60_000;
 const PAMET_DUPLICIT = 5000;
 
 /** Úkol #7 (statistiky a souhrny dne). Dokud se nezaregistruje, nic se nevolá. */
@@ -77,8 +79,9 @@ export class Prijem {
       if (ev.typ !== 'stav') {
         const kdy = casUdalosti(ev, obalka.data.odeslano_uptime_ms, prijato);
         const u: UlozenaUdalost = { ...ev, id: klic, zarizeni: id, cas: new Date(kdy).toISOString(), prijato: new Date(prijato).toISOString() };
-        // Vzniklo před „Nové dítě": patří předchozímu dítěti. Neukládá se, projdou jen naléhavé věci.
-        const predchozi = kdy < odPrevzeti;
+        // Patří předchozímu dítěti: vzniklo před „Nové dítě", nebo z rozhovoru, který tehdy běžel.
+        // Neukládá se, projdou jen naléhavé věci.
+        const predchozi = kdy < odPrevzeti || this.dozvuk(id, u.typ, kdy - odPrevzeti);
 
         if (u.typ === 'upozorneni' && (!predchozi || u.uroven === 'nalehave')) {
           this.nahlasit(zarizeni, {
@@ -94,7 +97,7 @@ export class Prijem {
           if (u.typ === 'pamet' && u.fakt.trim()) this.bezpecne('paměť zařízení', () => this.d.jadro.pridatFakt(id, u.fakt.trim()));
           if (u.typ === 'rozhovor_konec') konce.push(u.cas);
         }
-        if (u.typ === 'replika' && u.kdo === 'dite') klasifikace.push(this.naPozadi(this.klasifikovat(zarizeni, u)));
+        if (u.typ === 'replika' && u.kdo === 'dite') klasifikace.push(this.naPozadi(this.klasifikovat(zarizeni, u, predchozi)));
       }
       this.zapamatovat(videne, klic);
       pocet++;
@@ -114,16 +117,29 @@ export class Prijem {
     if (dalsi) this.bezpecne(co, () => prace(dalsi));
   }
 
+  /** běží při „Nové dítě" rozhovor, který zatím neskončil? */
+  rozhovorBezi(id: string): boolean {
+    return this.konverzaceOd(id, Number.MAX_SAFE_INTEGER) !== undefined;
+  }
+
+  private dozvuk(id: string, typ: UlozenaUdalost['typ'], odStisku: number): boolean {
+    if (!this.d.zive.dobiha(id)) return false;
+    const novyZacatek = typ === 'rozhovor_start' || odStisku > MAX_DOBIHANI_MS;
+    if (novyZacatek || typ === 'rozhovor_konec') this.d.zive.dobehlo(id);
+    return !novyZacatek;
+  }
+
   /** počká na klasifikace a navazující práci na pozadí */
   async dokoncit(): Promise<void> {
     while (this.bezici.size) await Promise.all(this.bezici);
   }
 
-  private async klasifikovat(zarizeni: Device, u: UlozenaUdalost & { typ: 'replika' }): Promise<void> {
+  private async klasifikovat(zarizeni: Device, u: UlozenaUdalost & { typ: 'replika' }, uzPredchozi: boolean): Promise<void> {
+    const dite = this.d.zive.seq(zarizeni.id);
     const vysledek = await this.d.klasifikator(u.text).catch(() => heuristika(u.text));
     if (vysledek.uroven === 'zadne') return;
     // mezitím mohlo přijít „Nové dítě" nebo smazání zařízení
-    const predchozi = Date.parse(u.cas) < this.d.zive.casNovehoDitete(zarizeni.id) || !this.d.jadro.getDevice(zarizeni.id);
+    const predchozi = uzPredchozi || this.d.zive.seq(zarizeni.id) !== dite || !this.d.jadro.getDevice(zarizeni.id);
     if (predchozi && vysledek.uroven !== 'nalehave') return;
     this.nahlasit(zarizeni, {
       cas: u.cas, uroven: vysledek.uroven, popis: vysledek.duvod, duvod: vysledek.duvod, citace: u.text,
