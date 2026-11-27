@@ -221,3 +221,14 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* Upozornění: naléhavý pruh. Po eskalaci bliká; při omezeném pohybu zůstává jen silný rámeček. */
+@keyframes hugo-blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.7; }
+}
+.alert-eskalace {
+  outline: 4px solid rgb(var(--danger-fg));
+  outline-offset: -8px;
+  animation: hugo-blink 1s steps(1, end) infinite;
+}

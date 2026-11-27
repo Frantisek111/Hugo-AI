@@ -4,9 +4,11 @@ import { useLive } from '../hooks/useLive';
 import { useTheme } from '../hooks/useTheme';
 import { Badge, IconButton, cn } from '../ui';
 import { Logo } from './Logo';
+import { Zvonek } from '../alerts/Zvonek';
 
 const NAV = [
   { to: '/', label: 'Přehled', end: true },
+  { to: '/dnes', label: 'Dnes', end: false },
   { to: '/historie', label: 'Historie změn', end: false },
   { to: '/nastaveni', label: 'Nastavení', end: false },
 ];
@@ -57,6 +59,7 @@ export function AppHeader() {
           <Badge tone={s.tone} icon={s.icon} role="status" className="hidden sm:inline-flex">
             {s.text}
           </Badge>
+          <Zvonek />
           <IconButton
             label={tema === 'dark' ? 'Přepnout na světlý vzhled' : 'Přepnout na tmavý vzhled'}
             icon={tema === 'dark' ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}

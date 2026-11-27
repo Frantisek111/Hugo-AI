@@ -17,3 +17,4 @@ export { Select, type SelectProps, type SelectOption } from './Select';
 export { EmptyState, type EmptyStateProps } from './EmptyState';
 export { Banner, type BannerProps } from './Banner';
 export { PageHeader, type PageHeaderProps } from './PageHeader';
+export { PinGate, PinForm, usePinGate, type PinFormProps } from './PinGate';
