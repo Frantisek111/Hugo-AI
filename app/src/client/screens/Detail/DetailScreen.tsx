@@ -56,7 +56,13 @@ function Detail({ device, settings, currentTab }: { device: Device; settings: Se
         <p className="mt-1 break-words text-sm text-text-muted">{[device.id, device.oddeleni, device.umisteni].filter(Boolean).join(' · ')}</p>
       </div>
 
-      <Tabs tabs={tabItems} value={tab.id} ariaLabel="Detail zařízení" onChange={(id) => navigate(`${detailPath}/${id}`)} />
+      <Tabs
+        tabs={tabItems}
+        value={tab.id}
+        ariaLabel="Detail zařízení"
+        onChange={(id) => navigate(`${detailPath}/${id}`)}
+        className="overflow-y-hidden py-1 sm:[&_[role=tablist]]:min-w-0 sm:[&_[role=tablist]]:flex-wrap"
+      />
 
       {draft.changedUnderneath && <p role="status" className="rounded border border-border bg-surface-2 px-4 py-3 text-sm">Některé rozpracované hodnoty se mezitím změnily v souboru. Vaše úpravy zůstaly zachované.</p>}
       {notice && <p role="status" className="text-sm">{notice}</p>}
