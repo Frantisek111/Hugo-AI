@@ -97,6 +97,16 @@ describe('YAML úložiště', () => {
     expect(readFileSync(devices, 'utf8')).toBe(seed);
   });
 
+  it('demo ponechá poruchu, offline a údržbu a nabíjí bez změny aktivity', () => {
+    const device = storage.getDevice('hugo-01')!;
+    for (const stav of ['chyba', 'offline', 'údržba'] as const) {
+      const fixed = { ...device, stav };
+      expect(demoOverlay([fixed], {}, 11, '2026-11-27T18:00:00Z')).toEqual([fixed]);
+    }
+    const charging = { ...device, stav: 'nabíjí' as const };
+    expect(demoOverlay([charging], {}, 4, '2026-11-27T18:00:00Z')).toEqual([{ ...charging, baterie: 72 }]);
+  });
+
   it('zachová jiné řádky .env a předá klientovi jen masku', () => {
     const file = path.join(folder, '.env');
     const secret = 'test-only-#with="quotes"';
@@ -107,5 +117,13 @@ describe('YAML úložiště', () => {
     expect(JSON.stringify(describeSecret('ANTHROPIC_API_KEY', secret))).not.toContain(secret);
     appendHistory([{ zarizeni: 'nastaveni', pole: 'ANTHROPIC_API_KEY', stara: '***', nova: '***' }], history);
     expect(readFileSync(history, 'utf8')).not.toContain(secret);
+  });
+
+  it('u hesla Wi-Fi, tokenu a tématu zobrazí jen koncovku, PIN skryje celý', () => {
+    for (const key of ['WIFI_PASS_DOMOV', 'DEVICE_TOKEN', 'NTFY_TOPIC']) {
+      expect(describeSecret(key, 'sensitive-prefix-42').maska).toBe('•••••42');
+      expect(describeSecret(key, 'x').maska).toBe('•••••');
+    }
+    expect(describeSecret('STAFF_PIN', '93742').maska).toBe('•••••');
   });
 });

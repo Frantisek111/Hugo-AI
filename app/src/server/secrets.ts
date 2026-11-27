@@ -26,7 +26,12 @@ export function secretKeys(settings: Settings): string[] {
 }
 
 export function describeSecret(klic: string, value: string | undefined): TajnaHodnota {
-  const maska = klic === 'STAFF_PIN' && value ? '•••••' : maskSecret(value ?? '');
+  let maska = '';
+  if (value) {
+    if (klic.endsWith('_API_KEY')) maska = maskSecret(value);
+    else if (klic === 'STAFF_PIN' || value.length < 5) maska = '•••••';
+    else maska = '•••••' + value.slice(-2);
+  }
   return { klic, nastaveno: Boolean(value), maska };
 }
 
