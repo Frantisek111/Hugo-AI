@@ -24,6 +24,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DISCOVER_PREFIX, UDP_PORT } from '../src/shared/protokol';
 import { extractTags } from '../src/shared/tagy';
+import WebSocket from 'ws';
 
 const APP_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TOKENY = path.join(APP_DIR, '.sim-tokeny.json');
