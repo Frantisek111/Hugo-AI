@@ -5,6 +5,7 @@ import { useLive, useSseEvent } from '../hooks/useLive';
 import { Dialog, PinForm, useToast } from '../ui';
 import { zapamatovatJmeno } from '../ui/PinGate';
 import { ukazOznameni } from './oznameni';
+import { useZtlumeni } from './ztlumeni';
 import { odemknoutZvukPriInterakci, pipnout, spustitAlarm, stavZvuku, zastavitAlarm, type StavZvuku } from './zvuk';
 
 /** Jak dlouho po převzetí zůstane uklidňující potvrzení v horní části obrazovky. */
@@ -20,6 +21,8 @@ interface AlertsCtx {
   /** nedávno převzatá nalehave – potvrzení v pruhu */
   prevzata: Upozorneni[];
   zvuk: StavZvuku;
+  /** globální přepínač zvuku v Nastavení (nastaveni.upozorneni.zvuk) */
+  zvukZapnut: boolean;
   skryt: (id: string) => void;
   /** převezme upozornění; vrátí true při úspěchu. Když vypršela relace, otevře okno s PINem a zkusí to znovu. */
   prevzit: (u: Upozorneni, jmeno: string) => Promise<boolean>;
@@ -77,12 +80,15 @@ export function AlertsProvider({ children }: { children: ReactNode }) {
   // Opakovaný zvuk, dokud je nějaké naléhavé upozornění nepřevzaté. Po eskalaci rychleji a hlasitěji.
   const zvukZapnut = snapshot?.nastaveni.upozorneni.zvuk ?? true;
   const eskalace = nalehave.some((u) => u.eskalovano);
+  // Ztlumení platí jen pro tento počítač; eskalované naléhavé upozornění zazní vždy (bezpečí pacienta).
+  const { ztlumeno } = useZtlumeni();
+  const smiHrat = zvukZapnut && (!ztlumeno || eskalace);
   const jeNalehave = nalehave.length > 0;
   useEffect(() => {
-    if (jeNalehave && zvukZapnut) spustitAlarm(eskalace ? 'eskalace' : 'normalni');
+    if (jeNalehave && smiHrat) spustitAlarm(eskalace ? 'eskalace' : 'normalni');
     else zastavitAlarm();
     return zastavitAlarm;
-  }, [jeNalehave, eskalace, zvukZapnut]);
+  }, [jeNalehave, eskalace, smiHrat]);
 
   // Okamžitá reakce na nové upozornění (toast, pípnutí, oznámení prohlížeče)
   useSseEvent<{ akce: 'nove' | 'zmena'; upozorneni: Upozorneni }>('upozorneni', ({ akce, upozorneni: u }) => {
@@ -90,7 +96,7 @@ export function AlertsProvider({ children }: { children: ReactNode }) {
     const kde = [u.nazev_zarizeni, u.umisteni].filter(Boolean).join(', ');
     if (u.uroven === 'dulezite') {
       toast.show({ tone: 'warn', text: `Důležité upozornění: ${kde}. ${popisNeboNahrada(u)}`, durationMs: 12000 });
-      if (zvukZapnut) pipnout();
+      if (zvukZapnut && !ztlumeno) pipnout();
       ukazOznameni(u);
     } else if (u.uroven === 'info') {
       toast.show({ tone: 'info', text: `${kde}: ${popisNeboNahrada(u)}`, durationMs: 8000 });
@@ -121,8 +127,8 @@ export function AlertsProvider({ children }: { children: ReactNode }) {
   );
 
   const hodnota = useMemo<AlertsCtx>(
-    () => ({ vsechna, nova, nalehave, prevzata, zvuk, skryt, prevzit: odeslat }),
-    [vsechna, nova, nalehave, prevzata, zvuk, skryt, odeslat],
+    () => ({ vsechna, nova, nalehave, prevzata, zvuk, zvukZapnut, skryt, prevzit: odeslat }),
+    [vsechna, nova, nalehave, prevzata, zvuk, zvukZapnut, skryt, odeslat],
   );
 
   return (
