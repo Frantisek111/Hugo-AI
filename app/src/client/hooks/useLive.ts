@@ -27,6 +27,7 @@ function attach(name: string) {
   source.addEventListener(name, (ev) => {
     let data: unknown;
     try { data = JSON.parse((ev as MessageEvent).data); } catch { return; }
+    jePripojeno();
     eventHandlers.get(name)?.forEach((h) => h(data));
   });
 }
@@ -36,19 +37,46 @@ function set(next: Partial<LiveState>) {
   listeners.forEach((l) => l());
 }
 
+/** Krátký výpadek (EventSource se sám připojí znovu) se hned neukazuje jako „připojuji“, jinak stav bliká. */
+const PRODLEVA_VYPADKU_MS = 2500;
+let casovacVypadku: number | null = null;
+
+function jePripojeno() {
+  if (casovacVypadku != null) window.clearTimeout(casovacVypadku);
+  casovacVypadku = null;
+  if (state.spojeni !== 'pripojeno') set({ spojeni: 'pripojeno' });
+}
+
 function connect() {
   if (source) return;
   source = new EventSource('/api/udalosti');
   source.addEventListener('snapshot', (ev) => {
     try {
-      set({ snapshot: JSON.parse((ev as MessageEvent).data) as Snapshot, spojeni: 'pripojeno' });
+      const snapshot = JSON.parse((ev as MessageEvent).data) as Snapshot;
+      if (casovacVypadku != null) window.clearTimeout(casovacVypadku);
+      casovacVypadku = null;
+      set({ snapshot, spojeni: 'pripojeno' });
     } catch {
       /* poškozená zpráva – počkáme na další */
     }
   });
+  attached.clear();
   for (const name of eventHandlers.keys()) attach(name);
-  source.onopen = () => set({ spojeni: 'pripojeno' });
-  source.onerror = () => set({ spojeni: source?.readyState === EventSource.CLOSED ? 'odpojeno' : 'pripojuji' });
+  source.onopen = jePripojeno;
+  source.onerror = () => {
+    if (source?.readyState === EventSource.CLOSED) {
+      // prohlížeč se už nepokusí znovu: zahodíme spojení a zkusíme to sami za 3 s
+      source = null;
+      set({ spojeni: 'odpojeno' });
+      window.setTimeout(connect, 3000);
+      return;
+    }
+    if (casovacVypadku != null || state.spojeni === 'odpojeno') return;
+    casovacVypadku = window.setTimeout(() => {
+      casovacVypadku = null;
+      set({ spojeni: 'pripojuji' });
+    }, PRODLEVA_VYPADKU_MS);
+  };
 }
 
 function subscribe(l: () => void) {

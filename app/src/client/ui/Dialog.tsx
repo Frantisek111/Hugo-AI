@@ -1,6 +1,8 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useId, useRef, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Button } from './Button';
 import { cn } from './cn';
+import { useOverlay } from './overlay';
 
 export interface DialogProps {
   open: boolean;
@@ -19,51 +21,45 @@ export interface DialogProps {
 const WIDTH = { sm: 'max-w-sm', md: 'max-w-lg', lg: 'max-w-2xl' } as const;
 
 /**
- * Modální okno nad nativním <dialog>: prohlížeč sám drží fokus uvnitř, Escape zavře,
- * pozadí je nedostupné. Klik na tmavé pozadí také zavře.
+ * Modální okno. Stránka pod ním je zablokovaná (inert), Escape zavře nejhornější okno, klik na pozadí také.
+ * Pozadí začíná pod červeným pruhem naléhavých upozornění (proměnná --banner-h), takže pruh zůstane stisknutelný.
  */
 export function Dialog({ open, onClose, title, description, children, footer, size = 'md', className }: DialogProps) {
-  const ref = useRef<HTMLDialogElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const descId = useId();
+  useOverlay(open, onClose, panel);
 
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    if (open && !el.open) el.showModal();
-    if (!open && el.open) el.close();
-  }, [open]);
-
-  return (
-    <dialog
-      ref={ref}
-      aria-labelledby={titleId}
-      aria-describedby={description ? descId : undefined}
-      onCancel={(e) => {
-        e.preventDefault();
-        onClose();
-      }}
-      onMouseDown={(e) => {
-        if (e.target === ref.current) onClose();
-      }}
-      className={cn(
-        'anim-pop m-auto w-[calc(100%-2rem)] rounded-lg border border-border bg-surface-1 p-0 text-text shadow-float',
-        'backdrop:bg-text/40',
-        WIDTH[size],
-        className,
-      )}
-    >
-      {open ? (
-        <div className="flex flex-col gap-4 p-5 sm:p-6">
-          <div className="flex flex-col gap-1.5">
-            <h2 id={titleId} className="text-lg">{title}</h2>
-            {description ? <p id={descId} className="text-text-muted">{description}</p> : null}
+  if (!open) return null;
+  return createPortal(
+    <div className="fixed inset-x-0 bottom-0 z-[60] overflow-y-auto" style={{ top: 'var(--banner-h, 0px)' }}>
+      <div aria-hidden className="fixed inset-x-0 bottom-0 bg-text/40" style={{ top: 'var(--banner-h, 0px)' }} onMouseDown={onClose} />
+      <div className="relative flex min-h-full items-center justify-center p-4 pointer-events-none">
+        <div
+          ref={panel}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby={titleId}
+          aria-describedby={description ? descId : undefined}
+          tabIndex={-1}
+          className={cn(
+            'anim-pop pointer-events-auto w-full rounded-lg border border-border bg-surface-1 text-text shadow-float outline-none',
+            WIDTH[size],
+            className,
+          )}
+        >
+          <div className="flex flex-col gap-4 p-5 sm:p-6">
+            <div className="flex flex-col gap-1.5">
+              <h2 id={titleId} className="text-lg">{title}</h2>
+              {description ? <p id={descId} className="text-text-muted">{description}</p> : null}
+            </div>
+            {children}
+            {footer ? <div className="mt-2 flex flex-wrap justify-end gap-3">{footer}</div> : null}
           </div>
-          {children}
-          {footer ? <div className="mt-2 flex flex-wrap justify-end gap-3">{footer}</div> : null}
         </div>
-      ) : null}
-    </dialog>
+      </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -81,7 +77,7 @@ export interface ConfirmDialogProps {
   onCancel: () => void;
 }
 
-/** Potvrzení akce. Fokus začíná na „Zrušit", aby nešlo omylem smazat Enterem. */
+/** Potvrzení akce. Fokus začíná na „Zrušit“, aby nešlo omylem smazat Enterem. */
 export function ConfirmDialog({ open, title, text, confirmLabel, cancelLabel = 'Zrušit', danger, busy, onConfirm, onCancel }: ConfirmDialogProps) {
   return (
     <Dialog

@@ -13,7 +13,7 @@ function nazevPole(pole: string): string {
 
 function Hodnota({ text }: { text: string }) {
   if (text === '') return <span className="italic text-text-muted">prázdné</span>;
-  return <span className="break-words font-semibold">{text}</span>;
+  return <span className="break-words font-medium">{text}</span>;
 }
 
 export default function Historie() {
@@ -120,7 +120,7 @@ export default function Historie() {
                         {z.zarizeni === 'nastaveni' ? 'Globální nastavení' : (nazvyZarizeni.get(z.zarizeni) ?? z.zarizeni)}
                       </p>
                       <p>
-                        <span className="font-semibold">{nazevPole(z.pole)}</span>
+                        <span className="font-medium">{nazevPole(z.pole)}</span>
                       </p>
                     </div>
                     <p className="flex min-w-0 basis-72 flex-wrap items-center gap-2">

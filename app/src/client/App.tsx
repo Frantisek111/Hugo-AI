@@ -21,6 +21,8 @@ function Shell() {
       <AlertsProvider>
         <OddeleniProvider>
           <NalehaveBanner />
+          {/* Okna zablokují jen tento kontejner (inert); červený pruh nahoře zůstává stisknutelný. */}
+          <div id="aplikace">
           <a
             href="#obsah"
             className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded focus:bg-surface-1 focus:px-4 focus:py-3 focus:font-medium focus:shadow-float"
@@ -31,6 +33,7 @@ function Shell() {
             <FileErrorBanner />
             <Outlet />
           </AppShell>
+          </div>
           <ScrollRestoration />
         </OddeleniProvider>
       </AlertsProvider>

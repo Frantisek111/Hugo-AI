@@ -32,7 +32,7 @@ export function Banner({ tone = 'info', title, children, action, onDismiss, clas
     >
       <span aria-hidden className="mt-0.5 shrink-0">{ICON[tone]}</span>
       <div className="min-w-0 flex-1 basis-60">
-        {title ? <p className="font-semibold">{title}</p> : null}
+        {title ? <p className="font-medium">{title}</p> : null}
         {children ? <div className={cn('text-[0.95rem]', title && 'mt-0.5')}>{children}</div> : null}
       </div>
       {action ? <div className="shrink-0">{action}</div> : null}

@@ -82,7 +82,7 @@ function TajnyRadek({ t, profily, onUlozeno }: { t: TajnaHodnota; profily: WifiP
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
           <div className="min-w-0">
-            <p className="font-semibold">{nazev}</p>
+            <p className="font-medium">{nazev}</p>
             <p className="text-sm text-text-muted">{napoveda}</p>
           </div>
           <div className="flex items-center gap-3">
@@ -117,7 +117,7 @@ export function TajneSeznam({ profily, verze }: { profily: WifiProfil[]; verze: 
     void nacist();
   }, [nacist, verze]);
 
-  if (chyba) return <p role="alert" className="font-semibold text-danger-ink">{chyba}</p>;
+  if (chyba) return <p role="alert" className="font-medium text-danger-ink">{chyba}</p>;
   if (!tajne) return <p role="status" className="text-text-muted">Načítám klíče…</p>;
   return (
     <ul className="divide-y divide-border">
