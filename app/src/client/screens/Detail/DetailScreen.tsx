@@ -40,7 +40,7 @@ function Detail({ device, settings, currentTab }: { device: Device; settings: Se
   });
 
   function renderField(field: FieldMeta) {
-    return <FieldControl key={field.klic} meta={field} settings={settings} value={draft.value(field.klic)} error={draft.errors[field.klic]} showDefault onChange={(value) => { setNotice(''); draft.change(field, value); }} />;
+    return <FieldControl key={field.klic} meta={field} settings={settings} value={draft.value(field.klic)} error={draft.errors[field.klic]} showDefault onChange={(value) => { setNotice(''); draft.change(field, value); }} onBlur={() => draft.finishEditing(field)} />;
   }
 
   async function save() {

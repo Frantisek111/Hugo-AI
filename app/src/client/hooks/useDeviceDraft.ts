@@ -64,6 +64,17 @@ export function useDeviceDraft(device: Device) {
     setSaveError('');
   }
 
+  function finishEditing(field: FieldMeta) {
+    const key = field.klic;
+    setDraft((current) => {
+      const entry = current[key];
+      if (!entry || parsedValue(field, entry.input) !== liveDevice[key]) return current;
+      const next = { ...current };
+      delete next[key];
+      return next;
+    });
+  }
+
   async function save() {
     if (saving || !dirtyKeys.length || dirtyKeys.some((key) => errors[key])) return false;
     const validated = DevicePatch.safeParse(patch);
@@ -93,6 +104,7 @@ export function useDeviceDraft(device: Device) {
     saving,
     saveError,
     change,
+    finishEditing,
     discard,
     save,
   };
