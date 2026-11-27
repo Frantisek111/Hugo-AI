@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import Fastify from 'fastify';
@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SouhrnDne, type UlozenaUdalost } from '../../shared/udalosti.js';
 import { dnesRoutes } from '../routes/dnes.js';
 import { denUdalosti, Statistiky } from '../statistiky.js';
-import { Souhrny, souhrny } from './souhrn.js';
+import { Souhrny } from './souhrn.js';
 
 const day = '2026-11-27';
 const cas = day + 'T10:01:42.000Z';
@@ -26,6 +26,9 @@ const validOutput = {
 describe('denní souhrny a anonymní statistiky', () => {
   let folder: string;
   let file: string;
+  const readTranscript = (): UlozenaUdalost[] => existsSync(file)
+    ? readFileSync(file, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
+    : [];
 
   beforeEach(() => {
     folder = mkdtempSync(path.join(tmpdir(), 'hugo-dnes-'));
@@ -43,7 +46,7 @@ describe('denní souhrny a anonymní statistiky', () => {
   it('opakuje neplatnou odpověď, přidá zdrojové citace a uloží výsledek', async () => {
     const create = vi.fn().mockResolvedValueOnce({ content: [] }).mockResolvedValue(validOutput);
     const service = new Souhrny({
-      dataDir: folder, getKey: () => 'test-key', getClient: () => ({ messages: { create } }),
+      dataDir: folder, readTranscript, getKey: () => 'test-key', getClient: () => ({ messages: { create } }),
     });
     const value = SouhrnDne.parse(await service.refresh('hugo-01', day));
     expect(create).toHaveBeenCalledTimes(2);
@@ -64,7 +67,7 @@ describe('denní souhrny a anonymní statistiky', () => {
     vi.useFakeTimers();
     const create = vi.fn().mockResolvedValue(validOutput);
     const service = new Souhrny({
-      dataDir: folder, getKey: () => 'test-key', getClient: () => ({ messages: { create } }),
+      dataDir: folder, readTranscript, getKey: () => 'test-key', getClient: () => ({ messages: { create } }),
     });
     service.schedule('hugo-01', cas);
     await vi.advanceTimersByTimeAsync(4000);
@@ -81,7 +84,7 @@ describe('denní souhrny a anonymní statistiky', () => {
     let complete!: (value: typeof validOutput) => void;
     const response = new Promise<typeof validOutput>((resolve) => { complete = resolve; });
     const service = new Souhrny({
-      dataDir: folder, getKey: () => 'test-key', getClient: () => ({ messages: { create: () => response } }),
+      dataDir: folder, readTranscript, getKey: () => 'test-key', getClient: () => ({ messages: { create: () => response } }),
     });
     const refresh = service.refresh('hugo-01', day);
     rmSync(file);
@@ -97,7 +100,7 @@ describe('denní souhrny a anonymní statistiky', () => {
     const response = new Promise<typeof validOutput>((resolve) => { complete = resolve; });
     const create = vi.fn().mockReturnValueOnce(response).mockResolvedValue(validOutput);
     const service = new Souhrny({
-      dataDir: folder, getKey: () => 'test-key', getClient: () => ({ messages: { create } }),
+      dataDir: folder, readTranscript, getKey: () => 'test-key', getClient: () => ({ messages: { create } }),
     });
     const active = service.refresh('hugo-01', day);
     service.schedule('hugo-01', cas);
@@ -111,7 +114,7 @@ describe('denní souhrny a anonymní statistiky', () => {
 
   it('hlásí chybějící klíč česky, bez vytvoření klienta', async () => {
     const getClient = vi.fn();
-    const service = new Souhrny({ dataDir: folder, getKey: () => '', getClient });
+    const service = new Souhrny({ dataDir: folder, readTranscript, getKey: () => '', getClient });
     await expect(service.refresh('hugo-01', day)).rejects.toMatchObject({ statusCode: 503 });
     expect(service.state('hugo-01', day, true).chyba).toContain('Doplňte klíč Anthropic');
     expect(getClient).not.toHaveBeenCalled();
@@ -132,24 +135,34 @@ describe('denní souhrny a anonymní statistiky', () => {
     });
     expect(readFileSync(path.join(folder, 'statistiky', day + '.json'), 'utf8')).not.toMatch(/hugo-01|Zůstaneme tady|test-alert/);
   });
+
+  it('řadí událost těsně po půlnoci do místního dne', () => {
+    expect(denUdalosti(new Date(2026, 10, 27, 0, 5).toISOString())).toBe(day);
+  });
 });
 
 it('Dnes vyžaduje relaci a vrací jen karty s dnešní aktivitou', async () => {
   const app = Fastify();
-  const transcript = vi.spyOn(souhrny, 'transcript').mockImplementation((id) => ({
-    raw: null, rows: id === 'hugo-01' ? [{ ...first, cas: denUdalosti() + 'T09:00:00.000Z' }] : [],
-  }));
   try {
     await app.register(dnesRoutes, {
       requireRelace: (request) => request.headers['x-hugo-relace'] === 'test-relace',
-      getUpozorneni: () => [],
+      getUpozorneni: () => [{
+        id: 'alert-1', zarizeni: 'hugo-02', nazev_zarizeni: 'Hugo 02', umisteni: 'Pokoj 2',
+        cas: new Date().toISOString(), uroven: 'dulezite', popis: 'Žádost o pomoc',
+        citace: 'Potřebuju pomoc.', zdroj: 'medvidek', stav: 'nove', eskalovano: false, ponechat: false,
+      }],
+      nactiPrepis: (id) => id === 'hugo-01' ? [{ ...first, cas: new Date().toISOString() }] : [],
     });
     expect((await app.inject('/api/dnes')).statusCode).toBe(401);
     const allowed = await app.inject({ url: '/api/dnes', headers: { 'X-Hugo-Relace': 'test-relace' } });
     expect(allowed.statusCode).toBe(200);
-    expect(allowed.json()).toMatchObject({ den: denUdalosti(), karty: [{ zarizeni: 'hugo-01', repliky: 1 }] });
+    expect(allowed.json()).toMatchObject({
+      den: denUdalosti(), karty: [
+        { zarizeni: 'hugo-01', repliky: 1 },
+        { zarizeni: 'hugo-02', repliky: 0, upozorneni: [{ id: 'alert-1' }] },
+      ],
+    });
   } finally {
-    transcript.mockRestore();
     await app.close();
   }
 });
