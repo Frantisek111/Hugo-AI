@@ -21,6 +21,9 @@
  *   POST /api/dnes/:id/pregenerovat        -> SouhrnDne
  *   (401 { chyba: 'Zadejte PIN personálu.' } bez platné relace)
  *
+ * SOUKROMÍ: když je nastaven STAFF_PIN, snapshot i SSE "upozorneni" posílají citace/popis/duvod PRÁZDNÉ
+ * u všech upozornění KROMĚ nevyřízených naléhavých (banner je musí ukázat bez PINu). Plný text: GET /api/upozorneni s relací.
+ *
  * SSE /api/udalosti navíc posílá (vedle "snapshot"):
  *   event "upozorneni"  data { akce: 'nove' | 'zmena', upozorneni: Upozorneni }   – hned, kvůli zvuku/toastu
  *   event "rozhovor"    data { zarizeni: string }                                 – nová replika; klient si ji načte s relací
@@ -154,7 +157,7 @@ export type UpozorneniZaznam =
   | { typ: 'zmena'; id: string; cas: string; zmena: Partial<Upozorneni> }
   | { typ: 'smazano'; id: string; cas: string };
 
-/** Výsledek klasifikátoru (Claude Haiku, temperature 0, JSON). 'zadne' = nic. */
+/** Výsledek klasifikátoru (Claude Haiku, deterministicky: effort low + JSON schema; Haiku 5.5 nepřijímá temperature). 'zadne' = nic. */
 export const Klasifikace = z.object({
   uroven: z.enum(['zadne', ...UROVNE]),
   duvod: z.string(),
