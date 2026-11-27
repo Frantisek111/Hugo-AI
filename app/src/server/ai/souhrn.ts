@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { Device } from '../../shared/schema.js';
-import { FirmwareUdalost, SouhrnDne, UROVEN_PORADI, Uroven, type UlozenaUdalost, type Upozorneni } from '../../shared/udalosti.js';
+import { SouhrnDne, UROVEN_PORADI, type UlozenaUdalost, type Upozorneni } from '../../shared/udalosti.js';
 import { DATA_DIR } from '../paths.js';
 import { getSecret } from '../secrets.js';
 import { denUdalosti } from '../statistiky.js';
@@ -62,7 +62,7 @@ function clientFor(apiKey: string): Client {
 
 type Replika = Extract<UlozenaUdalost, { typ: 'replika' }>;
 type Moment = SouhrnDne['dulezite_momenty'][number];
-type Transcript = { raw: string | null; rows: UlozenaUdalost[] };
+type TranscriptReader = (id: string) => readonly UlozenaUdalost[];
 
 function readIfPresent(file: string): string | null {
   try {
@@ -101,6 +101,7 @@ type Options = {
   getKey?: () => string;
   getClient?: (apiKey: string) => Client;
   getAlerts?: () => Upozorneni[];
+  readTranscript?: TranscriptReader;
 };
 
 export class Souhrny {
@@ -108,6 +109,7 @@ export class Souhrny {
   private readonly getKey: () => string;
   private readonly getClient: (apiKey: string) => Client;
   private readonly getAlerts: () => Upozorneni[];
+  private readonly readTranscript: TranscriptReader;
   private readonly pending = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly queued = new Set<string>();
   private readonly active = new Map<string, Promise<SouhrnDne>>();
@@ -118,33 +120,15 @@ export class Souhrny {
     this.getKey = options.getKey ?? (() => getSecret('ANTHROPIC_API_KEY'));
     this.getClient = options.getClient ?? clientFor;
     this.getAlerts = options.getAlerts ?? (() => []);
+    this.readTranscript = options.readTranscript ?? (() => []);
   }
 
   private key(id: string, den: string): string {
     return `${denUdalosti(den)}/${Device.shape.id.parse(id)}`;
   }
 
-  transcript(id: string, den: string): Transcript {
-    const raw = readIfPresent(path.join(this.folder, 'udalosti', this.key(id, den) + '.jsonl'));
-    const rows: UlozenaUdalost[] = [];
-    for (const line of raw?.split(/\r?\n/) ?? []) {
-      if (!line) continue;
-      try {
-        const row = JSON.parse(line);
-        const parsed = FirmwareUdalost.safeParse(row);
-        if (!parsed.success || row.zarizeni !== id || typeof row.id !== 'string'
-          || typeof row.cas !== 'string' || !Number.isFinite(Date.parse(row.cas))) continue;
-        const level = Uroven.safeParse(row.uroven);
-        rows.push({
-          ...parsed.data, id: row.id, zarizeni: id, cas: row.cas,
-          prijato: typeof row.prijato === 'string' ? row.prijato : row.cas,
-          ...(level.success ? { uroven: level.data } : {}),
-        });
-      } catch {
-        // Poslední řádek může právě zapisovat příjem událostí.
-      }
-    }
-    return { raw, rows: rows.sort((a, b) => a.cas.localeCompare(b.cas)) };
+  transcript(id: string, den: string): UlozenaUdalost[] {
+    return this.readTranscript(id).filter((row) => denUdalosti(row.cas) === den);
   }
 
   state(id: string, den: string, hasReplies: boolean) {
@@ -215,7 +199,7 @@ export class Souhrny {
 
   private async generate(id: string, den: string, isCurrent: () => boolean): Promise<SouhrnDne> {
     const transcript = this.transcript(id, den);
-    const replies = transcript.rows.filter(replika);
+    const replies = transcript.filter(replika);
     if (!replies.length) throw new StorageError(404, 'Pro tento den zatím nejsou žádné repliky.');
     const key = this.getKey();
     if (!key) throw new StorageError(503, 'Souhrn není dostupný. Doplňte klíč Anthropic v Nastavení.');
@@ -234,13 +218,15 @@ export class Souhrny {
       const content = contentSchema.safeParse(response.content.find((item) => item.type === 'tool_use' && item.name === tool)?.input);
       if (!content.success || !content.data.souhrn.trim()) continue;
       const current = this.transcript(id, den);
-      if (!current.raw?.startsWith(transcript.raw ?? '')) {
+      const currentById = new Map(current.map((event) => [event.id, event] as const));
+      if (transcript.some((event) => !currentById.has(event.id))) {
         throw new StorageError(409, 'Přepis se mezitím změnil. Zkuste souhrn přegenerovat.');
       }
+      const currentReplies = replies.map((reply) => currentById.get(reply.id)!).filter(replika);
       const alerts = this.getAlerts().filter((alert) => alert.zarizeni === id);
       const summary = SouhrnDne.parse({
         ...content.data, zarizeni: id, den, model, vygenerovano: new Date().toISOString(),
-        dulezite_momenty: importantMoments(replies, alerts),
+        dulezite_momenty: importantMoments(currentReplies, alerts),
       });
       const folder = path.join(this.folder, 'souhrny', den);
       mkdirSync(folder, { recursive: true });
@@ -252,7 +238,11 @@ export class Souhrny {
 }
 
 let sourceAlerts: () => Upozorneni[] = () => [];
-export const souhrny = new Souhrny({ getAlerts: () => sourceAlerts() });
-export function nastavZdrojUpozorneni(getAlerts: () => Upozorneni[]): void { sourceAlerts = getAlerts; }
+let sourceTranscript: TranscriptReader = () => [];
+export const souhrny = new Souhrny({ getAlerts: () => sourceAlerts(), readTranscript: (id) => sourceTranscript(id) });
+export function nastavZdrojeSouhrnu(getAlerts: () => Upozorneni[], readTranscript: TranscriptReader): void {
+  sourceAlerts = getAlerts;
+  sourceTranscript = readTranscript;
+}
 export const onRozhovorKonec = (id: string, cas?: string) => souhrny.schedule(id, cas);
 export const zrusSouhrn = (id: string) => souhrny.cancel(id);

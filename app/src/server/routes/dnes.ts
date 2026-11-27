@@ -1,6 +1,6 @@
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
-import type { Dnes, DnesKarta, Upozorneni } from '../../shared/udalosti.js';
-import { nastavZdrojUpozorneni, souhrny } from '../ai/souhrn.js';
+import type { Dnes, DnesKarta, UlozenaUdalost, Upozorneni } from '../../shared/udalosti.js';
+import { nastavZdrojeSouhrnu, souhrny } from '../ai/souhrn.js';
 import { denUdalosti, statistiky } from '../statistiky.js';
 import { getSnapshot, storage, StorageError } from '../storage/index.js';
 import { requireLocalRequest, sendApiError } from './stav.js';
@@ -8,10 +8,11 @@ import { requireLocalRequest, sendApiError } from './stav.js';
 export type DnesRouteOptions = {
   requireRelace: (request: FastifyRequest, reply: FastifyReply) => unknown;
   getUpozorneni: () => Upozorneni[];
+  nactiPrepis: (id: string) => readonly UlozenaUdalost[];
 };
 
 export const dnesRoutes: FastifyPluginAsync<DnesRouteOptions> = async (app, options) => {
-  nastavZdrojUpozorneni(options.getUpozorneni);
+  nastavZdrojeSouhrnu(options.getUpozorneni, options.nactiPrepis);
   app.setErrorHandler((error, _request, reply) => sendApiError(error, reply));
   app.addHook('onRequest', async (request, reply) => {
     reply.header('Cache-Control', 'no-store');
@@ -28,9 +29,9 @@ export const dnesRoutes: FastifyPluginAsync<DnesRouteOptions> = async (app, opti
     const karty = getSnapshot().zarizeni.flatMap((device): DnesKarta[] => {
       const { id, nazev, umisteni, oddeleni, CHILD_NAME, CHILD_AGE, PROCEDURE } = device;
       const transcript = souhrny.transcript(id, den);
-      const repliky = transcript.rows.filter((event) => event.typ === 'replika').length;
+      const repliky = transcript.filter((event) => event.typ === 'replika').length;
       const upozorneni = alerts.filter((alert) => alert.zarizeni === id);
-      if (!repliky && !upozorneni.length && !transcript.rows.some((event) => event.typ === 'rozhovor_start' || event.typ === 'rozhovor_konec')) return [];
+      if (!repliky && !upozorneni.length && !transcript.some((event) => event.typ === 'rozhovor_start' || event.typ === 'rozhovor_konec')) return [];
       return [{
         zarizeni: id, nazev, umisteni, oddeleni, dite: { jmeno: CHILD_NAME, vek: CHILD_AGE, procedura: PROCEDURE },
         ...souhrny.state(id, den, repliky > 0), repliky, upozorneni,

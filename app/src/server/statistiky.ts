@@ -16,7 +16,11 @@ const daily = z.object({
 type Daily = z.infer<typeof daily>;
 
 export function denUdalosti(cas = new Date().toISOString()): string {
-  return new Date(cas).toISOString().slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(cas)) return cas;
+  const time = new Date(cas);
+  if (!Number.isFinite(time.getTime())) throw new RangeError('Neplatný čas události.');
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${time.getFullYear()}-${pad(time.getMonth() + 1)}-${pad(time.getDate())}`;
 }
 
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
