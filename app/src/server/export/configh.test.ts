@@ -68,10 +68,12 @@ it('stáhne skutečnou konfiguraci, uloží předchozí verzi a nahradí soubor'
 
     const preview = await app.inject(base + '/export');
     const config = await app.inject(base + '/config');
+    const inline = await app.inject(base + '/config.h');
     const download = await app.inject(base + '/config.h?stahnout=1');
     expect(preview.statusCode).toBe(200);
     expect(preview.body).not.toContain(testEnv.ANTHROPIC_API_KEY);
     expect(config.body).not.toContain(testEnv.ANTHROPIC_API_KEY);
+    expect(inline.body).not.toContain(testEnv.ANTHROPIC_API_KEY);
     expect(download.headers['content-disposition']).toBe('attachment; filename="config.h"');
     expect(download.body).toContain(testEnv.ANTHROPIC_API_KEY);
 

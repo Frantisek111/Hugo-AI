@@ -72,8 +72,9 @@ export const exportRoutes: FastifyPluginAsync = async (app) => {
   app.get<{ Params: { id: string }; Querystring: { stahnout?: string } }>('/api/zarizeni/:id/config.h', async ({ params, query }, reply) => {
     const { device, settings, secrets } = configContext(params.id);
     reply.type('text/plain; charset=utf-8').header('X-Content-Type-Options', 'nosniff');
-    if (query.stahnout === '1') reply.header('Content-Disposition', 'attachment; filename="config.h"');
-    return generateConfigH(device, settings, secrets, { mask: false });
+    const download = query.stahnout === '1';
+    if (download) reply.header('Content-Disposition', 'attachment; filename="config.h"');
+    return generateConfigH(device, settings, secrets, { mask: !download });
   });
 
   app.get<{ Params: { id: string } }>('/api/zarizeni/:id/config', async ({ params }) =>
