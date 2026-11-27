@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { Device, Settings } from '../../shared/schema.js';
+import { Device, nextDeviceId, Settings } from '../../shared/schema.js';
 import type { FirmwareUdalost, Klasifikace } from '../../shared/udalosti.js';
 import { heuristika, type Klasifikator } from '../ai/klasifikator.js';
 import type { Jadro, KlicTajemstvi } from './jadro.js';
@@ -33,7 +33,8 @@ export function testovaciFaze2(volby: { klasifikator?: Klasifikator; tajne?: Par
   const nastaveni = Settings.parse({
     demo_rezim: false, oddeleni: [], wifi_profily: [], hlasy: [], vychozi: VYCHOZI, firmware_slozka: 'x',
   });
-  const tajne: Partial<Record<KlicTajemstvi, string>> = { DEVICE_TOKEN: 'token-medvidka-123', ...volby.tajne };
+  const tajne: Partial<Record<KlicTajemstvi, string>> = { ...volby.tajne };
+  const posluchaci = new Set<() => void>();
   const sse: { event: string; data: any }[] = [];
   const historie: { zarizeni: string; pole: string; stara: unknown; nova: unknown }[] = [];
   const fakta: [string, string][] = [];
@@ -45,7 +46,22 @@ export function testovaciFaze2(volby: { klasifikator?: Klasifikator; tajne?: Par
     getDevice: (id) => zarizeni.get(id),
     getSettings: () => nastaveni,
     pridatFakt: (id, fakt) => { fakta.push([id, fakt]); },
-    notifyChange: () => { zmeny.pocet++; },
+    notifyChange: () => { zmeny.pocet++; posluchaci.forEach((f) => f()); },
+    onChange: (f) => { posluchaci.add(f); return () => { posluchaci.delete(f); }; },
+    seznamZarizeni: () => [...zarizeni.values()],
+    pridejZarizeni: (z) => {
+      const d = testovaciZarizeni(nextDeviceId([...zarizeni.keys()]), { ...z, CHILD_NAME: '', CHILD_AGE: '' });
+      zarizeni.set(d.id, d);
+      jadro.notifyChange();
+      return d;
+    },
+    upravZarizeni: (id, zmena) => {
+      const d = Device.parse({ ...zarizeni.get(id)!, ...zmena });
+      zarizeni.set(id, d);
+      jadro.notifyChange();
+      return d;
+    },
+    smazatPamet: (id) => { jadro.upravZarizeni(id, { pamet: [] }); },
     publishSse: (event, data) => { sse.push({ event, data: structuredClone(data) }); },
     appendHistory: (c) => { historie.push(...c); },
     getSecret: (k) => tajne[k] ?? '',

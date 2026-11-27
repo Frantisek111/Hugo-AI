@@ -1,0 +1,49 @@
+/**
+ * Párování medvídků (technik): POST /api/parovani, DELETE /api/parovani/:mac,
+ * POST /api/zarizeni/:id/odparovat (viz shared/api.ts, fáze 3).
+ */
+import type { FastifyPluginAsync, preHandlerAsyncHookHandler } from 'fastify';
+import { z } from 'zod';
+import { DeviceMeta } from '../../shared/schema.js';
+import { ChybaParovani, type SpravceSpojeni } from '../link/spravce.js';
+
+const Mac = z.string().regex(/^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$/, 'Neplatná adresa medvídka.').transform((s) => s.toUpperCase());
+const kratky = (max: number) => z.string().trim().max(max, `Nejvýše ${max} znaků.`);
+const Parovat = z.object({
+  mac: Mac,
+  id: DeviceMeta.shape.id.optional(),
+  nazev: kratky(60).min(1, 'Zadejte název medvídka.'),
+  oddeleni: kratky(80),
+  umisteni: kratky(80),
+}).strict();
+
+export const parovaniRoutes: FastifyPluginAsync<{ spravce: SpravceSpojeni; pristup: preHandlerAsyncHookHandler }> = async (app, { spravce, pristup }) => {
+  app.addHook('preHandler', pristup);
+
+  app.post('/api/parovani', async (request, reply) => {
+    const telo = Parovat.safeParse(request.body);
+    if (!telo.success) {
+      const pole = Object.fromEntries(telo.error.issues.map((i) => [i.path.join('.'), i.message]));
+      return reply.code(400).send({ chyba: 'Zkontrolujte zadané hodnoty.', pole });
+    }
+    try {
+      return spravce.parovat(telo.data);
+    } catch (e) {
+      if (e instanceof ChybaParovani) return reply.code(e.kod).send({ chyba: e.message });
+      throw e;
+    }
+  });
+
+  app.delete<{ Params: { mac: string } }>('/api/parovani/:mac', async (request, reply) => {
+    const mac = Mac.safeParse(request.params.mac);
+    if (mac.success && spravce.odmitnout(mac.data)) return { ok: true };
+    return reply.code(404).send({ chyba: 'Medvídek s touto adresou nečeká na spárování.' });
+  });
+
+  app.post<{ Params: { id: string } }>('/api/zarizeni/:id/odparovat', async (request, reply) => {
+    const { id } = request.params;
+    if (!spravce.spojeni(id)) return reply.code(404).send({ chyba: 'Zařízení nemá spárovaného medvídka.' });
+    await spravce.odparovat(id);
+    return { ok: true };
+  });
+};

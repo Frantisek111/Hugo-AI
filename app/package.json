@@ -19,6 +19,8 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",
+    "bonjour-service": "^1.4.4",
+    "@fontsource/inter": "^5.1.0",
     "chokidar": "^4.0.1",
     "dotenv": "^16.4.5",
     "fastify": "^5.1.0",
@@ -26,6 +28,7 @@
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-router-dom": "^6.28.0",
+    "ws": "^8.23.1",
     "yaml": "^2.6.1",
     "zod": "^3.23.8"
   },
@@ -33,6 +36,7 @@
     "@types/node": "^22.9.3",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
+    "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "^4.3.4",
     "autoprefixer": "^10.4.20",
     "concurrently": "^9.1.0",

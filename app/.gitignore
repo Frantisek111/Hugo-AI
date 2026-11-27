@@ -10,6 +10,7 @@ data/souhrny/
 data/statistiky/
 data/upozorneni.jsonl*
 data/zive.json*
+data/parovani.json*
 data/*.tmp
 data/parovani.json
 data/firmware/

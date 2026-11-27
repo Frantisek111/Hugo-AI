@@ -75,26 +75,11 @@ describe('příjem událostí', () => {
     }
   });
 
-  it('heartbeat jde jen do paměti (zive), ne na disk, a přepíše stav v přehledu', () => {
+  it('heartbeat se do přepisu neukládá (živý stav řeší spojení s medvídky)', () => {
     const t = testovaciFaze2();
     const stav = { typ: 'stav', stav: 'speak', rssi: -60, free_ram: 80000, fw: '0.5.0', hlasitost: 70, uptime_s: 100 } as const;
-    t.f2.prijmout('hugo-01', davka(udalost(stav, START)));
+    expect(t.f2.prijmout('hugo-01', davka(udalost(stav, START)))).toEqual({ ok: true, prijato: 1 });
     expect(obsahDisku(path.join(t.dir, 'udalosti'))).toBe('');
-    expect(t.f2.hooks.snapshot().zive['hugo-01']).toMatchObject({ stav: 'speak', fw: '0.5.0', posledni_heartbeat: new Date(START).toISOString() });
-    const [a, b] = t.f2.hooks.overlay([...t.zarizeni.values()]);
-    expect(a).toMatchObject({ stav: 'online', aktivita: 'mluví', posledni_aktivita: new Date(START).toISOString() });
-    expect(b).toEqual(t.zarizeni.get('hugo-02'));
-
-    t.f2.prijmout('hugo-01', davka(udalost({ ...stav, stav: 'error' }, START)));
-    expect(t.f2.hooks.overlay([...t.zarizeni.values()])[0].stav).toBe('chyba');
-
-    const pred = t.zmeny.pocet;
-    t.f2.zkontrolovatOffline();
-    expect(t.zmeny.pocet).toBe(pred);
-    t.hodiny.ted += 31_000;
-    t.f2.zkontrolovatOffline();
-    expect(t.zmeny.pocet).toBe(pred + 1); // UI se dozví, že medvídek zmizel
-    expect(t.f2.hooks.overlay([...t.zarizeni.values()])[0]).toMatchObject({ stav: 'offline', aktivita: 'klid' });
   });
 
   it('"pamet" přidá fakt k zařízení; chyba úložiště nezablokuje zbytek dávky', async () => {

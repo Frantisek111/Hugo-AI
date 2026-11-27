@@ -22,7 +22,8 @@ describe('spojení značky medvídka a klasifikátoru', () => {
       stav: 'nove', eskalovano: false, ponechat: false,
     });
     expect(t.f2.prepisy.nacti('hugo-01').find((u) => u.typ === 'replika')?.uroven).toBe('nalehave');
-    expect(t.sse.filter((s) => s.event === 'upozorneni').map((s) => s.data.akce)).toEqual(['nove', 'zmena']);
+    // vyšší úroveň se ohlásí jako 'nove', jinak UI nepípne ani nepošle oznámení
+    expect(t.sse.filter((s) => s.event === 'upozorneni').map((s) => s.data.akce)).toEqual(['nove', 'nove']);
   });
 
   it('značka dorazí v pozdější dávce než replika: pořád jedno upozornění, platí vyšší úroveň', async () => {
@@ -51,6 +52,92 @@ describe('spojení značky medvídka a klasifikátoru', () => {
       udalost({ typ: 'upozorneni', uroven: 'nalehave', popis: 'b', citace: '' }, START),
     ));
     expect(t.f2.upozorneni.vse()).toHaveLength(2);
+  });
+});
+
+describe('jeden rozhovor = jedno nevyřízené upozornění', () => {
+  const start = (ted: number) => udalost({ typ: 'rozhovor_start' }, ted);
+  const konec = (ted: number) => udalost({ typ: 'rozhovor_konec', delka_s: 1, repliky: 1, duvod: 'ticho' }, ted);
+  const pravidla = () => testovaciFaze2();
+  const akce = (t: ReturnType<typeof pravidla>) => t.sse.filter((s) => s.event === 'upozorneni').map((s) => s.data.akce);
+  const oznacene = (t: ReturnType<typeof pravidla>) => t.f2.prepisy.nacti('hugo-01').flatMap((u) => (u.typ === 'replika' ? [[u.text, u.uroven]] : []));
+
+  it('další naléhavá věta se přidá k nevyřízenému: první citace zůstane, v přepisu se zvýrazní obě', async () => {
+    const t = pravidla();
+    t.f2.prijmout('hugo-01', davka(start(START - 30 * S), dite('Strejda mi doma ubližuje', START - 20 * S), znacka('nalehave', 'Strejda mi doma ubližuje', START - 19 * S)));
+    await t.f2.dokoncit();
+    t.f2.prijmout('hugo-01', davka(dite('On na mě sahá', START)));
+    await t.f2.dokoncit();
+    expect(t.f2.upozorneni.vse()).toMatchObject([{ uroven: 'nalehave', citace: 'Strejda mi doma ubližuje', popis: 'popis medvídka nalehave', stav: 'nove' }]);
+    expect(oznacene(t)).toEqual([['Strejda mi doma ubližuje', 'nalehave'], ['On na mě sahá', 'nalehave']]);
+    expect(akce(t).filter((a) => a === 'nove')).toHaveLength(1);
+  });
+
+  it('mírnější věta se přidá bez zvýšení; v přepisu má svou úroveň a nic znovu neupozorní', async () => {
+    const t = pravidla();
+    t.f2.prijmout('hugo-01', davka(start(START - 30 * S), dite('nemůžu dýchat', START - 20 * S)));
+    await t.f2.dokoncit();
+    t.f2.prijmout('hugo-01', davka(dite('chci maminku', START)));
+    await t.f2.dokoncit();
+    expect(t.f2.upozorneni.vse()).toMatchObject([{ uroven: 'nalehave', citace: 'nemůžu dýchat' }]);
+    expect(oznacene(t)).toEqual([['nemůžu dýchat', 'nalehave'], ['chci maminku', 'info']]);
+    expect(akce(t)).toEqual(['nove']);
+  });
+
+  it('vážnější věta zvýší úroveň, ukáže se v citaci (ne ta první, mírná) a znovu upozorní', async () => {
+    const t = pravidla();
+    t.f2.prijmout('hugo-01', davka(start(START - 30 * S), dite('chci maminku', START - 20 * S)));
+    await t.f2.dokoncit();
+    const vazna = dite('táta mě bije', START);
+    t.f2.prijmout('hugo-01', davka(vazna));
+    await t.f2.dokoncit();
+    expect(t.f2.upozorneni.vse()).toMatchObject([{ uroven: 'nalehave', citace: 'táta mě bije', replika_id: `${vazna.boot}-${vazna.seq}` }]);
+    expect(oznacene(t)).toEqual([['chci maminku', 'info'], ['táta mě bije', 'nalehave']]);
+    expect(akce(t)).toEqual(['nove', 'nove']);
+    expect(t.sse.filter((s) => s.event === 'upozorneni').at(-1)!.data.upozorneni.citace).toBe('táta mě bije');
+    expect(pravidla().f2.upozorneni.vse()).toEqual([]);
+    expect(testovaciFaze2({ dir: t.dir }).f2.upozorneni.vse()).toMatchObject([{ uroven: 'nalehave', citace: 'táta mě bije' }]);
+  });
+
+  it.each([
+    ['nový rozhovor', [konec(START - 10 * S), start(START - 5 * S)]],
+    ['mezi tím rozhovor skončil', [konec(START - 10 * S)]],
+  ])('%s → nové upozornění', async (_n, mezi) => {
+    const t = pravidla();
+    t.f2.prijmout('hugo-01', davka(start(START - 60 * S), znacka('dulezite', 'au', START - 50 * S), ...mezi, znacka('dulezite', 'bolí to', START)));
+    expect(t.f2.upozorneni.vse()).toHaveLength(2);
+  });
+
+  it('bez známého začátku rozhovoru, po 10 minutách ticha nebo u jiného medvídka se neslučuje', () => {
+    const t = pravidla();
+    t.f2.prijmout('hugo-02', davka(znacka('dulezite', 'a', START - 5 * S), znacka('dulezite', 'b', START)));
+    t.f2.prijmout('hugo-01', davka(start(START - 700 * S), znacka('dulezite', 'c', START - 660 * S), znacka('dulezite', 'd', START)));
+    expect(t.f2.upozorneni.vse()).toHaveLength(4);
+  });
+
+  it('převzaté upozornění už nic nepřibírá; pozdější značka k přidané větě ale nezaloží duplicitu', async () => {
+    const t = pravidla();
+    t.f2.prijmout('hugo-01', davka(start(START - 30 * S), dite('bojím se', START - 20 * S)));
+    await t.f2.dokoncit();
+    t.f2.prijmout('hugo-01', davka(dite('au to bolí', START - 10 * S)));
+    await t.f2.dokoncit();
+    t.f2.upozorneni.prevzit(t.f2.upozorneni.vse()[0].id, 'Jana');
+    t.f2.prijmout('hugo-01', davka(znacka('dulezite', 'au to bolí', START - 9 * S)));
+    expect(t.f2.upozorneni.vse()).toMatchObject([{ stav: 'prevzato' }]);
+    t.f2.prijmout('hugo-01', davka(dite('točí se mi hlava', START)));
+    await t.f2.dokoncit();
+    expect(t.f2.upozorneni.vse().map((u) => [u.stav, u.citace])).toEqual([['nove', 'točí se mi hlava'], ['prevzato', 'bojím se']]);
+  });
+
+  it('po „Nové dítě" se nic nepřidá k chráněnému upozornění předchozího dítěte', async () => {
+    const t = pravidla();
+    t.f2.prijmout('hugo-01', davka(start(START - 30 * S), znacka('nalehave', 'věta prvního dítěte', START - 20 * S)));
+    t.hodiny.ted += S;
+    await t.f2.hooks.noveDite('hugo-01');
+    t.hodiny.ted += 10 * S;
+    t.f2.prijmout('hugo-01', davka(start(START + 5 * S), znacka('nalehave', 'věta druhého dítěte', START + 6 * S),
+      znacka('nalehave', 'opožděná z prvního', START - 5 * S)));
+    expect(t.f2.upozorneni.vse().map((u) => u.citace).sort()).toEqual(['opožděná z prvního', 'věta druhého dítěte', 'věta prvního dítěte']);
   });
 });
 

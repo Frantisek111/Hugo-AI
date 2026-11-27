@@ -11,6 +11,11 @@ import { jakoRadky, nactiRadky, pridejRadek, zapisAtomicky } from '../events/sou
 
 /** značka medvídka a klasifikátor ke stejné větě v tomhle okně dají jedno upozornění */
 export const OKNO_SPOJENI_MS = 2 * 60_000;
+/** i uvnitř jednoho rozhovoru: po takhle dlouhé pauze už vznikne nové upozornění (pojistka při ztraceném konci) */
+const TICHO_V_ROZHOVORU_MS = 10 * 60_000;
+
+/** Věty se porovnávají podle začátku: citace od medvídka bývá zkrácená víc než uložená replika. */
+export const klicVety = (veta: string) => normalizujText(veta).slice(0, 600);
 
 export interface Hlaseni {
   zarizeni: string;
@@ -23,6 +28,8 @@ export interface Hlaseni {
   replika_id?: string;
   zdroj: 'medvidek' | 'klasifikator';
   duvod?: string;
+  /** začátek probíhajícího rozhovoru (ms); bez něj se spojuje jen podle věty */
+  konverzaceOd?: number;
 }
 
 export type Akce = 'nove' | 'zmena';
@@ -50,6 +57,8 @@ function pouzitZmenu(u: Upozorneni, zmena: Partial<Upozorneni>): Upozorneni {
 
 export class KnihaUpozorneni {
   private mapa = new Map<string, Upozorneni>();
+  /** které věty už upozornění obsahuje a kdy přišla poslední (jen v paměti, po restartu stačí citace) */
+  private spojene = new Map<string, { vety: Set<string>; posledni: number }>();
 
   constructor(
     private readonly soubor: string,
@@ -81,12 +90,18 @@ export class KnihaUpozorneni {
     return u && { ...u };
   }
 
-  /** Založí nové upozornění, nebo ho spojí s existujícím ke stejné větě. Platí vyšší úroveň. */
+  /**
+   * Založí nové upozornění, nebo hlášení přidá k existujícímu: ke stejné větě (značka medvídka
+   * a klasifikátor), nebo k nevyřízenému ze stejného rozhovoru. Platí vyšší úroveň. Když ji hlášení
+   * zvýší, ohlásí se znovu jako 'nove' (jen to v UI pípne) a ukáže se věta, která ji zvýšila.
+   */
   nahlasit(h: Hlaseni): Upozorneni {
-    const stare = this.najdiKeSpojeni(h);
+    const veta = klicVety(h.citace);
+    const kdy = Date.parse(h.cas);
+    const stare = this.najdiKVete(h, veta, kdy) ?? this.najdiVRozhovoru(h, kdy);
     if (!stare) {
-      const { zdroj, ...zbytek } = h;
-      const u = Upozorneni.parse({ ...zbytek, zdroj, id: `u-${randomBytes(8).toString('hex')}`, stav: 'nove', eskalovano: false, ponechat: false });
+      const { konverzaceOd: _od, ...udaje } = h;
+      const u = Upozorneni.parse({ ...udaje, id: `u-${randomBytes(8).toString('hex')}`, stav: 'nove', eskalovano: false, ponechat: false });
       this.zapsat({ typ: 'nove', upozorneni: u });
       this.mapa.set(u.id, u);
       this.naZmenu('nove', { ...u });
@@ -94,29 +109,57 @@ export class KnihaUpozorneni {
     }
 
     const zmena: Partial<Upozorneni> = {};
+    const stejnaVeta = klicVety(stare.citace) === veta;
     const uroven = vyssiUroven(stare.uroven, h.uroven);
-    if (uroven !== stare.uroven) {
+    const zvyseni = uroven !== stare.uroven;
+    if (zvyseni) {
       zmena.uroven = uroven;
       // personál převzal něco méně vážného: musí to uvidět znovu
       if (stare.stav === 'prevzato') Object.assign(zmena, { stav: 'nove', eskalovano: false });
     }
     if (stare.zdroj !== 'oba' && stare.zdroj !== h.zdroj) zmena.zdroj = 'oba';
-    // krátký popis od medvídka má přednost před zdůvodněním klasifikátoru
-    if (h.zdroj === 'medvidek' && stare.zdroj === 'klasifikator' && h.popis) zmena.popis = h.popis;
-    if (!stare.duvod && h.duvod) zmena.duvod = h.duvod;
-    if (!stare.replika_id && h.replika_id) zmena.replika_id = h.replika_id;
-    return Object.keys(zmena).length ? this.zmenit(stare.id, zmena) : { ...stare };
+    if (stejnaVeta) {
+      // krátký popis od medvídka má přednost před zdůvodněním klasifikátoru
+      if (h.zdroj === 'medvidek' && stare.zdroj === 'klasifikator' && h.popis) zmena.popis = h.popis;
+      if (!stare.duvod && h.duvod) zmena.duvod = h.duvod;
+      if (!stare.replika_id && h.replika_id) zmena.replika_id = h.replika_id;
+    } else if (zvyseni && veta) {
+      // naléhavý pruh nesmí citovat mírnou větu, která přišla dřív
+      Object.assign(zmena, { citace: h.citace, popis: h.popis, duvod: h.duvod ?? '', replika_id: h.replika_id ?? '' });
+    }
+
+    const obsah = this.obsah(stare);
+    obsah.vety.add(veta);
+    obsah.posledni = Math.max(obsah.posledni, kdy);
+    return Object.keys(zmena).length ? this.zmenit(stare.id, zmena, zvyseni ? 'nove' : 'zmena') : { ...stare };
   }
 
-  private najdiKeSpojeni(h: Hlaseni): Upozorneni | undefined {
-    const veta = normalizujText(h.citace);
-    const kdy = Date.parse(h.cas);
+  private obsah(u: Upozorneni) {
+    let o = this.spojene.get(u.id);
+    if (!o) {
+      o = { vety: new Set([klicVety(u.citace)]), posledni: Date.parse(u.cas) };
+      this.spojene.set(u.id, o);
+    }
+    return o;
+  }
+
+  private najdiKVete(h: Hlaseni, veta: string, kdy: number): Upozorneni | undefined {
     return [...this.mapa.values()].reverse().find((u) =>
       u.zarizeni === h.zarizeni
-      && Math.abs(Date.parse(u.cas) - kdy) <= OKNO_SPOJENI_MS
-      && normalizujText(u.citace) === veta
+      && Math.min(Math.abs(Date.parse(u.cas) - kdy), Math.abs(this.obsah(u).posledni - kdy)) <= OKNO_SPOJENI_MS
+      && this.obsah(u).vety.has(veta)
       // bez citace spojíme jen opravdu totéž
       && (veta !== '' || u.popis === h.popis));
+  }
+
+  /** nejzávažnější nevyřízené upozornění, ke kterému v tomto rozhovoru už něco přišlo */
+  private najdiVRozhovoru(h: Hlaseni, kdy: number): Upozorneni | undefined {
+    const od = h.konverzaceOd;
+    if (od === undefined) return undefined;
+    return seradit([...this.mapa.values()].filter((u) =>
+      u.zarizeni === h.zarizeni && u.stav === 'nove'
+      && this.obsah(u).posledni >= od
+      && Math.abs(kdy - this.obsah(u).posledni) <= TICHO_V_ROZHOVORU_MS))[0];
   }
 
   prevzit(id: string, jmeno: string): Upozorneni | undefined {
@@ -145,15 +188,18 @@ export class KnihaUpozorneni {
     if (!pryc.length) return 0;
     const zustanou = [...this.mapa.values()].filter((u) => !pryc.includes(u));
     zapisAtomicky(this.soubor, jakoRadky(zustanou.map((u): UpozorneniZaznam => ({ typ: 'nove', upozorneni: u }))));
-    for (const u of pryc) this.mapa.delete(u.id);
+    for (const u of pryc) {
+      this.mapa.delete(u.id);
+      this.spojene.delete(u.id);
+    }
     return pryc.length;
   }
 
-  private zmenit(id: string, zmena: Partial<Upozorneni>): Upozorneni {
+  private zmenit(id: string, zmena: Partial<Upozorneni>, akce: Akce = 'zmena'): Upozorneni {
     const nove = pouzitZmenu(this.mapa.get(id)!, zmena);
     this.zapsat({ typ: 'zmena', id, cas: new Date(this.now()).toISOString(), zmena });
     this.mapa.set(id, nove);
-    this.naZmenu('zmena', { ...nove });
+    this.naZmenu(akce, { ...nove });
     return { ...nove };
   }
 

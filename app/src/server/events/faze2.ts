@@ -8,6 +8,7 @@
  */
 import path from 'node:path';
 import type { FastifyPluginAsync } from 'fastify';
+import type { Device } from '../../shared/schema.js';
 import type { Upozorneni } from '../../shared/udalosti.js';
 import { vytvorKlasifikator, type Klasifikator } from '../ai/klasifikator.js';
 import { KnihaUpozorneni } from '../alerts/engine.js';
@@ -61,15 +62,6 @@ export function vytvorFazi2(volby: {
     await ntfy.zpracovat();
   }
 
-  let online: string[] = [];
-  /** medvídek přestal posílat heartbeat -> přehled to musí ukázat */
-  function zkontrolovatOffline(): void {
-    const nyni = zive.online();
-    const nekdoZmizel = online.some((id) => !nyni.includes(id));
-    online = nyni;
-    if (nekdoZmizel) jadro.notifyChange();
-  }
-
   function uklidit(id: string): void {
     prijem.ohlasit('zrušení souhrnu', (d) => d.zrusSouhrn?.(id)); // rozdělaný souhrn nesmí data zase zapsat
     retence.smazatZarizeni(id);
@@ -100,7 +92,6 @@ export function vytvorFazi2(volby: {
     /** všechna upozornění v plném znění – vydávat jen za requireRelace */
     getUpozorneni: () => kniha.vse(),
     eskalovat,
-    zkontrolovatOffline,
     smazatStare: () => retence.smazatStare(),
 
     /** napojení na jádro (events/hooks.ts) */
@@ -112,11 +103,11 @@ export function vytvorFazi2(volby: {
           upozorneni: kniha.vse()
             .filter((u) => u.stav === 'nove' || Date.parse(u.prevzato_cas ?? '') >= od)
             .map((u) => bezCitlivych(u, pin)),
-          zive: zive.mapa(),
+          zive: {}, // nahrazeno snapshot.spojeni (link/spravce.ts)
           pinNastaven: pin,
         };
       },
-      overlay: (devices: Parameters<Zive['overlay']>[0]) => zive.overlay(devices),
+      overlay: (devices: Device[]) => devices, // doplní link/spravce.ts
       noveDite: async (id: string) => {
         try {
           try {
@@ -130,7 +121,6 @@ export function vytvorFazi2(volby: {
         }
       },
       smazano: async (id: string) => {
-        zive.zapomenout(id);
         try {
           uklidit(id);
         } finally {
@@ -139,7 +129,7 @@ export function vytvorFazi2(volby: {
       },
     },
 
-    /** časovače: eskalace a offline po 5 s, retence hned a pak po 10 min; vrací zastavení */
+    /** časovače: eskalace po 5 s, retence hned a pak po 10 min; vrací zastavení */
     spustit(): () => void {
       const retenceBezpecne = () => {
         try { retence.smazatStare(); } catch { console.error('Retence: některá stará data se nepodařilo smazat.'); }
@@ -147,7 +137,6 @@ export function vytvorFazi2(volby: {
       retenceBezpecne();
       const casovace = [
         setInterval(() => {
-          try { zkontrolovatOffline(); } catch { console.error('Kontrola medvídků selhala.'); }
           eskalovat().catch(() => console.error('Eskalaci upozornění se nepodařilo zpracovat.'));
         }, KONTROLA_MS),
         setInterval(retenceBezpecne, RETENCE_MS),
