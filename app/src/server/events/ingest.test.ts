@@ -1,0 +1,218 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
+import type { Klasifikator } from '../ai/klasifikator.js';
+import { davka, obsahDisku, START, testovaciFaze2, udalost } from './testovaci-jadro.js';
+
+const MIN = 60_000;
+
+describe('příjem událostí', () => {
+  it('uloží repliky do denního souboru zařízení, ohlásí SSE "rozhovor" a spočítá je', async () => {
+    const t = testovaciFaze2();
+    const v = t.f2.prijmout('hugo-01', davka(
+      udalost({ typ: 'rozhovor_start' }, START),
+      udalost({ typ: 'replika', kdo: 'dite', text: 'Ahoj Hugo' }, START + 1000),
+      udalost({ typ: 'replika', kdo: 'hugo', text: 'Ahoj!' }, START + 2000),
+    ));
+    expect(v).toEqual({ ok: true, prijato: 3 });
+    expect(fs.existsSync(path.join(t.dir, 'udalosti', '2026-11-27', 'hugo-01.jsonl'))).toBe(true);
+    const prepis = t.f2.prepisy.nacti('hugo-01');
+    expect(prepis.map((u) => u.typ)).toEqual(['rozhovor_start', 'replika', 'replika']);
+    expect(prepis[1]).toMatchObject({ zarizeni: 'hugo-01', cas: new Date(START + 1000).toISOString(), prijato: new Date(START).toISOString() });
+    expect(prepis[1].id).toBe(`${prepis[1].boot}-${prepis[1].seq}`);
+    expect(t.sse.filter((s) => s.event === 'rozhovor')).toEqual([{ event: 'rozhovor', data: { zarizeni: 'hugo-01' } }]);
+    await t.f2.dokoncit();
+  });
+
+  it('bez NTP dopočítá čas z uptime', () => {
+    const t = testovaciFaze2();
+    t.f2.prijmout('hugo-01', davka(udalost({ typ: 'rozhovor_start' }, START, { ts: 0, uptime_ms: 2000 })));
+    expect(t.f2.prepisy.nacti('hugo-01')[0].cas).toBe(new Date(START - 3000).toISOString());
+  });
+
+  it.each([
+    ['nesmyslně velké ts', { ts: 9_000_000_000_000_000 }],
+    ['ts v budoucnosti', { ts: START + 3 * 86_400_000 }],
+    ['uptime po přetečení millis()', { ts: 0, uptime_ms: 4_000_000_000 }],
+  ])('%s neshodí příjem a čas zůstane rozumný', (_n, navic) => {
+    const t = testovaciFaze2();
+    expect(t.f2.prijmout('hugo-01', davka(udalost({ typ: 'rozhovor_start' }, START, navic)))).toMatchObject({ ok: true });
+    expect(Math.abs(Date.parse(t.f2.prepisy.nacti('hugo-01')[0].cas) - START)).toBeLessThan(MIN);
+  });
+
+  it('duplicity podle (boot, seq) tiše přeskočí – i po restartu serveru', async () => {
+    const t = testovaciFaze2();
+    const r = udalost({ typ: 'replika', kdo: 'hugo', text: 'jen jednou' }, START);
+    const u = udalost({ typ: 'upozorneni', uroven: 'dulezite', popis: 'bolí', citace: 'au' }, START);
+    expect(t.f2.prijmout('hugo-01', davka(r, u, r))).toEqual({ ok: true, prijato: 2 });
+    expect(t.f2.prijmout('hugo-01', davka(r, u))).toEqual({ ok: true, prijato: 0 });
+    const t2 = testovaciFaze2({ dir: t.dir });
+    expect(t2.f2.prijmout('hugo-01', davka(r, u))).toEqual({ ok: true, prijato: 0 });
+    expect(t2.f2.prepisy.nacti('hugo-01')).toHaveLength(2);
+    expect(t2.f2.upozorneni.vse()).toHaveLength(1);
+    // stejné (boot, seq) od jiného medvídka duplicita není
+    expect(t2.f2.prijmout('hugo-02', davka(r))).toEqual({ ok: true, prijato: 1 });
+    await t.f2.dokoncit();
+  });
+
+  it('vadná událost nezablokuje naléhavé upozornění ve stejné dávce', async () => {
+    const t = testovaciFaze2();
+    const v = t.f2.prijmout('hugo-01', davka(
+      udalost({ typ: 'replika', kdo: 'dite', text: 'x'.repeat(2001) }, START),
+      { typ: 'neznamy' },
+      udalost({ typ: 'upozorneni', uroven: 'nalehave', popis: 'nemůže dýchat', citace: 'nemůžu dýchat' }, START),
+    ));
+    expect(v).toEqual({ ok: true, prijato: 1 });
+    expect(t.f2.upozorneni.vse()[0]).toMatchObject({ uroven: 'nalehave', stav: 'nove' });
+    await t.f2.dokoncit();
+  });
+
+  it('odmítne nesmyslné tělo a dávku bez jediné platné události', () => {
+    const t = testovaciFaze2();
+    for (const telo of [undefined, 'x', {}, { odeslano_uptime_ms: 1, udalosti: [] }, davka({ typ: 'blbost' }),
+      davka(...Array.from({ length: 51 }, () => udalost({ typ: 'rozhovor_start' }, START)))]) {
+      expect(t.f2.prijmout('hugo-01', telo)).toMatchObject({ ok: false });
+    }
+  });
+
+  it('heartbeat jde jen do paměti (zive), ne na disk, a přepíše stav v přehledu', () => {
+    const t = testovaciFaze2();
+    const stav = { typ: 'stav', stav: 'speak', rssi: -60, free_ram: 80000, fw: '0.5.0', hlasitost: 70, uptime_s: 100 } as const;
+    t.f2.prijmout('hugo-01', davka(udalost(stav, START)));
+    expect(obsahDisku(path.join(t.dir, 'udalosti'))).toBe('');
+    expect(t.f2.hooks.snapshot().zive['hugo-01']).toMatchObject({ stav: 'speak', fw: '0.5.0', posledni_heartbeat: new Date(START).toISOString() });
+    const [a, b] = t.f2.hooks.overlay([...t.zarizeni.values()]);
+    expect(a).toMatchObject({ stav: 'online', aktivita: 'mluví', posledni_aktivita: new Date(START).toISOString() });
+    expect(b).toEqual(t.zarizeni.get('hugo-02'));
+
+    t.f2.prijmout('hugo-01', davka(udalost({ ...stav, stav: 'error' }, START)));
+    expect(t.f2.hooks.overlay([...t.zarizeni.values()])[0].stav).toBe('chyba');
+
+    const pred = t.zmeny.pocet;
+    t.f2.zkontrolovatOffline();
+    expect(t.zmeny.pocet).toBe(pred);
+    t.hodiny.ted += 31_000;
+    t.f2.zkontrolovatOffline();
+    expect(t.zmeny.pocet).toBe(pred + 1); // UI se dozví, že medvídek zmizel
+    expect(t.f2.hooks.overlay([...t.zarizeni.values()])[0]).toMatchObject({ stav: 'offline', aktivita: 'klid' });
+  });
+
+  it('"pamet" přidá fakt k zařízení; chyba úložiště nezablokuje zbytek dávky', async () => {
+    const t = testovaciFaze2();
+    t.f2.prijmout('hugo-01', davka(udalost({ typ: 'pamet', fakt: 'má psa Bertíka' }, START)));
+    expect(t.fakta).toEqual([['hugo-01', 'má psa Bertíka']]);
+    t.jadro.pridatFakt = () => { throw new Error('rozbitý YAML'); };
+    const varovani = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const v = t.f2.prijmout('hugo-01', davka(
+      udalost({ typ: 'pamet', fakt: 'tajný fakt' }, START),
+      udalost({ typ: 'upozorneni', uroven: 'nalehave', popis: 'p', citace: 'c' }, START),
+    ));
+    expect(v).toEqual({ ok: true, prijato: 2 });
+    expect(t.f2.upozorneni.vse()).toHaveLength(1);
+    expect(varovani.mock.calls.flat().join(' ')).not.toContain('tajný fakt');
+    varovani.mockRestore();
+    await t.f2.dokoncit();
+  });
+
+  it('předá události a konec rozhovoru modulům úkolu #7 (a bez nich nespadne)', async () => {
+    const t = testovaciFaze2();
+    const zaznamy: string[] = [];
+    const konce: string[] = [];
+    t.f2.registrujDalsi({ zaznamenej: (u) => { zaznamy.push(u.typ); }, onRozhovorKonec: async (id) => { konce.push(id); throw new Error('souhrn selhal'); } });
+    const varovani = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(t.f2.prijmout('hugo-01', davka(
+      udalost({ typ: 'rozhovor_konec', delka_s: 10, repliky: 2, duvod: 'ticho' }, START),
+      udalost({ typ: 'chyba', faze: 'llm', zprava: 'HTTP 529' }, START),
+    ))).toMatchObject({ ok: true });
+    await t.f2.dokoncit();
+    expect(zaznamy).toEqual(['rozhovor_konec', 'chyba']);
+    expect(konce).toEqual(['hugo-01']);
+    varovani.mockRestore();
+  });
+
+  it('úkolu #7 hlásí pořadí dítěte, upozornění a zrušení souhrnu ještě před smazáním dat', async () => {
+    const t = testovaciFaze2();
+    const volani: unknown[] = [];
+    t.f2.registrujDalsi({
+      zaznamenej: (u, seq) => { volani.push(['udalost', u.typ, seq]); },
+      zaznamenejUpozorneni: (u) => { volani.push(['upozorneni', u.uroven]); },
+      onRozhovorKonec: (_id, cas) => { volani.push(['konec', cas]); },
+      zrusSouhrn: (id) => { volani.push(['zrusit', id, t.f2.prepisy.nacti(id).length]); },
+    });
+    t.f2.prijmout('hugo-01', davka(
+      udalost({ typ: 'upozorneni', uroven: 'info', popis: 'p', citace: 'c' }, START),
+      udalost({ typ: 'rozhovor_konec', delka_s: 1, repliky: 0, duvod: 'ticho' }, START),
+    ));
+    await t.f2.dokoncit();
+    await t.f2.hooks.noveDite('hugo-01');
+    t.f2.prijmout('hugo-01', davka(udalost({ typ: 'rozhovor_start' }, START)));
+    await t.f2.hooks.smazano('hugo-01');
+    expect(volani).toEqual([
+      ['upozorneni', 'info'], ['udalost', 'upozorneni', 0], ['udalost', 'rozhovor_konec', 0], ['konec', new Date(START).toISOString()],
+      ['zrusit', 'hugo-01', 2], ['udalost', 'rozhovor_start', 1], ['zrusit', 'hugo-01', 1],
+    ]);
+  });
+
+  it('odpověď medvídkovi nečeká na klasifikátor', () => {
+    const nikdy: Klasifikator = () => new Promise(() => {});
+    const t = testovaciFaze2({ klasifikator: nikdy });
+    expect(t.f2.prijmout('hugo-01', davka(udalost({ typ: 'replika', kdo: 'dite', text: 'au' }, START)))).toEqual({ ok: true, prijato: 1 });
+  });
+
+  it('klasifikuje jen repliky dítěte', async () => {
+    const klasifikator = vi.fn<Klasifikator>(async () => ({ uroven: 'zadne', duvod: '' }));
+    const t = testovaciFaze2({ klasifikator });
+    t.f2.prijmout('hugo-01', davka(
+      udalost({ typ: 'replika', kdo: 'hugo', text: 'bolí to?' }, START),
+      udalost({ typ: 'replika', kdo: 'system', text: 'ticho' }, START),
+      udalost({ typ: 'replika', kdo: 'dite', text: 'ne' }, START),
+    ));
+    await t.f2.dokoncit();
+    expect(klasifikator.mock.calls).toEqual([['ne']]);
+    expect(t.f2.upozorneni.vse()).toEqual([]);
+  });
+
+  it('spadlý klasifikátor nahradí místní pravidla', async () => {
+    const t = testovaciFaze2({ klasifikator: async () => { throw new Error('bum'); } });
+    const varovani = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    t.f2.prijmout('hugo-01', davka(udalost({ typ: 'replika', kdo: 'dite', text: 'nemůžu dýchat' }, START)));
+    await t.f2.dokoncit();
+    expect(t.f2.upozorneni.vse()[0]).toMatchObject({ uroven: 'nalehave', zdroj: 'klasifikator' });
+    varovani.mockRestore();
+  });
+});
+
+describe('„Nové dítě" a opožděné události', () => {
+  const stare = START - MIN; // vzniklo před stisknutím tlačítka, dorazilo až po něm
+
+  it('opožděné události předchozího dítěte neuloží ani si je nezapamatuje; naléhavé přesto nahlásí', async () => {
+    const t = testovaciFaze2();
+    await t.f2.hooks.noveDite('hugo-01');
+    const v = t.f2.prijmout('hugo-01', davka(
+      udalost({ typ: 'replika', kdo: 'dite', text: 'starý tajný text' }, stare),
+      udalost({ typ: 'pamet', fakt: 'starý tajný fakt' }, stare),
+      udalost({ typ: 'replika', kdo: 'dite', text: 'au to bolí' }, stare),
+      udalost({ typ: 'upozorneni', uroven: 'info', popis: 'chce mámu', citace: 'chci maminku' }, stare),
+      udalost({ typ: 'replika', kdo: 'dite', text: 'táta mě bije' }, stare),
+    ));
+    expect(v).toMatchObject({ ok: true });
+    await t.f2.dokoncit();
+    expect(t.fakta).toEqual([]);
+    expect(t.f2.prepisy.nacti('hugo-01')).toEqual([]);
+    expect(t.f2.upozorneni.vse().map((u) => [u.uroven, u.citace])).toEqual([['nalehave', 'táta mě bije']]);
+    expect(obsahDisku(t.dir)).not.toContain('starý tajný');
+  });
+
+  it('když klasifikátor doběhne až po „Nové dítě", info a důležité už nevytvoří', async () => {
+    let pust!: () => void;
+    const brzda = new Promise<void>((r) => { pust = r; });
+    const t = testovaciFaze2({ klasifikator: async () => { await brzda; return { uroven: 'dulezite', duvod: 'x' }; } });
+    t.f2.prijmout('hugo-01', davka(udalost({ typ: 'replika', kdo: 'dite', text: 'bojím se' }, START)));
+    t.hodiny.ted += 1000;
+    await t.f2.hooks.noveDite('hugo-01');
+    pust();
+    await t.f2.dokoncit();
+    expect(t.f2.upozorneni.vse()).toEqual([]);
+    expect(t.f2.prepisy.nacti('hugo-01')).toEqual([]);
+  });
+});
