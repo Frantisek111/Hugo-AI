@@ -204,6 +204,8 @@ export interface DnesKarta {
   souhrn: SouhrnDne | null;
   /** souhrn se právě generuje */
   generuje_se: boolean;
+  /** česká chyba poslední generace (např. chybí ANTHROPIC_API_KEY); UI ji ukáže s akcí */
+  chyba?: string;
   /** počet replik dnes */
   repliky: number;
   upozorneni: Upozorneni[];
