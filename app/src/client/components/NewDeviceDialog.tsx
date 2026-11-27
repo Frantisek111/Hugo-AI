@@ -39,7 +39,7 @@ export function NewDeviceDialog({ open, onClose, zdroj }: NewDeviceDialogProps) 
     setBusy(true);
     try {
       const novy = await api.pridat({ zdroj: zdroj?.id, nazev: nazev.trim(), oddeleni });
-      toast.show({ tone: 'ok', text: zdroj ? `Medvídek „${novy.nazev}" byl vytvořen jako kopie.` : `Medvídek „${novy.nazev}" byl přidán.` });
+      toast.show({ tone: 'ok', text: zdroj ? `Medvídek „${novy.nazev}“ byl vytvořen jako kopie.` : `Medvídek „${novy.nazev}“ byl přidán.` });
       onClose();
       nav(`/zarizeni/${novy.id}`);
     } catch (e) {
@@ -54,7 +54,7 @@ export function NewDeviceDialog({ open, onClose, zdroj }: NewDeviceDialogProps) 
       open={open}
       onClose={onClose}
       title={zdroj ? 'Duplikovat medvídka' : 'Přidat medvídka'}
-      description={zdroj ? `Nový medvídek převezme všechna nastavení z „${zdroj.nazev}". Údaje o dítěti a vzpomínky se nekopírují.` : 'Nový medvídek dostane výchozí hodnoty z Nastavení. Identifikátor se vytvoří sám.'}
+      description={zdroj ? `Nový medvídek převezme všechna nastavení z „${zdroj.nazev}“. Údaje o dítěti a vzpomínky se nekopírují.` : 'Nový medvídek dostane výchozí hodnoty z Nastavení. Identifikátor se vytvoří sám.'}
       footer={
         <>
           <Button onClick={onClose}>Zrušit</Button>

@@ -44,7 +44,7 @@ export function useDeviceActions() {
     async (d: Device) => {
       try {
         await api.smazat(d.id);
-        toast.show({ tone: 'ok', text: `Medvídek „${d.nazev}" byl smazán.` });
+        toast.show({ tone: 'ok', text: `Medvídek „${d.nazev}“ byl smazán.` });
         return true;
       } catch (e) {
         chyba(e);

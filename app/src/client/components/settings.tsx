@@ -20,7 +20,7 @@ function popisTajne(klic: string, profily: WifiProfil[]) {
   if (pevny) return pevny;
   const profil = profily.find((p) => wifiPassEnvKey(p.nazev) === klic);
   return {
-    nazev: `Heslo k Wi-Fi${profil ? ` „${profil.nazev}"` : ''}`,
+    nazev: `Heslo k Wi-Fi${profil ? ` „${profil.nazev}“` : ''}`,
     napoveda: profil ? `Síť ${profil.ssid}. Heslo se zapíše do config.h při exportu.` : 'Heslo patří k Wi-Fi profilu, který už neexistuje.',
   };
 }

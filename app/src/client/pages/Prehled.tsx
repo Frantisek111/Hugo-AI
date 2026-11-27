@@ -195,7 +195,7 @@ export default function Prehled() {
       <ConfirmDialog
         open={smazat != null}
         title="Smazat medvídka?"
-        text={`„${smazat?.nazev ?? ''}" zmizí ze seznamu včetně nastavení a vzpomínek. Soubor config.h v počítači se nemění. Tuto akci nelze vrátit.`}
+        text={`„${smazat?.nazev ?? ''}“ zmizí ze seznamu včetně nastavení a vzpomínek. Soubor config.h v počítači se nemění. Tuto akci nelze vrátit.`}
         confirmLabel="Smazat medvídka"
         danger
         busy={busy}
