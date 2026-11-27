@@ -90,16 +90,18 @@ export function DiagnosticsPanel({ id }: { id: string }) {
   const { data, error, retry } = useResource(id, api.diagnostika);
   return (
     <div className="space-y-4">
-      <p className="font-semibold">Ukázková data</p>
       {data ? (
         <>
           <dl className="divide-y divide-border">
             {[
-              ['Verze firmwaru', data.firmware_verze || 'Neznámá'],
-              ['Průměrná odezva', `${cz(data.prumerna_odezva_ms)} ms`],
+              ['Spojení', data.pripojeno ? 'Připojen' : 'Offline'],
+              ['Naposledy viděn', data.posledni_kontakt ? formatTime(data.posledni_kontakt) : '—'],
+              ['Verze firmwaru', data.firmware_verze ?? '—'],
+              ['Průměrná odezva', data.prumerna_odezva_ms == null ? '—' : `${cz(data.prumerna_odezva_ms)} ms`],
               ['Rozhovory dnes', cz(data.rozhovoru_dnes)],
-              ['Signál Wi-Fi', `${cz(data.wifi_signal_dbm)} dBm`],
-              ['Poslední restart', formatTime(data.posledni_restart)],
+              ['Signál Wi-Fi', data.wifi_signal_dbm == null ? '—' : `${cz(data.wifi_signal_dbm)} dBm`],
+              ['Volná paměť', data.ram_kb == null ? '—' : `${cz(data.ram_kb)} kB`],
+              ['Poslední restart', data.posledni_restart ? formatTime(data.posledni_restart) : '—'],
             ].map(([label, value]) => (
               <div key={label} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3"><dt className="text-text-muted">{label}</dt><dd className="font-medium tabular-nums">{value}</dd></div>
             ))}
