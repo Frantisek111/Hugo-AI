@@ -1,14 +1,18 @@
 import { useState } from 'react';
 import { FolderOpen } from 'lucide-react';
 import type { Hlas, WifiProfil } from '@shared/schema';
-import { api, ApiChyba } from '../api';
-import { useLive } from '../hooks/useLive';
-import { useDraft } from '../hooks/useDraft';
-import { Button, Field, PageHeader, TextInput, Switch, useToast } from '../ui';
-import { AlertsSettings } from '../components/AlertsSettings';
-import { DefaultsEditor } from '../components/DefaultsEditor';
-import { SettingsSection } from '../components/SettingsSection';
-import { HlasyEditor, OddeleniEditor, TajneSeznam, WifiEditor } from '../components/settings';
+import { api, ApiChyba } from '../../api';
+import { AlertsSettings } from '../../components/AlertsSettings';
+import { DefaultsEditor } from '../../components/DefaultsEditor';
+import { FirmwareSekce } from '../../components/FirmwareSekce';
+import { OznameniBlok } from '../../components/OznameniBlok';
+import { ParovaniSekce } from '../../components/ParovaniSekce';
+import { SettingsSection } from '../../components/SettingsSection';
+import { TechnikBrana } from '../../components/TechnikBrana';
+import { HlasyEditor, OddeleniEditor, TajneSeznam, WifiEditor } from '../../components/settings';
+import { useDraft } from '../../hooks/useDraft';
+import { useLive } from '../../hooks/useLive';
+import { Button, Field, PageHeader, SkeletonRows, TextInput, useToast } from '../../ui';
 
 function chybaZ(e: unknown, vychozi: string): string {
   if (!(e instanceof ApiChyba)) return vychozi;
@@ -38,7 +42,8 @@ function useSectionSave() {
   return { save, saving, error, setError };
 }
 
-export default function Nastaveni() {
+/** Část pro technika: vlastní komponenta, aby hooky běžely, až když je technik přihlášený. */
+function NastaveniTechnik() {
   const { snapshot } = useLive();
   const toast = useToast();
   const n = snapshot?.nastaveni;
@@ -47,28 +52,12 @@ export default function Nastaveni() {
   const oddeleni = useDraft<string[]>(n?.oddeleni ?? []);
   const hlasy = useDraft<Hlas[]>(n?.hlasy ?? []);
   const firmware = useDraft<string>(n?.firmware_slozka ?? '');
-
   const sWifi = useSectionSave();
   const sOdd = useSectionSave();
   const sHlasy = useSectionSave();
   const sFw = useSectionSave();
-  const [demoBusy, setDemoBusy] = useState(false);
 
-  if (!snapshot || !n) {
-    return <p role="status" className="py-20 text-center text-text-muted">Načítám nastavení…</p>;
-  }
-
-  async function prepnoutDemo(zapnuto: boolean) {
-    setDemoBusy(true);
-    try {
-      await api.ulozitNastaveni({ demo_rezim: zapnuto });
-      toast.show({ tone: 'ok', text: zapnuto ? 'Demo režim je zapnutý.' : 'Demo režim je vypnutý. Zobrazují se hodnoty ze souboru.' });
-    } catch (e) {
-      toast.show({ tone: 'danger', text: chybaZ(e, 'Demo režim se nepodařilo přepnout.') });
-    } finally {
-      setDemoBusy(false);
-    }
-  }
+  if (!n) return <SkeletonRows rows={4} columns={3} />;
 
   async function otevritSlozku() {
     try {
@@ -83,19 +72,14 @@ export default function Nastaveni() {
   const duplicitniProfil = new Set(wifiHotove.map((p) => p.nazev.toLowerCase())).size !== wifiHotove.length;
 
   return (
-    <div className="flex max-w-4xl flex-col gap-8">
-      <PageHeader title="Nastavení" description="Společné nastavení pro všechny medvídky. Změny platí pro nová zařízení a pro příští export do firmwaru." />
-
-      <SettingsSection id="s-demo" title="Demo režim" description="V demo režimu se stav, baterie a poslední aktivita medvídků v přehledu samy mírně mění, aby aplikace působila živě. Do souborů se nic nezapisuje.">
-        <Switch checked={n.demo_rezim} onChange={(v) => void prepnoutDemo(v)} disabled={demoBusy}>
-          Demo režim je {n.demo_rezim ? 'zapnutý' : 'vypnutý'}
-        </Switch>
-      </SettingsSection>
+    <div className="flex max-w-4xl flex-col gap-6">
+      <ParovaniSekce />
+      <FirmwareSekce />
 
       <SettingsSection
         id="s-tajne"
-        title="Klíče a hesla"
-        description="Uložené jsou v souboru .env, který se nikdy neukládá do gitu. Prohlížeč vidí jen zkrácenou podobu, celou hodnotu nikdy."
+        title="Klíče, hesla a PINy"
+        description="Uložené jsou v souboru .env, který se nikdy neukládá do gitu. Prohlížeč vidí jen zkrácenou podobu, celou hodnotu nikdy. PIN personálu chrání přepisy a upozornění, PIN technika tuto část."
       >
         <TajneSeznam profily={n.wifi_profily} verze={n.wifi_profily.map((p) => p.nazev).join('|')} />
       </SettingsSection>
@@ -105,7 +89,7 @@ export default function Nastaveni() {
       <SettingsSection
         id="s-wifi"
         title="Wi-Fi profily"
-        description="Síť, ke které se medvídek připojí. Název sítě je tady, heslo najdete výše v Klíčích a heslech (po uložení profilu se tam objeví nové políčko)."
+        description="Síť, ke které se medvídek připojí. Název sítě je tady, heslo najdete v Klíčích a heslech po uložení profilu."
         dirty={wifi.dirty}
         saving={sWifi.saving}
         error={sWifi.error ?? (wifi.dirty && wifiNeplatne ? 'U každého profilu vyplňte název i název sítě.' : wifi.dirty && duplicitniProfil ? 'Názvy profilů se nesmí opakovat.' : null)}
@@ -124,7 +108,7 @@ export default function Nastaveni() {
       <SettingsSection
         id="s-oddeleni"
         title="Oddělení"
-        description="Seznam, ze kterého vybíráte oddělení u medvídka a ve filtru přehledu."
+        description="Seznam, ze kterého vybíráte oddělení u medvídka a v horní liště."
         dirty={oddeleni.dirty}
         saving={sOdd.saving}
         error={sOdd.error}
@@ -142,7 +126,7 @@ export default function Nastaveni() {
       <SettingsSection
         id="s-hlasy"
         title="Hlasy"
-        description="Hlasy z ElevenLabs, které můžete vybrat u medvídka v části Hlas a osobnost."
+        description="Hlasy z ElevenLabs, které jde vybrat u medvídka v části Hlas a osobnost."
         dirty={hlasy.dirty}
         saving={sHlasy.saving}
         error={sHlasy.error}
@@ -156,7 +140,7 @@ export default function Nastaveni() {
       </SettingsSection>
 
       <SettingsSection
-        id="s-firmware"
+        id="s-slozky"
         title="Složky a soubory"
         description="Kam se zapisuje config.h a kde najdete data aplikace."
         dirty={firmware.dirty}
@@ -175,6 +159,31 @@ export default function Nastaveni() {
           <Button icon={<FolderOpen className="h-4 w-4" />} onClick={() => void otevritSlozku()}>Otevřít složku s daty</Button>
         </div>
       </SettingsSection>
+    </div>
+  );
+}
+
+export default function NastaveniScreen() {
+  return (
+    <div className="flex flex-col gap-6">
+      <PageHeader title="Nastavení" description="Oznámení na tomto počítači nastaví kdokoli. Párování, firmware, síť a klíče nastavuje technik." />
+
+      <section aria-labelledby="n-pocitac" className="flex max-w-4xl flex-col gap-3">
+        <h2 id="n-pocitac" className="text-base">Tento počítač</h2>
+        <OznameniBlok />
+        <p className="text-text-muted">
+          Zkratky na počítači: <kbd className="rounded-sm border border-border-strong bg-surface-2 px-1.5">/</kbd> hledání,{' '}
+          <kbd className="rounded-sm border border-border-strong bg-surface-2 px-1.5">N</kbd> vydat medvídka,{' '}
+          <kbd className="rounded-sm border border-border-strong bg-surface-2 px-1.5">Esc</kbd> zavřít panel nebo okno.
+        </p>
+      </section>
+
+      <section aria-labelledby="n-technik" className="flex flex-col gap-3">
+        <h2 id="n-technik" className="text-base">Technik</h2>
+        <TechnikBrana>
+          <NastaveniTechnik />
+        </TechnikBrana>
+      </section>
     </div>
   );
 }

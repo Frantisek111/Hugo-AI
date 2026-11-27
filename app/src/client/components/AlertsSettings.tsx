@@ -1,20 +1,11 @@
 import { useState } from 'react';
-import { BellRing } from 'lucide-react';
 import { Settings } from '@shared/schema';
 import { api, ApiChyba } from '../api';
-import { povoleniOznameni, pozadatOPovoleni, ukazOznameni, type PovoleniOznameni } from '../alerts/oznameni';
 import { useDraft } from '../hooks/useDraft';
-import { Badge, Button, Field, NumberInput, Switch, TextInput, useToast } from '../ui';
+import { Field, NumberInput, Switch, TextInput, useToast } from '../ui';
 import { SettingsSection } from './SettingsSection';
 
 type Cast = { upozorneni: Settings['upozorneni']; brana: Settings['brana'] };
-
-const POPIS_POVOLENI: Record<PovoleniOznameni, { text: string; tone: 'ok' | 'warn' | 'neutral' | 'danger' }> = {
-  granted: { text: 'Povoleno', tone: 'ok' },
-  denied: { text: 'Zakázáno v prohlížeči', tone: 'danger' },
-  default: { text: 'Zatím nepovoleno', tone: 'warn' },
-  nepodporovano: { text: 'Prohlížeč oznámení nepodporuje', tone: 'neutral' },
-};
 
 /** Upozornění a soukromí, brána pro medvídky. Klíče (PIN, token, téma ntfy) jsou výše v Klíčích a heslech. */
 export function AlertsSettings({ settings }: { settings: Settings }) {
@@ -23,7 +14,6 @@ export function AlertsSettings({ settings }: { settings: Settings }) {
   const { draft, setDraft, dirty, reset, markSaved } = useDraft<Cast>(zdroj);
   const [saving, setSaving] = useState(false);
   const [serverChyba, setServerChyba] = useState<string | null>(null);
-  const [povoleni, setPovoleni] = useState<PovoleniOznameni>(povoleniOznameni());
 
   const u = draft.upozorneni;
   const b = draft.brana;
@@ -59,23 +49,11 @@ export function AlertsSettings({ settings }: { settings: Settings }) {
     }
   }
 
-  async function povolit() {
-    const v = await pozadatOPovoleni();
-    setPovoleni(v);
-    if (v === 'granted') {
-      toast.show({ tone: 'ok', text: 'Oznámení v prohlížeči jsou povolená.' });
-    } else if (v === 'denied') {
-      toast.show({ tone: 'warn', text: 'Prohlížeč oznámení zakázal. Povolíte je ikonou zámku vedle adresy.', durationMs: 9000 });
-    }
-  }
-
-  const popis = POPIS_POVOLENI[povoleni];
-
   return (
     <SettingsSection
       id="s-upozorneni"
       title="Upozornění a soukromí"
-      description="Jak aplikace upozorní personál, když dítě řekne něco důležitého, a jak dlouho se rozhovory uchovávají. PIN personálu, token medvídků a téma ntfy najdete výše v Klíčích a heslech."
+      description="Jak aplikace upozorní personál, když dítě řekne něco důležitého, a jak dlouho se rozhovory uchovávají. PIN personálu a technika a téma ntfy najdete v Klíčích a heslech."
       dirty={dirty}
       saving={saving}
       error={serverChyba ?? (dirty && maChyby ? 'Opravte zvýrazněná pole, jinak nejde uložit.' : null)}
@@ -85,28 +63,6 @@ export function AlertsSettings({ settings }: { settings: Settings }) {
       }}
       onSave={() => void ulozit()}
     >
-      <div className="flex flex-col gap-1 rounded bg-surface-2 p-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <p className="font-semibold">Oznámení v prohlížeči</p>
-            <p className="text-sm text-text-muted">Při naléhavém upozornění se ozve i okno systému. Obsahuje jen medvídka a místnost, ne slova dítěte.</p>
-          </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <Badge tone={popis.tone}>{popis.text}</Badge>
-            {povoleni === 'default' ? <Button icon={<BellRing className="h-4 w-4" />} onClick={() => void povolit()}>Povolit oznámení</Button> : null}
-            {povoleni === 'granted' ? (
-              <Button
-                onClick={() =>
-                  ukazOznameni({ id: 'zkouska', zarizeni: '', nazev_zarizeni: 'Zkouška', umisteni: 'Oznámení funguje', cas: new Date().toISOString(), uroven: 'info', popis: '', citace: '', zdroj: 'medvidek', stav: 'nove', eskalovano: false, ponechat: false })
-                }
-              >
-                Vyzkoušet
-              </Button>
-            ) : null}
-          </div>
-        </div>
-      </div>
-
       <Switch checked={u.zvuk} onChange={(v) => patchU({ zvuk: v })}>
         Přehrávat zvuk při naléhavém upozornění
       </Switch>
@@ -133,13 +89,13 @@ export function AlertsSettings({ settings }: { settings: Settings }) {
       <div className="flex flex-col gap-4 border-t border-border pt-5">
         <div>
           <h3 className="text-lg">Brána pro medvídky</h3>
-          <p className="max-w-2xl text-sm text-text-muted">Medvídci posílají události na tento počítač. Adresu zapíšete do config.h jako APP_URL.</p>
+          <p className="max-w-2xl text-sm text-text-muted">Medvídci tento počítač najdou sami (vysílání UDP na portu 47800), není nic co zadávat. Port a adresa se hodí jen tehdy, když automatické hledání v síti nefunguje.</p>
         </div>
         <div className="grid grid-cols-1 gap-5 sm:grid-cols-[10rem_minmax(0,1fr)]">
           <Field label="Port" help="Výchozí 3001." error={chyby['brana.port']}>
             <NumberInput value={b.port} onChange={(v) => patchB({ port: v ?? Number.NaN })} min={1024} max={65535} steppers={false} />
           </Field>
-          <Field label="Adresa pro medvídky (APP_URL)" help="IP adresa tohoto počítače v síti a port. Prázdné = medvídek nic neposílá a funguje jako dřív." error={chyby['brana.app_url']}>
+          <Field label="Pevná adresa pro medvídky (APP_URL)" help="Nepovinné. IP adresa tohoto počítače a port; zapíše se do config.h a přebije automatické hledání." error={chyby['brana.app_url']}>
             <TextInput value={b.app_url} onChange={(e) => patchB({ app_url: e.target.value })} placeholder="http://192.168.1.50:3001" spellCheck={false} inputMode="url" />
           </Field>
         </div>

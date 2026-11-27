@@ -1,5 +1,6 @@
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
 import { LockKeyhole } from 'lucide-react';
+import type { Role } from '@shared/udalosti';
 import { api, ApiChyba, relace } from '../api';
 import { useLive } from '../hooks/useLive';
 import { Button } from './Button';
@@ -30,12 +31,14 @@ export interface PinFormProps {
   onHotovo: () => void;
   /** text tlačítka (výchozí „Přihlásit“) */
   potvrzeni?: string;
+  /** role, o kterou žádáme; technika ověřuje TECH_PIN */
+  role?: Role;
 }
 
 /** Jméno a PIN personálu. Bez nastaveného PINu v .env se PIN nevyžaduje, stačí jméno. */
-export function PinForm({ onHotovo, potvrzeni = 'Přihlásit' }: PinFormProps) {
+export function PinForm({ onHotovo, potvrzeni = 'Přihlásit', role = 'sestra' }: PinFormProps) {
   const { snapshot } = useLive();
-  const pinPotreba = snapshot?.pinNastaven ?? true;
+  const pinPotreba = role === 'technik' ? (snapshot?.techPinNastaven ?? true) : (snapshot?.pinNastaven ?? true);
   const [jmeno, setJmeno] = useState(ulozeneJmeno);
   const [pin, setPin] = useState('');
   const [chyba, setChyba] = useState<string | undefined>();
@@ -49,7 +52,7 @@ export function PinForm({ onHotovo, potvrzeni = 'Přihlásit' }: PinFormProps) {
     setBusy(true);
     setChyba(undefined);
     try {
-      await api.prihlasit(jmeno.trim(), pin);
+      await api.prihlasit(jmeno.trim(), pin, role);
       zapamatovatJmeno(jmeno.trim());
       onHotovo();
     } catch (e) {
@@ -71,7 +74,7 @@ export function PinForm({ onHotovo, potvrzeni = 'Přihlásit' }: PinFormProps) {
         <TextInput value={jmeno} onChange={(e) => setJmeno(e.target.value)} autoComplete="name" maxLength={60} autoFocus={!jmeno} />
       </Field>
       {pinPotreba ? (
-        <Field label="PIN personálu" help="Chrání údaje o dětech před cizími lidmi u obrazovky." error={chyba}>
+        <Field label={role === 'technik' ? 'PIN technika' : 'PIN personálu'} help={role === 'technik' ? 'Odemkne Wi-Fi, klíče, párování a firmware.' : 'Chrání údaje o dětech před cizími lidmi u obrazovky.'} error={chyba}>
           <TextInput type="password" inputMode="numeric" autoComplete="current-password" value={pin} onChange={(e) => setPin(e.target.value)} autoFocus={Boolean(jmeno)} />
         </Field>
       ) : chyba ? (
