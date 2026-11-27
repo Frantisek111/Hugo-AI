@@ -47,16 +47,16 @@ export function Dialog({ open, onClose, title, description, children, footer, si
         if (e.target === ref.current) onClose();
       }}
       className={cn(
-        'anim-pop m-auto w-[calc(100%-2rem)] rounded-xl border border-border bg-surface-1 p-0 text-text shadow-float',
-        'backdrop:bg-text/45 backdrop:backdrop-blur-[2px]',
+        'anim-pop m-auto w-[calc(100%-2rem)] rounded-lg border border-border bg-surface-1 p-0 text-text shadow-float',
+        'backdrop:bg-text/40',
         WIDTH[size],
         className,
       )}
     >
       {open ? (
-        <div className="flex flex-col gap-4 p-6 sm:p-7">
+        <div className="flex flex-col gap-4 p-5 sm:p-6">
           <div className="flex flex-col gap-1.5">
-            <h2 id={titleId} className="text-xl">{title}</h2>
+            <h2 id={titleId} className="text-lg">{title}</h2>
             {description ? <p id={descId} className="text-text-muted">{description}</p> : null}
           </div>
           {children}

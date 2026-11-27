@@ -33,6 +33,10 @@ export function useAlerts(): AlertsCtx {
   return c;
 }
 
+/** Popis může být z důvodu soukromí vynechaný (prázdný); toast pak řekne, kde si podrobnosti přečíst. */
+export const POPIS_NAHRADA = 'Podrobnosti uvidíte po přihlášení v Upozornění.';
+export const popisNeboNahrada = (u: Pick<Upozorneni, 'popis'>) => (u.popis?.trim() ? u.popis : POPIS_NAHRADA);
+
 export function seraditUpozorneni(l: Upozorneni[]): Upozorneni[] {
   return [...l].sort((a, b) => {
     if (a.stav !== b.stav) return a.stav === 'nove' ? -1 : 1;
@@ -85,11 +89,11 @@ export function AlertsProvider({ children }: { children: ReactNode }) {
     if (akce !== 'nove') return;
     const kde = [u.nazev_zarizeni, u.umisteni].filter(Boolean).join(', ');
     if (u.uroven === 'dulezite') {
-      toast.show({ tone: 'warn', text: `Důležité upozornění: ${kde}. ${u.popis}`, durationMs: 12000 });
+      toast.show({ tone: 'warn', text: `Důležité upozornění: ${kde}. ${popisNeboNahrada(u)}`, durationMs: 12000 });
       if (zvukZapnut) pipnout();
       ukazOznameni(u);
     } else if (u.uroven === 'info') {
-      toast.show({ tone: 'info', text: `${kde}: ${u.popis}`, durationMs: 8000 });
+      toast.show({ tone: 'info', text: `${kde}: ${popisNeboNahrada(u)}`, durationMs: 8000 });
     } else {
       ukazOznameni(u);
     }

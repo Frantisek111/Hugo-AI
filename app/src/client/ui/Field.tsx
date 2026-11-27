@@ -41,12 +41,12 @@ export function Field({ label, help, error, htmlFor, action, children, className
     <Ctx.Provider value={{ id, describedBy, invalid: Boolean(error) }}>
       <div className={cn('flex flex-col gap-1.5', className)}>
         <div className="flex min-h-6 items-center justify-between gap-3">
-          <label htmlFor={id} className="font-semibold">{label}</label>
+          <label htmlFor={id} className="font-medium">{label}</label>
           {action}
         </div>
         {help ? <p id={helpId} className="-mt-0.5 text-sm text-text-muted">{help}</p> : null}
         {children}
-        {error ? <p id={errId} role="alert" className="text-sm font-semibold text-danger-ink">{error}</p> : null}
+        {error ? <p id={errId} role="alert" className="text-sm font-medium text-danger-ink">{error}</p> : null}
       </div>
     </Ctx.Provider>
   );
@@ -54,7 +54,7 @@ export function Field({ label, help, error, htmlFor, action, children, className
 
 /** Společné třídy textových prvků (vstup, select). */
 export const CONTROL_BASE =
-  'min-h-11 w-full rounded border bg-surface-1 px-3 text-text placeholder:text-text-muted/70 ' +
+  'min-h-9 w-full rounded border bg-surface-1 px-3 text-text placeholder:text-text-muted/70 coarse:min-h-11 ' +
   'transition-colors duration-150 disabled:cursor-not-allowed disabled:bg-surface-2 disabled:opacity-60';
 
 export function controlBorder(invalid: boolean): string {

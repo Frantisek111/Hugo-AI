@@ -58,15 +58,15 @@ export function Tabs({ tabs, value, onChange, ariaLabel, className }: TabsProps)
               onClick={() => onChange(t.id)}
               onKeyDown={(e) => onKey(e, i)}
               className={cn(
-                'relative inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-t px-4 font-semibold transition-colors duration-150',
+                'relative inline-flex min-h-9 items-center gap-2 whitespace-nowrap rounded-t px-3.5 font-medium transition-colors duration-150 coarse:min-h-11',
                 active ? 'text-text' : 'text-text-muted hover:bg-surface-2 hover:text-text',
               )}
             >
               {t.label}
               {t.badge != null ? (
-                <span className="rounded-sm bg-accent-soft px-1.5 py-0.5 text-xs font-semibold text-accent-ink">{t.badge}</span>
+                <span className="rounded-sm bg-accent-soft px-1.5 py-0.5 text-xs font-medium text-accent-ink">{t.badge}</span>
               ) : null}
-              {active ? <span aria-hidden className="absolute inset-x-2 -bottom-px h-0.5 rounded-full bg-accent" /> : null}
+              {active ? <span aria-hidden className="absolute inset-x-2 -bottom-px h-0.5 bg-accent" /> : null}
             </button>
           );
         })}
@@ -86,7 +86,7 @@ export interface TabPanelProps {
 export function TabPanel({ id, value, children, className }: TabPanelProps) {
   if (id !== value) return null;
   return (
-    <div role="tabpanel" id={panelId(id)} aria-labelledby={tabId(id)} tabIndex={0} className={cn('pt-6 focus-visible:outline-offset-4', className)}>
+    <div role="tabpanel" id={panelId(id)} aria-labelledby={tabId(id)} tabIndex={0} className={cn('pt-5 focus-visible:outline-offset-4', className)}>
       {children}
     </div>
   );

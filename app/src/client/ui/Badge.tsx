@@ -22,7 +22,7 @@ export function Badge({ tone = 'neutral', icon, className, children, ...rest }: 
   return (
     <span
       className={cn(
-        'inline-flex min-h-7 items-center gap-1.5 rounded-sm border px-2.5 text-[0.8125rem] font-semibold leading-none',
+        'inline-flex min-h-6 items-center gap-1.5 rounded-sm border px-2 text-xs font-medium leading-none',
         TONE_SOFT[tone],
         className,
       )}

@@ -114,17 +114,14 @@ export default function Prehled() {
       </section>
 
       <section aria-label="Hledání a filtry" className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_14rem_12rem_auto]">
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-text-muted" aria-hidden />
-          <TextInput
+        <TextInput
             type="search"
             aria-label="Hledat medvídka"
             placeholder="Hledat podle jména, oddělení nebo dítěte"
             value={hledat}
             onChange={(e) => nastavFiltr('q', e.target.value)}
-            className="pl-10"
+            icon={<Search className="h-4 w-4" />}
           />
-        </div>
         <Select ariaLabel="Filtrovat podle oddělení" value={oddeleniF} onChange={(v) => nastavFiltr('oddeleni', v)} options={oddeleniMoznosti} placeholder="Všechna oddělení" />
         <Select
           ariaLabel="Filtrovat podle stavu"
