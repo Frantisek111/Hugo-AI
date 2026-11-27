@@ -1,0 +1,142 @@
+import { useEffect, useState } from 'react';
+import { PROCEDURA_POPIS, PROCEDURY, type Device } from '@shared/schema';
+import { api, ApiChyba } from '../api';
+import type { PohledZarizeni } from '../lib/zarizeni';
+import { Button, Dialog, Field, Select, Switch, TextInput, useToast } from '../ui';
+
+export interface VydatDialogProps {
+  open: boolean;
+  onClose: () => void;
+  /** předvybraný medvídek; bez něj si ho sestra vybere ze seznamu volných */
+  zarizeni: Device | null;
+  /** medvídci, které jde vydat (online, bez dítěte); použije se při výběru */
+  volni: PohledZarizeni[];
+  /** po úspěchu, např. aby se otevřel panel */
+  onHotovo?: (id: string) => void;
+}
+
+type Vysetreni = Device['PROCEDURE'];
+
+/** „Vydat dítěti“: jméno, věk, vyšetření, místnost. Nejčastější úkon sestry, proto stručný a bez zbytečných polí. */
+export function VydatDialog({ open, onClose, zarizeni, volni, onHotovo }: VydatDialogProps) {
+  const toast = useToast();
+  const [id, setId] = useState('');
+  const [jmeno, setJmeno] = useState('');
+  const [vek, setVek] = useState('');
+  const [vysetreni, setVysetreni] = useState<Vysetreni>('odber');
+  const [umisteni, setUmisteni] = useState('');
+  const [zacit, setZacit] = useState(true);
+  const [chyby, setChyby] = useState<{ jmeno?: string; vek?: string; id?: string; server?: string }>({});
+  const [busy, setBusy] = useState(false);
+
+  const vybrany: Device | undefined = zarizeni ?? volni.find((p) => p.device.id === id)?.device;
+
+  useEffect(() => {
+    if (!open) return;
+    setId(zarizeni?.id ?? volni[0]?.device.id ?? '');
+    setJmeno('');
+    setVek('');
+    setVysetreni(zarizeni?.PROCEDURE || 'odber');
+    setUmisteni(zarizeni?.umisteni ?? volni[0]?.device.umisteni ?? '');
+    setZacit(true);
+    setChyby({});
+    // volni záměrně nesledujeme: seznam se mění živě a nesmí přepisovat to, co sestra právě píše
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, zarizeni]);
+
+  async function odeslat() {
+    const e: typeof chyby = {};
+    if (!vybrany) e.id = 'Vyberte medvídka.';
+    if (!jmeno.trim()) e.jmeno = 'Zadejte křestní jméno dítěte.';
+    else if (jmeno.trim().length > 40) e.jmeno = 'Nejvýše 40 znaků.';
+    if (vek.trim() !== '' && !(/^\d{1,2}$/.test(vek.trim()) && Number(vek) <= 18)) e.vek = 'Věk zadejte číslem 0 až 18, nebo nechte prázdné.';
+    setChyby(e);
+    if (Object.keys(e).length > 0 || !vybrany) return;
+
+    setBusy(true);
+    try {
+      const r = await api.vydat(vybrany.id, { jmeno: jmeno.trim(), vek: vek.trim(), vysetreni, umisteni: umisteni.trim() || undefined, zacit });
+      if (!r.ok) {
+        setChyby({ server: r.zprava || 'Medvídek příkaz odmítl.' });
+        return;
+      }
+      toast.show(
+        r.odlozeno
+          ? { tone: 'warn', text: `${vybrany.nazev} je offline. Údaje o dítěti se uložily a pošlou se po připojení.`, durationMs: 9000 }
+          : { tone: 'ok', text: `${vybrany.nazev} je vydán dítěti ${jmeno.trim()}.` },
+      );
+      onClose();
+      onHotovo?.(vybrany.id);
+    } catch (err) {
+      setChyby({ server: err instanceof ApiChyba ? err.message : 'Medvídka se nepodařilo vydat. Zkuste to znovu.' });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title="Vydat dítěti"
+      description="Medvídek dostane jméno a věk dítěte i druh vyšetření a podle toho dítě uklidní."
+      size="md"
+      footer={
+        <>
+          <Button onClick={onClose}>Zrušit</Button>
+          <Button variant="primary" loading={busy} onClick={() => void odeslat()}>Vydat medvídka</Button>
+        </>
+      }
+    >
+      <form
+        className="flex flex-col gap-4"
+        onSubmit={(ev) => {
+          ev.preventDefault();
+          void odeslat();
+        }}
+      >
+        {!zarizeni ? (
+          volni.length === 0 ? (
+            <p role="alert" className="font-medium text-warn-ink">Žádný medvídek není připojený a volný. Zapněte ho ve stejné Wi-Fi síti jako tento počítač.</p>
+          ) : (
+            <Field label="Medvídek" error={chyby.id}>
+              <Select
+                value={id}
+                onChange={(v) => {
+                  setId(v);
+                  setUmisteni(volni.find((p) => p.device.id === v)?.device.umisteni ?? '');
+                }}
+                options={volni.map((p) => ({ value: p.device.id, label: `${p.device.nazev}${p.device.umisteni ? `, ${p.device.umisteni}` : ''}` }))}
+              />
+            </Field>
+          )
+        ) : (
+          <p className="font-medium">{zarizeni.nazev}</p>
+        )}
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-[minmax(0,1fr)_7rem]">
+          <Field label="Křestní jméno dítěte" error={chyby.jmeno}>
+            <TextInput value={jmeno} onChange={(ev) => setJmeno(ev.target.value)} maxLength={40} autoFocus autoComplete="off" />
+          </Field>
+          <Field label="Věk" error={chyby.vek}>
+            <TextInput value={vek} onChange={(ev) => setVek(ev.target.value)} inputMode="numeric" suffix="let" autoComplete="off" />
+          </Field>
+        </div>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <Field label="Vyšetření">
+            <Select
+              value={vysetreni}
+              onChange={(v) => setVysetreni(v as Vysetreni)}
+              options={PROCEDURY.map((p) => ({ value: p, label: PROCEDURA_POPIS[p] }))}
+            />
+          </Field>
+          <Field label="Místnost">
+            <TextInput value={umisteni} onChange={(ev) => setUmisteni(ev.target.value)} maxLength={80} />
+          </Field>
+        </div>
+        <Switch checked={zacit} onChange={setZacit}>Medvídek dítě hned pozdraví</Switch>
+        {chyby.server ? <p role="alert" className="font-medium text-danger-ink">{chyby.server}</p> : null}
+        <button type="submit" className="hidden" aria-hidden tabIndex={-1} />
+      </form>
+    </Dialog>
+  );
+}
