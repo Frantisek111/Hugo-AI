@@ -1,26 +1,320 @@
-/**
- * VLASTNÍK: backend lane. Tohle je jen dočasná minimální verze ze scaffoldu (jen čtení),
- * aby šlo vyvíjet obrazovky. Backend ji nahradí plnou verzí (Document API, chokidar, zápis, historie).
- *
- * Kontrakt, který musí zůstat:
- *   getSnapshot(): Snapshot
- *   onChange(listener: () => void): () => void   – zavolá se po každé změně snapshotu
- */
-import fs from 'node:fs';
-import YAML from 'yaml';
-import { Device, Settings, type Snapshot } from '../../shared/schema.js';
+import { readFileSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
+import { watch } from 'chokidar';
+import YAML, { LineCounter, isNode, isSeq } from 'yaml';
+import { z, type ZodIssue } from 'zod';
+import {
+  Device, DevicePatch, Settings, SettingsPatch, nextDeviceId, type FileError, type Snapshot,
+} from '../../shared/schema.js';
+import type { ApiError } from '../../shared/api.js';
+import { demoOverlay } from '../demo.js';
+import { faze2 } from '../events/hooks.js';
+import { appendHistory } from '../history.js';
 import { NASTAVENI_YAML, ZARIZENI_YAML } from '../paths.js';
+import { writeAtomic } from './atomic.js';
 
-const listeners = new Set<() => void>();
+export class StorageError extends Error {
+  readonly statusCode: number;
+  readonly pole?: ApiError['pole'];
 
-export function getSnapshot(): Snapshot {
-  const nastaveni = Settings.parse(YAML.parse(fs.readFileSync(NASTAVENI_YAML, 'utf8')));
-  const raw = YAML.parse(fs.readFileSync(ZARIZENI_YAML, 'utf8')) as { zarizeni: Record<string, unknown>[] };
-  const zarizeni = raw.zarizeni.map((d) => Device.parse({ ...nastaveni.vychozi, ...d }));
-  return { zarizeni, nastaveni, chybySouboru: [], demo: nastaveni.demo_rezim, cas: new Date().toISOString(), upozorneni: [], zive: {}, pinNastaven: false };
+  constructor(statusCode: number, message: string, pole?: ApiError['pole']) {
+    super(message);
+    this.statusCode = statusCode;
+    this.pole = pole;
+  }
 }
 
-export function onChange(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
+export function validBody<T extends z.ZodTypeAny>(schema: T, input: unknown): z.output<T> {
+  const result = schema.safeParse(input);
+  if (result.success) return result.data;
+  const pole = Object.fromEntries(result.error.issues.map((issue) => [issue.path.join('.'), issueText(issue)]));
+  throw new StorageError(400, 'Zkontrolujte zadané hodnoty.', pole);
+}
+
+function issueText(issue: ZodIssue): string {
+  switch (issue.code) {
+    case 'invalid_type': return 'Chybějící hodnota nebo nesprávný typ.';
+    case 'invalid_enum_value':
+    case 'invalid_literal':
+    case 'invalid_union': return 'Vyberte jednu z povolených hodnot.';
+    case 'unrecognized_keys': return 'Pole nelze upravit.';
+    default: return /^(String|Number|Array|Invalid|Unrecognized)\b/.test(issue.message)
+      ? 'Hodnota má neplatný formát nebo rozsah.' : issue.message;
+  }
+}
+
+type KeyPath = (string | number)[];
+type Document = ReturnType<typeof YAML.parseDocument>;
+type Audit = typeof appendHistory;
+type Source<T> = {
+  raw: string | null;
+  doc?: Document;
+  error?: FileError;
+  value: T;
+};
+
+const deviceList = z.object({ zarizeni: z.array(z.record(z.unknown())) });
+const newDevice = z.object({
+  zdroj: z.string().optional(), nazev: Device.shape.nazev.optional(), oddeleni: Device.shape.oddeleni.optional(),
+}).strict();
+const coldSettings = Settings.parse({
+  demo_rezim: false, oddeleni: [], wifi_profily: [], hlasy: [],
+  firmware_slozka: '../firmware-arduino/hugo_arduino',
+  vychozi: {
+    CHILD_NAME: '', CHILD_AGE: '', PROCEDURE: 'odber', VOICE_ID: 'OAAjJsQDvpg3sVjiLgyl',
+    TTS_MODEL: 'eleven_flash_v2_5', VOICE_SPEED: 0.95, LLM_MODEL: 'claude-haiku-5-5', STT_MODEL: 'scribe_v2',
+    DEFAULT_VOLUME: 75, MIC_GAIN_DB: 30, PA_ACTIVE_LEVEL: 1, MIC_USE_3_4: 0, LED_BRIGHTNESS: 70,
+    AUTO_START: 1, NUDGE_AFTER_MS: 7000, MAX_NUDGES: 5, NO_SPEECH_TIMEOUT_MS: 8000, SILENCE_END_MS: 1600,
+    MAX_RECORD_SEC: 20, SHORT_UTT_EXTRA_MS: 700, BARGE_IN: 1, BARGE_FACTOR: 2.2, BARGE_MIN_RMS: 700,
+    BARGE_MS: 260, SONIOX_MODEL: 'stt-rt-v6', SONIOX_SENSITIVITY: -0.3, SONIOX_MAX_END_MS: 2000,
+  },
+});
+
+function errorAt(soubor: FileError['soubor'], message: string, location?: { line: number; col: number }): FileError {
+  if (!location) return { soubor, zprava: message };
+  return {
+    soubor, radek: location.line, sloupec: location.col,
+    zprava: `Řádek ${location.line}: ${message}`,
+  };
+}
+
+function nodeLocation(doc: Document, counter: LineCounter, path: KeyPath) {
+  for (let length = path.length; length > 0; length--) {
+    const node = doc.getIn(path.slice(0, length), true);
+    if (isNode(node) && node.range) return counter.linePos(node.range[0]);
+  }
+  return counter.linePos(0);
+}
+
+function rawFile(file: string): string | null {
+  try { return readFileSync(file, 'utf8'); } catch { return null; }
+}
+
+function readDocument<T>(
+  raw: string | null, name: FileError['soubor'], previous: T, parse: (value: unknown) => T,
+): Source<T> {
+  if (raw === null) return { raw, value: previous, error: errorAt(name, 'Soubor se nepodařilo přečíst.') };
+  const lineCounter = new LineCounter();
+  const doc = YAML.parseDocument(raw, { lineCounter });
+  const issue = doc.errors[0];
+  if (issue) {
+    return { raw, value: previous, error: errorAt(name, 'Neplatný zápis YAML.', issue.linePos?.[0]) };
+  }
+  try {
+    return { raw, doc, value: parse(doc.toJS({ maxAliasCount: 0 })) };
+  } catch (error) {
+    const issue = error instanceof z.ZodError ? error.issues[0] : undefined;
+    const key = issue?.path.at(-1);
+    const message = issue
+      ? `${typeof key === 'string' ? `${key}: ` : ''}${issueText(issue)}`
+      : 'Soubor obsahuje nepodporovanou strukturu YAML.';
+    return { raw, value: previous, error: errorAt(name, message, nodeLocation(doc, lineCounter, issue?.path ?? [])) };
+  }
+}
+
+function parseDevices(raw: unknown, settings: Settings): Device[] {
+  const seen = new Set<string>();
+  return deviceList.parse(raw).zarizeni.map((item, index) => {
+    const parsed = Device.safeParse({ ...settings.vychozi, ...item });
+    if (!parsed.success) {
+      throw new z.ZodError(parsed.error.issues.map((issue) => ({ ...issue, path: ['zarizeni', index, ...issue.path] })));
+    }
+    if (seen.has(parsed.data.id)) {
+      throw new z.ZodError([{ code: 'custom', path: ['zarizeni', index, 'id'], message: 'Toto ID je už použité.' }]);
+    }
+    seen.add(parsed.data.id);
+    return parsed.data;
+  });
+}
+
+function copyChanges(doc: Document, prefix: KeyPath, before: object, after: object, changes: Parameters<Audit>[0], device: string) {
+  for (const [key, value] of Object.entries(after)) {
+    const old: unknown = Reflect.get(before, key);
+    if (isDeepStrictEqual(old, value)) continue;
+    const path = [...prefix, key];
+    if (old && value && typeof old === 'object' && typeof value === 'object'
+      && !Array.isArray(old) && !Array.isArray(value) && doc.hasIn(path)) {
+      copyChanges(doc, path, old, value, changes, device);
+      continue;
+    }
+    const node = doc.getIn(path, true);
+    if (isSeq(node) && Array.isArray(old) && Array.isArray(value)) {
+      if (old.length === value.length + 1) {
+        const removed = old.findIndex((item, i) => !isDeepStrictEqual(item, value[i]));
+        if (removed >= 0 && isDeepStrictEqual(old.filter((_, i) => i !== removed), value)) {
+          node.delete(removed);
+        } else {
+          doc.setIn(path, value);
+        }
+      } else {
+        for (let i = 0; i < value.length; i++) {
+          if (!isDeepStrictEqual(old[i], value[i])) doc.setIn([...path, i], value[i]);
+        }
+        while (node.items.length > value.length) node.delete(node.items.length - 1);
+      }
+    } else {
+      doc.setIn(path, value);
+    }
+    changes.push({ zarizeni: device, pole: path.filter((part) => typeof part === 'string' && part !== 'zarizeni').join('.'), stara: old, nova: value });
+  }
+}
+
+export class YamlStorage {
+  private settings: Source<Settings> = { raw: null, value: coldSettings };
+  private devices: Source<Device[]> = { raw: null, value: [] };
+  private initialized = false;
+  private tick = 0;
+  private listeners = new Set<() => void>();
+
+  private readonly paths: { settings: string; devices: string };
+  private readonly audit: Audit;
+
+  constructor(paths = { settings: NASTAVENI_YAML, devices: ZARIZENI_YAML }, audit: Audit = appendHistory) {
+    this.paths = paths;
+    this.audit = audit;
+  }
+
+  reload(): void {
+    const settings = rawFile(this.paths.settings);
+    const devices = rawFile(this.paths.devices);
+    const settingsChanged = !this.initialized || settings !== this.settings.raw;
+    if (!settingsChanged && devices === this.devices.raw) return;
+    this.initialized = true;
+    if (settingsChanged) this.settings = readDocument(settings, 'nastaveni.yaml', this.settings.value, Settings.parse);
+    this.devices = readDocument(devices, 'zarizeni.yaml', this.devices.value, (raw) => parseDevices(raw, this.settings.value));
+    this.notifyChange();
+  }
+
+  start(): () => Promise<void> {
+    this.reload();
+    const watcher = watch([this.paths.settings, this.paths.devices], {
+      ignoreInitial: true, awaitWriteFinish: { stabilityThreshold: 150, pollInterval: 50 },
+    });
+    watcher.on('all', () => this.reload()).on('ready', () => this.reload());
+    watcher.on('error', () => this.reload());
+    const timer = setInterval(() => {
+      if (this.settings.value.demo_rezim) {
+        this.tick++;
+        this.notifyChange();
+      } else {
+        this.tick = 0;
+      }
+    }, 3000);
+    timer.unref();
+    return async () => { clearInterval(timer); await watcher.close(); };
+  }
+
+  onChange(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
+  }
+
+  notifyChange(): void {
+    for (const listener of this.listeners) listener();
+  }
+
+  getSettings(): Settings {
+    if (!this.initialized) this.reload();
+    return this.settings.value;
+  }
+
+  getDevice(id: string): Device | undefined {
+    if (!this.initialized) this.reload();
+    return this.devices.value.find((device) => device.id === id);
+  }
+
+  getSnapshot(): Snapshot {
+    const nastaveni = this.getSettings();
+    const phase = faze2.snapshot();
+    const cas = new Date().toISOString();
+    const zarizeni = nastaveni.demo_rezim && this.tick
+      ? demoOverlay(this.devices.value, phase.zive, this.tick, cas)
+      : this.devices.value;
+    const chybySouboru = [this.settings.error, this.devices.error].filter((error): error is FileError => error !== undefined);
+    return { nastaveni, zarizeni: faze2.overlay(zarizeni), chybySouboru, demo: nastaveni.demo_rezim, cas, ...phase };
+  }
+
+  private editable<T>(source: Source<T>): Document {
+    if (source.error || !source.doc) throw new StorageError(409, source.error?.zprava ?? 'Opravte soubor YAML a zkuste to znovu.');
+    return source.doc.clone();
+  }
+
+  private commit(file: string, source: Source<unknown>, doc: Document, changes: Parameters<Audit>[0]): void {
+    if (!changes.length) return;
+    const text = doc.toString({ lineWidth: 0 });
+    writeAtomic(file, source.raw?.includes('\r\n') ? text.replace(/\r?\n/g, '\r\n') : text, () => {
+      if (rawFile(file) !== source.raw) throw new StorageError(409, 'Soubor se mezitím změnil. Zkuste uložení znovu.');
+    });
+    try { this.audit(changes); } finally { this.reload(); }
+  }
+
+  add(input: unknown): Device {
+    this.reload();
+    const doc = this.editable(this.devices);
+    this.editable(this.settings);
+    const request = validBody(newDevice, input);
+    const source = request.zdroj === undefined ? undefined : this.requireDevice(request.zdroj);
+    const id = nextDeviceId(this.devices.value.map((device) => device.id));
+    const device = Device.parse({
+      umisteni: '', poznamka: '', wifi_profil: '', ...this.settings.value.vychozi, ...source,
+      id, nazev: request.nazev ?? (source ? `${source.nazev.slice(0, 52)} (kopie)` : `Medvídek ${id}`),
+      oddeleni: request.oddeleni ?? source?.oddeleni ?? '',
+      stav: 'offline', aktivita: 'klid', baterie: 0, firmware_verze: '', posledni_aktivita: '',
+      CHILD_NAME: source ? '' : this.settings.value.vychozi.CHILD_NAME,
+      CHILD_AGE: source ? '' : this.settings.value.vychozi.CHILD_AGE, pamet: [],
+    });
+    doc.addIn(['zarizeni'], doc.createNode(device));
+    this.commit(this.paths.devices, this.devices, doc, [{ zarizeni: id, pole: 'zařízení', stara: '', nova: device.nazev }]);
+    return device;
+  }
+
+  requireDevice(id: string): Device {
+    const device = this.getDevice(id);
+    if (!device) throw new StorageError(404, 'Zařízení nebylo nalezeno.');
+    return device;
+  }
+
+  patch(id: string, change: DevicePatch | ((device: Device) => DevicePatch)): Device {
+    this.reload();
+    const doc = this.editable(this.devices);
+    this.editable(this.settings);
+    const before = this.requireDevice(id);
+    const patch = validBody(DevicePatch.strict(), typeof change === 'function' ? change(before) : change);
+    const after = { ...before, ...patch };
+    const changes: Parameters<Audit>[0] = [];
+    copyChanges(doc, ['zarizeni', this.devices.value.indexOf(before)], before, after, changes, id);
+    this.commit(this.paths.devices, this.devices, doc, changes);
+    return after;
+  }
+
+  remove(id: string): void {
+    this.reload();
+    const doc = this.editable(this.devices);
+    const device = this.requireDevice(id);
+    doc.deleteIn(['zarizeni', this.devices.value.indexOf(device)]);
+    this.commit(this.paths.devices, this.devices, doc, [{ zarizeni: id, pole: 'zařízení', stara: device.nazev, nova: '' }]);
+  }
+
+  patchSettings(input: unknown): Settings {
+    this.reload();
+    const doc = this.editable(this.settings);
+    const before = this.settings.value;
+    const after = { ...before, ...validBody(SettingsPatch.strict(), input) };
+    const changes: Parameters<Audit>[0] = [];
+    copyChanges(doc, [], before, after, changes, 'nastaveni');
+    this.commit(this.paths.settings, this.settings, doc, changes);
+    return after;
+  }
+}
+
+export const storage = new YamlStorage();
+export const getSnapshot = () => storage.getSnapshot();
+export const getSettings = () => storage.getSettings();
+export const getDevice = (id: string) => storage.getDevice(id);
+export const onChange = (listener: () => void) => storage.onChange(listener);
+export const notifyChange = () => storage.notifyChange();
+export function pridatFakt(id: string, fakt: string): void {
+  storage.reload();
+  if (!getDevice(id)) return;
+  storage.patch(id, (device) => device.pamet.includes(fakt) ? {} : { pamet: [...device.pamet, fakt] });
 }
