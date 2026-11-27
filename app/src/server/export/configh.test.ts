@@ -62,8 +62,9 @@ describe('export config.h', () => {
   it('zachová přidané definice a nahradí stávající APP_URL bez duplikátu', () => {
     const live = { ...settings, brana: { ...settings.brana, app_url: 'http://192.168.1.50:3001' } };
     const addition = '#define EXTRA_SETTING "ponechat" // ruční doplnění';
-    const token = '#define SENSOR_TOKEN "do-not-show"';
-    const template = reference + addition + '\n' + token + '\n#define APP_URL "http://old.example:3001" // brána\n';
+    const token = '#define SENSOR_KEY "do-not-show" // původní: do-not-show';
+    const password = '#define WIFI_PSK "another-test-password"';
+    const template = [reference + addition, token, password, '#define APP_URL "http://old.example:3001" // brána', ''].join('\n');
     const text = generateConfigH(device, live, placeholderSecrets, { mask: false, template });
     expect(text).toContain(addition);
     expect(text).toContain(token);
@@ -72,6 +73,7 @@ describe('export config.h', () => {
     const preview = generateConfigH(device, live, placeholderSecrets, { mask: true, template });
     expect(preview).toContain(addition);
     expect(preview).not.toContain('do-not-show');
+    expect(preview).not.toContain('another-test-password');
   });
 });
 

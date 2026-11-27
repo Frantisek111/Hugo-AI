@@ -24,7 +24,7 @@ type Secrets = Record<string, string | undefined>;
 const sketchKeys = Object.keys(sketchDefaults) as SketchKey[];
 const floats = new Set<FirmwareKey>(['VOICE_SPEED', 'BARGE_FACTOR', 'SONIOX_SENSITIVITY']);
 const defines = /^([ \t]*#[ \t]*define[ \t]+([A-Z0-9_]+)[ \t]+)([^\r\n]*)/gm;
-const credential = /(?:TOKEN|SECRET|PASSWORD|PASS(?:_|$)|API_KEY|ACCESS_KEY|PRIVATE_KEY|CREDENTIAL)/i;
+const credential = /(?:TOKEN|SECRET|PASSWORD|PASS(?:_|$)|PSK(?:_|$)|(?:^|_)KEY(?:_|$)|CREDENTIAL)/;
 const tokens = /"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\/\/|\/\*/g;
 
 export function sketchOverrides(device: Device): SketchKey[] {
@@ -81,6 +81,11 @@ export function generateConfigH(
   const replacements: Record<string, string | number> = {
     ...config, WIFI_SSID: ssid, ...protectedValues, APP_URL: settings.brana.app_url, DEVICE_ID: device.id,
   };
+  const redact = new Set<string>();
+  const remember = (value: string) => {
+    if (value.length >= 6) redact.add(value);
+  };
+  if (mask) for (const value of Object.values(values)) remember(value);
   const seen = new Set<string>();
   let extra = '';
   const output = template.replace(defines, (line, prefix: string, key: string, body: string) => {
@@ -88,6 +93,10 @@ export function generateConfigH(
     const known = Object.hasOwn(replacements, key);
     if (!known && !(mask && credential.test(key))) return line;
     const [value, suffix] = valueAndComment(body);
+    if (mask && (Object.hasOwn(values, key) || credential.test(key))) {
+      const quoted = value.match(/^["'](.*)["']$/);
+      if (quoted) remember(quoted[1]);
+    }
     if (known) {
       if (!mask && value === literal(key, replacements[key])) return line;
       return prefix + literal(key, replacements[key]) + suffix;
@@ -101,7 +110,11 @@ export function generateConfigH(
   }
   const missing = settings.brana.app_url ? bridge.filter(([key]) => !seen.has(key)) : [];
   if (missing.length) extra += section('Spojení s HUGO Centrem', missing);
-  if (!extra) return output;
   const lineEnd = template.includes('\r\n') ? '\r\n' : '\n';
-  return output + (output.endsWith('\n') ? '' : lineEnd) + extra.replace(/\n/g, lineEnd);
+  let result = output;
+  if (extra) result += (output.endsWith('\n') ? '' : lineEnd) + extra.replace(/\n/g, lineEnd);
+  for (const value of Array.from(redact).sort((left, right) => right.length - left.length)) {
+    result = result.replaceAll(value, '•••••');
+  }
+  return result;
 }
