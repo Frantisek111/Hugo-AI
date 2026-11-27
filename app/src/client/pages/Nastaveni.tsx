@@ -5,6 +5,7 @@ import { api, ApiChyba } from '../api';
 import { useLive } from '../hooks/useLive';
 import { useDraft } from '../hooks/useDraft';
 import { Button, Field, PageHeader, TextInput, Switch, useToast } from '../ui';
+import { DefaultsEditor } from '../components/DefaultsEditor';
 import { SettingsSection } from '../components/SettingsSection';
 import { HlasyEditor, OddeleniEditor, TajneSeznam, WifiEditor } from '../components/settings';
 
@@ -133,6 +134,8 @@ export default function Nastaveni() {
         <OddeleniEditor value={oddeleni.draft} onChange={oddeleni.setDraft} />
       </SettingsSection>
 
+      <DefaultsEditor settings={n} />
+
       <SettingsSection
         id="s-hlasy"
         title="Hlasy"
@@ -162,7 +165,7 @@ export default function Nastaveni() {
         }}
         onSave={() => void sFw.save({ firmware_slozka: firmware.draft.trim() }, 'Složka firmwaru je uložená.', firmware.markSaved)}
       >
-        <Field label="Složka sketche Arduino" help="Sem „Zapsat do firmware" uloží config.h. Cesta může být relativní ke složce app. Proměnná FIRMWARE_DIR v .env ji přebíjí.">
+        <Field label="Složka sketche Arduino" help="Sem „Zapsat do firmware“ uloží config.h. Cesta může být relativní ke složce app. Proměnná FIRMWARE_DIR v .env ji přebíjí.">
           <TextInput value={firmware.draft} onChange={(e) => firmware.setDraft(e.target.value)} spellCheck={false} />
         </Field>
         <div>

@@ -1,16 +1,17 @@
-import { Route, Routes } from 'react-router-dom';
+import { createBrowserRouter, Outlet, ScrollRestoration, type RouteObject } from 'react-router-dom';
 import { AppHeader } from './components/AppHeader';
 import { FileErrorBanner } from './components/FileErrorBanner';
 import { ToastProvider } from './ui';
 import Prehled from './pages/Prehled';
 import Historie from './pages/Historie';
 import Nastaveni from './pages/Nastaveni';
-import DeviceDetail from './pages/DeviceDetail';
 import Upozorneni from './pages/Upozorneni';
 import NenalezenaStranka from './pages/NenalezenaStranka';
 import DnesScreen from './screens/Dnes/DnesScreen';
+import DetailScreen from './screens/Detail/DetailScreen';
 
-export default function App() {
+/** Rám všech stránek: hlavička, banner s chybou souboru a obsah. */
+function Shell() {
   return (
     <ToastProvider>
       <a
@@ -20,18 +21,33 @@ export default function App() {
         Přeskočit na obsah
       </a>
       <AppHeader />
-      <main id="obsah" tabIndex={-1} className="mx-auto flex max-w-page flex-col gap-6 px-4 pb-24 pt-8 sm:px-6 sm:pt-10">
+      <main id="obsah" tabIndex={-1} className="mx-auto flex max-w-page flex-col gap-6 px-4 pb-24 pt-8 outline-none sm:px-6 sm:pt-10">
         <FileErrorBanner />
-        <Routes>
-          <Route path="/" element={<Prehled />} />
-          <Route path="/zarizeni/:id/*" element={<DeviceDetail />} />
-          <Route path="/historie" element={<Historie />} />
-          <Route path="/nastaveni" element={<Nastaveni />} />
-          <Route path="/dnes" element={<DnesScreen />} />
-          <Route path="/upozorneni" element={<Upozorneni />} />
-          <Route path="*" element={<NenalezenaStranka />} />
-        </Routes>
+        <Outlet />
       </main>
+      <ScrollRestoration />
     </ToastProvider>
   );
 }
+
+/**
+ * Datový router (nutný pro useBlocker v detailu). Nové obrazovky přidávejte sem.
+ *   /zarizeni/:id/:tab?  – detail, vlastní Codex-2 (screens/Detail)
+ *   /dnes                – denní souhrn (screens/Dnes)
+ */
+export const routes: RouteObject[] = [
+  {
+    element: <Shell />,
+    children: [
+      { path: '/', element: <Prehled /> },
+      { path: '/zarizeni/:id/:tab?', element: <DetailScreen /> },
+      { path: '/historie', element: <Historie /> },
+      { path: '/nastaveni', element: <Nastaveni /> },
+      { path: '/dnes', element: <DnesScreen /> },
+      { path: '/upozorneni', element: <Upozorneni /> },
+      { path: '*', element: <NenalezenaStranka /> },
+    ],
+  },
+];
+
+export const router = createBrowserRouter(routes);

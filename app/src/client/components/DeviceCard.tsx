@@ -42,7 +42,7 @@ export function DeviceCard({ device: d, onNoveDite, onHlasitost, onVice, now }: 
   const procedura = PROCEDURA_POPIS[d.PROCEDURE];
 
   return (
-    <Card as="article" padding="none" aria-labelledby={`dev-${d.id}`} className={cn('flex flex-col border-t-4', TOP[barva])}>
+    <Card as="article" padding="none" aria-labelledby={`dev-${d.id}`} className={cn('flex flex-1 flex-col border-t-4', TOP[barva])}>
       <div className="flex flex-1 flex-col gap-4 p-5">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
