@@ -4,6 +4,7 @@ import { stavRoutes } from './routes/stav.js';
 import { zarizeniRoutes } from './routes/zarizeni.js';
 import { nastaveniRoutes } from './routes/nastaveni.js';
 import { exportRoutes } from './routes/export.js';
+import { spustitFazi2 } from './events/start.js';
 
 const PORT = Number(process.env.HUGO_API_PORT ?? 8787);
 // Jen localhost: tajemství a zápis do firmwaru nesmí být dostupné ze sítě.
@@ -16,6 +17,7 @@ await app.register(stavRoutes);
 await app.register(zarizeniRoutes);
 await app.register(nastaveniRoutes);
 await app.register(exportRoutes);
+await spustitFazi2(app); // fáze 2: události z medvídků, upozornění, relace, retence, Dnes
 
 try {
   await app.listen({ port: PORT, host: HOST });
