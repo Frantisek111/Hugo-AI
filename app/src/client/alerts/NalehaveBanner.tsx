@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BellRing, Check, VolumeX, X } from 'lucide-react';
+import { BellRing, Check, Volume2, VolumeX, X } from 'lucide-react';
 import type { Upozorneni } from '@shared/udalosti';
 import { ulozeneJmeno } from '../ui/PinGate';
 import { Button, TextInput, cn } from '../ui';
 import { jenCas, relativniCas } from '../lib/format';
 import { popisNeboNahrada, useAlerts } from './AlertsProvider';
+import { useZtlumeni } from './ztlumeni';
 
 /** Nejvýš tolik zařízení se ukáže naráz, aby pruh nezabral obrazovku; zbytek je v odkazu. */
 const MAX_ZARIZENI = 2;
@@ -106,7 +107,8 @@ function RadekNalehave({ skupina }: { skupina: Skupina }) {
  * stisknutelný i při otevřeném okně nebo bočním panelu. Výšku zveřejňuje jako --banner-h.
  */
 export function NalehaveBanner() {
-  const { nalehave, prevzata, skryt, zvuk } = useAlerts();
+  const { nalehave, prevzata, skryt, zvuk, zvukZapnut } = useAlerts();
+  const zt = useZtlumeni();
   const koren = useRef<HTMLDivElement>(null);
   const skupiny = useMemo(() => seskupit(nalehave), [nalehave]);
   const viditelne = skupiny.slice(0, MAX_ZARIZENI);
@@ -144,10 +146,28 @@ export function NalehaveBanner() {
           </div>
         </div>
       ) : null}
-      {nalehave.length > 0 && zvuk === 'zablokovano' ? (
-        <div className="flex items-center gap-3 border-b border-border bg-surface-1 px-4 py-1.5 text-sm text-text-muted sm:px-6" role="status">
-          <VolumeX className="h-4 w-4 shrink-0" aria-hidden />
-          Zvuk upozornění je zatím ztlumený. Klikněte kamkoli do stránky a zapne se.
+      {nalehave.length > 0 && zvukZapnut ? (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 border-b border-border bg-surface-1 px-4 py-1 text-sm text-text-muted sm:px-6" role="status">
+          {zt.ztlumeno ? (
+            <>
+              <VolumeX className="h-4 w-4 shrink-0" aria-hidden />
+              <span className="font-medium text-text">Zvuk ztlumen do {zt.text}</span>
+              <span>Při eskalaci zazní i tak.</span>
+              <Button variant="ghost" icon={<Volume2 className="h-4 w-4" />} onClick={zt.zapnout} className="ml-auto !min-h-8">Zapnout</Button>
+            </>
+          ) : zvuk === 'zablokovano' ? (
+            <>
+              <VolumeX className="h-4 w-4 shrink-0" aria-hidden />
+              <span>Zvuk upozornění je zatím ztlumený prohlížečem. Klikněte kamkoli do stránky a zapne se.</span>
+              <Button variant="ghost" icon={<VolumeX className="h-4 w-4" />} onClick={() => zt.ztlumit()} className="ml-auto !min-h-8">Ztlumit na 15 min</Button>
+            </>
+          ) : (
+            <>
+              <Volume2 className="h-4 w-4 shrink-0" aria-hidden />
+              <span>Zvuk upozornění hraje, dokud není upozornění převzato.</span>
+              <Button variant="ghost" icon={<VolumeX className="h-4 w-4" />} onClick={() => zt.ztlumit()} className="ml-auto !min-h-8">Ztlumit na 15 min</Button>
+            </>
+          )}
         </div>
       ) : null}
       {prevzata.slice(0, 2).map((u) => (
