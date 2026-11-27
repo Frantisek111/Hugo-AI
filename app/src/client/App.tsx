@@ -1,35 +1,38 @@
 import { createBrowserRouter, Outlet, ScrollRestoration, type RouteObject } from 'react-router-dom';
-import { AppHeader } from './components/AppHeader';
+import { AppShell } from './components/AppShell';
 import { FileErrorBanner } from './components/FileErrorBanner';
 import { ToastProvider } from './ui';
 import { AlertsProvider } from './alerts/AlertsProvider';
 import { NalehaveBanner } from './alerts/NalehaveBanner';
-import { DomovskaStranka } from './components/DomovskaStranka';
+import { OddeleniProvider } from './hooks/useOddeleni';
+import PrehledScreen from './screens/Prehled/PrehledScreen';
+import ZarizeniScreen from './screens/Zarizeni/ZarizeniScreen';
 import Historie from './pages/Historie';
-import Nastaveni from './pages/Nastaveni';
+import NastaveniScreen from './screens/Nastaveni/NastaveniScreen';
 import UpozorneniScreen from './screens/Upozorneni/UpozorneniScreen';
 import NenalezenaStranka from './pages/NenalezenaStranka';
 import DnesScreen from './screens/Dnes/DnesScreen';
 import DetailScreen from './screens/Detail/DetailScreen';
 
-/** Rám všech stránek: hlavička, banner s chybou souboru a obsah. */
+/** Rám všech stránek: červený pruh naléhavých upozornění, levé menu, horní lišta a obsah. */
 function Shell() {
   return (
     <ToastProvider>
       <AlertsProvider>
-      <NalehaveBanner />
-      <a
-        href="#obsah"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded focus:bg-surface-1 focus:px-4 focus:py-3 focus:font-semibold focus:shadow-float"
-      >
-        Přeskočit na obsah
-      </a>
-      <AppHeader />
-      <main id="obsah" tabIndex={-1} className="mx-auto flex max-w-page flex-col gap-6 px-4 pb-24 pt-8 outline-none sm:px-6 sm:pt-10">
-        <FileErrorBanner />
-        <Outlet />
-      </main>
-      <ScrollRestoration />
+        <OddeleniProvider>
+          <NalehaveBanner />
+          <a
+            href="#obsah"
+            className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded focus:bg-surface-1 focus:px-4 focus:py-3 focus:font-medium focus:shadow-float"
+          >
+            Přeskočit na obsah
+          </a>
+          <AppShell>
+            <FileErrorBanner />
+            <Outlet />
+          </AppShell>
+          <ScrollRestoration />
+        </OddeleniProvider>
       </AlertsProvider>
     </ToastProvider>
   );
@@ -37,17 +40,19 @@ function Shell() {
 
 /**
  * Datový router (nutný pro useBlocker v detailu). Nové obrazovky přidávejte sem.
- *   /zarizeni/:id/:tab?  – detail, vlastní Codex-2 (screens/Detail)
- *   /dnes                – denní souhrn (screens/Dnes)
+ *   /                    – Přehled (nástěnka oddělení), při prvním otevření s upozorněním Dnes
+ *   /zarizeni            – tabulka zařízení + boční panel (?zarizeni=<id>)
+ *   /zarizeni/:id/:tab?  – plné nastavení medvídka (screens/Detail)
  */
 export const routes: RouteObject[] = [
   {
     element: <Shell />,
     children: [
-      { path: '/', element: <DomovskaStranka /> },
+      { path: '/', element: <PrehledScreen /> },
+      { path: '/zarizeni', element: <ZarizeniScreen /> },
       { path: '/zarizeni/:id/:tab?', element: <DetailScreen /> },
       { path: '/historie', element: <Historie /> },
-      { path: '/nastaveni', element: <Nastaveni /> },
+      { path: '/nastaveni', element: <NastaveniScreen /> },
       { path: '/dnes', element: <DnesScreen /> },
       { path: '/upozorneni', element: <UpozorneniScreen /> },
       { path: '*', element: <NenalezenaStranka /> },
