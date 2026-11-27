@@ -39,6 +39,19 @@ export default function Historie() {
     void nacist();
   }, [nacist]);
 
+  // Živě: když se změní zařízení nebo nastavení (z UI nebo ručně v souboru), historie se po chvíli načte znovu.
+  // Simulované hodnoty demo režimu se nepočítají, jinak by se seznam obnovoval každé 3 sekundy.
+  const podpis = useMemo(() => {
+    if (!snapshot) return '';
+    const bezDema = snapshot.zarizeni.map(({ stav: _s, aktivita: _a, baterie: _b, posledni_aktivita: _p, ...ostatni }) => ostatni);
+    return JSON.stringify([bezDema, snapshot.nastaveni]);
+  }, [snapshot]);
+  useEffect(() => {
+    if (!podpis) return;
+    const t = window.setTimeout(() => void nacist(), 600);
+    return () => window.clearTimeout(t);
+  }, [podpis, nacist]);
+
   // Po návratu na kartu prohlížeče se historie obnoví, aby byly vidět změny z jiných obrazovek.
   useEffect(() => {
     const onFocus = () => void nacist();

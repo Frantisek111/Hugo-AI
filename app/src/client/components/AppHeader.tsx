@@ -14,9 +14,9 @@ const NAV = [
 ];
 
 const SPOJENI = {
-  pripojeno: { text: 'Připojeno', icon: <Wifi className="h-4 w-4" />, tone: 'neutral' as const },
-  pripojuji: { text: 'Připojuji…', icon: <Wifi className="h-4 w-4" />, tone: 'neutral' as const },
-  odpojeno: { text: 'Spojení přerušeno', icon: <WifiOff className="h-4 w-4" />, tone: 'danger' as const },
+  pripojeno: { text: 'Připojeno', icon: <Wifi className="h-4 w-4" />, tone: 'neutral' as const, dot: 'bg-ok' },
+  pripojuji: { text: 'Připojuji…', icon: <Wifi className="h-4 w-4" />, tone: 'neutral' as const, dot: 'bg-warn' },
+  odpojeno: { text: 'Spojení přerušeno', icon: <WifiOff className="h-4 w-4" />, tone: 'danger' as const, dot: 'bg-danger' },
 };
 
 export function AppHeader() {
@@ -59,6 +59,10 @@ export function AppHeader() {
           <Badge tone={s.tone} icon={s.icon} role="status" className="hidden sm:inline-flex">
             {s.text}
           </Badge>
+          <span role="status" title={s.text} className="inline-flex h-11 w-6 items-center justify-center sm:hidden">
+            <span aria-hidden className={cn('h-3 w-3 rounded-full', s.dot)} />
+            <span className="sr-only">{s.text}</span>
+          </span>
           <Zvonek />
           <IconButton
             label={tema === 'dark' ? 'Přepnout na světlý vzhled' : 'Přepnout na tmavý vzhled'}

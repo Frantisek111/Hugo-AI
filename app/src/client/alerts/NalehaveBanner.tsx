@@ -4,7 +4,7 @@ import type { Upozorneni } from '@shared/udalosti';
 import { ulozeneJmeno } from '../ui/PinGate';
 import { Button, TextInput, cn } from '../ui';
 import { jenCas, relativniCas } from '../lib/format';
-import { useAlerts } from './AlertsProvider';
+import { popisNeboNahrada, useAlerts } from './AlertsProvider';
 
 function Nalehave({ u }: { u: Upozorneni }) {
   const { prevzit } = useAlerts();
@@ -42,7 +42,7 @@ function Nalehave({ u }: { u: Upozorneni }) {
             {u.umisteni ? `, ${u.umisteni}` : ''}
           </p>
           <p className="mt-0.5 text-sm opacity-95">
-            {jenCas(u.cas)} ({relativniCas(u.cas)}). {u.popis}
+            {jenCas(u.cas)} ({relativniCas(u.cas)}). {popisNeboNahrada(u)}
           </p>
           {u.citace ? (
             <blockquote className="mt-2 border-l-4 border-danger-fg/70 pl-3 text-lg">„{u.citace}“</blockquote>
