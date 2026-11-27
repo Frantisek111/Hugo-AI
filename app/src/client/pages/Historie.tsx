@@ -95,7 +95,7 @@ export default function Historie() {
         <div className="flex flex-col gap-8">
           {dny.map((den) => (
             <section key={den.klic} aria-labelledby={`den-${den.klic}`} className="flex flex-col gap-3">
-              <h2 id={`den-${den.klic}`} className="text-lg capitalize">{dlouheDatum(den.iso)}</h2>
+              <h2 id={`den-${den.klic}`} className="text-lg first-letter:uppercase">{dlouheDatum(den.iso)}</h2>
               <Card as="ol" padding="none" className="divide-y divide-border">
                 {den.polozky.map((z, i) => (
                   <li key={`${z.cas}-${i}`} className="flex flex-wrap items-baseline gap-x-5 gap-y-1 px-5 py-3.5">

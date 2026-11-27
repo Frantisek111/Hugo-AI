@@ -5,6 +5,7 @@ import { api, ApiChyba } from '../api';
 import { useLive } from '../hooks/useLive';
 import { useDraft } from '../hooks/useDraft';
 import { Button, Field, PageHeader, TextInput, Switch, useToast } from '../ui';
+import { AlertsSettings } from '../components/AlertsSettings';
 import { DefaultsEditor } from '../components/DefaultsEditor';
 import { SettingsSection } from '../components/SettingsSection';
 import { HlasyEditor, OddeleniEditor, TajneSeznam, WifiEditor } from '../components/settings';
@@ -98,6 +99,8 @@ export default function Nastaveni() {
       >
         <TajneSeznam profily={n.wifi_profily} verze={n.wifi_profily.map((p) => p.nazev).join('|')} />
       </SettingsSection>
+
+      <AlertsSettings settings={n} />
 
       <SettingsSection
         id="s-wifi"

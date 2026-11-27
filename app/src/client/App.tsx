@@ -2,10 +2,12 @@ import { createBrowserRouter, Outlet, ScrollRestoration, type RouteObject } from
 import { AppHeader } from './components/AppHeader';
 import { FileErrorBanner } from './components/FileErrorBanner';
 import { ToastProvider } from './ui';
+import { AlertsProvider } from './alerts/AlertsProvider';
+import { NalehaveBanner } from './alerts/NalehaveBanner';
 import Prehled from './pages/Prehled';
 import Historie from './pages/Historie';
 import Nastaveni from './pages/Nastaveni';
-import Upozorneni from './pages/Upozorneni';
+import UpozorneniScreen from './screens/Upozorneni/UpozorneniScreen';
 import NenalezenaStranka from './pages/NenalezenaStranka';
 import DnesScreen from './screens/Dnes/DnesScreen';
 import DetailScreen from './screens/Detail/DetailScreen';
@@ -14,6 +16,8 @@ import DetailScreen from './screens/Detail/DetailScreen';
 function Shell() {
   return (
     <ToastProvider>
+      <AlertsProvider>
+      <NalehaveBanner />
       <a
         href="#obsah"
         className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded focus:bg-surface-1 focus:px-4 focus:py-3 focus:font-semibold focus:shadow-float"
@@ -26,6 +30,7 @@ function Shell() {
         <Outlet />
       </main>
       <ScrollRestoration />
+      </AlertsProvider>
     </ToastProvider>
   );
 }
@@ -44,7 +49,7 @@ export const routes: RouteObject[] = [
       { path: '/historie', element: <Historie /> },
       { path: '/nastaveni', element: <Nastaveni /> },
       { path: '/dnes', element: <DnesScreen /> },
-      { path: '/upozorneni', element: <Upozorneni /> },
+      { path: '/upozorneni', element: <UpozorneniScreen /> },
       { path: '*', element: <NenalezenaStranka /> },
     ],
   },
