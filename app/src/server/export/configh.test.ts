@@ -1,0 +1,94 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import Fastify from 'fastify';
+import { describe, expect, it, vi } from 'vitest';
+import YAML from 'yaml';
+import { Device, Settings } from '../../shared/schema.js';
+import { appendHistory } from '../history.js';
+import { NASTAVENI_YAML, ZARIZENI_YAML } from '../paths.js';
+import { exportRoutes } from '../routes/export.js';
+import { generateConfigH, sketchOverrides } from './configh.js';
+
+const testEnv = vi.hoisted(() => ({ FIRMWARE_DIR: '', ANTHROPIC_API_KEY: 'test-only-placeholder' }));
+vi.mock('../secrets.js', () => ({ readSecrets: () => testEnv }));
+vi.mock('../history.js', () => ({ appendHistory: vi.fn() }));
+
+const reference = readFileSync(new URL('../../../firmware-ref/config.h.reference', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+const settings = Settings.parse(YAML.parse(readFileSync(NASTAVENI_YAML, 'utf8')));
+const raw = YAML.parse(readFileSync(ZARIZENI_YAML, 'utf8')).zarizeni[0];
+const device = Device.parse({ ...settings.vychozi, ...raw });
+const placeholderSecrets = {
+  WIFI_PASS_DOMOV: '__WIFI_PASS__',
+  ANTHROPIC_API_KEY: '__ANTHROPIC_API_KEY__',
+  SONIOX_API_KEY: '__SONIOX_API_KEY__',
+  ELEVENLABS_API_KEY: '__ELEVENLABS_API_KEY__',
+};
+
+describe('export config.h', () => {
+  it('pro výchozí hugo-01 zachová přesný tvar referenčního firmware', () => {
+    expect(generateConfigH(device, settings, placeholderSecrets, { mask: false })).toBe(reference);
+  });
+
+  it('u změny hlasitosti nahradí pouze hodnotu na jednom řádku', () => {
+    const config = generateConfigH({ ...device, DEFAULT_VOLUME: 42 }, settings, placeholderSecrets, { mask: false });
+    expect(config).toBe(reference.replace(/(#define DEFAULT_VOLUME\s+)75/, '$142'));
+  });
+
+  it('přidá pouze nenulové rozdíly od výchozích hodnot a používá literály C++', () => {
+    const changed = { ...device, CHILD_NAME: 'Mína "Mí"\\', BARGE_FACTOR: 3, SONIOX_SENSITIVITY: -0.2 };
+    const text = generateConfigH(changed, settings, placeholderSecrets, { mask: false });
+    expect(sketchOverrides(changed)).toEqual(['BARGE_FACTOR', 'SONIOX_SENSITIVITY']);
+    expect(text).toContain('"Mína \\"Mí\\"\\\\"');
+    expect(text).toMatch(/^#define BARGE_FACTOR\s+3\.0f$/m);
+    expect(text).toMatch(/^#define SONIOX_SENSITIVITY\s+-0\.2f$/m);
+    expect(text).not.toContain('#define AUTO_START');
+  });
+
+  it('maskuje Wi-Fi, API klíče i token a přidává bránu jen při nastavené adrese', () => {
+    const live = { ...settings, brana: { ...settings.brana, app_url: 'http://127.0.0.1:3001' } };
+    const secrets = { ...placeholderSecrets, DEVICE_TOKEN: 'test-only-device-token' };
+    const preview = generateConfigH(device, live, secrets, { mask: true });
+    for (const value of Object.values(secrets)) expect(preview).not.toContain(value);
+    const download = generateConfigH(device, live, secrets, { mask: false });
+    expect(download).toMatch(/^#define DEVICE_ID\s+"hugo-01"$/m);
+    expect(download).toContain(secrets.DEVICE_TOKEN);
+  });
+});
+
+it('stáhne skutečnou konfiguraci, uloží předchozí verzi a nahradí soubor', async () => {
+  const folder = mkdtempSync(path.join(tmpdir(), 'hugo-firmware-'));
+  testEnv.FIRMWARE_DIR = folder;
+  const app = Fastify();
+  const base = '/api/zarizeni/hugo-01';
+  try {
+    await app.register(exportRoutes);
+    const target = path.join(folder, 'config.h');
+    writeFileSync(target, '// Předchozí konfigurace\r\n');
+
+    const preview = await app.inject(base + '/export');
+    const config = await app.inject(base + '/config');
+    const download = await app.inject(base + '/config.h?stahnout=1');
+    expect(preview.statusCode).toBe(200);
+    expect(preview.body).not.toContain(testEnv.ANTHROPIC_API_KEY);
+    expect(config.body).not.toContain(testEnv.ANTHROPIC_API_KEY);
+    expect(download.headers['content-disposition']).toBe('attachment; filename="config.h"');
+    expect(download.body).toContain(testEnv.ANTHROPIC_API_KEY);
+
+    const write = await app.inject({ method: 'POST', url: base + '/zapsat-firmware' });
+    expect(write.statusCode).toBe(200);
+    const { zaloha } = write.json();
+    expect(zaloha).toMatch(/config\.h\.bak-\d{8}-\d{6}$/);
+    expect(readFileSync(zaloha, 'utf8')).toBe('// Předchozí konfigurace\r\n');
+    expect(readFileSync(target, 'utf8').replace(/\r\n/g, '\n')).toBe(download.body);
+    expect(JSON.stringify(vi.mocked(appendHistory).mock.calls)).not.toContain(testEnv.ANTHROPIC_API_KEY);
+
+    testEnv.FIRMWARE_DIR = path.join(folder, 'neexistuje');
+    const missing = await app.inject({ method: 'POST', url: base + '/zapsat-firmware' });
+    expect(missing.statusCode).toBe(404);
+    expect(missing.json().chyba).toContain('Složka se sketchem nebyla nalezena.');
+  } finally {
+    await app.close();
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
