@@ -43,7 +43,7 @@ vychozi:
   STT_MODEL: scribe_v2
   # Zvuk a mikrofon
   DEFAULT_VOLUME: 75
-  MIC_GAIN_DB: 30
+  MIC_GAIN_DB: 36
   PA_ACTIVE_LEVEL: 1
   MIC_USE_3_4: 0
   LED_BRIGHTNESS: 70
