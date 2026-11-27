@@ -1,37 +1,223 @@
-/* VLASTNÍK: design lane (Claude-2). Dočasné tokeny ze scaffoldu – hodnoty jako "R G B" pro Tailwind. */
+/*
+ * HUGO Centrum – design tokeny. VLASTNÍK: design lane. Viz app/DESIGN.md.
+ * Barvy jsou trojice "R G B" kvůli Tailwindu (rgb(var(--x) / <alpha>)).
+ * Žádná jiná barva než z tohoto souboru se v komponentách nesmí objevit.
+ */
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 :root {
-  --bg: 251 248 246;
-  --surface-1: 255 255 255;
-  --surface-2: 244 239 236;
-  --border: 230 222 217;
-  --text: 38 30 28;
-  --text-muted: 110 98 94;
-  --accent: 214 92 98;      /* korálově růžová z HUGO srdce */
+  /* Plochy: teplý papír, ne čistě bílá */
+  --bg: 251 247 244;
+  --surface-1: 255 254 253;
+  --surface-2: 245 239 235;
+  --surface-3: 236 228 223;
+  --border: 226 217 211;
+  --border-strong: 190 177 170;
+
+  /* Text (kontrast na --bg: text 15:1, muted 5.4:1) */
+  --text: 40 31 29;
+  --text-muted: 108 94 89;
+
+  /* Koralová z HUGO srdce. --accent má na bílém kontrast 5:1 (AA i pro text) */
+  --accent: 196 62 74;
+  --accent-hover: 172 48 62;
   --accent-fg: 255 255 255;
-  --led-klid: 233 120 160;
+  --accent-soft: 252 232 233;
+  --accent-ink: 150 36 52;
+
+  /* Barvy LED kruhu medvídka (vždy doplněné slovem) */
+  --led-klid: 218 84 134;
   --led-posloucha: 59 130 246;
-  --led-premysli: 234 138 40;
-  --led-mluvi: 34 160 90;
-  --led-chyba: 214 48 49;
-  --led-offline: 150 145 143;
-  --ok: 34 140 80;
-  --warn: 190 110 20;
-  --danger: 196 40 40;
+  --led-premysli: 214 112 20;
+  --led-mluvi: 30 150 84;
+  --led-chyba: 210 48 52;
+  --led-offline: 140 134 131;
+
+  /* Sémantické tóny: základ pro ikony/pruhy, *-ink pro text na světlém podkladu tónu */
+  --ok: 30 140 78;
+  --ok-ink: 18 98 54;
+  --warn: 196 112 16;
+  --warn-ink: 128 70 6;
+  --danger: 196 40 44;
+  --danger-ink: 156 26 32;
+  --danger-fg: 255 255 255;
+  --info: 52 112 214;
+  --info-ink: 28 78 176;
+
+  --ring: 196 62 74;
+
+  --shadow-float: 0 12px 32px -8px rgb(40 31 29 / 0.22), 0 2px 6px rgb(40 31 29 / 0.10);
+
+  --font-display: 'Fraunces Variable', 'Iowan Old Style', 'Palatino Linotype', 'Book Antiqua', Georgia, serif;
+  --font-body: 'Figtree Variable', 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
+
+  --dur: 160ms;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+
   color-scheme: light;
 }
+
 [data-theme='dark'] {
   --bg: 24 20 19;
-  --surface-1: 33 28 27;
-  --surface-2: 44 38 36;
-  --border: 62 54 51;
-  --text: 242 236 233;
-  --text-muted: 176 165 160;
-  --accent: 240 128 132;
-  --accent-fg: 30 16 16;
+  --surface-1: 34 29 28;
+  --surface-2: 45 39 37;
+  --surface-3: 58 51 48;
+  --border: 66 58 55;
+  --border-strong: 108 97 92;
+
+  --text: 243 237 234;
+  --text-muted: 183 171 166;
+
+  --accent: 240 128 134;
+  --accent-hover: 248 150 155;
+  --accent-fg: 38 18 20;
+  --accent-soft: 70 38 42;
+  --accent-ink: 250 168 172;
+
+  --led-klid: 236 120 168;
+  --led-posloucha: 96 160 255;
+  --led-premysli: 240 150 60;
+  --led-mluvi: 70 200 122;
+  --led-chyba: 250 100 100;
+  --led-offline: 150 144 141;
+
+  --ok: 70 190 118;
+  --ok-ink: 124 214 158;
+  --warn: 232 160 62;
+  --warn-ink: 244 186 112;
+  --danger: 240 98 100;
+  --danger-ink: 255 156 156;
+  --danger-fg: 40 14 14;
+  --info: 110 160 250;
+  --info-ink: 160 196 255;
+
+  --ring: 240 128 134;
+
+  --shadow-float: 0 14px 36px -8px rgb(0 0 0 / 0.6), 0 2px 6px rgb(0 0 0 / 0.4);
+
   color-scheme: dark;
 }
-body { background: rgb(var(--bg)); color: rgb(var(--text)); }
+
+@layer base {
+  html {
+    font-family: var(--font-body);
+    font-size: 16px;
+    -webkit-text-size-adjust: 100%;
+    overflow-x: clip;
+  }
+  body {
+    background: rgb(var(--bg));
+    color: rgb(var(--text));
+    line-height: 1.5;
+    min-height: 100dvh;
+    overflow-x: clip;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+  }
+  h1, h2, h3 {
+    font-family: var(--font-display);
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    line-height: 1.2;
+    overflow-wrap: break-word;
+  }
+  ::selection {
+    background: rgb(var(--accent) / 0.28);
+  }
+  :focus-visible {
+    outline: 2px solid rgb(var(--ring));
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
+  button, [role='button'], select, input, textarea {
+    font: inherit;
+  }
+}
+
+@layer components {
+  /* Posuvník: vlastní stopa a palec, aby šel snadno chytit prstem */
+  .hugo-range {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 44px;
+    background: transparent;
+    cursor: pointer;
+  }
+  .hugo-range::-webkit-slider-runnable-track {
+    height: 8px;
+    border-radius: 999px;
+    background: linear-gradient(
+      to right,
+      rgb(var(--accent)) var(--fill, 0%),
+      rgb(var(--surface-3)) var(--fill, 0%)
+    );
+  }
+  .hugo-range::-moz-range-track {
+    height: 8px;
+    border-radius: 999px;
+    background: rgb(var(--surface-3));
+  }
+  .hugo-range::-moz-range-progress {
+    height: 8px;
+    border-radius: 999px;
+    background: rgb(var(--accent));
+  }
+  .hugo-range::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 28px;
+    height: 28px;
+    margin-top: -10px;
+    border-radius: 999px;
+    background: rgb(var(--surface-1));
+    border: 2px solid rgb(var(--accent));
+    box-shadow: 0 1px 3px rgb(var(--text) / 0.25);
+  }
+  .hugo-range::-moz-range-thumb {
+    width: 24px;
+    height: 24px;
+    border-radius: 999px;
+    background: rgb(var(--surface-1));
+    border: 2px solid rgb(var(--accent));
+  }
+  .hugo-range:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+
+  /* Vstup a odchod vrstev: jen opacity + transform */
+  @keyframes hugo-pop {
+    from { opacity: 0; transform: translateY(8px) scale(0.98); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes hugo-fade {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes hugo-slide-in {
+    from { opacity: 0; transform: translateY(12px); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes hugo-heartbeat {
+    0%, 60%, 100% { transform: scale(1); }
+    15% { transform: scale(1.14); }
+    30% { transform: scale(1); }
+    42% { transform: scale(1.08); }
+  }
+  .anim-pop { animation: hugo-pop var(--dur) var(--ease) both; }
+  .anim-fade { animation: hugo-fade var(--dur) var(--ease) both; }
+  .anim-slide-in { animation: hugo-slide-in 220ms var(--ease) both; }
+  .anim-heartbeat { animation: hugo-heartbeat 2.4s ease-in-out infinite; transform-origin: center; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
