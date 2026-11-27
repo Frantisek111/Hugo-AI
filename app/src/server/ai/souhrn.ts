@@ -51,9 +51,13 @@ type Client = {
 const require = createRequire(import.meta.url);
 function clientFor(apiKey: string): Client {
   const { default: Anthropic } = require('@anthropic-ai/sdk') as {
-    default: new (options: { apiKey: string; maxRetries: number; timeout: number }) => Client;
+    default: new (options: {
+      apiKey: string; baseURL: string; maxRetries: number; timeout: number; logLevel: 'off'; openTelemetry: false;
+    }) => Client;
   };
-  return new Anthropic({ apiKey, maxRetries: 1, timeout: 30_000 });
+  return new Anthropic({
+    apiKey, baseURL: 'https://api.anthropic.com', maxRetries: 1, timeout: 30_000, logLevel: 'off', openTelemetry: false,
+  });
 }
 
 type Replika = Extract<UlozenaUdalost, { typ: 'replika' }>;
@@ -97,7 +101,6 @@ type Options = {
   getKey?: () => string;
   getClient?: (apiKey: string) => Client;
   getAlerts?: () => Upozorneni[];
-  changed?: () => void;
 };
 
 export class Souhrny {
@@ -105,7 +108,6 @@ export class Souhrny {
   private readonly getKey: () => string;
   private readonly getClient: (apiKey: string) => Client;
   private readonly getAlerts: () => Upozorneni[];
-  private readonly changed: () => void;
   private readonly pending = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly queued = new Set<string>();
   private readonly active = new Map<string, Promise<SouhrnDne>>();
@@ -116,7 +118,6 @@ export class Souhrny {
     this.getKey = options.getKey ?? (() => getSecret('ANTHROPIC_API_KEY'));
     this.getClient = options.getClient ?? clientFor;
     this.getAlerts = options.getAlerts ?? (() => []);
-    this.changed = options.changed ?? (() => {});
   }
 
   private key(id: string, den: string): string {
@@ -206,7 +207,6 @@ export class Souhrny {
           this.active.delete(key);
           if (this.queued.delete(key) && !this.pending.has(key)) void this.refresh(id, den).catch(() => {});
         }
-        this.changed();
       });
     this.errors.delete(key);
     this.active.set(key, generation);
