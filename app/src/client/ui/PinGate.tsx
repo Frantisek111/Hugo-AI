@@ -78,7 +78,7 @@ export function PinForm({ onHotovo, potvrzeni = 'Přihlásit', role = 'sestra' }
           <TextInput type="password" inputMode="numeric" autoComplete="current-password" value={pin} onChange={(e) => setPin(e.target.value)} autoFocus={Boolean(jmeno)} />
         </Field>
       ) : chyba ? (
-        <p role="alert" className="font-semibold text-danger-ink">{chyba}</p>
+        <p role="alert" className="font-medium text-danger-ink">{chyba}</p>
       ) : null}
       <div>
         <Button type="submit" variant="primary" size="lg" loading={busy} icon={<LockKeyhole className="h-4 w-4" />}>{potvrzeni}</Button>
@@ -112,7 +112,7 @@ export function PinGate({ children, titulek = 'Údaje jen pro zdravotnický pers
     return (
       <Card padding="lg" className="mx-auto mt-6 flex w-full max-w-md flex-col gap-5">
         <div>
-          <h2 className="text-xl">{titulek}</h2>
+          <h2 className="text-lg">{titulek}</h2>
           <p className="mt-1 text-text-muted">Obsahuje slova dětí a důležité okamžiky. Každé zobrazení se zapisuje do historie.</p>
         </div>
         <PinForm onHotovo={() => setVerze((v) => v + 1)} />

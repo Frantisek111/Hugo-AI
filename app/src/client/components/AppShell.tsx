@@ -98,7 +98,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <aside className="sticky top-0 hidden h-dvh w-52 shrink-0 flex-col gap-4 border-r border-border bg-surface-1 px-3 py-4 md:flex" aria-label="Postranní lišta">
         <NavLink to="/" className="flex min-h-9 items-center gap-2.5 rounded px-2 coarse:min-h-11" aria-label="HUGO Centrum, přejít na přehled">
           <Logo />
-          <span className="text-base font-semibold tracking-tight">HUGO Centrum</span>
+          <span className="text-base font-medium tracking-tight">HUGO Centrum</span>
         </NavLink>
         <Menu />
         <div className="mt-auto flex flex-col gap-1">
@@ -111,7 +111,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2 sm:px-6">
             <NavLink to="/" className="flex items-center gap-2 md:hidden" aria-label="HUGO Centrum">
               <Logo />
-              <span className="font-semibold">HUGO Centrum</span>
+              <span className="font-medium">HUGO Centrum</span>
             </NavLink>
             <div className="w-56 max-w-full max-md:order-last max-md:w-full md:order-none">
               <Select ariaLabel="Oddělení" value={oddeleni} onChange={nastavit} options={oddeleniMoznosti} placeholder="Všechna oddělení" />

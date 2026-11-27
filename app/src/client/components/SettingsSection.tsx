@@ -19,11 +19,11 @@ export function SettingsSection({ id, title, description, children, dirty, savin
   return (
     <Card as="section" padding="lg" aria-labelledby={id} className="flex flex-col gap-5">
       <div>
-        <h2 id={id} className="text-xl">{title}</h2>
+        <h2 id={id} className="text-lg">{title}</h2>
         {description ? <p className="mt-1 max-w-2xl text-text-muted">{description}</p> : null}
       </div>
       {children}
-      {error ? <p role="alert" className="font-semibold text-danger-ink">{error}</p> : null}
+      {error ? <p role="alert" className="font-medium text-danger-ink">{error}</p> : null}
       {onSave ? (
         <div className="flex flex-wrap items-center gap-3 border-t border-border pt-4">
           <Button variant="primary" onClick={onSave} loading={saving} disabled={!dirty}>Uložit změny</Button>

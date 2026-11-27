@@ -48,7 +48,7 @@ function Polozka({ u, onZmena }: { u: Upozorneni; onZmena: () => void }) {
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <Badge tone={TON[u.uroven]}>{UROVEN_POPIS[u.uroven]}</Badge>
         {u.eskalovano && u.stav === 'nove' ? <Badge tone="danger">Čeká příliš dlouho</Badge> : null}
-        <h3 className="font-display text-lg">
+        <h3 className="text-lg">
           {u.nazev_zarizeni}
           {u.umisteni ? <span className="font-normal text-text-muted">, {u.umisteni}</span> : null}
         </h3>
@@ -73,11 +73,11 @@ function Polozka({ u, onZmena }: { u: Upozorneni; onZmena: () => void }) {
             }}
           >
             <div className="flex flex-col gap-1">
-              <label htmlFor={`prevzit-${u.id}`} className="text-sm font-semibold">Vaše jméno</label>
+              <label htmlFor={`prevzit-${u.id}`} className="text-sm font-medium">Vaše jméno</label>
               <TextInput id={`prevzit-${u.id}`} value={jmeno} onChange={(e) => setJmeno(e.target.value)} invalid={Boolean(chyba)} maxLength={60} className="w-56" autoComplete="name" />
             </div>
             <Button type="submit" variant="primary" loading={busy} icon={<Check className="h-4 w-4" />}>Převzato</Button>
-            {chyba ? <p role="alert" className="basis-full text-sm font-semibold text-danger-ink">{chyba}</p> : null}
+            {chyba ? <p role="alert" className="basis-full text-sm font-medium text-danger-ink">{chyba}</p> : null}
           </form>
         ) : (
           <p className="inline-flex items-center gap-2 text-ok-ink">
@@ -90,7 +90,7 @@ function Polozka({ u, onZmena }: { u: Upozorneni; onZmena: () => void }) {
           <Switch checked={u.ponechat} onChange={(v) => void prepnoutPonechat(v)}>
             <span className="inline-flex items-center gap-1.5"><Pin className="h-4 w-4" aria-hidden />Ponechat pro hlášení</span>
           </Switch>
-          <Link to={`/zarizeni/${encodeURIComponent(u.zarizeni)}/rozhovory`} className="inline-flex min-h-11 items-center gap-2 rounded font-semibold text-accent underline underline-offset-4">
+          <Link to={`/zarizeni/${encodeURIComponent(u.zarizeni)}/rozhovory`} className="inline-flex min-h-9 coarse:min-h-11 items-center gap-2 rounded font-medium text-accent underline underline-offset-4">
             <MessageSquareText className="h-4 w-4" aria-hidden />
             Rozhovor
           </Link>
