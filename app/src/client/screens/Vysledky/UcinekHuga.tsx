@@ -8,7 +8,7 @@ import { Graf, Legenda, nazevVysetreni } from './Graf';
 const cislo = new Intl.NumberFormat('cs-CZ', { maximumFractionDigits: 1 });
 
 /**
- * „Účinek HUGA“ z nemocničního systému: průměrný strach před a po podle druhu vyšetření (FHIR Observation, spárované
+ * „Účinek Maxe“ z nemocničního systému: průměrný strach před a po podle druhu vyšetření (FHIR Observation, spárované
  * podle Encounter). Bez IRIS se sekce neukáže vůbec.
  */
 export function UcinekHuga() {
@@ -35,7 +35,7 @@ export function UcinekHuga() {
     <Card as="section" aria-labelledby="ucinek-nadpis" padding="lg" className="flex flex-col gap-3">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 id="ucinek-nadpis" className="text-lg">Účinek HUGA podle vyšetření</h2>
+          <h2 id="ucinek-nadpis" className="text-lg">Účinek Maxe podle vyšetření</h2>
           <p className="text-sm text-text-muted">Zdroj: InterSystems IRIS for Health ({u.zdroj === 'sql' ? 'FHIR SQL' : 'FHIR R4'}), všechna oddělení a období.</p>
         </div>
         <Legenda />

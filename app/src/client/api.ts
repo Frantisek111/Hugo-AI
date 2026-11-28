@@ -40,7 +40,7 @@ async function call<T>(method: string, url: string, body?: unknown): Promise<T> 
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
-    throw new ApiChyba(0, { chyba: 'Server neodpovídá. Běží HUGO Centrum (npm run dev)?' });
+    throw new ApiChyba(0, { chyba: 'Server neodpovídá. Běží MAX Centrum (npm run dev)?' });
   }
   if (res.status === 204) return undefined as T;
   const data = await res.json().catch(() => null);
@@ -115,7 +115,7 @@ export const api = {
     profil: (req: ProfilRequest) => call<ProfilHugo>('POST', '/api/iris/profil', req),
     ucinek: () => call<UcinekHuga>('GET', '/api/iris/ucinek'),
   },
-  /** Profil pro HUGO (schválený sestrou) medvídkovi jako kontext */
+  /** Profil pro MAX (schválený sestrou) medvídkovi jako kontext */
   kontext: (id: string, text: string) => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/kontext`, { text }),
 
   /* FÁZE 4 – účty (viz src/shared/ucty.ts) */
@@ -168,7 +168,7 @@ async function nahratBinarku(soubor: File): Promise<FirmwareSoubor> {
   try {
     res = await fetch('/api/firmware', { method: 'POST', headers, credentials: 'same-origin', body: soubor });
   } catch {
-    throw new ApiChyba(0, { chyba: 'Server neodpovídá. Běží HUGO Centrum (npm run dev)?' });
+    throw new ApiChyba(0, { chyba: 'Server neodpovídá. Běží MAX Centrum (npm run dev)?' });
   }
   const data = await res.json().catch(() => null);
   if (res.status === 401 || res.status === 423) oznamitRelaci(res.status);

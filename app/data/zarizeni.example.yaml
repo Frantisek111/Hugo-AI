@@ -1,4 +1,4 @@
-# HUGO Centrum – seznam medvídků
+# MAX Centrum – seznam medvídků
 # Při prvním spuštění se z tohoto vzoru vytvoří data/zarizeni.yaml; ten pak upravuje aplikace i vy.
 # Medvídky nepřidávejte ručně: zapněte je ve stejné Wi-Fi a spárujte v aplikaci (Nastavení → Párování).
 # Pole VELKÝMI PÍSMENY jdou do firmwaru (config.h). Chybějící se doplní z nastaveni.yaml → vychozi.

@@ -63,45 +63,45 @@ export const FIELDS: FieldMeta[] = [
   { klic: 'poznamka', zalozka: 'zarizeni', stitek: 'Poznámka', napoveda: 'Cokoli pro kolegy, např. „vyměnit baterii v pátek".', typ: 'textarea', firmware: false },
 
   /* ---------------- Dítě a vyšetření */
-  { klic: 'CHILD_NAME', zalozka: 'dite', stitek: 'Jméno dítěte', napoveda: 'Jak má Hugo dítě oslovovat. Prázdné = Hugo se na jméno zeptá sám.', typ: 'text', firmware: true },
-  { klic: 'CHILD_AGE', zalozka: 'dite', stitek: 'Věk dítěte', napoveda: 'Podle věku Hugo volí slova a témata. Prázdné = neví.', typ: 'cislo', min: 0, max: 18, krok: 1, jednotka: 'let', firmware: true },
-  { klic: 'PROCEDURE', zalozka: 'dite', stitek: 'Vyšetření', napoveda: 'Na co se dítě chystá – Hugo podle toho vysvětluje, co ho čeká.', typ: 'vyber', firmware: true,
+  { klic: 'CHILD_NAME', zalozka: 'dite', stitek: 'Jméno dítěte', napoveda: 'Jak má Max dítě oslovovat. Prázdné = Max se na jméno zeptá sám.', typ: 'text', firmware: true },
+  { klic: 'CHILD_AGE', zalozka: 'dite', stitek: 'Věk dítěte', napoveda: 'Podle věku Max volí slova a témata. Prázdné = neví.', typ: 'cislo', min: 0, max: 18, krok: 1, jednotka: 'let', firmware: true },
+  { klic: 'PROCEDURE', zalozka: 'dite', stitek: 'Vyšetření', napoveda: 'Na co se dítě chystá – Max podle toho vysvětluje, co ho čeká.', typ: 'vyber', firmware: true,
     moznosti: [
       { hodnota: 'odber', stitek: 'Odběr krve' }, { hodnota: 'ekg', stitek: 'EKG' }, { hodnota: 'uzv', stitek: 'Ultrazvuk' },
       { hodnota: 'jine', stitek: 'Jiné vyšetření' }, { hodnota: '', stitek: 'Bez vyšetření' },
     ] },
 
   /* ---------------- Hlas a osobnost */
-  { klic: 'VOICE_ID', zalozka: 'hlas', stitek: 'Hlas', napoveda: 'Kterým hlasem Hugo mluví. Hlasy přidáte v Nastavení.', typ: 'hlas', firmware: true },
+  { klic: 'VOICE_ID', zalozka: 'hlas', stitek: 'Hlas', napoveda: 'Kterým hlasem Max mluví. Hlasy přidáte v Nastavení.', typ: 'hlas', firmware: true },
   { klic: 'TTS_MODEL', zalozka: 'hlas', stitek: 'Kvalita hlasu', napoveda: 'Rychlý hlas odpoví dřív, kvalitnější zní přirozeněji, ale déle se připravuje.', typ: 'vyber', firmware: true,
     moznosti: [{ hodnota: 'eleven_flash_v2_5', stitek: 'Rychlý (Flash v2.5)' }, { hodnota: 'eleven_multilingual_v2', stitek: 'Kvalitnější (Multilingual v2)' }] },
-  { klic: 'VOICE_SPEED', zalozka: 'hlas', stitek: 'Rychlost řeči', napoveda: 'Jak rychle Hugo mluví. Pro malé děti je lepší pomaleji, kolem 0,9.', typ: 'rozsah', min: 0.7, max: 1.2, krok: 0.05, jednotka: '×', firmware: true },
+  { klic: 'VOICE_SPEED', zalozka: 'hlas', stitek: 'Rychlost řeči', napoveda: 'Jak rychle Max mluví. Pro malé děti je lepší pomaleji, kolem 0,9.', typ: 'rozsah', min: 0.7, max: 1.2, krok: 0.05, jednotka: '×', firmware: true },
   { klic: 'LLM_MODEL', zalozka: 'hlas', stitek: 'Mozek', napoveda: 'Rychlý mozek odpovídá hned, chytřejší lépe rozumí, ale přidá asi 1 sekundu.', typ: 'vyber', firmware: true,
     moznosti: [{ hodnota: 'claude-haiku-5-5', stitek: 'Rychlý (Claude Haiku)' }, { hodnota: 'claude-sonnet-5-5', stitek: 'Chytřejší (Claude Sonnet, +~1 s)' }] },
   { klic: 'STT_MODEL', zalozka: 'hlas', stitek: 'Model přepisu řeči (záložní)', napoveda: 'Záložní rozpoznávání řeči ElevenLabs, když streamování neběží.', typ: 'text', firmware: true, pokrocile: true },
 
   /* ---------------- Zvuk a mikrofon */
   { klic: 'DEFAULT_VOLUME', zalozka: 'zvuk', stitek: 'Hlasitost', napoveda: 'Hlasitost po zapnutí. Tlačítkem K3 ji jde přepínat 45/60/75/90 %.', typ: 'rozsah', min: 0, max: 100, krok: 1, jednotka: '%', firmware: true },
-  { klic: 'MIC_GAIN_DB', zalozka: 'zvuk', stitek: 'Citlivost mikrofonu', napoveda: 'Zesílení mikrofonu. Když Hugo dítě neslyší, přidejte; když slyší šum, uberte.', typ: 'rozsah', min: 0, max: 36, krok: 3, jednotka: 'dB', firmware: true },
+  { klic: 'MIC_GAIN_DB', zalozka: 'zvuk', stitek: 'Citlivost mikrofonu', napoveda: 'Zesílení mikrofonu. Když Max dítě neslyší, přidejte; když slyší šum, uberte.', typ: 'rozsah', min: 0, max: 36, krok: 3, jednotka: 'dB', firmware: true },
   { klic: 'LED_BRIGHTNESS', zalozka: 'zvuk', stitek: 'Jas srdíčka', napoveda: 'Jak silně svítí LED kruh. Ve tmavé ordinaci stačí méně.', typ: 'rozsah', min: 0, max: 255, krok: 1, firmware: true },
   { klic: 'PA_ACTIVE_LEVEL', zalozka: 'zvuk', stitek: 'Zesilovač zapnout úrovní 1', napoveda: 'Technické: když z reproduktoru nejde žádný zvuk, zkuste přepnout.', typ: 'prepinac', firmware: true, pokrocile: true },
   { klic: 'MIC_USE_3_4', zalozka: 'zvuk', stitek: 'Použít mikrofony 3 a 4', napoveda: 'Technické: když mikrofony nahrávají jen ticho, zkuste přepnout.', typ: 'prepinac', firmware: true, pokrocile: true },
 
   /* ---------------- Chování rozhovoru */
-  { klic: 'AUTO_START', zalozka: 'rozhovor', stitek: 'Začít mluvit po zapnutí', napoveda: 'Hugo se po zapnutí sám ozve a začne rozhovor.', typ: 'prepinac', firmware: true },
-  { klic: 'NUDGE_AFTER_MS', zalozka: 'rozhovor', stitek: 'Čekání, když dítě mlčí', napoveda: 'Jak dlouho Hugo čeká, když dítě mlčí, než začne mluvit sám.', typ: 'rozsah', min: 2000, max: 30000, krok: 500, jednotka: 'ms', firmware: true },
-  { klic: 'MAX_NUDGES', zalozka: 'rozhovor', stitek: 'Kolikrát pokračovat sám', napoveda: 'Kolikrát za sebou Hugo promluví bez odpovědi, než se ztiší.', typ: 'cislo', min: 0, max: 20, krok: 1, jednotka: '×', firmware: true },
-  { klic: 'NO_SPEECH_TIMEOUT_MS', zalozka: 'rozhovor', stitek: 'Konec poslouchání', napoveda: 'Po jak dlouhém tichu Hugo přestane poslouchat úplně.', typ: 'rozsah', min: 2000, max: 60000, krok: 500, jednotka: 'ms', firmware: true },
-  { klic: 'SILENCE_END_MS', zalozka: 'rozhovor', stitek: 'Pauza na konci věty', napoveda: 'Jak dlouhé ticho Hugo bere jako „domluvil jsem".', typ: 'rozsah', min: 300, max: 5000, krok: 100, jednotka: 'ms', firmware: true },
-  { klic: 'SHORT_UTT_EXTRA_MS', zalozka: 'rozhovor', stitek: 'Trpělivost po krátké větě', napoveda: 'O kolik déle Hugo počká po krátké větě – děti se často zastaví a pokračují.', typ: 'rozsah', min: 0, max: 3000, krok: 100, jednotka: 'ms', firmware: true },
-  { klic: 'MAX_RECORD_SEC', zalozka: 'rozhovor', stitek: 'Nejdelší nahrávka', napoveda: 'Nejdelší souvislá řeč dítěte, kterou Hugo nahraje najednou.', typ: 'cislo', min: 5, max: 30, krok: 1, jednotka: 's', firmware: true },
-  { klic: 'BARGE_IN', zalozka: 'rozhovor', stitek: 'Přerušení hlasem', napoveda: 'Dítě může Huga přerušit tím, že začne mluvit.', typ: 'prepinac', firmware: true },
-  { klic: 'BARGE_FACTOR', zalozka: 'rozhovor', stitek: 'Síla hlasu pro přerušení', napoveda: 'O kolik musí být dítě hlasitější než Hugova ozvěna. Víc = méně omylem přerušeno.', typ: 'rozsah', min: 1, max: 10, krok: 0.5, jednotka: '×', firmware: true, pokrocile: true },
-  { klic: 'BARGE_MIN_RMS', zalozka: 'rozhovor', stitek: 'Nejtišší přerušení', napoveda: 'Nejmenší hlasitost, která ještě Huga přeruší.', typ: 'cislo', min: 100, max: 5000, krok: 50, firmware: true, pokrocile: true },
-  { klic: 'BARGE_MS', zalozka: 'rozhovor', stitek: 'Délka přerušení', napoveda: 'Jak dlouho musí dítě mluvit, než Hugo zmlkne.', typ: 'rozsah', min: 50, max: 2000, krok: 10, jednotka: 'ms', firmware: true, pokrocile: true },
+  { klic: 'AUTO_START', zalozka: 'rozhovor', stitek: 'Začít mluvit po zapnutí', napoveda: 'Max se po zapnutí sám ozve a začne rozhovor.', typ: 'prepinac', firmware: true },
+  { klic: 'NUDGE_AFTER_MS', zalozka: 'rozhovor', stitek: 'Čekání, když dítě mlčí', napoveda: 'Jak dlouho Max čeká, když dítě mlčí, než začne mluvit sám.', typ: 'rozsah', min: 2000, max: 30000, krok: 500, jednotka: 'ms', firmware: true },
+  { klic: 'MAX_NUDGES', zalozka: 'rozhovor', stitek: 'Kolikrát pokračovat sám', napoveda: 'Kolikrát za sebou Max promluví bez odpovědi, než se ztiší.', typ: 'cislo', min: 0, max: 20, krok: 1, jednotka: '×', firmware: true },
+  { klic: 'NO_SPEECH_TIMEOUT_MS', zalozka: 'rozhovor', stitek: 'Konec poslouchání', napoveda: 'Po jak dlouhém tichu Max přestane poslouchat úplně.', typ: 'rozsah', min: 2000, max: 60000, krok: 500, jednotka: 'ms', firmware: true },
+  { klic: 'SILENCE_END_MS', zalozka: 'rozhovor', stitek: 'Pauza na konci věty', napoveda: 'Jak dlouhé ticho Max bere jako „domluvil jsem".', typ: 'rozsah', min: 300, max: 5000, krok: 100, jednotka: 'ms', firmware: true },
+  { klic: 'SHORT_UTT_EXTRA_MS', zalozka: 'rozhovor', stitek: 'Trpělivost po krátké větě', napoveda: 'O kolik déle Max počká po krátké větě – děti se často zastaví a pokračují.', typ: 'rozsah', min: 0, max: 3000, krok: 100, jednotka: 'ms', firmware: true },
+  { klic: 'MAX_RECORD_SEC', zalozka: 'rozhovor', stitek: 'Nejdelší nahrávka', napoveda: 'Nejdelší souvislá řeč dítěte, kterou Max nahraje najednou.', typ: 'cislo', min: 5, max: 30, krok: 1, jednotka: 's', firmware: true },
+  { klic: 'BARGE_IN', zalozka: 'rozhovor', stitek: 'Přerušení hlasem', napoveda: 'Dítě může Maxe přerušit tím, že začne mluvit.', typ: 'prepinac', firmware: true },
+  { klic: 'BARGE_FACTOR', zalozka: 'rozhovor', stitek: 'Síla hlasu pro přerušení', napoveda: 'O kolik musí být dítě hlasitější než Maxova ozvěna. Víc = méně omylem přerušeno.', typ: 'rozsah', min: 1, max: 10, krok: 0.5, jednotka: '×', firmware: true, pokrocile: true },
+  { klic: 'BARGE_MIN_RMS', zalozka: 'rozhovor', stitek: 'Nejtišší přerušení', napoveda: 'Nejmenší hlasitost, která ještě Maxe přeruší.', typ: 'cislo', min: 100, max: 5000, krok: 50, firmware: true, pokrocile: true },
+  { klic: 'BARGE_MS', zalozka: 'rozhovor', stitek: 'Délka přerušení', napoveda: 'Jak dlouho musí dítě mluvit, než Max zmlkne.', typ: 'rozsah', min: 50, max: 2000, krok: 10, jednotka: 'ms', firmware: true, pokrocile: true },
   { klic: 'SONIOX_MODEL', zalozka: 'rozhovor', stitek: 'Model rozpoznávání řeči', napoveda: 'Streamovací model Soniox, který převádí řeč dítěte na text.', typ: 'text', firmware: true, pokrocile: true },
-  { klic: 'SONIOX_SENSITIVITY', zalozka: 'rozhovor', stitek: 'Citlivost konce věty', napoveda: 'Nižší = Hugo víc počká, když se dítě v půlce věty zastaví.', typ: 'rozsah', min: -1, max: 1, krok: 0.1, firmware: true, pokrocile: true },
-  { klic: 'SONIOX_MAX_END_MS', zalozka: 'rozhovor', stitek: 'Nejdelší čekání na konec věty', napoveda: 'Kolik nejvýš Hugo čeká na konec věty, když dítě ztichne.', typ: 'rozsah', min: 500, max: 3000, krok: 100, jednotka: 'ms', firmware: true, pokrocile: true },
+  { klic: 'SONIOX_SENSITIVITY', zalozka: 'rozhovor', stitek: 'Citlivost konce věty', napoveda: 'Nižší = Max víc počká, když se dítě v půlce věty zastaví.', typ: 'rozsah', min: -1, max: 1, krok: 0.1, firmware: true, pokrocile: true },
+  { klic: 'SONIOX_MAX_END_MS', zalozka: 'rozhovor', stitek: 'Nejdelší čekání na konec věty', napoveda: 'Kolik nejvýš Max čeká na konec věty, když dítě ztichne.', typ: 'rozsah', min: 500, max: 3000, krok: 100, jednotka: 'ms', firmware: true, pokrocile: true },
 ];
 
 export const fieldsFor = (z: Zalozka) => FIELDS.filter((f) => f.zalozka === z);

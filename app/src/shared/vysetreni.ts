@@ -58,7 +58,7 @@ export interface Navsteva {
   /** FÁZE 7: propojené dítě v IRIS (FHIR Patient id) a stav zápisu do FHIR */
   fhir_patient?: string;
   fhir_stav?: import('./iris').FhirStav;
-  /** poslední věta Huga (pro řádek „co Hugo právě dělá“ bez čtení přepisu); preklad = česky, když dítě nemluví česky.
+  /** poslední věta Maxe (pro řádek „co Max právě dělá“ bez čtení přepisu); preklad = česky, když dítě nemluví česky.
    *  Jen v paměti/snapshotu aktivní návštěvy, neukládá se do navstevy.jsonl; zamčená relace ho nedostane. */
   posledni_hugo?: { text: string; preklad?: string; cas: string } | null;
 }

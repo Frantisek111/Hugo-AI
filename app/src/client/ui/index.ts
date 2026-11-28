@@ -1,4 +1,4 @@
-/** Veřejné rozhraní design systému HUGO Centrum. Importuj odsud: `import { Button, Field } from '@client/ui'`. */
+/** Veřejné rozhraní design systému MAX Centrum. Importuj odsud: `import { Button, Field } from '@client/ui'`. */
 export { cn } from './cn';
 export { Button, type ButtonProps, type ButtonVariant, type ButtonSize } from './Button';
 export { IconButton, type IconButtonProps } from './IconButton';

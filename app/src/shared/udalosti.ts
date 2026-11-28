@@ -66,7 +66,7 @@ export const EvRozhovorKonec = z.object({ ...zaklad, typ: z.literal('rozhovor_ko
   duvod: z.enum(['ticho', 'tlacitko', 'nove_dite', 'chyba', 'jine']) });
 export const EvReplika = z.object({ ...zaklad, typ: z.literal('replika'),
   kdo: z.enum(['dite', 'hugo', 'system', 'sestra']), text: z.string().max(2000),
-  /** FÁZE 5: český překlad Hugovy věty / poslední věty dítěte (dítě nemluví česky) */
+  /** FÁZE 5: český překlad Maxovy věty / poslední věty dítěte (dítě nemluví česky) */
   preklad: z.string().max(2000).optional(),
   preklad_dite: z.string().max(2000).optional(),
   stt_ms: z.number().int().nonnegative().optional(),
@@ -224,7 +224,7 @@ export interface PasOddeleni {
   deti: number;
   celkovy_cas_s: number;
   upozorneni: Record<Uroven, number>;
-  /** průměr (stt_ms + claude_ms + tts_first_ms) přes repliky Huga, null když nejsou data */
+  /** průměr (stt_ms + claude_ms + tts_first_ms) přes repliky Maxe, null když nejsou data */
   prumerna_odezva_ms: number | null;
 }
 
@@ -286,7 +286,7 @@ export interface SpojeniZarizeni {
    *  UI: žlutý štítek „Rozpoznávání řeči má potíže“ (stt) / „AI neodpovídá“ (llm), zprava v tooltipu,
    *  skrýt 60 s po `cas` bez nové chyby. */
   posledni_chyba?: { faze: string; zprava: string; cas: string } | null;
-  /** FÁZE 5 (ze stav): krok vyšetření, jazyk, Hugo vede dýchání, strach (když je známý) */
+  /** FÁZE 5 (ze stav): krok vyšetření, jazyk, Max vede dýchání, strach (když je známý) */
   faze?: string | null;
   jazyk?: string | null;
   dychani?: boolean;
@@ -326,7 +326,7 @@ export interface VydatRequest {
   jazyk?: 'cs' | 'uk' | 'en' | 'sk' | 'auto';
   /** FÁZE 7: dítě z nemocničního systému (FHIR Patient id) */
   fhir_patient?: string;
-  /** FÁZE 7: Profil pro HUGO schválený sestrou (≤ 2500 znaků), jde medvídkovi jako kontext */
+  /** FÁZE 7: Profil pro MAX schválený sestrou (≤ 2500 znaků), jde medvídkovi jako kontext */
   kontext?: string;
 }
 

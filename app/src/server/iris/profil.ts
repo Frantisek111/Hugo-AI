@@ -1,5 +1,5 @@
 /**
- * FÁZE 7: „Profil pro HUGO“ – krátké české pokyny pro medvídka z nemocničního systému (FHIR) a vektorové paměti.
+ * FÁZE 7: „Profil pro MAX“ – krátké české pokyny pro medvídka z nemocničního systému (FHIR) a vektorové paměti.
  * Jen to, co pomáhá s komunikací: jméno, věk, jazyk, dnešní vyšetření, strach minule, co pomohlo, co má rádo,
  * čemu se vyhnout, kdo je s ním. NIKDY diagnózy, léky ani výsledky. Návrh vždy schvaluje sestra, než ho odešle.
  */
@@ -98,7 +98,7 @@ export async function nactiPodklady(klient: FhirKlient, pamet: VektorovaPamet | 
   const zdroje: ZdrojProfilu[] = [{ typ: 'Patient', popis: `${pacient.jmeno}, ${pacient.vek ?? '?'} let, jazyk ${pacient.jazyk}`, id: patient }];
   if (zadosti[0]) zdroje.push({ typ: 'ServiceRequest', popis: `Dnes: ${VYSETRENI_POPIS[vysetreni] ?? vysetreni}`, id: zadosti[0].id });
   if (doprovody[0]) zdroje.push({ typ: 'RelatedPerson', popis: `Doprovod: ${doprovod}`, id: doprovody[0].id });
-  for (const d of pozn) zdroje.push({ typ: 'DocumentReference', popis: 'Poznámky personálu pro HUGO', id: d.id });
+  for (const d of pozn) zdroje.push({ typ: 'DocumentReference', popis: 'Poznámky personálu pro MAX', id: d.id });
   for (const n of navstevy.slice(0, 2)) {
     zdroje.push({ typ: 'Observation', popis: `Návštěva ${n.datum.slice(0, 10)}: strach ${n.strach_pred ?? '?'} → ${n.strach_po ?? '?'}`, id: n.encounter });
   }
@@ -168,8 +168,8 @@ export async function sestavitProfil(p: Podklady, volby: { model?: string; apiKe
       };
       const r = await klient.messages.create({
         model: volby.model ?? 'claude-haiku-5-5', max_tokens: 700,
-        system: 'Píšeš krátké pokyny pro mluvícího plyšového medvídka HUGO, který uklidňuje dítě před vyšetřením v nemocnici. '
-          + `Napiš česky souvislý text nejvýš ${PROFIL_MAX} znaků jako pokyny pro HUGA: jak dítěti říkat, věk, jazyk, dnešní vyšetření, `
+        system: 'Píšeš krátké pokyny pro mluvícího plyšového medvídka MAX, který uklidňuje dítě před vyšetřením v nemocnici. '
+          + `Napiš česky souvislý text nejvýš ${PROFIL_MAX} znaků jako pokyny pro Maxe: jak dítěti říkat, věk, jazyk, dnešní vyšetření, `
           + 'čeho se bojí a jak moc (minule před/po), co mu minule pomohlo a co pomáhá podobným dětem, co má rádo (témata her a pohádek), '
           + 'čemu se vyhnout (témata, slova, chování) a kdo je s ním. NIKDY neuváděj diagnózy, léky, výsledky vyšetření ani jména jiných dětí. '
           + 'Bez nadpisů a odrážek, bez emoji. Když něco nevíš, vynech to.',

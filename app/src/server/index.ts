@@ -23,7 +23,7 @@ await spustitFazi2(app); // fáze 2: události z medvídků, upozornění, relac
 
 try {
   await app.listen({ port: PORT, host: HOST });
-  console.log(`HUGO Centrum API běží na http://${HOST}:${PORT}`);
+  console.log(`MAX Centrum API běží na http://${HOST}:${PORT}`);
 } catch (err) {
   console.error('Server se nepodařilo spustit:', (err as Error).message);
   process.exit(1);

@@ -52,7 +52,7 @@ export class KnihaNavstev {
     this.stavFhir = f;
   }
 
-  /** id návštěvy → poslední věta Huga; jen v paměti, do souboru se nepíše (soukromí, velikost) */
+  /** id návštěvy → poslední věta Maxe; jen v paměti, do souboru se nepíše (soukromí, velikost) */
   private readonly posledniHugo = new Map<string, NonNullable<Navsteva['posledni_hugo']>>();
 
   constructor(
@@ -163,7 +163,7 @@ export class KnihaNavstev {
     }
   }
 
-  /** poslední Hugova věta u probíhající návštěvy („co Hugo právě dělá“); bez návštěvy se zahodí */
+  /** poslední Maxova věta u probíhající návštěvy („co Max právě dělá“); bez návštěvy se zahodí */
   hugo(zarizeni: string, r: { text: string; preklad?: string }, cas: number): void {
     const z = this.zaznamAktivni(zarizeni);
     const text = r.text.trim().slice(0, 500);

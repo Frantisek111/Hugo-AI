@@ -1,9 +1,9 @@
 /**
- * Mobilní přístup (aplikace HUGO pro Android): volitelný, výchozí VYPNUTO. HUGO_MOBIL=1 v .env:
+ * Mobilní přístup (aplikace MAX pro Android): volitelný, výchozí VYPNUTO. HUGO_MOBIL=1 v .env:
  *  - Vite poslouchá i v místní síti (API dál jen na 127.0.0.1, telefon chodí přes proxy Vite),
  *  - ochrana „jen místní aplikace“ pustí kromě localhostu i adresy TOHOTO počítače (IPv4 v síti) – cizí doménová jména
  *    ne, takže ochrana proti DNS rebindingu zůstává,
- *  - správa (uživatelé, párování, firmware, IRIS, nastavení) z telefonu nikdy: jen na počítači HUGO Centra.
+ *  - správa (uživatelé, párování, firmware, IRIS, nastavení) z telefonu nikdy: jen na počítači MAX Centra.
  */
 import os from 'node:os';
 import { getSecret } from './secrets.js';
