@@ -271,3 +271,38 @@ describe('snapshot.navstevy', () => {
     for (const tajne of ['Ema', 'Petr', 'jehly']) expect(JSON.stringify(v)).not.toContain(tajne);
   });
 });
+
+describe('když zápis knihy návštěv selže', () => {
+  async function rozbita() {
+    const s = await server();
+    await post(s, '/api/zarizeni/hugo-01/vydat', VYDAT);
+    s.volaniFaze2.length = 0;
+    s.link.prikazy.length = 0;
+    s.ucty.zaznamy.length = 0;
+    const selhat = () => { throw new Error('disk plný'); };
+    s.navstevy.ukoncit = selhat;
+    s.navstevy.upravit = selhat;
+    return s;
+  }
+
+  it.each(['vratit', 'nove-dite'])('%s: data předchozího dítěte se přesto smažou a medvídek dostane vratit', async (cesta) => {
+    const s = await rozbita();
+    expect((await post(s, `/api/zarizeni/hugo-01/${cesta}`, undefined)).statusCode).toBe(500);
+    expect(s.volaniFaze2.map(([co]) => co)).toEqual(['noveDite']);
+    expect(s.link.prikazy).toEqual([['hugo-01', { prikaz: 'vratit' }]]);
+  });
+
+  it('smazání zařízení medvídka přesto odpáruje a uklidí', async () => {
+    const s = await rozbita();
+    await s.app.inject({ method: 'DELETE', url: '/api/zarizeni/hugo-01', headers: s.spravce });
+    expect(s.volaniFaze2.map(([co]) => co)).toEqual(['smazano']);
+  });
+
+  it('úprava a změna jazyka jsou i tak v záznamu činností a jazyk se pošle medvídkovi', async () => {
+    const s = await rozbita();
+    await s.app.inject({ method: 'PUT', url: '/api/zarizeni/hugo-01', headers: s.sestra, payload: { CHILD_NAME: 'Olga' } });
+    await post(s, '/api/zarizeni/hugo-01/jazyk', { jazyk: 'uk' });
+    expect(s.ucty.zaznamy.map((z) => z.akce)).toEqual(['nastaveni_zmeneno', 'jazyk']);
+    expect(s.link.configy).toEqual([['hugo-01', { jazyk: 'uk' }]]);
+  });
+});

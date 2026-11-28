@@ -278,7 +278,7 @@ describe('události', () => {
     m.posli(stav());
     await az(() => snimek(t).spojeni!['hugo-01'].stav === 'mluví');
     expect(t.zmeny.pocet).toBeGreaterThan(zmeny);
-    expect(snimek(t).spojeni!['hugo-01']).toEqual({ pripojeno: true, posledni_kontakt: new Date(START).toISOString(), stav: 'mluví', v_rozhovoru: true, hlasitost: 60, jas: 70, ram_kb: 150, uptime_s: 99, rssi: -61, fw: '28.11.', ip: '192.168.1.77', ota: null });
+    expect(snimek(t).spojeni!['hugo-01']).toEqual({ pripojeno: true, posledni_kontakt: new Date(START).toISOString(), stav: 'mluví', v_rozhovoru: true, hlasitost: 60, jas: 70, ram_kb: 150, uptime_s: 99, rssi: -61, fw: '28.11.', ip: '192.168.1.77', ota: null, faze: null, jazyk: null, dychani: false, strach_pred: null, strach_po: null });
     expect(t.spravce.spojeni('hugo-01')?.v_rozhovoru).toBe(true);
     expect(zarizeni(t)).toMatchObject({ stav: 'online', aktivita: 'mluví', baterie: null, firmware_verze: '28.11.', posledni_aktivita: new Date(START).toISOString() });
 

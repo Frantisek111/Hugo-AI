@@ -1,0 +1,231 @@
+/**
+ * Kniha návštěv (FÁZE 5, kontrakt shared/vysetreni.ts): jedna návštěva = jedno dítě u jednoho medvídka.
+ * data/navstevy.jsonl se jen doplňuje a stav se skládá přehráním. Jediná výjimka je anonymizace: ta soubor
+ * přepíše celý, jinak by jméno a souhrn zůstaly na disku ve starších řádcích.
+ */
+import { randomUUID } from 'node:crypto';
+import type { Jazyk, Krok } from '../../shared/protokol.js';
+import type { Navsteva } from '../../shared/vysetreni.js';
+import { jakoRadky, nactiRadky, pridejRadek, zapisAtomicky } from '../events/soubory.js';
+
+/** o kolik smí být zpráva „starší" než vydání a pořád patřit jemu (medvídek posílá celé sekundy) */
+const TOLERANCE_MS = 4_000;
+/** jak dlouho po vrácení ještě doplní souhrn a strach „po" právě ukončenou návštěvu */
+const DOBIHANI_MS = 2 * 60_000;
+/** návštěva bez vydání nemá „Vrátit": uzavře se sama po tomto tichu (jinak by se její souhrn nikdy neanonymizoval) */
+export const NECINNOST_BEZ_VYDANI_MS = 60 * 60_000;
+/** pojistka proti vadnému medvídkovi, ať soubor neroste donekonečna */
+const MAX_ZAZNAMU = 200;
+
+/** co o medvídkovi potřebuje návštěva vědět (z jeho aktuálního nastavení) */
+export type ZarizeniNavstevy = Pick<Navsteva, 'zarizeni' | 'nazev_zarizeni' | 'oddeleni' | 'umisteni' | 'vysetreni' | 'jazyk'>;
+export type VydaniNavstevy = ZarizeniNavstevy & Pick<Navsteva, 'dite_jmeno' | 'dite_vek'>;
+export type UpravaNavstevy = Partial<Pick<Navsteva, 'nazev_zarizeni' | 'umisteni' | 'vysetreni' | 'dite_jmeno' | 'dite_vek'> & { jazyk: Jazyk }>;
+
+interface Zaznam {
+  navsteva: Navsteva;
+  bezVydani: boolean;
+  /** kdy se v návštěvě naposledy něco stalo (ms) */
+  posledni: number;
+}
+
+type Radek =
+  | { typ: 'nova'; navsteva: Navsteva; bez_vydani?: boolean; posledni?: string }
+  | { typ: 'zmena'; id: string; cas: string; zmena: Partial<Navsteva> };
+
+const iso = (ms: number) => new Date(ms).toISOString();
+const zacatek = (z: Zaznam) => Date.parse(z.navsteva.zacatek);
+const naRadek = (z: Zaznam): Radek => ({
+  typ: 'nova', navsteva: z.navsteva, ...(z.bezVydani ? { bez_vydani: true } : {}), posledni: iso(z.posledni),
+});
+const doRetence = (n: Navsteva): Navsteva => ({ ...n, dite_jmeno: '', dite_vek: '', souhrn: null, anonymizovano: true });
+
+export class KnihaNavstev {
+  /** v pořadí vzniku */
+  private readonly zaznamy = new Map<string, Zaznam>();
+  /** id zařízení → id jeho probíhající návštěvy */
+  private readonly probihajici = new Map<string, string>();
+
+  constructor(
+    private readonly soubor: string,
+    private readonly now: () => number = Date.now,
+    private readonly priZmene: () => void = () => {},
+  ) {
+    for (const radek of nactiRadky(soubor)) this.prehrat(radek as Partial<Radek> | null);
+  }
+
+  private prehrat(r: Partial<Radek> | null): void {
+    if (r?.typ === 'nova' && r.navsteva?.id) {
+      const posledni = Date.parse(r.posledni ?? r.navsteva.zacatek);
+      this.zaradit({ navsteva: r.navsteva, bezVydani: !!r.bez_vydani, posledni });
+    } else if (r?.typ === 'zmena' && r.id && r.zmena) {
+      const z = this.zaznamy.get(r.id);
+      if (z) this.pouzit(z, r.zmena, Date.parse(r.cas ?? ''));
+    }
+  }
+
+  private zaradit(z: Zaznam): void {
+    const { id, zarizeni, konec } = z.navsteva;
+    this.zaznamy.set(id, z);
+    if (konec === null) this.probihajici.set(zarizeni, id);
+  }
+
+  private pouzit(z: Zaznam, zmena: Partial<Navsteva>, kdy: number): void {
+    z.navsteva = { ...z.navsteva, ...zmena };
+    if (kdy > z.posledni) z.posledni = kdy;
+    const { id, zarizeni, konec } = z.navsteva;
+    if (konec !== null && this.probihajici.get(zarizeni) === id) this.probihajici.delete(zarizeni);
+  }
+
+  /** nejdřív disk, pak paměť: když zápis selže, nic se netváří jako uložené */
+  private zmenit(z: Zaznam, zmena: Partial<Navsteva>, kdy: number): void {
+    pridejRadek(this.soubor, { typ: 'zmena', id: z.navsteva.id, cas: iso(kdy), zmena } satisfies Radek);
+    this.pouzit(z, zmena, kdy);
+    this.priZmene();
+  }
+
+  private zalozit(udaje: VydaniNavstevy, kdy: number, bezVydani: boolean): Zaznam {
+    const { zarizeni, nazev_zarizeni, oddeleni, umisteni, vysetreni, jazyk, dite_jmeno, dite_vek } = udaje;
+    const z: Zaznam = {
+      bezVydani, posledni: kdy,
+      navsteva: {
+        id: randomUUID(), zarizeni, nazev_zarizeni, oddeleni, umisteni, vysetreni, jazyk, dite_jmeno, dite_vek,
+        zacatek: iso(kdy), konec: null, faze_aktualni: null, casova_osa: [], strach: { pred: null, po: null, behem: [] },
+        souhrn: null, anonymizovano: false,
+      },
+    };
+    pridejRadek(this.soubor, naRadek(z));
+    this.zaradit(z);
+    this.priZmene();
+    return z;
+  }
+
+  private zaznamAktivni(zarizeni: string): Zaznam | undefined {
+    const id = this.probihajici.get(zarizeni);
+    return id === undefined ? undefined : this.zaznamy.get(id);
+  }
+
+  private jeOpustena(z: Zaznam, kdy: number): boolean {
+    return z.bezVydani && z.navsteva.konec === null && kdy - z.posledni > NECINNOST_BEZ_VYDANI_MS;
+  }
+
+  /**
+   * Návštěva, které patří zpráva medvídka z času `cas`; undefined = zahodit.
+   * Zprávy čekají v medvídkovi i při výpadku, takže mohou dorazit, až když má jiné dítě.
+   * `zaverecna` = souhrn nebo strach „po": ty smí doběhnout i krátce po vrácení.
+   */
+  private cil(z: ZarizeniNavstevy, cas: number, zaverecna: boolean): Zaznam | undefined {
+    let aktivni = this.zaznamAktivni(z.zarizeni);
+    if (aktivni && this.jeOpustena(aktivni, cas)) {
+      this.zmenit(aktivni, { konec: iso(aktivni.posledni) }, aktivni.posledni);
+      aktivni = undefined;
+    }
+    if (aktivni && cas >= zacatek(aktivni) - TOLERANCE_MS) return aktivni;
+
+    let existujeNovejsi = false;
+    const odNejnovejsi = [...this.zaznamy.values()].reverse();
+    for (const starsi of odNejnovejsi) {
+      if (starsi.navsteva.zarizeni !== z.zarizeni) continue;
+      if (cas < zacatek(starsi) - TOLERANCE_MS) { existujeNovejsi = true; continue; }
+      const konec = Date.parse(starsi.navsteva.konec ?? '');
+      if (cas <= konec + (zaverecna ? DOBIHANI_MS : TOLERANCE_MS)) return starsi;
+      break;
+    }
+    // starší než pozdější návštěva a žádná ji nepokrývá: nevíme, čí je
+    if (existujeNovejsi) return undefined;
+    return this.zalozit({ ...z, dite_jmeno: '', dite_vek: '' }, cas, true);
+  }
+
+  /* --------------------------------------------------------------- aplikace */
+
+  /** „Vydat dítěti": ukončí předchozí návštěvu a založí novou */
+  vydat(udaje: VydaniNavstevy): Navsteva {
+    this.ukoncit(udaje.zarizeni);
+    return structuredClone(this.zalozit(udaje, this.now(), false).navsteva);
+  }
+
+  /** „Vrátit" (a smazání zařízení): od teď běží retence */
+  ukoncit(zarizeni: string): void {
+    const z = this.zaznamAktivni(zarizeni);
+    if (z) this.zmenit(z, { konec: iso(this.now()) }, this.now());
+  }
+
+  /** oprava údajů o dítěti během návštěvy */
+  upravit(zarizeni: string, uprava: UpravaNavstevy): void {
+    const z = this.zaznamAktivni(zarizeni);
+    if (!z) return;
+    const zmeny = Object.entries(uprava).filter(([k, v]) => v !== undefined && Reflect.get(z.navsteva, k) !== v);
+    if (zmeny.length) this.zmenit(z, Object.fromEntries(zmeny), this.now());
+  }
+
+  /* --------------------------------------------------------------- medvídek */
+
+  faze(zarizeni: ZarizeniNavstevy, krok: Krok, cas: number): void {
+    const z = this.cil(zarizeni, cas, false);
+    if (!z || z.navsteva.faze_aktualni === krok) return;
+    const casova_osa = [...z.navsteva.casova_osa, { krok, cas: iso(cas) }].slice(-MAX_ZAZNAMU);
+    this.zmenit(z, { faze_aktualni: krok, casova_osa }, cas);
+  }
+
+  strach(zarizeni: ZarizeniNavstevy, s: { hodnota: number; kdy: 'pred' | 'po' | 'behem' }, cas: number): void {
+    const z = this.cil(zarizeni, cas, s.kdy === 'po');
+    if (!z) return;
+    const { strach } = z.navsteva;
+    const nove = s.kdy === 'behem'
+      ? { ...strach, behem: [...strach.behem, { hodnota: s.hodnota, cas: iso(cas) }].slice(-MAX_ZAZNAMU) }
+      : { ...strach, [s.kdy]: s.hodnota };
+    this.zmenit(z, { strach: nove }, cas);
+  }
+
+  souhrn(zarizeni: ZarizeniNavstevy, s: { text: string; strach_pred?: number; strach_po?: number }, cas: number): void {
+    const text = s.text.trim();
+    if (!text && s.strach_pred === undefined && s.strach_po === undefined) return;
+    const z = this.cil(zarizeni, cas, true);
+    if (!z) return;
+    const { strach, anonymizovano } = z.navsteva;
+    this.zmenit(z, {
+      // čísla ze souhrnu jen doplní, co nepřišlo samostatnou zprávou
+      strach: { ...strach, pred: strach.pred ?? s.strach_pred ?? null, po: strach.po ?? s.strach_po ?? null },
+      // po anonymizaci už se text se jménem dítěte vrátit nesmí
+      ...(text && !anonymizovano ? { souhrn: { text, cas: iso(cas) } } : {}),
+    }, cas);
+  }
+
+  /* ----------------------------------------------------------------- čtení */
+
+  aktivni(zarizeni: string): Navsteva | undefined {
+    const z = this.zaznamAktivni(zarizeni);
+    return z && structuredClone(z.navsteva);
+  }
+
+  aktivniVsechny(): Record<string, Navsteva> {
+    return Object.fromEntries([...this.probihajici.keys()].map((id) => [id, this.aktivni(id)!]));
+  }
+
+  /** všechny návštěvy, nejnovější první */
+  vse(): Navsteva[] {
+    return [...this.zaznamy.values()].reverse()
+      .map((z) => structuredClone(z.navsteva))
+      .sort((a, b) => b.zacatek.localeCompare(a.zacatek));
+  }
+
+  /* --------------------------------------------------------------- soukromí */
+
+  /** uzavře opuštěné návštěvy bez vydání a po retenci od konce anonymizuje */
+  udrzba(retenceHodin: number): void {
+    const ted = this.now();
+    for (const id of [...this.probihajici.values()]) {
+      const z = this.zaznamy.get(id)!;
+      if (this.jeOpustena(z, ted)) this.zmenit(z, { konec: iso(z.posledni) }, z.posledni);
+    }
+    const hranice = ted - retenceHodin * 3_600_000;
+    const stare = [...this.zaznamy.values()]
+      .filter((z) => !z.navsteva.anonymizovano && z.navsteva.konec !== null && Date.parse(z.navsteva.konec) <= hranice);
+    if (!stare.length) return;
+    const anonymni = new Map(stare.map((z) => [z, doRetence(z.navsteva)]));
+    zapisAtomicky(this.soubor, jakoRadky([...this.zaznamy.values()]
+      .map((z) => naRadek({ ...z, navsteva: anonymni.get(z) ?? z.navsteva }))));
+    for (const [z, navsteva] of anonymni) z.navsteva = navsteva;
+    this.priZmene();
+  }
+}

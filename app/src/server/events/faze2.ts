@@ -13,6 +13,7 @@ import { vytvorKlasifikator, type Klasifikator } from '../ai/klasifikator.js';
 import { KnihaUpozorneni } from '../alerts/engine.js';
 import { FrontaNtfy } from '../alerts/ntfy.js';
 import { Retence } from '../retence.js';
+import { KnihaNavstev } from '../vysetreni/kniha.js';
 import { rozhovoryRoutes } from '../routes/rozhovory.js';
 import { upozorneniRoutes } from '../routes/upozorneni.js';
 import { Prijem, type DalsiModuly } from './ingest.js';
@@ -39,6 +40,7 @@ export function vytvorFazi2(volby: {
     jadro.notifyChange();
     prijem.ohlasit('statistiky upozornění', (d) => d.zaznamenejUpozorneni?.(u));
   });
+  const navstevy = new KnihaNavstev(path.join(dataDir, 'navstevy.jsonl'), now, () => jadro.notifyChange());
   const ntfy = new FrontaNtfy(jadro, (id) => kniha.ziskej(id), volby.fetch);
   const prijem = new Prijem({ jadro, prepisy, zive, kniha, klasifikator, now });
   const retence = new Retence({ souhrny: path.join(dataDir, 'souhrny'), prepisy, kniha, jadro, now });
@@ -70,6 +72,7 @@ export function vytvorFazi2(volby: {
     prepisy,
     zive,
     upozorneni: kniha,
+    navstevy,
     routes,
     prijmout: (id: string, telo: unknown) => prijem.prijmout(id, telo),
     dokoncit: () => prijem.dokoncit(),
@@ -77,7 +80,14 @@ export function vytvorFazi2(volby: {
     /** všechna upozornění v plném znění – vydávat jen po kontrole oprávnění */
     getUpozorneni: () => kniha.vse(),
     eskalovat,
-    smazatStare: () => retence.smazatStare(),
+    /** retence přepisů a upozornění + anonymizace návštěv; selhání jednoho nezastaví druhé */
+    smazatStare: () => {
+      try {
+        retence.smazatStare();
+      } finally {
+        navstevy.udrzba(jadro.getSettings().upozorneni.retence_hodin);
+      }
+    },
 
     /** napojení na jádro (events/hooks.ts) */
     hooks: {
@@ -89,6 +99,7 @@ export function vytvorFazi2(volby: {
             .filter((u) => u.stav === 'nove' || u.stav === 'jde' || Date.parse(u.vyreseno_cas ?? u.prevzato_cas ?? '') >= od),
           zive: {}, // nahrazeno snapshot.spojeni (link/spravce.ts)
           pinNastaven: false,
+          navstevy: navstevy.aktivniVsechny(),
         };
       },
       overlay: (devices: Device[]) => devices, // doplní link/spravce.ts
@@ -117,7 +128,7 @@ export function vytvorFazi2(volby: {
     /** časovače: eskalace po 5 s, retence hned a pak po 10 min; vrací zastavení */
     spustit(): () => void {
       const retenceBezpecne = () => {
-        try { retence.smazatStare(); } catch { console.error('Retence: některá stará data se nepodařilo smazat.'); }
+        try { sluzby.smazatStare(); } catch { console.error('Retence: některá stará data se nepodařilo smazat.'); }
       };
       retenceBezpecne();
       const casovace = [

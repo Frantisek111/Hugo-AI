@@ -17,6 +17,8 @@ import { parovaniRoutes } from '../routes/parovani.js';
 import { publishSse, requireLocalRequest, sendApiError } from '../routes/stav.js';
 import { getSecret } from '../secrets.js';
 import { zaznamenej, zaznamenejUpozorneni } from '../statistiky.js';
+import { registrovatNavstevy } from '../vysetreni/hooks.js';
+import { navstevyRoutes } from '../vysetreni/routes.js';
 import { getDevice, getSettings, notifyChange, onChange, pridatFakt, storage } from '../storage/index.js';
 import { vytvorFazi2 } from './faze2.js';
 import { registerFaze2 } from './hooks.js';
@@ -37,6 +39,7 @@ export async function spustitFazi2(app: FastifyInstance): Promise<void> {
   const spravce = new SpravceSpojeni({ jadro, f2, soubor: path.join(DATA_DIR, 'parovani.json') });
   registerLink(spravce);
   registerFaze2(spravce.hacky(f2.hooks));
+  registrovatNavstevy(f2.navstevy);
 
   await app.register(async (mistni) => {
     // přepisy, upozornění a párování jen pro místní aplikaci (i proti cizí stránce přes DNS rebinding)
@@ -47,6 +50,7 @@ export async function spustitFazi2(app: FastifyInstance): Promise<void> {
       await parovani.register(parovaniRoutes, { spravce, pristup: requireSpravce });
     });
   });
+  await app.register(navstevyRoutes, { kniha: f2.navstevy, oddeleniZarizeni: (id) => getDevice(id)?.oddeleni });
   await app.register(dnesRoutes, { getUpozorneni: f2.getUpozorneni, nactiPrepis: (id) => f2.prepisy.nacti(id) });
 
   const { port } = getSettings().brana;

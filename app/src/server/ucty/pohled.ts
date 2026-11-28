@@ -4,6 +4,7 @@
  */
 import type { Device, Snapshot } from '../../shared/schema.js';
 import type { Upozorneni } from '../../shared/udalosti.js';
+import type { Navsteva } from '../../shared/vysetreni.js';
 import type { UzivatelVerejny } from '../../shared/ucty.js';
 import { vidiOddeleni, vidiUpozorneni } from './pristup.js';
 
@@ -29,6 +30,9 @@ const BEZ_DITETE = { CHILD_NAME: '', CHILD_AGE: '', PROCEDURE: '' as const };
 
 const proZamek = (d: Device): Device => ({ ...d, ...BEZ_DITETE, pamet: [], poznamka: '' });
 
+/** zamčená obrazovka: krok a čísla ano, nic o tom, o které dítě jde */
+const navstevaProZamek = (n: Navsteva): Navsteva => ({ ...n, dite_jmeno: '', dite_vek: '', souhrn: null });
+
 const jenKlice = <T>(zaznam: Record<string, T> | undefined, klice: Set<string>): Record<string, T> =>
   Object.fromEntries(Object.entries(zaznam ?? {}).filter(([id]) => klice.has(id)));
 
@@ -38,12 +42,14 @@ export function snapshotProPohled(s: Snapshot, pohled: Pohled): Snapshot {
   const zarizeni = s.zarizeni.filter((d) => vidiOddeleni(uzivatel, d.oddeleni));
   const videna = new Set(zarizeni.map((d) => d.id));
   const spravce = uzivatel.role === 'spravce';
+  const navstevy = Object.entries(jenKlice(s.navstevy, videna));
   return {
     ...s,
     zarizeni: zamceno ? zarizeni.map(proZamek) : zarizeni,
     upozorneni: s.upozorneni.flatMap((u) => upozorneniProPohled(u, pohled, oddeleni.get(u.zarizeni)) ?? []),
     zive: jenKlice(s.zive, videna),
     spojeni: jenKlice(s.spojeni, videna),
+    navstevy: Object.fromEntries(zamceno ? navstevy.map(([id, n]) => [id, navstevaProZamek(n)]) : navstevy),
     cekajiciNaParovani: spravce && !zamceno ? s.cekajiciNaParovani ?? [] : [],
     nastaveni: spravce && !zamceno ? s.nastaveni : {
       ...s.nastaveni,

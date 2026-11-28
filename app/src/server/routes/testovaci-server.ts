@@ -8,6 +8,8 @@ import type { Link, PrikazBezId } from '../link/index.js';
 import { NASTAVENI_VZOR } from '../paths.js';
 import { YamlStorage } from '../storage/index.js';
 import { testovaciUcty } from '../ucty/testovaci.js';
+import { KnihaNavstev } from '../vysetreni/kniha.js';
+import { navstevyRoutes } from '../vysetreni/routes.js';
 import { exportRoutes } from './export.js';
 import { firmwareRoutes } from './firmware.js';
 import { nastaveniRoutes } from './nastaveni.js';
@@ -52,11 +54,12 @@ export interface FalesnyLink extends Link {
   sparovane: Set<string>;
   zive: Map<string, Partial<SpojeniZarizeni>>;
   odpoved: PrikazVysledek;
+  configy: [string, unknown][];
 }
 
 export function falesnyLink(): FalesnyLink {
   const l: FalesnyLink = {
-    prikazy: [], pripojene: new Set(), sparovane: new Set(['hugo-01']), zive: new Map(), odpoved: { ok: true, zprava: '' },
+    prikazy: [], configy: [], pripojene: new Set(), sparovane: new Set(['hugo-01']), zive: new Map(), odpoved: { ok: true, zprava: '' },
     pripojeno: (id) => l.pripojene.has(id),
     spojeni: (id) => (l.sparovane.has(id) ? {
       pripojeno: l.pripojene.has(id), posledni_kontakt: null, stav: null, v_rozhovoru: false, hlasitost: null, jas: null,
@@ -66,7 +69,7 @@ export function falesnyLink(): FalesnyLink {
       l.prikazy.push([id, p]);
       return l.pripojene.has(id) ? l.odpoved : { ok: false, zprava: 'Medvídek je offline.' };
     },
-    posliConfig: () => false,
+    posliConfig: (id, zmeny) => { l.configy.push([id, zmeny]); return l.pripojene.has(id); },
     overToken: (t) => (t === 'token-hugo-01' ? 'hugo-01' : null),
   };
   return l;
@@ -90,8 +93,11 @@ export async function testovaciServer(volby: { tajne?: Record<string, string> } 
   };
   const slozkaFirmware = path.join(dir, 'firmware');
 
+  const navstevy = new KnihaNavstev(path.join(dir, 'navstevy.jsonl'), () => hodiny.ted);
+
   const app = Fastify();
-  await app.register(zarizeniRoutes, { store, link, faze2 });
+  await app.register(zarizeniRoutes, { store, link, faze2, navstevy });
+  await app.register(navstevyRoutes, { kniha: navstevy, oddeleniZarizeni: (id) => store.getDevice(id)?.oddeleni, now: () => hodiny.ted });
   await app.register(nastaveniRoutes, { store });
   await app.register(exportRoutes, { store });
   await app.register(firmwareRoutes, {
@@ -104,7 +110,7 @@ export async function testovaciServer(volby: { tajne?: Record<string, string> } 
   const sestra = ucty.hlavicky('sestra', ['Odběry', 'EKG']);
   const zarizeni = (id = 'hugo-01') => { store.reload(); return store.getDevice(id)!; };
 
-  return { app, dir, soubory, store, tajne, hodiny, ucty, spravce, sestra, link, volaniFaze2, historie, slozkaFirmware, zarizeni };
+  return { app, dir, soubory, store, tajne, hodiny, ucty, spravce, sestra, link, navstevy, volaniFaze2, historie, slozkaFirmware, zarizeni };
 }
 
 export type TestovaciServer = Awaited<ReturnType<typeof testovaciServer>>;

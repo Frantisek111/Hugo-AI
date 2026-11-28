@@ -262,7 +262,7 @@ export class YamlStorage {
       umisteni: '', poznamka: '', wifi_profil: '', ...this.settings.value.vychozi, ...source,
       id, nazev: request.nazev ?? (source ? `${source.nazev.slice(0, 52)} (kopie)` : `Medvídek ${id}`),
       oddeleni: request.oddeleni ?? source?.oddeleni ?? '',
-      stav: 'offline', aktivita: 'klid', baterie: null, mac: '', firmware_verze: '', posledni_aktivita: '',
+      stav: 'offline', aktivita: 'klid', baterie: null, mac: '', firmware_verze: '', posledni_aktivita: '', jazyk: 'cs',
       CHILD_NAME: source ? '' : this.settings.value.vychozi.CHILD_NAME,
       CHILD_AGE: source ? '' : this.settings.value.vychozi.CHILD_AGE, pamet: [],
     });

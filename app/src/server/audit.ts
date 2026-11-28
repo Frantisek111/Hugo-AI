@@ -6,6 +6,7 @@
 import { appendFileSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { ZaznamCinnosti } from '../shared/ucty.js';
+import { csvTabulka } from './csv.js';
 import { DATA_DIR } from './paths.js';
 
 export const AUDIT_SOUBOR = path.join(DATA_DIR, 'audit.jsonl');
@@ -38,13 +39,8 @@ export function nacistCinnosti(filtr: FiltrCinnosti = {}, limit = 5000, soubor =
 
 /** CSV pro Excel: UTF-8 s BOM, středník, CRLF. */
 export function cinnostiCsv(zaznamy: ZaznamCinnosti[]): string {
-  const q = (v: unknown) => {
-    let s = v == null ? '' : String(v);
-    // ochrana proti vložení vzorce v Excelu (=, +, -, @, tabulátor, CR na začátku buňky)
-    if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
-    return /[;"\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
-  const hlavicka = ['Čas', 'Uživatel', 'Akce', 'Popis', 'Medvídek', 'Reakce (s)'];
-  const radky = zaznamy.map((z) => [z.cas, z.uzivatel?.jmeno ?? '', z.akce, z.popis, z.zarizeni ?? '', z.reakce_s ?? ''].map(q).join(';'));
-  return `﻿${[hlavicka.join(';'), ...radky].join('\r\n')}\r\n`;
+  return csvTabulka(
+    ['Čas', 'Uživatel', 'Akce', 'Popis', 'Medvídek', 'Reakce (s)'],
+    zaznamy.map((z) => [z.cas, z.uzivatel?.jmeno ?? '', z.akce, z.popis, z.zarizeni ?? '', z.reakce_s ?? '']),
+  );
 }
