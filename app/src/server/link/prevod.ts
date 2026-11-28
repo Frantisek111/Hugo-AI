@@ -11,8 +11,11 @@ const zkrat = (s: string, max: number) => (s.length > max ? s.slice(0, max).repl
 /** limity schémat v protokol.ts; delší text by jinak shodil celou zprávu (upozornění by se posílalo donekonečna) */
 const LIMITY: Record<string, Record<string, number>> = {
   hello: { fw: 120, ip: 45, id: 40 },
-  stav: { stav: 20, fw: 120 },
-  replika: { text: 4000 },
+  stav: { stav: 20, fw: 120, faze: 20, jazyk: 8 },
+  replika: { text: 4000, preklad: 4000, preklad_dite: 4000 },
+  faze: { faze: 20 },
+  strach: { faze: 20 },
+  souhrn: { text: 2000 },
   chyba: { faze: 20, zprava: 500 },
   pamet: { akce: 20, fakt: 400 },
   rozhovor_konec: { duvod: 30 },
@@ -44,7 +47,7 @@ const DUVOD_KONCE = new Map([['ticho', 'ticho'], ['chyby', 'chyba']] as const);
 const FAZE = new Map([['stt', 'stt'], ['soniox', 'stt'], ['claude', 'llm'], ['llm', 'llm'], ['tts', 'tts'], ['wifi', 'wifi'], ['audio', 'audio']] as const);
 const ms = (n: number | undefined) => (n === undefined || n < 0 ? undefined : n);
 
-/** null = zpráva, která do přepisu nepatří (stav, ack, ota, smazání paměti) */
+/** null = zpráva, která do přepisu nepatří (stav, ack, ota, smazání paměti; vyšetření jde do knihy návštěv) */
 export function naUdalost(z: BearZprava, klic: Klic): FirmwareUdalost | null {
   const ts = 'ts' in z && typeof z.ts === 'number' && z.ts > 0 ? z.ts * 1000 : 0;
   const zaklad = { ...klic, uptime_ms: 0, ts };
@@ -60,6 +63,9 @@ export function naUdalost(z: BearZprava, klic: Klic): FirmwareUdalost | null {
       return {
         ...zaklad, typ: 'replika', kdo: z.kdo, text: zkrat(z.text, 2000),
         stt_ms: ms(z.stt_ms), claude_ms: ms(z.claude_ms), tts_first_ms: ms(z.tts_ms),
+        // jen když přišly: přepis českého dítěte zůstane jako dřív
+        ...(z.preklad ? { preklad: zkrat(z.preklad, 2000) } : {}),
+        ...(z.preklad_dite ? { preklad_dite: zkrat(z.preklad_dite, 2000) } : {}),
       };
     case 'chyba':
       return { ...zaklad, typ: 'chyba', faze: FAZE.get(z.faze as 'stt') ?? 'jine', zprava: zkrat(z.zprava, 300) };

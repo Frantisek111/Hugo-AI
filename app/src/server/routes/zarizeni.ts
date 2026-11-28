@@ -6,12 +6,16 @@ import { isDeepStrictEqual } from 'node:util';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { FIELDS } from '../../shared/fields.js';
+import { JAZYK_POPIS, JAZYKY, KROK_POPIS, krokyPro, type Krok } from '../../shared/protokol.js';
 import { Device, DevicePatch, Procedura, PROCEDURA_POPIS } from '../../shared/schema.js';
+import type { AkceCinnosti } from '../../shared/ucty.js';
 import type { PrikazVysledek } from '../../shared/udalosti.js';
 import { faze2 as hackyFaze2 } from '../events/hooks.js';
 import { link as spojka, type Link, type PrikazBezId } from '../link/index.js';
 import { storage, StorageError, validBody, type YamlStorage } from '../storage/index.js';
 import { BEZ_OPRAVNENI, requireSpravce, requireUzivatel, vidiOddeleni, zaznamenatCinnost } from '../ucty/pristup.js';
+import { navstevy as spojkaNavstev, type Navstevy } from '../vysetreni/hooks.js';
+import type { UpravaNavstevy } from '../vysetreni/kniha.js';
 import { requireLocalRequest, sendApiError } from './stav.js';
 
 /**
@@ -20,8 +24,18 @@ import { requireLocalRequest, sendApiError } from './stav.js';
  */
 const PRO_SESTRU = new Set<string>([
   ...FIELDS.filter((f) => f.zalozka === 'zarizeni' || f.zalozka === 'dite').map((f) => f.klic),
-  'DEFAULT_VOLUME', 'pamet',
+  'DEFAULT_VOLUME', 'pamet', 'jazyk',
 ].filter((klic) => klic !== 'oddeleni' && klic !== 'wifi_profil'));
+
+/** co z upraveného zařízení patří i do probíhající návštěvy */
+function doNavstevy(d: Device, zmenena: string[]): UpravaNavstevy {
+  const je = (klic: keyof Device) => zmenena.includes(klic);
+  return {
+    ...(je('nazev') ? { nazev_zarizeni: d.nazev } : {}), ...(je('umisteni') ? { umisteni: d.umisteni } : {}),
+    ...(je('CHILD_NAME') ? { dite_jmeno: d.CHILD_NAME } : {}), ...(je('CHILD_AGE') ? { dite_vek: d.CHILD_AGE } : {}),
+    ...(je('PROCEDURE') ? { vysetreni: d.PROCEDURE } : {}), ...(je('jazyk') ? { jazyk: d.jazyk } : {}),
+  };
+}
 
 /** „Ema, věk 6, odběr krve“ do záznamu činností */
 function popisDitete(d: Pick<Device, 'CHILD_NAME' | 'CHILD_AGE' | 'PROCEDURE'>): string {
@@ -35,26 +49,36 @@ const Vydani = z.object({
   vysetreni: Procedura,
   umisteni: z.string().trim().max(80, 'Nejvýše 80 znaků.').optional(),
   zacit: z.boolean(),
+  jazyk: z.enum(JAZYKY).default('cs'),
 }).strict();
+
+const Faze = z.object({ faze: z.string().max(20) }).strict();
+const Rict = z.object({
+  text: z.string().trim().min(1, 'Napište zprávu.').max(500, 'Nejvýše 500 znaků.'),
+  hlas: z.enum(['sestra', 'hugo']),
+}).strict();
+const ZmenaJazyka = z.object({ jazyk: z.enum(JAZYKY) }).strict();
 
 const Prikaz = z.discriminatedUnion('prikaz', [
   z.object({ prikaz: z.enum(['najit', 'zacit', 'ukoncit', 'restart']) }).strict(),
   z.object({ prikaz: z.literal('hlasitost'), hodnota: z.number().int().min(0, 'Nejméně 0.').max(100, 'Nejvýše 100.') }).strict(),
 ]);
 
-const BEZ_DITETE = { CHILD_NAME: '', CHILD_AGE: '', pamet: [] as string[] };
+const BEZ_DITETE = { CHILD_NAME: '', CHILD_AGE: '', pamet: [] as string[], jazyk: 'cs' as const };
 const OFFLINE = 'Medvídek je offline.';
 
 export interface ZavislostiZarizeni {
   store: YamlStorage;
   link: Link;
   faze2: Pick<typeof hackyFaze2, 'noveDite' | 'smazano'>;
+  navstevy: Navstevy;
 }
 
 export const zarizeniRoutes: FastifyPluginAsync<Partial<ZavislostiZarizeni>> = async (app, volby) => {
   const store = volby.store ?? storage;
   const link = volby.link ?? spojka;
   const faze2 = volby.faze2 ?? hackyFaze2;
+  const navstevy = volby.navstevy ?? spojkaNavstev;
 
   app.setErrorHandler((error, _request, reply) => sendApiError(error, reply));
   app.addHook('onRequest', async (request) => requireLocalRequest(request));
@@ -80,12 +104,17 @@ export const zarizeniRoutes: FastifyPluginAsync<Partial<ZavislostiZarizeni>> = a
     return { ok: true, odlozeno: true, zprava };
   }
 
-  /** Smaže data předchozího dítěte a pošle příkaz. Příkaz (smazání paměti) odejde, i když mazání selže. */
-  async function predat(id: string, prikaz: PrikazBezId): Promise<PrikazVysledek> {
-    let chyba: unknown;
-    try { await faze2.noveDite(id); } catch (e) { chyba = e; }
+  /**
+   * Zapíše návštěvu, smaže data předchozího dítěte a pošle příkaz.
+   * Příkaz (smazání paměti) odejde, i když zápis nebo mazání selže.
+   */
+  async function predat(id: string, zapsatNavstevu: () => unknown, prikaz: PrikazBezId): Promise<PrikazVysledek> {
+    const chyby: unknown[] = [];
+    // návštěva dřív než příkaz: odpovědi medvídka už musí patřit novému dítěti
+    try { zapsatNavstevu(); } catch (e) { chyby.push(e); }
+    try { await faze2.noveDite(id); } catch (e) { chyby.push(e); }
     const vysledek = await link.prikaz(id, prikaz);
-    if (chyba) throw chyba;
+    if (chyby.length) throw chyby[0];
     return odlozene(id, vysledek);
   }
 
@@ -106,6 +135,7 @@ export const zarizeniRoutes: FastifyPluginAsync<Partial<ZavislostiZarizeni>> = a
     const ulozene = store.patch(request.params.id, zmena);
     // jen názvy polí: hodnoty můžou být údaje o dítěti
     if (zmenena.length) zaznamenatCinnost(request, { akce: 'nastaveni_zmeneno', popis: `${ulozene.nazev}: upraveno ${zmenena.join(', ')}`, zarizeni: ulozene.id });
+    navstevy.upravit(ulozene.id, doNavstevy(ulozene, zmenena));
     return ulozene;
   });
 
@@ -114,17 +144,24 @@ export const zarizeniRoutes: FastifyPluginAsync<Partial<ZavislostiZarizeni>> = a
     const { nazev } = store.requireDevice(id);
     store.remove(id);
     zaznamenatCinnost(request, { akce: 'nastaveni_zmeneno', popis: `Smazáno zařízení ${nazev}`, zarizeni: id });
-    await faze2.smazano(id);
+    try {
+      navstevy.ukoncit(id); // návštěva zůstává pro Výsledky, od teď jí běží retence
+    } finally {
+      await faze2.smazano(id);
+    }
     return { ok: true };
   });
 
   app.post<{ Params: { id: string } }>('/api/zarizeni/:id/vydat', async (request) => {
     const { id } = request.params;
-    const { jmeno, vek, vysetreni, umisteni, zacit } = validBody(Vydani, request.body);
+    const { jmeno, vek, vysetreni, umisteni, zacit, jazyk } = validBody(Vydani, request.body);
     // nejdřív yaml: když ho nejde zapsat, nic se nemaže
-    const vydane = store.patch(id, { CHILD_NAME: jmeno, CHILD_AGE: vek, PROCEDURE: vysetreni, pamet: [], ...(umisteni === undefined ? {} : { umisteni }) });
+    const vydane = store.patch(id, { CHILD_NAME: jmeno, CHILD_AGE: vek, PROCEDURE: vysetreni, jazyk, pamet: [], ...(umisteni === undefined ? {} : { umisteni }) });
     zaznamenatCinnost(request, { akce: 'vydat', popis: `${vydane.nazev} → ${popisDitete(vydane)}`, zarizeni: id });
-    return predat(id, { prikaz: 'vydat', jmeno, vek, vysetreni, zacit });
+    return predat(id, () => navstevy.vydat({
+      zarizeni: id, nazev_zarizeni: vydane.nazev, oddeleni: vydane.oddeleni, umisteni: vydane.umisteni,
+      vysetreni, jazyk, dite_jmeno: jmeno, dite_vek: vek,
+    }), { prikaz: 'vydat', jmeno, vek, vysetreni, zacit, jazyk });
   });
 
   /** smaže dítě ze zařízení a zapíše, komu byl medvídek vydaný */
@@ -137,7 +174,7 @@ export const zarizeniRoutes: FastifyPluginAsync<Partial<ZavislostiZarizeni>> = a
 
   app.post<{ Params: { id: string } }>('/api/zarizeni/:id/vratit', async (request) => {
     odebratDite(request, request.params.id);
-    return predat(request.params.id, { prikaz: 'vratit' });
+    return predat(request.params.id, () => navstevy.ukoncit(request.params.id), { prikaz: 'vratit' });
   });
 
   /** starší tlačítko „Nové dítě": totéž co vrácení, ale na potvrzení medvídka se nečeká */
@@ -145,7 +182,11 @@ export const zarizeniRoutes: FastifyPluginAsync<Partial<ZavislostiZarizeni>> = a
     const { params } = request;
     const zarizeni = odebratDite(request, params.id);
     try {
-      await faze2.noveDite(params.id);
+      try {
+        navstevy.ukoncit(params.id);
+      } finally {
+        await faze2.noveDite(params.id);
+      }
     } finally {
       void link.prikaz(params.id, { prikaz: 'vratit' }).catch(() => console.error(`Medvídek ${params.id}: smazání paměti se nepodařilo poslat.`));
     }
@@ -161,6 +202,51 @@ export const zarizeniRoutes: FastifyPluginAsync<Partial<ZavislostiZarizeni>> = a
     const { ok, zprava } = await link.prikaz(id, prikaz as PrikazBezId);
     if (!ok && zprava === OFFLINE) throw new StorageError(409, OFFLINE);
     return { ok, zprava };
+  });
+
+  /* ------------------------------------------------- FÁZE 5: vyšetření */
+
+  /** příkaz připojenému medvídkovi + záznam činností; offline 409 a nic se nezapisuje */
+  async function poslat(
+    request: FastifyRequest, id: string, prikaz: PrikazBezId, akce: AkceCinnosti, popis: string,
+  ): Promise<PrikazVysledek> {
+    const { nazev } = store.requireDevice(id);
+    if (!link.pripojeno(id)) throw new StorageError(409, OFFLINE);
+    const { ok, zprava } = await link.prikaz(id, prikaz);
+    if (!ok && zprava === OFFLINE) throw new StorageError(409, OFFLINE);
+    zaznamenatCinnost(request, { akce, popis: `${nazev}: ${popis}${ok ? '' : ' (nepotvrzeno)'}`, zarizeni: id });
+    return { ok, zprava };
+  }
+
+  app.post<{ Params: { id: string } }>('/api/zarizeni/:id/faze', async (request) => {
+    const { id } = request.params;
+    const { faze } = validBody(Faze, request.body);
+    const kroky: readonly string[] = krokyPro(navstevy.aktivni(id)?.vysetreni ?? store.requireDevice(id).PROCEDURE);
+    if (!kroky.includes(faze)) {
+      throw new StorageError(400, 'Zkontrolujte zadané hodnoty.', { faze: 'Tento krok do vyšetření dítěte nepatří.' });
+    }
+    // do návštěvy se krok zapíše, až ho medvídek ohlásí zprávou „faze" (stejně jako po tlačítku K2)
+    return poslat(request, id, { prikaz: 'faze', faze: faze as Krok }, 'faze', `krok vyšetření ${KROK_POPIS[faze as Krok]}`);
+  });
+
+  app.post<{ Params: { id: string } }>('/api/zarizeni/:id/souhrn', async (request) =>
+    poslat(request, request.params.id, { prikaz: 'souhrn' }, 'souhrn_vyzadan', 'vyžádáno předání pro sestru'));
+
+  app.post<{ Params: { id: string } }>('/api/zarizeni/:id/rict', async (request) => {
+    const { text, hlas } = validBody(Rict, request.body);
+    // do záznamu nikdy text zprávy: je to řeč o dítěti
+    return poslat(request, request.params.id, { prikaz: 'rict', text, hlas }, 'zprava_diteti',
+      `zpráva dítěti (${hlas === 'sestra' ? 'hlas sestry' : 'Hugův hlas'})`);
+  });
+
+  app.post<{ Params: { id: string } }>('/api/zarizeni/:id/jazyk', async (request) => {
+    const { id } = request.params;
+    const { jazyk } = validBody(ZmenaJazyka, request.body);
+    const ulozene = store.patch(id, { jazyk });
+    link.posliConfig(id, { jazyk }); // offline: dostane ho v celé konfiguraci po připojení
+    zaznamenatCinnost(request, { akce: 'jazyk', popis: `${ulozene.nazev}: jazyk dítěte ${JAZYK_POPIS[jazyk]}`, zarizeni: id });
+    navstevy.upravit(id, { jazyk });
+    return ulozene;
   });
 
   app.delete<{ Params: { id: string; index: string } }>('/api/zarizeni/:id/pamet/:index', async (request) => {

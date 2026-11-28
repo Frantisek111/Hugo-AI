@@ -7,10 +7,11 @@ import { randomInt } from 'node:crypto';
 import type { RawData, WebSocket } from 'ws';
 import type { Device, Snapshot } from '../../shared/schema.js';
 import {
-  BEAR_STAVY, BearZprava, deviceToConfig, MsgHello, type ConfigZprava, type OdpovedHello, type PrikazZprava, type UpozorneniAck,
+  BEAR_STAVY, BearZprava, deviceToConfig, KROK_POPIS, MsgHello, type ConfigZprava, type Krok, type OdpovedHello, type PrikazZprava, type UpozorneniAck,
 } from '../../shared/protokol.js';
 import type { CekajiciMedvidek, ParovaniRequest, PrikazVysledek, SpojeniZarizeni } from '../../shared/udalosti.js';
 import type { Faze2Sluzby } from '../events/faze2.js';
+import { casUdalosti } from '../events/ingest.js';
 import type { Jadro } from '../events/jadro.js';
 import type { Link, PrikazBezId } from './index.js';
 import { Parovani } from './parovani.js';
@@ -66,6 +67,8 @@ const bezUdaju = (pripojeno: boolean, zbytek: Partial<SpojeniZarizeni> = {}): Sp
   ram_kb: null, uptime_s: null, rssi: null, fw: null, ip: null, ota: null, ...zbytek,
 });
 
+const jeKrok = (k: string): k is Krok => Object.hasOwn(KROK_POPIS, k);
+
 const typChyby = (e: unknown) => (e as NodeJS.ErrnoException)?.code ?? (e instanceof Error ? e.name : 'neznámá chyba');
 
 type Hacky = ReturnType<Faze2Sluzby['hooks']['snapshot']>;
@@ -85,7 +88,7 @@ export class SpravceSpojeni implements Link {
   private readonly odhlasit: () => void;
 
   constructor(private readonly d: {
-    jadro: Jadro; f2: Pick<Faze2Sluzby, 'prijmout'>; soubor: string; now?: () => number; casy?: Partial<CasyLinky>;
+    jadro: Jadro; f2: Pick<Faze2Sluzby, 'prijmout' | 'navstevy'>; soubor: string; now?: () => number; casy?: Partial<CasyLinky>;
   }) {
     this.now = d.now ?? Date.now;
     this.casy = { ...CASY, ...d.casy };
@@ -269,6 +272,8 @@ export class SpravceSpojeni implements Link {
           stav: (BEAR_STAVY as readonly string[]).includes(z.stav) ? z.stav : 'klid',
           v_rozhovoru: z.v_rozhovoru, hlasitost: z.hlasitost ?? null, jas: z.jas ?? null, ram_kb: z.ram_kb ?? null,
           uptime_s: z.uptime_s ?? null, rssi: z.rssi ?? null, fw: z.fw ?? stav.fw,
+          faze: z.faze || null, jazyk: z.jazyk || null, dychani: z.dychani ?? false,
+          strach_pred: z.strach_pred ?? null, strach_po: z.strach_po ?? null,
         } satisfies Partial<SpojeniZarizeni>);
         this.d.jadro.notifyChange();
         this.zopakovatMazani(spoj, z.v_rozhovoru);
@@ -282,6 +287,16 @@ export class SpravceSpojeni implements Link {
         if (this.ulozit(spoj, z, klicUpozorneni(spoj.mac, z.id))) this.poslat(spoj, { typ: 'upozorneni_ack', id: z.id });
         return;
       }
+      case 'faze':
+        if (!jeKrok(z.faze)) return;
+        stav.faze = z.faze;
+        this.d.jadro.notifyChange(); // spojení se změnilo, i když návštěva ne
+        this.vysetreni(spoj, z);
+        return;
+      case 'strach':
+      case 'souhrn':
+        this.vysetreni(spoj, z);
+        return;
       case 'pamet':
         if (z.akce === 'smazano_vse') this.d.jadro.smazatPamet(spoj.id);
         else this.ulozit(spoj, z, this.dalsiKlic());
@@ -291,6 +306,32 @@ export class SpravceSpojeni implements Link {
     }
   }
 
+  /** kroky, strach a souhrn patří do knihy návštěv, ne do přepisu */
+  private vysetreni(spoj: Spoj, z: Extract<BearZprava, { typ: 'faze' | 'strach' | 'souhrn' }>): void {
+    const d = this.d.jadro.getDevice(spoj.id);
+    if (!d) return;
+    const zarizeni = {
+      zarizeni: d.id, nazev_zarizeni: d.nazev, oddeleni: d.oddeleni, umisteni: d.umisteni, vysetreni: d.PROCEDURE, jazyk: d.jazyk,
+    };
+    const cas = this.casZpravy(spoj, z.ts);
+    const { navstevy } = this.d.f2;
+    if (z.typ === 'strach') navstevy.strach(zarizeni, z, cas);
+    else if (z.typ === 'souhrn') navstevy.souhrn(zarizeni, z, cas);
+    else if (jeKrok(z.faze)) navstevy.faze(zarizeni, z.faze, cas);
+  }
+
+  /** o kolik sekund opravit ts medvídka, když jeho hodiny jdou jinak než počítač */
+  private opravaHodin(spoj: Spoj): number {
+    const posun = spoj.posunHodin ?? 0;
+    return Math.abs(posun) > MAX_ODCHYLKA_MS ? Math.round(posun / 1000) : 0;
+  }
+
+  /** čas vzniku zprávy v ms; chybějící nebo nesmyslné ts = teď */
+  private casZpravy(spoj: Spoj, ts: number | undefined): number {
+    const ms = ts && ts > 0 ? (ts + this.opravaHodin(spoj)) * 1000 : 0;
+    return casUdalosti({ ts: ms, uptime_ms: 0 }, 0, this.now());
+  }
+
   private dalsiKlic(): Klic {
     return { boot: this.boot, seq: this.seq++ };
   }
@@ -298,8 +339,7 @@ export class SpravceSpojeni implements Link {
   private ulozit(spoj: Spoj, z: BearZprava, klic: Klic): boolean {
     const udalost = naUdalost(z, klic);
     if (!udalost) return false;
-    const posun = spoj.posunHodin ?? 0;
-    if (udalost.ts && Math.abs(posun) > MAX_ODCHYLKA_MS) udalost.ts += Math.round(posun / 1000) * 1000;
+    if (udalost.ts) udalost.ts += this.opravaHodin(spoj) * 1000;
     return this.d.f2.prijmout(spoj.id, { odeslano_uptime_ms: 0, udalosti: [udalost] }).ok;
   }
 
@@ -356,7 +396,7 @@ export class SpravceSpojeni implements Link {
     // údaje o dítěti se berou z aktuálního yaml; opožděné vydání samo rozhovor nezahajuje
     const p: PrikazBezId = ceka.prikaz === 'vratit'
       ? { prikaz: 'vratit' }
-      : { prikaz: 'vydat', jmeno: zarizeni.CHILD_NAME, vek: zarizeni.CHILD_AGE, vysetreni: zarizeni.PROCEDURE, zacit: false };
+      : { prikaz: 'vydat', jmeno: zarizeni.CHILD_NAME, vek: zarizeni.CHILD_AGE, vysetreni: zarizeni.PROCEDURE, jazyk: zarizeni.jazyk, zacit: false };
     if ((await this.odeslat(spoj, p)).ok) this.potvrzenyCekajici(spoj.mac, ceka.cislo);
   }
 
