@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { JAZYKY, JAZYK_POPIS, type Jazyk } from '@shared/protokol';
 import { PROCEDURA_POPIS, PROCEDURY, type Device } from '@shared/schema';
 import { api, ApiChyba } from '../api';
 import { vyhodnotit } from '../screens/Zarizeni/model';
@@ -26,6 +27,7 @@ export function VydatDialog({ open, onClose, zarizeni, volni, onHotovo }: VydatD
   const [vek, setVek] = useState('');
   const [vysetreni, setVysetreni] = useState<Vysetreni>('odber');
   const [umisteni, setUmisteni] = useState('');
+  const [jazyk, setJazyk] = useState<Jazyk>('cs');
   const [zacit, setZacit] = useState(true);
   const [chyby, setChyby] = useState<{ jmeno?: string; vek?: string; id?: string; server?: string }>({});
   const [busy, setBusy] = useState(false);
@@ -39,6 +41,7 @@ export function VydatDialog({ open, onClose, zarizeni, volni, onHotovo }: VydatD
     setVek('');
     setVysetreni(zarizeni?.PROCEDURE || 'odber');
     setUmisteni(zarizeni?.umisteni ?? volni[0]?.device.umisteni ?? '');
+    setJazyk('cs');
     setZacit(true);
     setChyby({});
     // volni ani objekt zařízení záměrně nesledujeme: mění se s každou zprávou od medvídka
@@ -57,7 +60,7 @@ export function VydatDialog({ open, onClose, zarizeni, volni, onHotovo }: VydatD
 
     setBusy(true);
     try {
-      const r = await api.vydat(vybrany.id, { jmeno: jmeno.trim(), vek: vek.trim(), vysetreni, umisteni: umisteni.trim() || undefined, zacit });
+      const r = await api.vydat(vybrany.id, { jmeno: jmeno.trim(), vek: vek.trim(), vysetreni, umisteni: umisteni.trim() || undefined, zacit, jazyk });
       const v = vyhodnotit(r, `${vybrany.nazev} je vydaný. Dítě: ${jmeno.trim()}.`);
       if (!v.hotovo) {
         setChyby({ server: v.text });
@@ -132,6 +135,9 @@ export function VydatDialog({ open, onClose, zarizeni, volni, onHotovo }: VydatD
             <TextInput value={umisteni} onChange={(ev) => setUmisteni(ev.target.value)} maxLength={80} />
           </Field>
         </div>
+        <Field label="Jazyk dítěte" help={jazyk === 'cs' ? undefined : jazyk === 'auto' ? 'Hugo pozná jazyk dítěte z jeho řeči. Přepis uvidíte česky.' : 'Hugo bude s dítětem mluvit jeho jazykem. Přepis uvidíte česky.'}>
+          <Select value={jazyk} onChange={(v) => setJazyk(JAZYKY.find((j) => j === v) ?? 'cs')} options={JAZYKY.map((j) => ({ value: j, label: JAZYK_POPIS[j] }))} />
+        </Field>
         <label className="flex min-h-9 cursor-pointer items-center gap-3 coarse:min-h-11">
           <input type="checkbox" checked={zacit} onChange={(ev) => setZacit(ev.target.checked)} className="h-5 w-5 shrink-0 accent-[rgb(var(--accent))]" />
           <span>
