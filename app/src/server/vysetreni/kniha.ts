@@ -45,6 +45,8 @@ export class KnihaNavstev {
   private readonly zaznamy = new Map<string, Zaznam>();
   /** id zařízení → id jeho probíhající návštěvy */
   private readonly probihajici = new Map<string, string>();
+  /** id návštěvy → poslední věta Huga; jen v paměti, do souboru se nepíše (soukromí, velikost) */
+  private readonly posledniHugo = new Map<string, NonNullable<Navsteva['posledni_hugo']>>();
 
   constructor(
     private readonly soubor: string,
@@ -147,7 +149,20 @@ export class KnihaNavstev {
   /** „Vrátit" (a smazání zařízení): od teď běží retence */
   ukoncit(zarizeni: string): void {
     const z = this.zaznamAktivni(zarizeni);
-    if (z) this.zmenit(z, { konec: iso(this.now()) }, this.now());
+    if (z) {
+      this.posledniHugo.delete(z.navsteva.id);
+      this.zmenit(z, { konec: iso(this.now()) }, this.now());
+    }
+  }
+
+  /** poslední Hugova věta u probíhající návštěvy („co Hugo právě dělá“); bez návštěvy se zahodí */
+  hugo(zarizeni: string, r: { text: string; preklad?: string }, cas: number): void {
+    const z = this.zaznamAktivni(zarizeni);
+    const text = r.text.trim().slice(0, 500);
+    if (!z || !text) return;
+    const preklad = r.preklad?.trim().slice(0, 500);
+    this.posledniHugo.set(z.navsteva.id, { text, ...(preklad ? { preklad } : {}), cas: iso(cas) });
+    this.priZmene();
   }
 
   /** oprava údajů o dítěti během návštěvy */
@@ -195,7 +210,10 @@ export class KnihaNavstev {
 
   aktivni(zarizeni: string): Navsteva | undefined {
     const z = this.zaznamAktivni(zarizeni);
-    return z && structuredClone(z.navsteva);
+    if (!z) return undefined;
+    const hugo = this.posledniHugo.get(z.navsteva.id);
+    const navsteva = structuredClone(z.navsteva);
+    return hugo ? { ...navsteva, posledni_hugo: { ...hugo } } : navsteva;
   }
 
   aktivniVsechny(): Record<string, Navsteva> {

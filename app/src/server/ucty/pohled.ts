@@ -31,7 +31,7 @@ const BEZ_DITETE = { CHILD_NAME: '', CHILD_AGE: '', PROCEDURE: '' as const };
 const proZamek = (d: Device): Device => ({ ...d, ...BEZ_DITETE, pamet: [], poznamka: '' });
 
 /** zamčená obrazovka: krok a čísla ano, nic o tom, o které dítě jde */
-const navstevaProZamek = (n: Navsteva): Navsteva => ({ ...n, dite_jmeno: '', dite_vek: '', souhrn: null });
+const navstevaProZamek = (n: Navsteva): Navsteva => ({ ...n, dite_jmeno: '', dite_vek: '', souhrn: null, posledni_hugo: null });
 
 const jenKlice = <T>(zaznam: Record<string, T> | undefined, klice: Set<string>): Record<string, T> =>
   Object.fromEntries(Object.entries(zaznam ?? {}).filter(([id]) => klice.has(id)));

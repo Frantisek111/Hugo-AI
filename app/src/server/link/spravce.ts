@@ -301,6 +301,10 @@ export class SpravceSpojeni implements Link {
         if (z.akce === 'smazano_vse') this.d.jadro.smazatPamet(spoj.id);
         else this.ulozit(spoj, z, this.dalsiKlic());
         return;
+      case 'replika':
+        if (z.kdo === 'hugo') this.d.f2.navstevy.hugo(spoj.id, z, this.casZpravy(spoj, z.ts));
+        this.ulozit(spoj, z, this.dalsiKlic());
+        return;
       default:
         this.ulozit(spoj, z, this.dalsiKlic());
     }
