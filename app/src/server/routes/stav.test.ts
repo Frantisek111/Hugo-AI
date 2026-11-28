@@ -3,11 +3,13 @@ import { afterEach, describe, it, vi } from 'vitest';
 
 vi.mock('../storage/index.js', () => ({
   storage: { start: () => async () => {} },
-  getSnapshot: () => ({ zarizeni: [] }),
+  getSnapshot: () => ({ zarizeni: [], upozorneni: [], nastaveni: { oddeleni: [], vychozi: {} } }),
+  getDevice: () => undefined,
   onChange: () => () => {},
   StorageError: class extends Error {},
 }));
 
+import { testovaciUcty } from '../ucty/testovaci.js';
 import { stavRoutes } from './stav.js';
 
 let app: FastifyInstance | undefined;
@@ -23,7 +25,7 @@ describe('/api/udalosti', () => {
     app = Fastify();
     await app.register(stavRoutes);
     const adresa = await app.listen({ host: '127.0.0.1', port: 0 });
-    const odpoved = await fetch(`${adresa}/api/udalosti`);
+    const odpoved = await fetch(`${adresa}/api/udalosti`, { headers: testovaciUcty().hlavicky() });
     const ctecka = odpoved.body!.getReader();
     let prijato = '';
     const docist = async (hledane: string) => {

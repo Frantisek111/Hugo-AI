@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SouhrnDne, type UlozenaUdalost } from '../../shared/udalosti.js';
 import { testovaciZarizeni } from '../events/testovaci-jadro.js';
 import { dnesRoutes } from '../routes/dnes.js';
+import { testovaciUcty } from '../ucty/testovaci.js';
 import { denUdalosti, Statistiky } from '../statistiky.js';
 import { getSnapshot, storage } from '../storage/index.js';
 import { Souhrny } from './souhrn.js';
@@ -150,8 +151,8 @@ it('Dnes vyžaduje relaci a vrací jen karty s dnešní aktivitou', async () => 
   });
   const app = Fastify();
   try {
+    const ucty = testovaciUcty();
     await app.register(dnesRoutes, {
-      requireRelace: (request) => request.headers['x-hugo-relace'] === 'test-relace',
       getUpozorneni: () => [{
         id: 'alert-1', zarizeni: 'hugo-02', nazev_zarizeni: 'Hugo 02', umisteni: 'Pokoj 2',
         cas: new Date().toISOString(), uroven: 'dulezite', popis: 'Žádost o pomoc',
@@ -160,8 +161,11 @@ it('Dnes vyžaduje relaci a vrací jen karty s dnešní aktivitou', async () => 
       nactiPrepis: (id) => id === 'hugo-01' ? [{ ...first, cas: new Date().toISOString() }] : [],
     });
     expect((await app.inject('/api/dnes')).statusCode).toBe(401);
-    const allowed = await app.inject({ url: '/api/dnes', headers: { 'X-Hugo-Relace': 'test-relace' } });
+    const allowed = await app.inject({ url: '/api/dnes', headers: ucty.hlavicky('spravce') });
     expect(allowed.statusCode).toBe(200);
+    // sestra jiného oddělení nevidí karty ani čísla cizích zařízení
+    const cizi = (await app.inject({ url: '/api/dnes', headers: ucty.hlavicky('sestra', ['Jiné oddělení']) })).json();
+    expect(cizi).toMatchObject({ karty: [], pas: { deti: 0, upozorneni: { dulezite: 0 } } });
     expect(allowed.json()).toMatchObject({
       den: denUdalosti(), karty: [
         { zarizeni: 'hugo-01', repliky: 1 },

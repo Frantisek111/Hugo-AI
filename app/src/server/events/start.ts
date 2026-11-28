@@ -9,7 +9,7 @@ import { inzerovatMdns } from '../link/mdns.js';
 import { SpravceSpojeni } from '../link/spravce.js';
 import { lokalniIpPro, spustitHledani } from '../link/udp.js';
 import { DATA_DIR, FIRMWARE_SKLAD } from '../paths.js';
-import { requireRelace, requireTechnik } from '../relace.js';
+import { requireSpravce } from '../ucty/pristup.js';
 import { diagnostikaRoutes } from '../routes/diagnostika.js';
 import { dnesRoutes } from '../routes/dnes.js';
 import { firmwareRoutes, otaBrana } from '../routes/firmware.js';
@@ -44,10 +44,10 @@ export async function spustitFazi2(app: FastifyInstance): Promise<void> {
     await mistni.register(f2.routes);
     await mistni.register(async (parovani) => {
       parovani.setErrorHandler((error, _request, reply) => sendApiError(error, reply));
-      await parovani.register(parovaniRoutes, { spravce, pristup: requireTechnik });
+      await parovani.register(parovaniRoutes, { spravce, pristup: requireSpravce });
     });
   });
-  await app.register(dnesRoutes, { requireRelace, getUpozorneni: f2.getUpozorneni, nactiPrepis: (id) => f2.prepisy.nacti(id) });
+  await app.register(dnesRoutes, { getUpozorneni: f2.getUpozorneni, nactiPrepis: (id) => f2.prepisy.nacti(id) });
 
   const { port } = getSettings().brana;
   await app.register(diagnostikaRoutes, {

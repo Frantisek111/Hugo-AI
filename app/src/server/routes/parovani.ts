@@ -1,11 +1,12 @@
 /**
- * Párování medvídků (technik): POST /api/parovani, DELETE /api/parovani/:mac,
+ * Párování medvídků (jen správce): POST /api/parovani, DELETE /api/parovani/:mac,
  * POST /api/zarizeni/:id/odparovat (viz shared/api.ts, fáze 3).
  */
 import type { FastifyPluginAsync, preHandlerAsyncHookHandler } from 'fastify';
 import { z } from 'zod';
 import { DeviceMeta } from '../../shared/schema.js';
 import { ChybaParovani, type SpravceSpojeni } from '../link/spravce.js';
+import { zaznamenatCinnost } from '../ucty/pristup.js';
 
 const Mac = z.string().regex(/^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$/, 'Neplatná adresa medvídka.').transform((s) => s.toUpperCase());
 const kratky = (max: number) => z.string().trim().max(max, `Nejvýše ${max} znaků.`);
@@ -27,7 +28,9 @@ export const parovaniRoutes: FastifyPluginAsync<{ spravce: SpravceSpojeni; prist
       return reply.code(400).send({ chyba: 'Zkontrolujte zadané hodnoty.', pole });
     }
     try {
-      return spravce.parovat(telo.data);
+      const zarizeni = spravce.parovat(telo.data);
+      zaznamenatCinnost(request, { akce: 'parovani', popis: `Spárován medvídek ${zarizeni.nazev} (${telo.data.mac})`, zarizeni: zarizeni.id });
+      return zarizeni;
     } catch (e) {
       if (e instanceof ChybaParovani) return reply.code(e.kod).send({ chyba: e.message });
       throw e;
@@ -36,7 +39,10 @@ export const parovaniRoutes: FastifyPluginAsync<{ spravce: SpravceSpojeni; prist
 
   app.delete<{ Params: { mac: string } }>('/api/parovani/:mac', async (request, reply) => {
     const mac = Mac.safeParse(request.params.mac);
-    if (mac.success && spravce.odmitnout(mac.data)) return { ok: true };
+    if (mac.success && spravce.odmitnout(mac.data)) {
+      zaznamenatCinnost(request, { akce: 'odparovani', popis: `Odmítnuto spárování medvídka ${mac.data}` });
+      return { ok: true };
+    }
     return reply.code(404).send({ chyba: 'Medvídek s touto adresou nečeká na spárování.' });
   });
 
@@ -44,6 +50,7 @@ export const parovaniRoutes: FastifyPluginAsync<{ spravce: SpravceSpojeni; prist
     const { id } = request.params;
     if (!spravce.spojeni(id)) return reply.code(404).send({ chyba: 'Zařízení nemá spárovaného medvídka.' });
     await spravce.odparovat(id);
+    zaznamenatCinnost(request, { akce: 'odparovani', popis: 'Medvídek odpárován', zarizeni: id });
     return { ok: true };
   });
 };

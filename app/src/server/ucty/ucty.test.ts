@@ -1,0 +1,657 @@
+/**
+ * Účty od začátku do konce: skutečné cesty účtů, živé spojení a zařízení se stejnou pojistkou jako v index.ts.
+ */
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import bcrypt from 'bcryptjs';
+import Fastify, { type FastifyInstance } from 'fastify';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { ZaznamCinnosti } from '../../shared/ucty.js';
+import { zapsatCinnost } from '../audit.js';
+import { registerFaze2 } from '../events/hooks.js';
+import { davka, START, testovaciFaze2, udalost } from '../events/testovaci-jadro.js';
+import { diagnostikaRoutes } from '../routes/diagnostika.js';
+import { dnesRoutes } from '../routes/dnes.js';
+import { exportRoutes } from '../routes/export.js';
+import { firmwareRoutes } from '../routes/firmware.js';
+import { nastaveniRoutes } from '../routes/nastaveni.js';
+import { parovaniRoutes } from '../routes/parovani.js';
+import { publishSse, stavRoutes } from '../routes/stav.js';
+import { falesnyLink } from '../routes/testovaci-server.js';
+import { zarizeniRoutes } from '../routes/zarizeni.js';
+import { ZNAKY_HESLA } from './hesla.js';
+import { spustitUcty } from './index.js';
+import { requireSpravce, uzivatelZRelace } from './pristup.js';
+import { MAX_RELACE_MS, ZAMEK_MS } from './relace.js';
+import { uctyRoutes } from './routes.js';
+import { SluzbaUctu } from './sluzba.js';
+
+// živé spojení čte globální úložiště: dvě zařízení na dvou odděleních, jen v paměti
+const sklad = vi.hoisted(() => ({ posluchaci: new Set<() => void>(), zarizeni: [] as any[] }));
+vi.mock('../storage/index.js', async (puvodni) => {
+  const skutecne = await puvodni<typeof import('../storage/index.js')>();
+  const { faze2 } = await import('../events/hooks.js');
+  const nastaveni = {
+    oddeleni: ['Dětská chirurgie', 'EKG'], wifi_profily: [{ nazev: 'Oddělení', ssid: 'tajna-sit' }], hlasy: [],
+    vychozi: { CHILD_NAME: '', CHILD_AGE: '', PROCEDURE: '' },
+  };
+  return {
+    ...skutecne,
+    storage: { start: () => async () => {}, requireDevice: (id: string) => sklad.zarizeni.find((d) => d.id === id) },
+    getDevice: (id: string) => sklad.zarizeni.find((d) => d.id === id),
+    onChange: (f: () => void) => { sklad.posluchaci.add(f); return () => { sklad.posluchaci.delete(f); }; },
+    getSnapshot: () => ({
+      nastaveni, zarizeni: sklad.zarizeni, chybySouboru: [], demo: false, cas: new Date().toISOString(),
+      ...faze2.snapshot(), cekajiciNaParovani: [{ mac: 'AA:BB:CC:DD:EE:FF', fw: '1', ip: '192.168.1.9', rssi: -50, od: '' }],
+      spojeni: { 'hugo-01': { pripojeno: true }, 'hugo-02': { pripojeno: true } },
+    }),
+  };
+});
+
+const apps: FastifyInstance[] = [];
+const ctecky: (() => Promise<void>)[] = [];
+afterEach(async () => {
+  await Promise.all(ctecky.splice(0).map((z) => z()));
+  await Promise.all(apps.splice(0).map((a) => a.close()));
+});
+
+const SPRAVCE = { jmeno: 'Marie Správná', osobni_cislo: 'A100', heslo: 'spravcovo-heslo', heslo2: 'spravcovo-heslo' };
+const SESTRA = { jmeno: 'Jana Nováková', osobni_cislo: 'S200', role: 'sestra', oddeleni: ['Dětská chirurgie'] };
+
+async function server() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hugo-ucty-e2e-'));
+  const hodiny = { ted: START };
+  const auditSoubor = path.join(dir, 'audit.jsonl');
+  const soubor = path.join(dir, 'uzivatele.json');
+  const zaznamy: Omit<ZaznamCinnosti, 'cas'>[] = [];
+  const sluzba = new SluzbaUctu({
+    soubor, now: () => hodiny.ted, cost: 4,
+    zapsat: (z) => { zaznamy.push(z); zapsatCinnost(z, auditSoubor); },
+  });
+  const f2 = testovaciFaze2();
+  registerFaze2(f2.f2.hooks);
+  f2.jadro.publishSse = publishSse;
+  sklad.zarizeni.splice(0, sklad.zarizeni.length,
+    { ...f2.zarizeni.get('hugo-01')!, oddeleni: 'Dětská chirurgie', umisteni: 'pokoj 12', CHILD_NAME: 'Ema', CHILD_AGE: '6', pamet: ['má psa Rexe'], poznamka: 'Ema nemá ráda jehly' },
+    { ...f2.zarizeni.get('hugo-02')!, oddeleni: 'EKG', umisteni: 'pokoj 3', CHILD_NAME: 'Tomáš', CHILD_AGE: '9', pamet: [] });
+  for (const d of sklad.zarizeni) f2.zarizeni.set(d.id, d);
+
+  const app = Fastify();
+  apps.push(app);
+  const cesty: { method: string; url: string }[] = [];
+  app.addHook('onRoute', (r) => {
+    for (const method of [r.method].flat()) if (method !== 'HEAD') cesty.push({ method, url: r.url });
+  });
+  // stejné pořadí jako spustitUcty v index.ts, jen s testovací službou a vlastním záznamem
+  const { pouzitUcty, strazceApi } = await import('./pristup.js');
+  pouzitUcty(sluzba);
+  app.addHook('onRequest', strazceApi);
+  await app.register(uctyRoutes(sluzba, { auditSoubor }));
+  await app.register(stavRoutes);
+  await app.register(f2.f2.routes);
+  const link = falesnyLink();
+  const store = {
+    reload: () => {},
+    getDevice: (id: string) => sklad.zarizeni.find((d) => d.id === id),
+    requireDevice: (id: string) => sklad.zarizeni.find((d) => d.id === id),
+  } as any;
+  await app.register(zarizeniRoutes, { store, link, faze2: { noveDite: async () => {}, smazano: async () => {} } });
+  await app.register(diagnostikaRoutes, { store, link, nactiPrepis: () => [], naposledy: () => '' });
+  await app.register(parovaniRoutes, { spravce: {} as any, pristup: requireSpravce });
+  await app.register(nastaveniRoutes, { store });
+  await app.register(exportRoutes, { store });
+  await app.register(firmwareRoutes, { store, link, slozka: path.join(dir, 'firmware'), adresaProMedvidka: () => undefined, portBrany: () => 3001, historie: () => {} });
+  await app.register(dnesRoutes, { getUpozorneni: f2.f2.getUpozorneni, nactiPrepis: (id) => f2.f2.prepisy.nacti(id) });
+  /** cesta, na které někdo zapomněl kontrolu */
+  app.get('/api/zapomenuta', async () => ({ tajne: true }));
+
+  const telaOdpovedi: string[] = [];
+  const volat = async (method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, cookie?: string, payload?: object) => {
+    const r = await app.inject({ method, url, payload, headers: cookie ? { cookie } : {} });
+    telaOdpovedi.push(r.body);
+    return r;
+  };
+  const cookieZ = (r: Awaited<ReturnType<typeof volat>>) => String(r.headers['set-cookie']).split(';')[0];
+  const prihlasit = (osobni_cislo: string, heslo: string, cookie?: string) => volat('POST', '/api/ucet/prihlasit', cookie, { osobni_cislo, heslo });
+
+  const zalozitSpravce = async () => {
+    const r = await volat('POST', '/api/ucet/prvni-spravce', undefined, SPRAVCE);
+    expect(r.statusCode, r.body).toBe(200);
+    return cookieZ(r);
+  };
+  /** správce založí sestru, ta se přihlásí a změní si dočasné heslo */
+  const zalozitSestru = async (spravce: string, udaje: object = SESTRA) => {
+    const vytvorena = (await volat('POST', '/api/uzivatele', spravce, udaje)).json();
+    const cookie = cookieZ(await prihlasit(vytvorena.uzivatel.osobni_cislo, vytvorena.docasne_heslo));
+    const zmena = await volat('POST', '/api/ucet/zmenit-heslo', cookie, { stare: vytvorena.docasne_heslo, nove: 'sesterske-heslo' });
+    expect(zmena.statusCode, zmena.body).toBe(200);
+    return { cookie, id: vytvorena.uzivatel.id as string, docasne: vytvorena.docasne_heslo as string };
+  };
+
+  /** skutečné SSE spojení; `dalsi()` vrátí další událost kromě pingu, null = server spojení zavřel */
+  let adresa = '';
+  const sledovat = async (cookie: string) => {
+    adresa ||= await app.listen({ host: '127.0.0.1', port: 0 });
+    const odpoved = await fetch(`${adresa}/api/udalosti`, { headers: { cookie } });
+    const ctecka = odpoved.body!.getReader();
+    ctecky.push(async () => { await ctecka.cancel().catch(() => {}); });
+    let zbytek = '';
+    const dalsi = async (event?: string): Promise<{ event: string; data: any } | null> => {
+      const limit = setTimeout(() => void ctecka.cancel(), 2_000);
+      try {
+        for (;;) {
+          const konec = zbytek.indexOf('\n\n');
+          if (konec >= 0) {
+            const ramec = zbytek.slice(0, konec);
+            zbytek = zbytek.slice(konec + 2);
+            const m = /^event: (\w+)\ndata: (.*)$/s.exec(ramec)!;
+            if (event ? m[1] === event : m[1] !== 'ping') return { event: m[1], data: JSON.parse(m[2]) };
+            continue;
+          }
+          const { value, done } = await ctecka.read();
+          if (done) return null;
+          zbytek += new TextDecoder().decode(value, { stream: true });
+        }
+      } finally {
+        clearTimeout(limit);
+      }
+    };
+    return { status: odpoved.status, dalsi };
+  };
+
+  const volani = (zarizeni: string, citace: string, ted = hodiny.ted) => f2.f2.prijmout(zarizeni, davka(
+    udalost({ typ: 'upozorneni', uroven: 'dulezite', popis: `popis ${citace}`, citace, volat: true }, ted)));
+
+  return { app, cesty, sluzba, soubor, hodiny, zaznamy, f2, link, volat, cookieZ, prihlasit, zalozitSpravce, zalozitSestru, sledovat, volani, telaOdpovedi };
+}
+
+describe('první spuštění', () => {
+  it('bez uživatelů funguje jen průvodce; první správce je rovnou přihlášený; podruhé 409', async () => {
+    const s = await server();
+    expect((await s.volat('GET', '/api/ucet/stav')).json()).toEqual({ prvniSpusteni: true, uzivatel: null, zamceno: false });
+    for (const url of ['/api/stav', '/api/udalosti', '/api/uzivatele', '/api/upozorneni', '/api/zapomenuta']) {
+      expect((await s.volat('GET', url)).statusCode, url).toBe(401);
+    }
+    expect((await s.volat('GET', '/%61pi/zapomenuta')).statusCode).toBe(401);
+    expect((await s.volat('POST', '/api/ucet/prvni-spravce', undefined, { ...SPRAVCE, heslo2: 'jine-heslo' })).statusCode).toBe(400);
+
+    const r = await s.volat('POST', '/api/ucet/prvni-spravce', undefined, SPRAVCE);
+    expect(r.json()).toMatchObject({ prvniSpusteni: false, zamceno: false, uzivatel: { role: 'spravce', osobni_cislo: 'A100', musi_zmenit_heslo: false } });
+    const cookie = String(r.headers['set-cookie']);
+    expect(cookie).toMatch(/^hugo_relace=[A-Za-z0-9_-]{43}; Path=\/; HttpOnly; SameSite=Strict$/);
+    expect((await s.volat('GET', '/api/stav', s.cookieZ(r))).statusCode).toBe(200);
+    expect((await s.volat('POST', '/api/ucet/prvni-spravce', undefined, { ...SPRAVCE, osobni_cislo: 'B2' })).statusCode).toBe(409);
+    expect(s.sluzba.seznam()).toHaveLength(1);
+  });
+
+  it('dva souběžné požadavky nezaloží dva správce', async () => {
+    const s = await server();
+    const kody = (await Promise.all(['X1', 'X2'].map((osobni_cislo) =>
+      s.volat('POST', '/api/ucet/prvni-spravce', undefined, { ...SPRAVCE, osobni_cislo })))).map((r) => r.statusCode);
+    expect(kody.sort()).toEqual([200, 409]);
+    expect(s.sluzba.seznam()).toHaveLength(1);
+  });
+
+  it('poškozený soubor účtů NENÍ první spuštění', async () => {
+    const soubor = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'hugo-ucty-')), 'uzivatele.json');
+    for (const obsah of ['', '{rozbité', '[{"id":1}]']) {
+      fs.writeFileSync(soubor, obsah);
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const sluzba = new SluzbaUctu({ soubor, cost: 4, zapsat: () => {} });
+      log.mockRestore();
+      expect(sluzba.stav(undefined)).toMatchObject({ prvniSpusteni: false });
+      await expect(sluzba.prvniSpravce({ ...SPRAVCE }, undefined)).rejects.toMatchObject({ statusCode: 503 });
+      await expect(sluzba.prihlasit('A100', 'x')).rejects.toMatchObject({ statusCode: 503 });
+      expect(fs.readFileSync(soubor, 'utf8')).toBe(obsah);
+    }
+  });
+
+  it('v aplikaci se heslo i PIN hashují bcryptem s cenou 12 a účty přežijí restart', async () => {
+    const soubor = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'hugo-ucty-')), 'uzivatele.json');
+    const sluzba = new SluzbaUctu({ soubor, zapsat: () => {} });
+    await sluzba.prvniSpravce({ ...SPRAVCE });
+    const [u] = JSON.parse(fs.readFileSync(soubor, 'utf8'));
+    expect(bcrypt.getRounds(u.heslo_hash)).toBe(12);
+    expect(fs.readFileSync(soubor, 'utf8')).not.toContain(SPRAVCE.heslo);
+    expect(new SluzbaUctu({ soubor, zapsat: () => {} }).stav(undefined).prvniSpusteni).toBe(false);
+  }, 20_000);
+});
+
+describe('přihlášení', () => {
+  it('osobní číslo bez ohledu na velikost písmen; špatné heslo i neznámý účet stejná hláška', async () => {
+    const s = await server();
+    await s.zalozitSpravce();
+    expect((await s.prihlasit('a100', SPRAVCE.heslo)).statusCode).toBe(200);
+    const spatne = await s.prihlasit('A100', 'neco-jineho');
+    const neznamy = await s.prihlasit('Z999', 'neco-jineho');
+    expect([spatne.statusCode, neznamy.statusCode]).toEqual([401, 401]);
+    expect(spatne.json()).toEqual(neznamy.json());
+    expect(spatne.headers['set-cookie']).toBeUndefined();
+  });
+
+  it('neznámý účet stojí stejné bcrypt porovnání', async () => {
+    const s = await server();
+    await s.zalozitSpravce();
+    const spy = vi.spyOn(bcrypt, 'compare');
+    await s.prihlasit('Z999', 'neco-jineho');
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(bcrypt.getRounds(spy.mock.calls[0][1] as string)).toBe(4);
+    spy.mockRestore();
+  });
+
+  it('5 špatných pokusů → 5 minut 429 i se správným heslem; jiný účet funguje', async () => {
+    const s = await server();
+    const spravce = await s.zalozitSpravce();
+    await s.zalozitSestru(spravce);
+    for (let i = 0; i < 5; i++) expect((await s.prihlasit('A100', 'spatne-heslo')).statusCode).toBe(401);
+    const r = await s.prihlasit('a100', SPRAVCE.heslo);
+    expect([r.statusCode, r.json().chyba]).toEqual([429, 'Příliš mnoho pokusů. Zkuste to za 5 minut.']);
+    expect((await s.prihlasit('S200', 'sesterske-heslo')).statusCode).toBe(200);
+    s.hodiny.ted += 5 * 60_000 - 1;
+    expect((await s.prihlasit('A100', SPRAVCE.heslo)).statusCode).toBe(429);
+    s.hodiny.ted += 2;
+    expect((await s.prihlasit('A100', SPRAVCE.heslo)).statusCode).toBe(200);
+  });
+
+  it('souběžné pokusy limit neobejdou', async () => {
+    const s = await server();
+    await s.zalozitSpravce();
+    const kody = (await Promise.all(Array.from({ length: 20 }, () => s.prihlasit('A100', 'spatne-heslo')))).map((r) => r.statusCode);
+    expect(kody.filter((k) => k === 401)).toHaveLength(5);
+    expect(kody.filter((k) => k === 429)).toHaveLength(15);
+  });
+
+  it('text zadaný do pole pro osobní číslo se do záznamu nedostane', async () => {
+    const s = await server();
+    await s.zalozitSpravce();
+    await s.prihlasit('moje-tajne-heslo', 'x');
+    expect(JSON.stringify(s.zaznamy)).not.toContain('moje-tajne-heslo');
+    expect(s.zaznamy.at(-1)).toMatchObject({ uzivatel: null, akce: 'prihlaseni_neuspesne' });
+  });
+
+  it('nové přihlášení na stejném počítači ukončí předchozí relaci; odhlášení smaže cookie', async () => {
+    const s = await server();
+    const prvni = await s.zalozitSpravce();
+    const druha = s.cookieZ(await s.prihlasit('A100', SPRAVCE.heslo, prvni));
+    expect((await s.volat('GET', '/api/stav', prvni)).statusCode).toBe(401);
+    const odhlaseni = await s.volat('POST', '/api/ucet/odhlasit', druha);
+    expect(odhlaseni.statusCode).toBe(204);
+    expect(String(odhlaseni.headers['set-cookie'])).toContain('Max-Age=0');
+    expect((await s.volat('GET', '/api/stav', druha)).statusCode).toBe(401);
+  });
+
+  it('relace skončí nejpozději po 12 hodinách i s aktivitou', async () => {
+    const s = await server();
+    const cookie = await s.zalozitSpravce();
+    for (let t = 0; t < MAX_RELACE_MS - 600_000; t += 600_000) {
+      s.hodiny.ted += 600_000;
+      expect((await s.volat('POST', '/api/ucet/aktivita', cookie)).statusCode).toBe(204);
+    }
+    s.hodiny.ted += 600_000;
+    expect((await s.volat('GET', '/api/stav', cookie)).statusCode).toBe(401);
+  });
+
+  it('cizí stránka se nepřihlásí ani s cookie nic neudělá', async () => {
+    const s = await server();
+    const cookie = await s.zalozitSpravce();
+    for (const headers of [{ origin: 'http://evil.example', cookie }, { 'sec-fetch-site': 'cross-site', cookie }, { host: 'evil.example', cookie }]) {
+      const r = await s.app.inject({ method: 'POST', url: '/api/uzivatele', headers, payload: SESTRA });
+      expect(r.statusCode).toBe(403);
+    }
+    expect(s.sluzba.seznam()).toHaveLength(1);
+  });
+});
+
+describe('dočasné heslo a povinná změna', () => {
+  it('12 jednoznačných znaků jen v odpovědi na vytvoření; do změny jen /api/ucet/*', async () => {
+    const s = await server();
+    const spravce = await s.zalozitSpravce();
+    const r = await s.volat('POST', '/api/uzivatele', spravce, SESTRA);
+    const { docasne_heslo, uzivatel } = r.json();
+    expect(docasne_heslo).toHaveLength(12);
+    expect([...docasne_heslo].every((z: string) => ZNAKY_HESLA.includes(z))).toBe(true);
+    expect(ZNAKY_HESLA).not.toMatch(/[0O1lI]/);
+    expect(uzivatel).toMatchObject({ role: 'sestra', musi_zmenit_heslo: true, aktivni: true, ma_pin: false });
+
+    const prihlaseni = await s.prihlasit('S200', docasne_heslo);
+    expect(prihlaseni.json().uzivatel.musi_zmenit_heslo).toBe(true);
+    const cookie = s.cookieZ(prihlaseni);
+    for (const url of ['/api/stav', '/api/udalosti', '/api/upozorneni', '/api/zarizeni/hugo-01/diagnostika']) {
+      const odpoved = await s.volat('GET', url, cookie);
+      expect([url, odpoved.statusCode, odpoved.json().chyba]).toEqual([url, 403, 'Nejdřív si změňte heslo.']);
+    }
+    expect((await s.volat('GET', '/api/ucet/stav', cookie)).statusCode).toBe(200);
+
+    const zmen = (nove: string, stare = docasne_heslo) => s.volat('POST', '/api/ucet/zmenit-heslo', cookie, { stare, nove });
+    expect((await zmen('kratke')).statusCode).toBe(400);
+    expect((await zmen(docasne_heslo)).statusCode).toBe(400);
+    expect((await zmen('ž'.repeat(40))).statusCode).toBe(400); // přes 72 bajtů by bcrypt uřízl
+    expect((await zmen('sesterske-heslo', 'spatne-stare')).statusCode).toBe(400);
+    expect((await zmen('sesterske-heslo')).json().uzivatel.musi_zmenit_heslo).toBe(false);
+    expect((await s.volat('GET', '/api/stav', cookie)).statusCode).toBe(200);
+    expect((await s.prihlasit('S200', docasne_heslo)).statusCode).toBe(401);
+
+    expect(JSON.stringify(s.zaznamy)).not.toContain(docasne_heslo);
+    expect(fs.readFileSync(s.soubor, 'utf8')).not.toContain(docasne_heslo);
+  });
+
+  it('změna hesla odhlásí ostatní relace téhož účtu', async () => {
+    const s = await server();
+    const a = await s.zalozitSpravce();
+    const b = s.cookieZ(await s.prihlasit('A100', SPRAVCE.heslo));
+    await s.volat('POST', '/api/ucet/zmenit-heslo', a, { stare: SPRAVCE.heslo, nove: 'uplne-nove-heslo' });
+    expect([(await s.volat('GET', '/api/stav', a)).statusCode, (await s.volat('GET', '/api/stav', b)).statusCode]).toEqual([200, 401]);
+  });
+
+  it('reset hesla: nové dočasné, staré relace i PIN pryč, sebe správce neresetuje', async () => {
+    const s = await server();
+    const spravce = await s.zalozitSpravce();
+    const sestra = await s.zalozitSestru(spravce, { ...SESTRA, pin: '4821' });
+    const r = await s.volat('POST', `/api/uzivatele/${sestra.id}/reset-hesla`, spravce);
+    const nove = r.json().docasne_heslo;
+    expect(Object.keys(r.json())).toEqual(['docasne_heslo']);
+    expect(nove).not.toBe(sestra.docasne);
+    expect((await s.volat('GET', '/api/stav', sestra.cookie)).statusCode).toBe(401);
+    expect((await s.prihlasit('S200', 'sesterske-heslo')).statusCode).toBe(401);
+    expect((await s.prihlasit('S200', nove)).json().uzivatel).toMatchObject({ musi_zmenit_heslo: true, ma_pin: false });
+    const ja = s.sluzba.seznam().find((u) => u.role === 'spravce')!.id;
+    expect((await s.volat('POST', `/api/uzivatele/${ja}/reset-hesla`, spravce)).statusCode).toBe(409);
+  });
+
+  it('žádná odpověď neobsahuje hash; dočasné heslo je jen ve dvou odpovědích', async () => {
+    const s = await server();
+    const spravce = await s.zalozitSpravce();
+    const sestra = await s.zalozitSestru(spravce, { ...SESTRA, pin: '4821' });
+    await s.volat('GET', '/api/uzivatele', spravce);
+    await s.volat('PUT', `/api/uzivatele/${sestra.id}`, spravce, { jmeno: 'Jana Nová' });
+    await s.volat('GET', '/api/ucet/stav', sestra.cookie);
+    await s.volat('POST', `/api/uzivatele/${sestra.id}/deaktivovat`, spravce);
+    await s.volat('POST', `/api/uzivatele/${sestra.id}/aktivovat`, spravce);
+    await s.volat('GET', '/api/zaznam-cinnosti', spravce);
+    await s.volat('GET', '/api/zaznam-cinnosti?format=csv', spravce);
+    const vse = s.telaOdpovedi.join('\n');
+    expect(vse).not.toMatch(/\$2[aby]\$|heslo_hash|pin_hash|4821/);
+    expect(s.telaOdpovedi.filter((t) => t.includes(sestra.docasne))).toHaveLength(1);
+  });
+});
+
+describe('sestra jen svoje oddělení', () => {
+  it('snapshot, REST podle id i správa vrací jen to, co smí', async () => {
+    const s = await server();
+    const spravce = await s.zalozitSpravce();
+    const { cookie } = await s.zalozitSestru(spravce);
+    s.volani('hugo-01', 'bojím se');
+    s.volani('hugo-02', 'cizí věta');
+
+    const snimek = (await s.volat('GET', '/api/stav', cookie)).json();
+    expect(snimek.zarizeni.map((d: any) => d.id)).toEqual(['hugo-01']);
+    expect(snimek.upozorneni.map((u: any) => u.citace)).toEqual(['bojím se']);
+    expect(Object.keys(snimek.spojeni)).toEqual(['hugo-01']);
+    expect(snimek.cekajiciNaParovani).toEqual([]);
+    expect(snimek.nastaveni).toMatchObject({ oddeleni: ['Dětská chirurgie'], wifi_profily: [] });
+    expect(JSON.stringify(snimek)).not.toMatch(/Tomáš|hugo-02|cizí věta|tajna-sit/);
+    expect((await s.volat('GET', '/api/stav', spravce)).json().zarizeni).toHaveLength(2);
+
+    s.link.pripojene.add('hugo-02');
+    for (const [method, url, payload] of [
+      ['GET', '/api/zarizeni/hugo-02/diagnostika'], ['GET', '/api/zarizeni/hugo-02/rozhovory'],
+      ['POST', '/api/zarizeni/hugo-02/prikaz', { prikaz: 'najit' }], ['POST', '/api/zarizeni/hugo-02/vratit'],
+      ['PUT', '/api/zarizeni/hugo-02', { CHILD_NAME: 'x' }],
+      ['POST', '/api/parovani', {}], ['DELETE', '/api/parovani/AA:BB:CC:DD:EE:FF'], ['POST', '/api/zarizeni/hugo-01/odparovat'],
+      ['GET', '/api/uzivatele'], ['POST', '/api/uzivatele', { ...SESTRA, osobni_cislo: 'S9', role: 'spravce' }],
+      ['GET', '/api/zaznam-cinnosti'],
+    ] as ['GET' | 'POST' | 'PUT' | 'DELETE', string, object?][]) {
+      const r = await s.volat(method, url, cookie, payload);
+      expect([url, r.statusCode, r.json().chyba]).toEqual([url, 403, 'Na tuto akci nemáte oprávnění.']);
+    }
+    const ja = s.sluzba.seznam().find((u) => u.role === 'sestra')!.id;
+    for (const akce of ['reset-hesla', 'deaktivovat', 'aktivovat']) {
+      expect((await s.volat('POST', `/api/uzivatele/${ja}/${akce}`, cookie)).statusCode, akce).toBe(403);
+    }
+    expect((await s.volat('PUT', `/api/uzivatele/${ja}`, cookie, { role: 'spravce' })).statusCode).toBe(403);
+    expect(s.link.prikazy).toEqual([]);
+  });
+
+  it('živé spojení: filtruje každé odeslání a změna oddělení se projeví hned', async () => {
+    const s = await server();
+    const spravce = await s.zalozitSpravce();
+    const sestra = await s.zalozitSestru(spravce);
+    const jeji = await s.sledovat(sestra.cookie);
+    expect(jeji.status).toBe(200);
+    expect((await jeji.dalsi())!.data.zarizeni.map((d: any) => d.id)).toEqual(['hugo-01']);
+
+    s.volani('hugo-02', 'cizí věta');
+    publishSse('rozhovor', { zarizeni: 'hugo-02' });
+    s.volani('hugo-01', 'moje věta');
+    const upozorneni = (await jeji.dalsi('upozorneni'))!;
+    expect(upozorneni.data.upozorneni).toMatchObject({ zarizeni: 'hugo-01', citace: 'moje věta' });
+
+    // eskalované cizí přivolání už vidí
+    s.f2.hodiny.ted += 61_000;
+    await s.f2.f2.eskalovat();
+    const videne = new Set<string>();
+    for (let i = 0; i < 2; i++) videne.add((await jeji.dalsi('upozorneni'))!.data.upozorneni.citace);
+    expect([...videne].sort()).toEqual(['cizí věta', 'moje věta']);
+
+    await s.volat('PUT', `/api/uzivatele/${sestra.id}`, spravce, { oddeleni: ['EKG'] });
+    expect((await jeji.dalsi('snapshot'))!.data.zarizeni.map((d: any) => d.id)).toEqual(['hugo-02']);
+    publishSse('rozhovor', { zarizeni: 'hugo-01' });
+    publishSse('rozhovor', { zarizeni: 'hugo-02' });
+    expect((await jeji.dalsi('rozhovor'))!.data).toEqual({ zarizeni: 'hugo-02' });
+  });
+});
+
+describe('deaktivace a poslední správce', () => {
+  it('deaktivace hned odhlásí, zavře živé spojení a zakáže přihlášení', async () => {
+    const s = await server();
+    const spravce = await s.zalozitSpravce();
+    const sestra = await s.zalozitSestru(spravce);
+    const druha = s.cookieZ(await s.prihlasit('S200', 'sesterske-heslo'));
+    const spojeni = await s.sledovat(sestra.cookie);
+    await spojeni.dalsi('snapshot');
+
+    const r = await s.volat('POST', `/api/uzivatele/${sestra.id}/deaktivovat`, spravce);
+    expect(r.json()).toMatchObject({ aktivni: false });
+    expect(await spojeni.dalsi()).toBeNull();
+    for (const cookie of [sestra.cookie, druha]) expect((await s.volat('GET', '/api/stav', cookie)).statusCode).toBe(401);
+    expect((await s.prihlasit('S200', 'sesterske-heslo')).statusCode).toBe(401);
+    expect((await s.sledovat(sestra.cookie)).status).toBe(401);
+    expect(s.sluzba.seznam()).toHaveLength(2); // nic se nemaže
+
+    await s.volat('POST', `/api/uzivatele/${sestra.id}/aktivovat`, spravce);
+    expect((await s.prihlasit('S200', 'sesterske-heslo')).statusCode).toBe(200);
+    expect((await s.volat('GET', '/api/stav', sestra.cookie)).statusCode).toBe(401);
+  });
+
+  it('posledního aktivního správce nejde deaktivovat ani degradovat', async () => {
+    const s = await server();
+    const spravce = await s.zalozitSpravce();
+    const ja = s.sluzba.seznam()[0].id;
+    for (const r of [
+      await s.volat('POST', `/api/uzivatele/${ja}/deaktivovat`, spravce),
+      await s.volat('PUT', `/api/uzivatele/${ja}`, spravce, { role: 'sestra', oddeleni: ['EKG'] }),
+    ]) {
+      expect(r.statusCode).toBe(409);
+      expect(r.json().chyba).toMatch(/správce/);
+    }
+    const druhy = (await s.volat('POST', '/api/uzivatele', spravce, { jmeno: 'Petr Druhý', osobni_cislo: 'A2', role: 'spravce' })).json().uzivatel.id;
+    await s.volat('POST', `/api/uzivatele/${druhy}/deaktivovat`, spravce);
+    // deaktivovaný správce se nepočítá
+    expect((await s.volat('POST', `/api/uzivatele/${ja}/deaktivovat`, spravce)).statusCode).toBe(409);
+    await s.volat('POST', `/api/uzivatele/${druhy}/aktivovat`, spravce);
+    expect((await s.volat('PUT', `/api/uzivatele/${ja}`, spravce, { role: 'sestra', oddeleni: ['EKG'] })).statusCode).toBe(200);
+    expect((await s.volat('GET', '/api/uzivatele', spravce)).statusCode).toBe(403); // už je sestra
+  });
+
+  it('sestra bez oddělení a obsazené osobní číslo neprojdou', async () => {
+    const s = await server();
+    const spravce = await s.zalozitSpravce();
+    for (const udaje of [{ ...SESTRA, oddeleni: [] }, { ...SESTRA, oddeleni: ['  '] }, { ...SESTRA, pin: '12' }, { ...SESTRA, osobni_cislo: 'ž!' }]) {
+      expect((await s.volat('POST', '/api/uzivatele', spravce, udaje)).statusCode).toBe(400);
+    }
+    expect((await s.volat('POST', '/api/uzivatele', spravce, { ...SESTRA, osobni_cislo: 'a100' })).statusCode).toBe(409);
+    expect((await s.volat('PUT', '/api/uzivatele/uz-neni', spravce, { jmeno: 'Nikdo Nikde' })).statusCode).toBe(404);
+  });
+});
+
+describe('zámek po 15 minutách', () => {
+  it('aktivita zámek odkládá, zamčenou relaci už neodemkne; data 423; odemkne jen PIN nebo heslo', async () => {
+    const s = await server();
+    const spravce = await s.zalozitSpravce();
+    const { cookie } = await s.zalozitSestru(spravce, { ...SESTRA, pin: '4821' });
+    s.hodiny.ted += ZAMEK_MS - 1;
+    await s.volat('POST', '/api/ucet/aktivita', cookie);
+    s.hodiny.ted += ZAMEK_MS - 1;
+    expect((await s.volat('GET', '/api/stav', cookie)).statusCode).toBe(200);
+    s.hodiny.ted += ZAMEK_MS;
+    expect((await s.volat('POST', '/api/ucet/aktivita', cookie)).statusCode).toBe(204);
+    expect((await s.volat('GET', '/api/ucet/stav', cookie)).json()).toMatchObject({ zamceno: true, uzivatel: { jmeno: 'Jana Nováková' } });
+
+    for (const [method, url, payload] of [
+      ['GET', '/api/stav'], ['GET', '/api/upozorneni'], ['GET', '/api/zarizeni/hugo-01/diagnostika'],
+      ['POST', '/api/zarizeni/hugo-01/vratit'], ['POST', '/api/ucet/zmenit-heslo', { stare: 'x', nove: 'dlouhe-nove-heslo' }],
+      ['POST', '/api/ucet/pin', { pin: null, heslo: 'sesterske-heslo' }],
+    ] as ['GET' | 'POST', string, object?][]) {
+      const r = await s.volat(method, url, cookie, payload);
+      expect([url, r.statusCode, r.json().chyba]).toEqual([url, 423, 'Obrazovka je zamčená.']);
+    }
+    const request = { headers: { cookie } } as any;
+    expect(uzivatelZRelace(request)).toBeUndefined();
+
+    expect((await s.volat('POST', '/api/ucet/odemknout', cookie, {})).statusCode).toBe(400);
+    expect((await s.volat('POST', '/api/ucet/odemknout', cookie, { pin: '0000' })).statusCode).toBe(400);
+    expect((await s.volat('POST', '/api/ucet/odemknout', cookie, { pin: '4821' })).json().zamceno).toBe(false);
+    expect((await s.volat('GET', '/api/stav', cookie)).statusCode).toBe(200);
+    s.hodiny.ted += ZAMEK_MS;
+    expect((await s.volat('POST', '/api/ucet/odemknout', cookie, { heslo: 'sesterske-heslo' })).json().zamceno).toBe(false);
+    expect(s.zaznamy.map((z) => z.akce)).toEqual(expect.arrayContaining(['zamceni', 'odemceni']));
+  });
+
+  it('5 špatných PINů: pauza, a PIN pak neplatí ani po ní, dokud nezadá heslo', async () => {
+    const s = await server();
+    const spravce = await s.zalozitSpravce();
+    const { cookie } = await s.zalozitSestru(spravce, { ...SESTRA, pin: '4821' });
+    s.hodiny.ted += ZAMEK_MS;
+    const odemknout = async (telo: object) => (await s.volat('POST', '/api/ucet/odemknout', cookie, telo)).statusCode;
+    for (let i = 0; i < 5; i++) expect(await odemknout({ pin: '0000' })).toBe(400);
+    expect(await odemknout({ pin: '4821' })).toBe(429);
+    expect(await odemknout({ heslo: 'sesterske-heslo' })).toBe(429);
+    s.hodiny.ted += 5 * 60_000 + 1;
+    expect(await odemknout({ pin: '4821' })).toBe(429);
+    expect(await odemknout({ heslo: 'sesterske-heslo' })).toBe(200);
+    s.hodiny.ted += ZAMEK_MS;
+    expect(await odemknout({ pin: '4821' })).toBe(200);
+  });
+
+  it('PIN jde nastavit a zrušit jen s heslem', async () => {
+    const s = await server();
+    const cookie = await s.zalozitSpravce();
+    const pin = (telo: object) => s.volat('POST', '/api/ucet/pin', cookie, telo);
+    expect((await pin({ pin: '1234', heslo: 'spatne' })).statusCode).toBe(400);
+    expect((await pin({ pin: '12a4', heslo: SPRAVCE.heslo })).statusCode).toBe(400);
+    expect((await pin({ pin: '1234', heslo: SPRAVCE.heslo })).json().uzivatel.ma_pin).toBe(true);
+    expect((await pin({ pin: null, heslo: SPRAVCE.heslo })).json().uzivatel.ma_pin).toBe(false);
+    expect(JSON.stringify(s.zaznamy)).not.toContain('1234');
+  });
+
+  it('zamčené živé spojení zvoní dál, ale bez jediného údaje o dítěti; po odemčení zase vše', async () => {
+    const s = await server();
+    const spravce = await s.zalozitSpravce();
+    const { cookie } = await s.zalozitSestru(spravce);
+    s.volani('hugo-01', 'chci maminku');
+    s.f2.f2.prijmout('hugo-01', davka(udalost({ typ: 'upozorneni', uroven: 'info', popis: 'tichá poznámka', citace: 'jen poznámka', volat: false }, s.hodiny.ted + 60 * 60_000 / 12)));
+    const spojeni = await s.sledovat(cookie);
+    expect((await spojeni.dalsi('snapshot'))!.data.zamceno).toBe(false);
+
+    s.hodiny.ted += ZAMEK_MS;
+    s.sluzba.relace.zkontrolovat(); // to dělá časovač po 5 s: bez jakéhokoli požadavku z obrazovky
+    const zamceny = (await spojeni.dalsi('snapshot'))!.data;
+    expect(zamceny.zamceno).toBe(true);
+    expect(zamceny.zarizeni[0]).toMatchObject({ id: 'hugo-01', umisteni: 'pokoj 12', CHILD_NAME: '', CHILD_AGE: '', PROCEDURE: '', pamet: [], poznamka: '' });
+    expect(zamceny.upozorneni).toHaveLength(1);
+    expect(zamceny.upozorneni[0]).toMatchObject({ popis: '', citace: '', umisteni: 'pokoj 12', uroven: 'dulezite', volat: true });
+    expect(JSON.stringify(zamceny)).not.toMatch(/Ema|chci maminku|Rexe|jehly|poznámka/);
+
+    s.volani('hugo-01', 'bolí to', s.hodiny.ted + 60 * 60_000);
+    publishSse('rozhovor', { zarizeni: 'hugo-01' });
+    const zive = (await spojeni.dalsi('upozorneni'))!;
+    expect(zive.data.upozorneni).toMatchObject({ citace: '', popis: '', volat: true });
+
+    await s.volat('POST', '/api/ucet/odemknout', cookie, { heslo: 'sesterske-heslo' });
+    let udalosti = await spojeni.dalsi();
+    while (udalosti && !(udalosti.event === 'snapshot' && udalosti.data.zamceno === false)) {
+      expect(udalosti.event).not.toBe('rozhovor'); // zamčená obrazovka o přepisu nedostala nic
+      udalosti = await spojeni.dalsi();
+    }
+    expect(udalosti!.data.zarizeni[0].CHILD_NAME).toBe('Ema');
+  });
+});
+
+describe('záznam činností', () => {
+  it('filtr podle uživatele a data, CSV s BOM bez spustitelných vzorců', async () => {
+    const s = await server();
+    const spravce = await s.zalozitSpravce();
+    const sestra = await s.zalozitSestru(spravce, { ...SESTRA, jmeno: '=HYPERLINK("http://x")' });
+    const jeji = (await s.volat('GET', `/api/zaznam-cinnosti?uzivatel=${sestra.id}`, spravce)).json();
+    expect(jeji.map((z: any) => z.akce)).toEqual(['heslo_zmeneno', 'prihlaseni']);
+    expect((await s.volat('GET', '/api/zaznam-cinnosti?do=2000-01-01', spravce)).json()).toEqual([]);
+    const dnes = new Date().toLocaleDateString('sv-SE');
+    expect((await s.volat('GET', `/api/zaznam-cinnosti?od=${dnes}&do=${dnes}`, spravce)).json().length).toBeGreaterThan(3);
+    expect((await s.volat('GET', '/api/zaznam-cinnosti?od=vcera', spravce)).statusCode).toBe(400);
+    const csv = await s.volat('GET', '/api/zaznam-cinnosti?format=csv', spravce);
+    expect(csv.headers['content-type']).toMatch(/text\/csv/);
+    expect(csv.body.startsWith('﻿Čas;')).toBe(true);
+    expect(csv.body).not.toMatch(/(^|;)"?=HYPERLINK/m);
+  });
+});
+
+describe('všechny cesty aplikace', () => {
+  /** projde i cesty, které někdo přidá později */
+  it('bez přihlášení 401, zamčená relace 423, sestra bez jejich oddělení nedostane žádná cizí data', async () => {
+    const s = await server();
+    const spravce = await s.zalozitSpravce();
+    const cizi = await s.zalozitSestru(spravce, { ...SESTRA, oddeleni: ['Nikde'] });
+    const zamcena = await s.zalozitSestru(spravce, { ...SESTRA, osobni_cislo: 'S300' });
+    s.volani('hugo-01', 'tajná věta');
+    const alert = s.f2.f2.upozorneni.vse()[0].id;
+    s.link.pripojene.add('hugo-01');
+    const zkontrolovane = s.cesty.filter((c) => c.url.startsWith('/api/') && !c.url.startsWith('/api/ucet/') && c.url !== '/api/zapomenuta');
+    expect(zkontrolovane.length).toBeGreaterThan(30);
+    const adresaCesty = (url: string) => url
+      .replace('/api/upozorneni/:id', `/api/upozorneni/${alert}`).replace(':id', 'hugo-01')
+      .replace(':mac', 'AA:BB:CC:DD:EE:FF').replace(':soubor', 'a.bin').replace(':klic', 'NTFY_TOPIC').replace(':index', '0');
+    const volat = (c: { method: string; url: string }, cookie?: string) =>
+      s.volat(c.method as 'GET', adresaCesty(c.url), cookie, c.method === 'GET' ? undefined : {});
+
+    for (const c of zkontrolovane) {
+      expect((await volat(c)).statusCode, `bez přihlášení ${c.method} ${c.url}`).toBe(401);
+    }
+    for (const c of zkontrolovane) {
+      if (c.url === '/api/udalosti') continue; // živé spojení má vlastní testy
+      const r = await volat(c, cizi.cookie);
+      expect([200, 403], `cizí sestra ${c.method} ${c.url}: ${r.statusCode} ${r.body}`).toContain(r.statusCode);
+      if (r.statusCode === 200) expect(r.body, c.url).not.toMatch(/Ema|Tomáš|tajná věta|hugo-0|Rexe/);
+    }
+    s.hodiny.ted += ZAMEK_MS;
+    for (const c of zkontrolovane) {
+      if (c.url === '/api/udalosti') continue;
+      expect((await volat(c, zamcena.cookie)).statusCode, `zamčená ${c.method} ${c.url}`).toBe(423);
+    }
+    expect(s.link.prikazy).toEqual([]);
+    expect(s.f2.f2.upozorneni.vse()[0]).toMatchObject({ stav: 'nove', ponechat: false });
+    expect(sklad.zarizeni[0]).toMatchObject({ CHILD_NAME: 'Ema' });
+  }, 20_000);
+});
+
+describe('spustitUcty', () => {
+  it('zapojí pojistku i cesty účtů na kořeni aplikace', async () => {
+    const app = Fastify();
+    apps.push(app);
+    const soubor = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'hugo-ucty-')), 'uzivatele.json');
+    await spustitUcty(app, new SluzbaUctu({ soubor, cost: 4, zapsat: () => {} }));
+    await app.register(async (modul) => { modul.get('/api/nova-cesta', async () => ({})); });
+    expect((await app.inject('/api/ucet/stav')).json()).toMatchObject({ prvniSpusteni: true });
+    expect((await app.inject('/api/nova-cesta')).statusCode).toBe(401);
+  });
+});

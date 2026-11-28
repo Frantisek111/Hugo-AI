@@ -1,5 +1,5 @@
 /**
- * Firmware pro aktualizaci medvídků přes Wi-Fi (technik): sklad data/firmware, POST .../ota a
+ * Firmware pro aktualizaci medvídků přes Wi-Fi (jen správce): sklad data/firmware, POST .../ota a
  * stažení GET /ota/:soubor na bráně pro medvídky (jen s tokenem spárovaného medvídka).
  */
 import { createHash, randomUUID } from 'node:crypto';
@@ -10,8 +10,8 @@ import { z } from 'zod';
 import type { FirmwareSoubor } from '../../shared/udalosti.js';
 import { appendHistory } from '../history.js';
 import type { Link } from '../link/index.js';
-import { requireTechnik } from '../relace.js';
 import { StorageError, validBody, type YamlStorage } from '../storage/index.js';
+import { requireSpravce, zaznamenatCinnost } from '../ucty/pristup.js';
 import { requireLocalRequest, sendApiError } from './stav.js';
 
 const MAX_VELIKOST = 3 * 1024 * 1024;
@@ -74,7 +74,7 @@ export const firmwareRoutes: FastifyPluginAsync<VolbyFirmware> = async (app, vol
   });
   // obě kontroly před čtením těla
   app.addHook('onRequest', async (request) => requireLocalRequest(request));
-  app.addHook('onRequest', requireTechnik);
+  app.addHook('onRequest', requireSpravce);
   app.addContentTypeParser('application/octet-stream', { parseAs: 'buffer', bodyLimit: MAX_VELIKOST }, (_request, body, done) => done(null, body));
 
   app.get('/api/firmware', async () => seznam(slozka));
@@ -94,18 +94,22 @@ export const firmwareRoutes: FastifyPluginAsync<VolbyFirmware> = async (app, vol
       fs.rmSync(docasny, { force: true });
     }
     historie([{ zarizeni: 'nastaveni', pole: 'firmware', stara: '', nova: `Nahrán ${soubor} (${md5(data)})` }]);
+    zaznamenatCinnost(request, { akce: 'nastaveni_zmeneno', popis: `Nahrán firmware ${soubor}` });
     return reply.code(201).send(popis(slozka, soubor));
   });
 
-  app.delete<{ Params: { soubor: string } }>('/api/firmware/:soubor', async ({ params }) => {
+  app.delete<{ Params: { soubor: string } }>('/api/firmware/:soubor', async (request) => {
+    const { params } = request;
     const plna = cesta(slozka, params.soubor);
     if (!plna) throw new StorageError(404, 'Soubor s firmwarem nebyl nalezen.');
     fs.rmSync(plna);
     historie([{ zarizeni: 'nastaveni', pole: 'firmware', stara: params.soubor, nova: 'Smazán' }]);
+    zaznamenatCinnost(request, { akce: 'nastaveni_zmeneno', popis: `Smazán firmware ${params.soubor}` });
     return { ok: true };
   });
 
-  app.post<{ Params: { id: string } }>('/api/zarizeni/:id/ota', async ({ params, body }) => {
+  app.post<{ Params: { id: string } }>('/api/zarizeni/:id/ota', async (request) => {
+    const { params, body } = request;
     const { id } = params;
     store.requireDevice(id);
     const { soubor } = validBody(z.object({ soubor: z.string() }).strict(), body);
@@ -119,6 +123,7 @@ export const firmwareRoutes: FastifyPluginAsync<VolbyFirmware> = async (app, vol
     const url = `http://${host}:${volby.portBrany()}/ota/${soubor}`;
     const { ok, zprava } = await link.prikaz(id, { prikaz: 'ota', url, md5: md5(fs.readFileSync(plna)) });
     if (!ok && zprava === OFFLINE) throw new StorageError(409, OFFLINE);
+    zaznamenatCinnost(request, { akce: 'ota', popis: `Aktualizace firmwaru na ${soubor}: ${ok ? 'spuštěna' : 'medvídek ji nepřijal'}`, zarizeni: id });
     if (ok) historie([{ zarizeni: id, pole: 'firmware', stara: '', nova: `Spuštěna aktualizace na ${soubor}` }]);
     return { ok, zprava };
   });

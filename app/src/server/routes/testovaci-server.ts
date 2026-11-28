@@ -1,4 +1,4 @@
-/** Pomůcka pro testy místního API: dočasné YAML, falešný medvídek (Link) a skutečné relace. */
+/** Pomůcka pro testy místního API: dočasné YAML, falešný medvídek (Link) a skutečné účty. */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -6,8 +6,8 @@ import Fastify from 'fastify';
 import type { SpojeniZarizeni, PrikazVysledek } from '../../shared/udalosti.js';
 import type { Link, PrikazBezId } from '../link/index.js';
 import { NASTAVENI_VZOR } from '../paths.js';
-import { pouzitRelaci, relaceRoutes, SluzbaRelace } from '../relace.js';
 import { YamlStorage } from '../storage/index.js';
+import { testovaciUcty } from '../ucty/testovaci.js';
 import { exportRoutes } from './export.js';
 import { firmwareRoutes } from './firmware.js';
 import { nastaveniRoutes } from './nastaveni.js';
@@ -81,8 +81,7 @@ export async function testovaciServer(volby: { tajne?: Record<string, string> } 
   const store = new YamlStorage(soubory, (z) => { historie.push(...z); });
   const tajne: Record<string, string> = { ...volby.tajne };
   const hodiny = { ted: START };
-  const relace = new SluzbaRelace(() => tajne.STAFF_PIN ?? '', () => hodiny.ted, () => tajne.TECH_PIN ?? '');
-  pouzitRelaci(relace);
+  const ucty = testovaciUcty({ now: () => hodiny.ted });
   const link = falesnyLink();
   const volaniFaze2: [string, string, number][] = [];
   const faze2 = {
@@ -92,7 +91,6 @@ export async function testovaciServer(volby: { tajne?: Record<string, string> } 
   const slozkaFirmware = path.join(dir, 'firmware');
 
   const app = Fastify();
-  await app.register(relaceRoutes(relace));
   await app.register(zarizeniRoutes, { store, link, faze2 });
   await app.register(nastaveniRoutes, { store });
   await app.register(exportRoutes, { store });
@@ -101,12 +99,12 @@ export async function testovaciServer(volby: { tajne?: Record<string, string> } 
     historie: (z) => { historie.push(...z); },
   });
 
-  const prihlasit = (role: 'sestra' | 'technik', pin = '', jmeno = role === 'technik' ? 'Technik' : 'Sestra') =>
-    app.inject({ method: 'POST', url: '/api/relace', payload: { jmeno, pin, role } });
-  const hlavicky = async (role: 'sestra' | 'technik', pin = '') => ({ 'x-hugo-relace': (await prihlasit(role, pin)).json().token as string });
+  // sestra má obě oddělení z testovacího yaml; spravce všechno
+  const spravce = ucty.hlavicky('spravce');
+  const sestra = ucty.hlavicky('sestra', ['Odběry', 'EKG']);
   const zarizeni = (id = 'hugo-01') => { store.reload(); return store.getDevice(id)!; };
 
-  return { app, dir, soubory, store, tajne, hodiny, relace, link, volaniFaze2, historie, slozkaFirmware, prihlasit, hlavicky, zarizeni };
+  return { app, dir, soubory, store, tajne, hodiny, ucty, spravce, sestra, link, volaniFaze2, historie, slozkaFirmware, zarizeni };
 }
 
 export type TestovaciServer = Awaited<ReturnType<typeof testovaciServer>>;

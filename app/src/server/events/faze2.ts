@@ -9,11 +9,9 @@
 import path from 'node:path';
 import type { FastifyPluginAsync } from 'fastify';
 import type { Device } from '../../shared/schema.js';
-import type { Upozorneni } from '../../shared/udalosti.js';
 import { vytvorKlasifikator, type Klasifikator } from '../ai/klasifikator.js';
 import { KnihaUpozorneni } from '../alerts/engine.js';
 import { FrontaNtfy } from '../alerts/ntfy.js';
-import { pouzitRelaci, relaceRoutes, SluzbaRelace } from '../relace.js';
 import { Retence } from '../retence.js';
 import { rozhovoryRoutes } from '../routes/rozhovory.js';
 import { upozorneniRoutes } from '../routes/upozorneni.js';
@@ -26,17 +24,6 @@ const KONTROLA_MS = 5_000;
 const RETENCE_MS = 10 * 60_000;
 const VE_SNAPSHOTU_MS = 24 * 3_600_000;
 
-/**
- * Co smí vidět prohlížeč bez relace (snapshot a SSE; EventSource neumí hlavičky). Se STAFF_PIN
- * se skryjí slova dítěte a popisy. Výjimka: nevyřízené naléhavé, jeho větu ukazuje pruh na každé
- * obrazovce. Plné znění dá GET /api/upozorneni s relací; klient je spojí podle id.
- */
-export function bezCitlivych(u: Upozorneni, pinNastaven: boolean): Upozorneni {
-  if (!pinNastaven || (u.uroven === 'nalehave' && u.stav === 'nove')) return u;
-  const { duvod: _duvod, ...zbytek } = u;
-  return { ...zbytek, citace: '', popis: '' };
-}
-
 export function vytvorFazi2(volby: {
   dataDir: string; jadro: Jadro; klasifikator?: Klasifikator; now?: () => number; fetch?: typeof fetch;
 }) {
@@ -44,12 +31,11 @@ export function vytvorFazi2(volby: {
   const now = volby.now ?? Date.now;
   const klasifikator = volby.klasifikator ?? vytvorKlasifikator({ apiKey: () => jadro.getSecret('ANTHROPIC_API_KEY') });
 
-  const relace = new SluzbaRelace(() => jadro.getSecret('STAFF_PIN'), now, () => jadro.getSecret('TECH_PIN'));
-  pouzitRelaci(relace);
   const prepisy = new Prepisy(path.join(dataDir, 'udalosti'));
   const zive = new Zive(path.join(dataDir, 'zive.json'), now);
   const kniha = new KnihaUpozorneni(path.join(dataDir, 'upozorneni.jsonl'), now, (akce, u) => {
-    jadro.publishSse('upozorneni', { akce, upozorneni: bezCitlivych(u, relace.pinNastaven()) });
+    // plné znění; co smí které spojení vidět, rozhodne odesílání (routes/stav.ts, ucty/pohled.ts)
+    jadro.publishSse('upozorneni', { akce, upozorneni: u });
     jadro.notifyChange();
     prijem.ohlasit('statistiky upozornění', (d) => d.zaznamenejUpozorneni?.(u));
   });
@@ -76,8 +62,7 @@ export function vytvorFazi2(volby: {
       void reply.code(kod).send({ chyba: kod === 500 ? 'Operaci se nepodařilo dokončit.' : kod === 403 ? 'Tato funkce je dostupná pouze z místní aplikace.' : 'Požadavek má neplatný formát.' });
     });
     app.addHook('onSend', async (_request, reply) => { reply.header('Cache-Control', 'no-store'); });
-    await app.register(relaceRoutes(relace));
-    await app.register(upozorneniRoutes(kniha));
+    await app.register(upozorneniRoutes(kniha, (id) => jadro.getDevice(id)?.oddeleni));
     await app.register(rozhovoryRoutes({ jadro, prepisy, now }));
   };
 
@@ -85,12 +70,11 @@ export function vytvorFazi2(volby: {
     prepisy,
     zive,
     upozorneni: kniha,
-    relace,
     routes,
     prijmout: (id: string, telo: unknown) => prijem.prijmout(id, telo),
     dokoncit: () => prijem.dokoncit(),
     registrujDalsi: (dalsi: DalsiModuly) => { prijem.dalsi = dalsi; },
-    /** všechna upozornění v plném znění – vydávat jen za requireRelace */
+    /** všechna upozornění v plném znění – vydávat jen po kontrole oprávnění */
     getUpozorneni: () => kniha.vse(),
     eskalovat,
     smazatStare: () => retence.smazatStare(),
@@ -98,15 +82,13 @@ export function vytvorFazi2(volby: {
     /** napojení na jádro (events/hooks.ts) */
     hooks: {
       snapshot: () => {
-        const pin = relace.pinNastaven();
         const od = now() - VE_SNAPSHOTU_MS;
         return {
+          // nevyřízená včetně „jde“ (ostatní musí vidět, kdo jde); vyřízená ještě 24 h
           upozorneni: kniha.vse()
-            .filter((u) => u.stav === 'nove' || Date.parse(u.prevzato_cas ?? '') >= od)
-            .map((u) => bezCitlivych(u, pin)),
+            .filter((u) => u.stav === 'nove' || u.stav === 'jde' || Date.parse(u.vyreseno_cas ?? u.prevzato_cas ?? '') >= od),
           zive: {}, // nahrazeno snapshot.spojeni (link/spravce.ts)
-          pinNastaven: pin,
-          techPinNastaven: relace.techPinNastaven(),
+          pinNastaven: false,
         };
       },
       overlay: (devices: Device[]) => devices, // doplní link/spravce.ts

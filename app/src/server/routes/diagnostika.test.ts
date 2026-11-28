@@ -1,6 +1,7 @@
 import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
 import { davka, START, testovaciFaze2, udalost } from '../events/testovaci-jadro.js';
+import { testovaciUcty } from '../ucty/testovaci.js';
 import { falesnyLink } from './testovaci-server.js';
 import { diagnostikaRoutes } from './diagnostika.js';
 
@@ -16,11 +17,19 @@ async function server() {
     nactiPrepis: (id: string) => t.f2.prepisy.nacti(id), naposledy: () => '', now: () => t.hodiny.ted,
   });
   apps.push(app);
-  const diag = async (id = 'hugo-01') => (await app.inject({ method: 'GET', url: `/api/zarizeni/${id}/diagnostika` })).json();
-  return { ...t, link, diag };
+  const ucty = testovaciUcty();
+  const headers = ucty.hlavicky('sestra', ['Odběry']);
+  const diag = async (id = 'hugo-01') => (await app.inject({ method: 'GET', url: `/api/zarizeni/${id}/diagnostika`, headers })).json();
+  return { ...t, app, ucty, link, diag };
 }
 
 describe('diagnostika', () => {
+  it('cizí oddělení 403, bez přihlášení 401', async () => {
+    const s = await server();
+    const zkus = async (headers?: { cookie: string }) => (await s.app.inject({ method: 'GET', url: '/api/zarizeni/hugo-01/diagnostika', headers })).statusCode;
+    expect([await zkus(), await zkus(s.ucty.hlavicky('sestra', ['EKG']))]).toEqual([401, 403]);
+  });
+
   it('bez medvídka a bez dat nic nevymýšlí', async () => {
     const s = await server();
     expect(await s.diag()).toEqual({

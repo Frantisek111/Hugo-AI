@@ -1,8 +1,8 @@
-/** Přepisy rozhovorů pro přihlášený personál. Každé zobrazení se zapíše do historie (kdo, kdy, který medvídek). */
+/** Přepisy rozhovorů (sestra jen svá oddělení). Každé zobrazení se zapíše do historie a záznamu činností. */
 import type { FastifyPluginAsync } from 'fastify';
 import type { Jadro } from '../events/jadro.js';
 import type { Prepisy } from '../events/prepisy.js';
-import { requireRelace } from '../relace.js';
+import { BEZ_OPRAVNENI, requireUzivatel, vidiOddeleni, zaznamenatPovinne } from '../ucty/pristup.js';
 
 /**
  * Otevřený přepis se sám obnovuje s každou novou replikou (SSE "rozhovor"). Obnovení stejným
@@ -12,17 +12,20 @@ const STEJNE_ZOBRAZENI_MS = 60_000;
 
 export const rozhovoryRoutes = (d: { jadro: Jadro; prepisy: Prepisy; now: () => number }): FastifyPluginAsync => async (app) => {
   const zapsane = new Map<string, number>();
-  app.addHook('preHandler', requireRelace);
+  app.addHook('onRequest', requireUzivatel);
 
   app.get<{ Params: { id: string }; Querystring: { jen_dulezite?: string } }>('/api/zarizeni/:id/rozhovory', async (request, reply) => {
     const { id } = request.params;
-    if (!d.jadro.getDevice(id)) return reply.code(404).send({ chyba: 'Zařízení nebylo nalezeno.' });
+    const zarizeni = d.jadro.getDevice(id);
+    if (!zarizeni) return reply.code(404).send({ chyba: 'Zařízení nebylo nalezeno.' });
+    if (!vidiOddeleni(request.uzivatel!, zarizeni.oddeleni)) return reply.code(403).send({ chyba: BEZ_OPRAVNENI });
 
     // audit před vydáním dat: když zápis selže, přepis se neukáže
-    const klic = `${String(request.headers['x-hugo-relace'])} ${id}`;
+    const klic = `${request.relaceId} ${id}`;
     const ted = d.now();
     if (ted - (zapsane.get(klic) ?? -Infinity) >= STEJNE_ZOBRAZENI_MS) {
-      d.jadro.appendHistory([{ zarizeni: id, pole: 'ZOBRAZENI_PREPISU', stara: '', nova: request.relace!.jmeno }]);
+      d.jadro.appendHistory([{ zarizeni: id, pole: 'ZOBRAZENI_PREPISU', stara: '', nova: request.uzivatel!.jmeno }]);
+      zaznamenatPovinne(request, { akce: 'zobrazeni_prepisu', popis: `Zobrazen přepis rozhovorů: ${zarizeni.nazev}`, zarizeni: id });
       for (const [k, t] of zapsane) if (ted - t >= STEJNE_ZOBRAZENI_MS) zapsane.delete(k);
       zapsane.set(klic, ted);
     }

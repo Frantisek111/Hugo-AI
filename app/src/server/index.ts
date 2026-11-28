@@ -5,6 +5,7 @@ import { zarizeniRoutes } from './routes/zarizeni.js';
 import { nastaveniRoutes } from './routes/nastaveni.js';
 import { exportRoutes } from './routes/export.js';
 import { spustitFazi2 } from './events/start.js';
+import { spustitUcty } from './ucty/index.js';
 
 const PORT = Number(process.env.HUGO_API_PORT ?? 8787);
 // Jen localhost: tajemství a zápis do firmwaru nesmí být dostupné ze sítě.
@@ -13,6 +14,7 @@ const HOST = '127.0.0.1';
 
 const app = Fastify({ logger: { level: 'warn' } });
 
+await spustitUcty(app); // musí být první: pojistka přihlášení pak platí pro všechny další cesty
 await app.register(stavRoutes);
 await app.register(zarizeniRoutes);
 await app.register(nastaveniRoutes);
