@@ -222,6 +222,8 @@ export class KnihaUpozorneni {
     if (!h.popis.trim()) return undefined;
     return [...this.mapa.values()].reverse().find((u) =>
       u.zarizeni === h.zarizeni
+      // prosba se slučuje jen s prosbou: jinak by vzkaz pro rodiče/kartu převzal cizí (důvěrný) popis
+      && Boolean(u.prosba) === Boolean(h.prosba)
       && (!jenNevyrizene || jeNevyrizene(u))
       && Math.abs(Math.max(Date.parse(u.cas), this.obsah(u).posledni) - kdy) <= OKNO_PODOBNE_MS
       && podobnostPopisu(u.popis, h.popis) >= PRAH_PODOBNOSTI);

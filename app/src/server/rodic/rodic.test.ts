@@ -121,3 +121,23 @@ describe('FÁZE 9: rodič', () => {
     expect(() => t.sluzba.pripojit(kod, 'b')).toThrow(/neplatí/);
   });
 });
+
+describe('FÁZE 9: bezpečnostní kontrola (#50)', () => {
+  it('prosba bez vzkazu: rodič dostane obecný text, nikdy popis upozornění', () => {
+    const t = sestava();
+    const n = t.kniha.naplanovat({ jmeno: 'Ema', vek: '6', vysetreni: 'odber', oddeleni: 'Odběry' });
+    const { token } = t.sluzba.pripojit(t.sluzba.pozvat(n.id).kod, 'a');
+    t.kniha.vydat({ ...BRUNO, dite_jmeno: 'Ema', dite_vek: '6' }, n.id);
+    const prislo: unknown[] = [];
+    t.sluzba.odebirat(t.sluzba.overit(token), (d) => prislo.push(d));
+    t.sluzba.soulad();
+    t.stav.upozorneni = [{
+      id: 'm1', zarizeni: 'hugo-01', nazev_zarizeni: 'Bruno', umisteni: '', cas: new Date(t.hodiny.ted + 1000).toISOString(), uroven: 'nalehave',
+      popis: 'říká, že mu doma ubližují', citace: 'ubližuje mi', zdroj: 'medvidek', stav: 'nove', eskalovano: false, ponechat: false, volat: true, prosba: true,
+    }];
+    t.sluzba.soulad();
+    const vse = JSON.stringify(prislo);
+    expect(vse).toContain('Dítě o něco prosí.');
+    expect(vse).not.toMatch(/ubližuj/);
+  });
+});

@@ -219,7 +219,8 @@ export class SluzbaRodicu {
       for (const [uid, vyrizeno] of prosby) {
         if (pred.prosby.get(uid) === vyrizeno) continue;
         const u = this.d.upozorneni().find((x) => x.id === uid)!;
-        this.vyslat(id, { typ: 'prosba', text: (u.vzkaz?.trim() || u.popis).slice(0, 200), vyrizeno, ts: ted });
+        // jen vzkaz prosby, NIKDY popis: prosba se mohla připojit k jinému upozornění, jehož popis je jen pro personál
+        this.vyslat(id, { typ: 'prosba', text: (u.vzkaz?.trim() || 'Dítě o něco prosí.').slice(0, 200), vyrizeno, ts: ted });
       }
       if (nyni.hotovo && !pred.hotovo) {
         this.vyslat(id, { typ: 'hotovo', text: `Hotovo! ${n.dite_jmeno || 'Dítě'} to má za sebou. Strach před ${n.strach.pred ?? '?'}, teď ${n.strach.po}.`, ts: ted });
@@ -234,6 +235,8 @@ export class SluzbaRodicu {
 
   /** úklid: uzavřené, prošlé a 24 h po hotovo → pryč kód, tokeny a události */
   udrzba(): void {
+    // pokusy o připojení: zapomenout IP bez zámku a bez pokusu v poslední minutě (paměť neroste)
+    for (const [ip, p] of this.pokusy) if (p.zamekDo < this.now && p.casy.every((t) => this.now - t >= 60_000) && p.chyby === 0) this.pokusy.delete(ip);
     let zmena = false;
     for (const id of Object.keys(this.data)) {
       const n = this.d.kniha.podleId(id);

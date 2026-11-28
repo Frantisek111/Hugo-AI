@@ -23,7 +23,9 @@ export function vytvorBranu({ naSpojeni, naRodice, pluginy = [] }: {
   pluginy?: FastifyPluginAsync[];
 }): FastifyInstance {
   // bez logování požadavků: v hlavičkách je token medvídka
-  const app = Fastify({ logger: false, bodyLimit: MAX_ZPRAVA, requestTimeout: 15_000 });
+  // za Caddy na stejném stroji (VPS): request.ip z X-Forwarded-For jen od 127.0.0.1, jinak by všichni rodiče sdíleli
+  // jeden limit pokusů a jeden útočník by zamkl všechny
+  const app = Fastify({ logger: false, bodyLimit: MAX_ZPRAVA, requestTimeout: 15_000, trustProxy: '127.0.0.1' });
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_ZPRAVA, perMessageDeflate: false });
 
   app.server.on('upgrade', (request, socket, head) => {

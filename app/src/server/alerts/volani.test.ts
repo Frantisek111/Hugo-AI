@@ -173,3 +173,12 @@ describe('FÁZE 8: pojistka proti opakovaným notifikacím', () => {
     expect(t.f2.upozorneni.vse()).toHaveLength(2);
   });
 });
+
+describe('FÁZE 9: prosba se nesloučí s jiným upozorněním (#50)', () => {
+  it('podobný popis, ale jedno je prosba: zůstanou dvě upozornění', () => {
+    const t = testovaciFaze2();
+    t.f2.prijmout('hugo-01', davka(udalost({ typ: 'upozorneni', uroven: 'nalehave', popis: 'Dítě chce za maminkou', citace: 'a', volat: true }, START)));
+    t.f2.prijmout('hugo-01', davka(udalost({ typ: 'upozorneni', uroven: 'info', popis: 'Dítě chce za maminkou', citace: 'b', prosba: true, vzkaz: 'Chce maminku' }, START + 30 * S)));
+    expect(t.f2.upozorneni.vse()).toHaveLength(2);
+  });
+});
