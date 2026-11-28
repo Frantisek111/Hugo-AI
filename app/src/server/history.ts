@@ -22,7 +22,7 @@ export function appendHistory(changes: Change[], file = HISTORIE_LOG): void {
   appendFileSync(file, lines.join(''), { encoding: 'utf8', mode: 0o600 });
 }
 
-export function readHistory(onlyDevice?: string, file = HISTORIE_LOG): HistoryEntry[] {
+export function readHistory(onlyDevice?: string, file = HISTORIE_LOG, smi?: (zarizeni: string) => boolean): HistoryEntry[] {
   let text: string;
   try {
     text = readFileSync(file, 'utf8');
@@ -37,7 +37,7 @@ export function readHistory(onlyDevice?: string, file = HISTORIE_LOG): HistoryEn
     const match = /^([^|]+?) \| (.*?) \| (.*?) \| (.*?) → (.*)$/.exec(lines[i]);
     if (!match) continue;
     const [, cas, zarizeni, pole, stara, nova] = match.map(unescapeValue);
-    if (!onlyDevice || zarizeni === onlyDevice) entries.push({ cas, zarizeni, pole, stara, nova });
+    if ((!onlyDevice || zarizeni === onlyDevice) && (!smi || smi(zarizeni))) entries.push({ cas, zarizeni, pole, stara, nova });
   }
   return entries;
 }

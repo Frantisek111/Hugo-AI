@@ -150,10 +150,13 @@ describe('hello a párování', () => {
     expect(snimek(t).cekajiciNaParovani).toHaveLength(1);
   });
 
-  it('chyby párování jsou česky a vyžadují technika', async () => {
+  it('chyby párování jsou česky a vyžadují správce', async () => {
     const t = await testovaciSpojeni();
+    const sestra = t.ucty.hlavicky('sestra', ['Odběry']);
     for (const [method, url] of [['POST', '/api/parovani'], ['DELETE', `/api/parovani/${MAC}`], ['POST', '/api/zarizeni/hugo-01/odparovat']] as const) {
-      expect((await t.api.inject({ method, url, payload: method === 'POST' ? {} : undefined })).statusCode).toBe(403);
+      const payload = method === 'POST' ? {} : undefined;
+      expect((await t.api.inject({ method, url, payload })).statusCode).toBe(401);
+      expect((await t.api.inject({ method, url, payload, headers: sestra })).statusCode).toBe(403);
     }
     expect((await t.sparovat({ mac: MAC, nazev: 'x', oddeleni: '', umisteni: '' })).statusCode).toBe(404); // nečeká
     expect((await t.sparovat({ mac: 'x', nazev: '', oddeleni: '', umisteni: '' })).statusCode).toBe(400);

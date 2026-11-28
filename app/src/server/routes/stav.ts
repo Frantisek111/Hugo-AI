@@ -1,11 +1,41 @@
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
-import { getSnapshot, onChange, storage, StorageError } from '../storage/index.js';
+import type { Upozorneni } from '../../shared/udalosti.js';
+import { getDevice, getSnapshot, onChange, storage, StorageError } from '../storage/index.js';
+import { snapshotProPohled, upozorneniProPohled, type Pohled } from '../ucty/pohled.js';
+import {
+  NEJDRIV_HESLO, NEPRIHLASEN, prihlasenyZPozadavku, requireUzivatel, sluzbaUctu, tokenZCookie, vidiOddeleni,
+} from '../ucty/pristup.js';
+import { verejny } from '../ucty/uloziste.js';
 
-const streams = new Set<FastifyReply['raw']>();
+/** jedno otevřené /api/udalosti; pohled se zjišťuje znovu před KAŽDÝM odesláním */
+interface Spojeni {
+  stream: FastifyReply['raw'];
+  /** null = relace skončila nebo už k datům nesmí; spojení se pak zavře */
+  pohled(): Pohled | null;
+}
 
-export function publishSse(event: 'upozorneni' | 'rozhovor', data: unknown): void {
-  const frame = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
-  for (const stream of streams) writeFrame(stream, frame);
+const spojeni = new Set<Spojeni>();
+
+export type SseUdalost =
+  | { event: 'upozorneni'; data: { akce: 'nove' | 'zmena'; upozorneni: Upozorneni } }
+  | { event: 'rozhovor'; data: { zarizeni: string } };
+
+/** co z události smí toto spojení dostat, nebo null */
+function proPohled(u: SseUdalost, pohled: Pohled): unknown {
+  if (u.event === 'rozhovor') {
+    return !pohled.zamceno && vidiOddeleni(pohled.uzivatel, getDevice(u.data.zarizeni)?.oddeleni) ? u.data : null;
+  }
+  const upozorneni = upozorneniProPohled(u.data.upozorneni, pohled, getDevice(u.data.upozorneni.zarizeni)?.oddeleni);
+  return upozorneni && { ...u.data, upozorneni };
+}
+
+export function publishSse(event: SseUdalost['event'], data: unknown): void {
+  for (const s of spojeni) {
+    const pohled = s.pohled();
+    if (!pohled) { s.stream.end(); continue; }
+    const povolene = proPohled({ event, data } as SseUdalost, pohled);
+    if (povolene) writeFrame(s.stream, `event: ${event}\ndata: ${JSON.stringify(povolene)}\n\n`);
+  }
 }
 
 export function writeFrame(stream: FastifyReply['raw'], frame: string): void {
@@ -36,18 +66,34 @@ export function requireLocalRequest(request: FastifyRequest): void {
   }
 }
 
+/**
+ * onRequest živého spojení: na rozdíl od requireUzivatel pustí i zamčenou relaci (dostane zamčený pohled,
+ * ať zamčená obrazovka dál zvoní) a nepočítá se jako aktivita.
+ */
+async function requireSpojeni(request: FastifyRequest, reply: FastifyReply): Promise<unknown> {
+  const p = prihlasenyZPozadavku(request);
+  if (!p) return reply.code(401).send({ chyba: NEPRIHLASEN });
+  if (p.uzivatel.musi_zmenit_heslo) return reply.code(403).send({ chyba: NEJDRIV_HESLO });
+  return undefined;
+}
+
 export const stavRoutes: FastifyPluginAsync = async (app) => {
   const stop = storage.start();
-  const connections = new Set<FastifyReply['raw']>();
+  const otevrena = new Set<FastifyReply['raw']>();
   app.addHook('preClose', async () => {
-    for (const stream of connections) stream.end();
+    for (const stream of otevrena) stream.end();
   });
   app.addHook('onClose', async () => { await stop(); });
   app.setErrorHandler((error, _request, reply) => sendApiError(error, reply));
   app.addHook('onRequest', async (request) => requireLocalRequest(request));
-  app.get('/api/stav', async (_request, reply) => reply.header('Cache-Control', 'no-store').send(getSnapshot()));
 
-  app.get('/api/udalosti', (_request, reply) => {
+  app.get('/api/stav', { onRequest: requireUzivatel }, async (request, reply) => reply
+    .header('Cache-Control', 'no-store')
+    .send(snapshotProPohled(getSnapshot(), { uzivatel: request.uzivatel!, zamceno: false })));
+
+  app.get('/api/udalosti', { onRequest: requireSpojeni }, (request, reply) => {
+    const sluzba = sluzbaUctu()!;
+    const token = tokenZCookie(request);
     reply.hijack();
     const stream = reply.raw;
     stream.writeHead(200, {
@@ -55,17 +101,33 @@ export const stavRoutes: FastifyPluginAsync = async (app) => {
       'Cache-Control': 'no-store',
       'X-Accel-Buffering': 'no',
     });
-    const send = () => writeFrame(stream, `event: snapshot\ndata: ${JSON.stringify(getSnapshot())}\n\n`);
+    const pohled = (): Pohled | null => {
+      const p = sluzba.prihlaseny(token);
+      return p && !p.uzivatel.musi_zmenit_heslo ? { uzivatel: verejny(p.uzivatel), zamceno: p.relace.zamceno } : null;
+    };
+    const send = () => {
+      const p = pohled();
+      if (!p) return void stream.end();
+      writeFrame(stream, `event: snapshot\ndata: ${JSON.stringify(snapshotProPohled(getSnapshot(), p))}\n\n`);
+    };
+    const odberatel = { obnovit: send, zavrit: () => void stream.end() };
+    const relace = sluzba.prihlaseny(token)?.relace;
+    relace?.odberatele.add(odberatel);
+    const zaznam: Spojeni = { stream, pohled };
     const off = onChange(send);
     // pojmenovaná událost, ne komentář: klient podle ní pozná potichu mrtvé spojení (hooks/useLive.ts)
-    const ping = setInterval(() => writeFrame(stream, 'event: ping\ndata: {}\n\n'), 15_000);
-    connections.add(stream);
-    streams.add(stream);
+    const ping = setInterval(() => {
+      if (!pohled()) stream.end();
+      else writeFrame(stream, 'event: ping\ndata: {}\n\n');
+    }, 15_000);
+    otevrena.add(stream);
+    spojeni.add(zaznam);
     stream.once('close', () => {
       off();
       clearInterval(ping);
-      streams.delete(stream);
-      connections.delete(stream);
+      relace?.odberatele.delete(odberatel);
+      spojeni.delete(zaznam);
+      otevrena.delete(stream);
     });
     send();
   });

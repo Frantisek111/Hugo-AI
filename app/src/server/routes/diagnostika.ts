@@ -7,7 +7,8 @@ import type { Diagnostika } from '../../shared/api.js';
 import type { UlozenaUdalost } from '../../shared/udalosti.js';
 import { denZ } from '../events/soubory.js';
 import type { Link } from '../link/index.js';
-import type { YamlStorage } from '../storage/index.js';
+import { StorageError, type YamlStorage } from '../storage/index.js';
+import { BEZ_OPRAVNENI, requireUzivatel, vidiOddeleni } from '../ucty/pristup.js';
 import { requireLocalRequest, sendApiError } from './stav.js';
 
 const MAX_CHYB = 10;
@@ -26,9 +27,13 @@ export const diagnostikaRoutes: FastifyPluginAsync<VolbyDiagnostiky> = async (ap
   app.setErrorHandler((error, _request, reply) => sendApiError(error, reply));
   app.addHook('onRequest', async (request) => requireLocalRequest(request));
 
-  app.get<{ Params: { id: string } }>('/api/zarizeni/:id/diagnostika', async ({ params }, reply): Promise<Diagnostika> => {
+  app.addHook('onRequest', requireUzivatel);
+
+  app.get<{ Params: { id: string } }>('/api/zarizeni/:id/diagnostika', async (request, reply): Promise<Diagnostika> => {
     reply.header('Cache-Control', 'no-store');
+    const { params } = request;
     const zarizeni = volby.store.requireDevice(params.id);
+    if (!vidiOddeleni(request.uzivatel!, zarizeni.oddeleni)) throw new StorageError(403, BEZ_OPRAVNENI);
     const spojeni = volby.link.spojeni(params.id);
     const zive = spojeni?.pripojeno ? spojeni : undefined;
     const prepis = volby.nactiPrepis(params.id);

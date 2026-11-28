@@ -10,7 +10,7 @@ async function server() {
   return s;
 }
 const post = (s: TestovaciServer, url: string, payload?: object, headers: Record<string, string> = {}) =>
-  s.app.inject({ method: 'POST', url, payload, headers });
+  s.app.inject({ method: 'POST', url, payload, headers: { ...s.sestra, ...headers } });
 const VYDAT = { jmeno: ' Ola ', vek: '7', vysetreni: 'uzv', umisteni: 'Sonografie 2', zacit: true };
 
 describe('Vydat dítěti', () => {
@@ -95,13 +95,13 @@ describe('jednoduché příkazy', () => {
     expect(s.link.prikazy.map(([, p]) => p)).toEqual([{ prikaz: 'najit' }, { prikaz: 'zacit' }, { prikaz: 'ukoncit' }, { prikaz: 'hlasitost', hodnota: 55 }]);
   });
 
-  it('restart jen technik; offline 409; odmítnutí medvídkem se vrátí; nesmysl 400', async () => {
+  it('restart jen správce; offline 409; odmítnutí medvídkem se vrátí; nesmysl 400', async () => {
     const s = await server();
     const offline = await post(s, '/api/zarizeni/hugo-01/prikaz', { prikaz: 'najit' });
     expect([offline.statusCode, offline.json().chyba]).toEqual([409, 'Medvídek je offline.']);
     expect(s.link.prikazy).toEqual([]);
     s.link.pripojene.add('hugo-01');
-    expect((await post(s, '/api/zarizeni/hugo-01/prikaz', { prikaz: 'restart' }, await s.hlavicky('technik'))).statusCode).toBe(200);
+    expect((await post(s, '/api/zarizeni/hugo-01/prikaz', { prikaz: 'restart' }, s.spravce)).statusCode).toBe(200);
     s.link.odpoved = { ok: false, zprava: 'rozhovor už běží' };
     expect((await post(s, '/api/zarizeni/hugo-01/prikaz', { prikaz: 'zacit' })).json()).toEqual({ ok: false, zprava: 'rozhovor už běží' });
     for (const telo of [{ prikaz: 'vydat' }, { prikaz: 'odparovat' }, { prikaz: 'ota', url: 'http://x' }, { prikaz: 'hlasitost' }, { prikaz: 'hlasitost', hodnota: 101 }, {}]) {

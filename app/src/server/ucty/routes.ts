@@ -1,0 +1,160 @@
+/** /api/ucet/*, /api/uzivatele* a /api/zaznam-cinnosti (tabulka cest v shared/ucty.ts). */
+import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import { Heslo, NovyUzivatel, Pin, PrvniSpravce, UpravaUzivatele, type ZaznamCinnosti } from '../../shared/ucty.js';
+import { AUDIT_SOUBOR, cinnostiCsv, nacistCinnosti, type FiltrCinnosti } from '../audit.js';
+import { requireLocalRequest, sendApiError } from '../routes/stav.js';
+import {
+  COOKIE, NEPRIHLASEN, prihlasenyZPozadavku, requireSpravce, tokenZCookie, ZAMCENO,
+} from './pristup.js';
+import type { NovePrihlaseni, Prihlaseny, SluzbaUctu } from './sluzba.js';
+import { ChybaUctu } from './uloziste.js';
+
+// u přihlášení záměrně jen meze délky: tvar neprozradí, jestli účet existuje
+const Prihlaseni = z.object({ osobni_cislo: z.string().trim().min(1).max(60), heslo: z.string().min(1).max(200) }).strict();
+const Odemceni = z.object({ pin: z.string().max(20).optional(), heslo: z.string().max(200).optional() }).strict()
+  .refine((v) => (v.pin === undefined) !== (v.heslo === undefined), 'Zadejte PIN nebo heslo.');
+const ZmenaHesla = z.object({ stare: z.string().min(1, 'Zadejte staré heslo.').max(200), nove: Heslo }).strict();
+const NastaveniPinu = z.object({ pin: Pin.nullable(), heslo: z.string().min(1, 'Zadejte heslo.').max(200) }).strict();
+
+/** hlášky u polí, hodnoty se nikdy nevracejí zpět */
+function telo<T extends z.ZodTypeAny>(schema: T, vstup: unknown): z.output<T> {
+  const v = schema.safeParse(vstup);
+  if (v.success) return v.data;
+  const pole = Object.fromEntries(v.error.issues.map((i) => [
+    i.path.join('.'),
+    i.code === 'invalid_type' || i.code === 'unrecognized_keys' || i.code === 'invalid_enum_value' ? 'Neplatná hodnota.' : i.message,
+  ]));
+  throw new ChybaUctu(400, pole[''] ?? Object.values(pole)[0] ?? 'Zkontrolujte zadané hodnoty.', pole);
+}
+
+const nastavitCookie = (reply: FastifyReply, token: string) =>
+  reply.header('Set-Cookie', `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict`);
+
+const prihlasit = (reply: FastifyReply, p: NovePrihlaseni) => {
+  nastavitCookie(reply, p.token);
+  return p.stav;
+};
+
+/** přihlášený i s povinnou změnou hesla; zamčeného pustí jen tam, kde to dává smysl */
+function vlastniRelace(request: FastifyRequest, sluzba: SluzbaUctu, volby: { iZamcena?: boolean } = {}): Prihlaseny {
+  const p = prihlasenyZPozadavku(request);
+  if (!p) throw new ChybaUctu(401, NEPRIHLASEN);
+  if (p.relace.zamceno) {
+    if (!volby.iZamcena) throw new ChybaUctu(423, ZAMCENO);
+  } else {
+    sluzba.relace.aktivita(p.relace);
+  }
+  return p;
+}
+
+/** „2026-11-28“ = celý den v místním čase; jinak musí jít o platný čas */
+function mez(hodnota: string | undefined, konecDne: boolean): string | undefined {
+  if (!hodnota) return undefined;
+  const den = /^(\d{4})-(\d{2})-(\d{2})$/.exec(hodnota);
+  const cas = den
+    ? new Date(Number(den[1]), Number(den[2]) - 1, Number(den[3]), ...(konecDne ? [23, 59, 59, 999] : [0, 0, 0, 0]) as [number, number, number, number])
+    : new Date(hodnota);
+  if (Number.isNaN(cas.getTime())) throw new ChybaUctu(400, 'Neplatné datum.');
+  return cas.toISOString();
+}
+
+/** Excel by buňku začínající =, +, -, @ spustil jako vzorec (jména a popisy píšou lidé) */
+const bezVzorce = (s: string) => (/^[=+\-@\t\r]/.test(s) ? `'${s}` : s);
+export const proCsv = (zaznamy: ZaznamCinnosti[]) => zaznamy.map((z) => ({
+  ...z,
+  popis: bezVzorce(z.popis),
+  uzivatel: z.uzivatel && { ...z.uzivatel, jmeno: bezVzorce(z.uzivatel.jmeno) },
+  zarizeni: z.zarizeni === undefined ? undefined : bezVzorce(z.zarizeni),
+}));
+
+export const uctyRoutes = (sluzba: SluzbaUctu, volby: { auditSoubor?: string } = {}): FastifyPluginAsync => async (app) => {
+  app.setErrorHandler((error, _request, reply) => {
+    if (error instanceof ChybaUctu) return void reply.code(error.statusCode).send({ chyba: error.message, pole: error.pole });
+    return sendApiError(error, reply);
+  });
+  app.addHook('onRequest', async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    requireLocalRequest(request);
+  });
+
+  /* ---------------------------------------------------------------- účet */
+
+  app.get('/api/ucet/stav', async (request) => sluzba.stav(tokenZCookie(request)));
+
+  app.post('/api/ucet/prvni-spravce', async (request, reply) => {
+    if (sluzba.uloziste.pocet() > 0) throw new ChybaUctu(409, 'První správce už existuje. Přihlaste se.');
+    return prihlasit(reply, await sluzba.prvniSpravce(telo(PrvniSpravce, request.body), tokenZCookie(request)));
+  });
+
+  app.post('/api/ucet/prihlasit', async (request, reply) => {
+    const { osobni_cislo, heslo } = telo(Prihlaseni, request.body);
+    return prihlasit(reply, await sluzba.prihlasit(osobni_cislo, heslo, tokenZCookie(request)));
+  });
+
+  app.post('/api/ucet/zamknout', async (request) => sluzba.zamknout(vlastniRelace(request, sluzba, { iZamcena: true })));
+
+  app.post('/api/ucet/odemknout', async (request) => {
+    const p = vlastniRelace(request, sluzba, { iZamcena: true });
+    return sluzba.odemknout(p, telo(Odemceni, request.body));
+  });
+
+  app.post('/api/ucet/aktivita', async (request, reply) => {
+    vlastniRelace(request, sluzba, { iZamcena: true }); // zamčenou relaci aktivita neodemkne
+    return reply.code(204).send();
+  });
+
+  app.post('/api/ucet/odhlasit', async (request, reply) => {
+    sluzba.odhlasit(tokenZCookie(request));
+    return reply.header('Set-Cookie', `${COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`).code(204).send();
+  });
+
+  app.post('/api/ucet/zmenit-heslo', async (request) => {
+    const p = vlastniRelace(request, sluzba);
+    const { stare, nove } = telo(ZmenaHesla, request.body);
+    return sluzba.zmenitHeslo(p, stare, nove);
+  });
+
+  app.post('/api/ucet/pin', async (request) => {
+    const p = vlastniRelace(request, sluzba);
+    const { pin, heslo } = telo(NastaveniPinu, request.body);
+    return sluzba.nastavitPin(p, pin, heslo);
+  });
+
+  /* ------------------------------------------------- uživatelé (správce) */
+
+  const spravce = { onRequest: requireSpravce };
+  type PodleId = { Params: { id: string } };
+
+  app.get('/api/uzivatele', spravce, async () => sluzba.seznam());
+
+  app.post('/api/uzivatele', spravce, async (request) => sluzba.vytvorit(request.uzivatel!, telo(NovyUzivatel, request.body)));
+
+  app.put<PodleId>('/api/uzivatele/:id', spravce, async (request) =>
+    sluzba.upravit(request.uzivatel!, request.params.id, telo(UpravaUzivatele.strict(), request.body)));
+
+  app.post<PodleId>('/api/uzivatele/:id/reset-hesla', spravce, async (request) =>
+    sluzba.resetHesla(request.uzivatel!, request.params.id));
+
+  app.post<PodleId>('/api/uzivatele/:id/deaktivovat', spravce, async (request) =>
+    sluzba.deaktivovat(request.uzivatel!, request.params.id));
+
+  app.post<PodleId>('/api/uzivatele/:id/aktivovat', spravce, async (request) =>
+    sluzba.aktivovat(request.uzivatel!, request.params.id));
+
+  /* ----------------------------------------------------- záznam činností */
+
+  app.get<{ Querystring: Record<string, unknown> }>('/api/zaznam-cinnosti', spravce, async (request, reply) => {
+    const q = telo(z.object({
+      od: z.string().max(40).optional(), do: z.string().max(40).optional(),
+      uzivatel: z.string().max(60).optional(), format: z.enum(['json', 'csv']).optional(),
+    }), request.query);
+    const filtr: FiltrCinnosti = { od: mez(q.od, false), do: mez(q.do, true), uzivatel: q.uzivatel || undefined };
+    const zaznamy = nacistCinnosti(filtr, 5000, volby.auditSoubor ?? AUDIT_SOUBOR);
+    if (q.format !== 'csv') return zaznamy;
+    return reply.type('text/csv; charset=utf-8')
+      .header('X-Content-Type-Options', 'nosniff')
+      .header('Content-Disposition', 'attachment; filename="zaznam-cinnosti.csv"')
+      .send(cinnostiCsv(proCsv(zaznamy)));
+  });
+};

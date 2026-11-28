@@ -261,24 +261,17 @@ describe('úložiště upozornění', () => {
     expect(t.f2.hooks.snapshot().upozorneni.map((u) => u.citace)).toEqual(['nevyřízené']);
   });
 
-  it('s PINem snapshot a SSE skryjí slova dítěte kromě nevyřízených naléhavých', () => {
-    const t = testovaciFaze2({ tajne: { STAFF_PIN: '2468' } });
-    t.f2.prijmout('hugo-01', davka(znacka('nalehave', 'věta naléhavá'), znacka('dulezite', 'věta důležitá')));
-    const snimek = () => Object.fromEntries(t.f2.hooks.snapshot().upozorneni.map((u) => [u.uroven, u]));
-    expect(t.f2.hooks.snapshot().pinNastaven).toBe(true);
-    expect(snimek().nalehave).toMatchObject({ citace: 'věta naléhavá', popis: 'popis medvídka nalehave' });
-    expect(snimek().dulezite).toMatchObject({ citace: '', popis: '', umisteni: 'pokoj 12', uroven: 'dulezite' });
-    expect(JSON.stringify(t.sse)).not.toContain('věta důležitá');
-    expect(JSON.stringify(t.sse)).toContain('věta naléhavá');
-    t.f2.upozorneni.prevzit(snimek().nalehave.id, 'Jana');
-    expect(snimek().nalehave).toMatchObject({ citace: '', popis: '', prevzal: 'Jana' });
-    expect(t.sse.at(-1)!.data.upozorneni.citace).toBe('');
-    expect(t.f2.getUpozorneni().map((u) => u.citace)).toContain('věta naléhavá'); // server a relace vidí vše
-  });
-
-  it('bez PINu se nic neskrývá', () => {
+  it('fáze 2 posílá plné znění; co smí kdo vidět, rozhoduje pohled (ucty/pohled.ts)', () => {
     const t = testovaciFaze2();
     t.f2.prijmout('hugo-01', davka(znacka('info', 'chci maminku')));
     expect(t.f2.hooks.snapshot()).toMatchObject({ pinNastaven: false, upozorneni: [{ citace: 'chci maminku' }] });
+  });
+
+  it('po „Jdu tam“ zůstane přivolání ve snapshotu, aby ostatní viděli, kdo jde', () => {
+    const t = testovaciFaze2();
+    t.f2.prijmout('hugo-01', davka(znacka('nalehave', 'pomoc')));
+    t.f2.upozorneni.jdu(t.f2.upozorneni.vse()[0].id, 'Novotná');
+    t.hodiny.ted += 25 * 3600 * S;
+    expect(t.f2.hooks.snapshot().upozorneni).toMatchObject([{ stav: 'jde', jde_kdo: 'Novotná' }]);
   });
 });

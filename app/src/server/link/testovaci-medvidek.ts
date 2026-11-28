@@ -7,7 +7,8 @@ import { WS_PATH } from '../../shared/protokol.js';
 import { vytvorBranu } from '../brana.js';
 import { testovaciFaze2 } from '../events/testovaci-jadro.js';
 import { parovaniRoutes } from '../routes/parovani.js';
-import { requireTechnik } from '../relace.js';
+import { requireSpravce } from '../ucty/pristup.js';
+import { testovaciUcty } from '../ucty/testovaci.js';
 import { SpravceSpojeni, type CasyLinky } from './spravce.js';
 
 export const MAC = '24:58:7C:AB:12:34';
@@ -95,11 +96,11 @@ export async function testovaciSpojeni(volby: Parameters<typeof testovaciFaze2>[
 
   const api = Fastify();
   await api.register(t.f2.routes);
-  await api.register(parovaniRoutes, { spravce, pristup: requireTechnik });
+  await api.register(parovaniRoutes, { spravce, pristup: requireSpravce });
   uklid.push(async () => { spravce.zastavit(); await brana.close(); await api.close(); });
 
-  const relace = await api.inject({ method: 'POST', url: '/api/relace', payload: { jmeno: 'Technik', pin: '', role: 'technik' } });
-  const hlavicky = { 'x-hugo-relace': (relace.json() as { token: string }).token };
+  const ucty = testovaciUcty();
+  const hlavicky = ucty.hlavicky('spravce');
   const sparovat = (telo: Zprava) => api.inject({ method: 'POST', url: '/api/parovani', headers: hlavicky, payload: telo });
 
   const pripoj = async () => {
@@ -120,7 +121,7 @@ export async function testovaciSpojeni(volby: Parameters<typeof testovaciFaze2>[
     return { m, token: token as string };
   }
 
-  return { ...t, spravce, hacky, brana, api, port, hlavicky, sparovat, pripoj, sparovany };
+  return { ...t, spravce, hacky, brana, api, port, ucty, hlavicky, sparovat, pripoj, sparovany };
 }
 
 export type TestovaciSpojeni = Awaited<ReturnType<typeof testovaciSpojeni>>;

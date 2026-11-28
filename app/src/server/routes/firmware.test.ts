@@ -18,7 +18,7 @@ afterEach(async () => {
 async function server() {
   const s = await testovaciServer();
   servery.push(s);
-  return { ...s, technik: await s.hlavicky('technik') };
+  return { ...s, technik: s.spravce };
 }
 
 const bin = (delka = 2048, magic = 0xe9) => {
@@ -140,7 +140,7 @@ describe('aktualizace medvídka (OTA)', () => {
       adresaProMedvidka: (id: string) => t.spravce.adresaServeru(id), portBrany: () => port, historie: () => {},
     });
     apps.push(api);
-    const headers = { 'x-hugo-relace': (await api.inject({ method: 'POST', url: '/api/relace', payload: { jmeno: 'T', pin: '', role: 'technik' } })).json().token };
+    const headers = t.hlavicky;
 
     // medvídek mluví s touto branou
     const { FalesnyMedvidek } = await import('../link/testovaci-medvidek.js');

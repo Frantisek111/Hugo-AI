@@ -1,117 +1,103 @@
 import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { davka, START, testovaciFaze2, udalost } from '../events/testovaci-jadro.js';
-import { requireRelace } from '../relace.js';
+import { testovaciUcty } from '../ucty/testovaci.js';
 
 const apps: FastifyInstance[] = [];
 afterEach(async () => { await Promise.all(apps.splice(0).map((a) => a.close())); });
 
-async function server(tajne: Record<string, string> = { STAFF_PIN: '2468' }) {
-  const t = testovaciFaze2({ tajne });
+async function server() {
+  const t = testovaciFaze2();
+  t.zarizeni.set('hugo-02', { ...t.zarizeni.get('hugo-02')!, oddeleni: 'EKG' });
   const app = Fastify();
   await app.register(t.f2.routes);
-  app.get('/api/dnes-test', { preHandler: requireRelace }, async (req) => req.relace);
   apps.push(app);
-  const prihlas = async (jmeno = 'Sestra Jana', pin = '2468') => app.inject({ method: 'POST', url: '/api/relace', payload: { jmeno, pin } });
-  const hlavicky = async () => ({ 'x-hugo-relace': (await prihlas()).json().token as string });
-  return { ...t, app, prihlas, hlavicky };
+  const ucty = testovaciUcty({ now: () => t.hodiny.ted });
+  const jana = ucty.uzivatel('sestra', ['Odběry'], { jmeno: 'Sestra Jana' });
+  const hlavicky = () => ucty.relaceZa(jana);
+  return { ...t, app, ucty, hlavicky };
 }
 
-describe('relace personálu', () => {
-  it('správný PIN vydá náhodný token na 8 hodin', async () => {
-    const { prihlas } = await server();
-    const a = (await prihlas()).json();
-    const b = (await prihlas()).json();
-    expect(a).toMatchObject({ jmeno: 'Sestra Jana', plati_do: new Date(START + 8 * 3600_000).toISOString() });
-    expect(Buffer.from(a.token, 'base64url')).toHaveLength(32);
-    expect(a.token).not.toBe(b.token);
-  });
-
-  it.each([['', 401], ['2467', 401], ['24681', 401]])('špatný PIN "%s" -> %i česky', async (pin, kod) => {
-    const { prihlas } = await server();
-    const r = await prihlas('Jana', pin);
-    expect(r.statusCode).toBe(kod);
-    expect(r.json().chyba).toMatch(/PIN/);
-  });
-
-  it('po 5 špatných pokusech na minutu zablokuje i správný PIN', async () => {
-    const { prihlas, hodiny } = await server();
-    for (let i = 0; i < 5; i++) await prihlas('Jana', '0000');
-    expect((await prihlas()).statusCode).toBe(429);
-    hodiny.ted += 61_000;
-    expect((await prihlas()).statusCode).toBe(200);
-  });
-
-  it('bez STAFF_PIN stačí jméno; prázdné jméno neprojde a zalomení řádků se odstraní', async () => {
-    const { prihlas } = await server({});
-    expect((await prihlas('Jana', '')).statusCode).toBe(200);
-    expect((await prihlas('   ', '')).statusCode).toBe(400);
-    expect((await prihlas('x'.repeat(61), '')).statusCode).toBe(400);
-    expect((await prihlas('Jana\n2026 | falešný řádek', '')).json().jmeno).toBe('Jana 2026 | falešný řádek');
-  });
-
-  it('requireRelace nepustí dál ani zavolané ručně z onRequest (tak ho používá /api/dnes)', async () => {
-    const t = await server();
-    const jiny = Fastify();
-    apps.push(jiny);
-    let probehlo = false;
-    jiny.addHook('onRequest', async (request, reply) => { await requireRelace(request, reply); });
-    jiny.addHook('onSend', async (_r, _p, telo) => { await new Promise((r) => setTimeout(r, 20)); return telo; });
-    jiny.get('/tajne', async () => { probehlo = true; return { tajne: true }; });
-    const r = await jiny.inject({ method: 'GET', url: '/tajne' });
-    expect([r.statusCode, probehlo]).toEqual([401, false]);
-    expect(r.json()).toEqual({ chyba: 'Zadejte PIN personálu.' });
-    expect((await jiny.inject({ method: 'GET', url: '/tajne', headers: await t.hlavicky() })).statusCode).toBe(200);
-  });
-
-  it('requireRelace: bez tokenu, s cizím, prošlým nebo po změně PINu 401 česky', async () => {
-    const { app, hlavicky, hodiny, tajne } = await server();
-    const zkus = (headers: Record<string, string>) => app.inject({ method: 'GET', url: '/api/dnes-test', headers });
-    expect((await zkus({})).json()).toEqual({ chyba: 'Zadejte PIN personálu.' });
-    expect((await zkus({ 'x-hugo-relace': 'nesmysl' })).statusCode).toBe(401);
-    const h = await hlavicky();
-    expect((await zkus(h)).json()).toEqual({ jmeno: 'Sestra Jana', role: 'sestra' });
-    hodiny.ted += 8 * 3600_000 + 1;
-    expect((await zkus(h)).statusCode).toBe(401);
-    const h2 = await hlavicky();
-    tajne.STAFF_PIN = '1111';
-    expect((await zkus(h2)).statusCode).toBe(401);
-  });
-});
-
 describe('upozornění přes API', () => {
-  const naplnit = (t: Awaited<ReturnType<typeof server>>) => t.f2.prijmout('hugo-01', davka(
-    udalost({ typ: 'upozorneni', uroven: 'dulezite', popis: 'p', citace: 'au' }, START)));
+  const naplnit = (t: Awaited<ReturnType<typeof server>>) => {
+    t.f2.prijmout('hugo-01', davka(udalost({ typ: 'upozorneni', uroven: 'dulezite', popis: 'p', citace: 'au', volat: true }, START)));
+    t.f2.prijmout('hugo-02', davka(udalost({ typ: 'upozorneni', uroven: 'dulezite', popis: 'p', citace: 'cizi', volat: true }, START)));
+    const vse = t.f2.upozorneni.vse();
+    return { svoje: vse.find((u) => u.citace === 'au')!.id, cizi: vse.find((u) => u.citace === 'cizi')!.id };
+  };
+  const AKCE = ['prevzit', 'jdu', 'vyreseno', 'ponechat'] as const;
 
-  it('všechny cesty chrání relace', async () => {
+  it('všechny cesty chrání přihlášení', async () => {
     const t = await server();
-    naplnit(t);
-    const { id } = t.f2.upozorneni.vse()[0];
-    for (const [method, url] of [['GET', '/api/upozorneni'], ['POST', `/api/upozorneni/${id}/prevzit`],
-      ['POST', `/api/upozorneni/${id}/ponechat`], ['GET', '/api/zarizeni/hugo-01/rozhovory']] as const) {
-      const r = await t.app.inject({ method, url, payload: method === 'POST' ? { jmeno: 'x', ponechat: true } : undefined });
+    const { svoje } = naplnit(t);
+    for (const [method, url] of [['GET', '/api/upozorneni'], ...AKCE.map((a) => ['POST', `/api/upozorneni/${svoje}/${a}`]),
+      ['GET', '/api/zarizeni/hugo-01/rozhovory']] as ['GET' | 'POST', string][]) {
+      const r = await t.app.inject({ method, url, payload: method === 'POST' ? { ponechat: true } : undefined });
       expect([url, r.statusCode, r.body.includes('au"')]).toEqual([url, 401, false]);
     }
-    expect(t.f2.upozorneni.vse()[0]).toMatchObject({ stav: 'nove', ponechat: false });
+    expect(t.f2.upozorneni.vse().every((u) => u.stav === 'nove' && !u.ponechat)).toBe(true);
   });
 
-  it('seznam, převzetí a ponechání', async () => {
+  it('sestra vidí a vyřizuje jen svá oddělení', async () => {
     const t = await server();
-    naplnit(t);
-    const headers = await t.hlavicky();
-    const [u] = (await t.app.inject({ method: 'GET', url: '/api/upozorneni', headers })).json();
-    expect(u.citace).toBe('au');
-    const p = await t.app.inject({ method: 'POST', url: `/api/upozorneni/${u.id}/prevzit`, headers, payload: { jmeno: ' Petr ' } });
-    expect(p.json()).toMatchObject({ stav: 'prevzato', prevzal: 'Petr', citace: 'au' });
-    const k = await t.app.inject({ method: 'POST', url: `/api/upozorneni/${u.id}/ponechat`, headers, payload: { ponechat: true } });
-    expect(k.json().ponechat).toBe(true);
-    for (const [cesta, payload, kod] of [['prevzit', { jmeno: '' }, 400], ['ponechat', { ponechat: 'ano' }, 400]] as const) {
-      const r = await t.app.inject({ method: 'POST', url: `/api/upozorneni/${u.id}/${cesta}`, headers, payload });
-      expect(r.statusCode).toBe(kod);
-      expect(r.json().chyba).toBeTruthy();
+    const { cizi } = naplnit(t);
+    const headers = t.hlavicky();
+    const seznam = await t.app.inject({ method: 'GET', url: '/api/upozorneni', headers });
+    expect(seznam.json().map((u: any) => u.citace)).toEqual(['au']);
+    for (const akce of AKCE) {
+      const r = await t.app.inject({ method: 'POST', url: `/api/upozorneni/${cizi}/${akce}`, headers, payload: { ponechat: true } });
+      expect([akce, r.statusCode, r.body.includes('cizi')]).toEqual([akce, 403, false]);
     }
-    const n = await t.app.inject({ method: 'POST', url: '/api/upozorneni/nic/prevzit', headers, payload: { jmeno: 'a' } });
-    expect(n.statusCode).toBe(404);
+    expect((await t.app.inject({ method: 'GET', url: '/api/zarizeni/hugo-02/rozhovory', headers })).statusCode).toBe(403);
+    expect(t.f2.upozorneni.ziskej(cizi)).toMatchObject({ stav: 'nove', ponechat: false });
+    expect(t.ucty.zaznamy).toEqual([]);
+  });
+
+  it('eskalované přivolání vidí a převezme i sestra jiného oddělení', async () => {
+    const t = await server();
+    const { cizi } = naplnit(t);
+    t.hodiny.ted += 61_000;
+    await t.f2.eskalovat();
+    const headers = t.hlavicky();
+    const seznam = (await t.app.inject({ method: 'GET', url: '/api/upozorneni', headers })).json();
+    expect(seznam.map((u: any) => u.citace).sort()).toEqual(['au', 'cizi']);
+    const r = await t.app.inject({ method: 'POST', url: `/api/upozorneni/${cizi}/jdu`, headers });
+    expect(r.json()).toMatchObject({ stav: 'jde', jde_kdo: 'Sestra Jana' });
+  });
+
+  it('„Jdu tam“, „Vyřešeno“ a „Ponechat“: jméno z přihlášení, ne z těla požadavku; vše v záznamu činností', async () => {
+    const t = await server();
+    const { svoje } = naplnit(t);
+    const headers = t.hlavicky();
+    t.hodiny.ted += 18_000;
+    const jdu = await t.app.inject({ method: 'POST', url: `/api/upozorneni/${svoje}/jdu`, headers, payload: { jmeno: 'Někdo jiný' } });
+    expect(jdu.json()).toMatchObject({ stav: 'jde', jde_kdo: 'Sestra Jana' });
+    const hotovo = await t.app.inject({ method: 'POST', url: `/api/upozorneni/${svoje}/vyreseno`, headers, payload: { poznamka: 'v pořádku' } });
+    expect(hotovo.json()).toMatchObject({ stav: 'vyreseno', vyreseno_kdo: 'Sestra Jana' });
+    const k = await t.app.inject({ method: 'POST', url: `/api/upozorneni/${svoje}/ponechat`, headers, payload: { ponechat: true } });
+    expect(k.json().ponechat).toBe(true);
+    expect(t.ucty.zaznamy.map((z) => [z.akce, z.uzivatel?.jmeno, z.reakce_s])).toEqual([
+      ['jdu_tam', 'Sestra Jana', 18], ['vyreseno', 'Sestra Jana', 18],
+    ]);
+    expect((await t.app.inject({ method: 'POST', url: `/api/upozorneni/${svoje}/ponechat`, headers, payload: { ponechat: 'ano' } })).statusCode).toBe(400);
+    expect((await t.app.inject({ method: 'POST', url: '/api/upozorneni/nic/jdu', headers })).statusCode).toBe(404);
+  });
+
+  it('tichou poznámku (volat:false) jde rovnou vyřešit, „Jdu tam“ u ní ne', async () => {
+    const t = await server();
+    t.f2.prijmout('hugo-01', davka(udalost({ typ: 'upozorneni', uroven: 'dulezite', popis: 'p', citace: 'strach z jehly', volat: false }, START)));
+    const [{ id }] = t.f2.upozorneni.vse();
+    const headers = t.hlavicky();
+    expect((await t.app.inject({ method: 'POST', url: `/api/upozorneni/${id}/jdu`, headers })).statusCode).toBe(409);
+    const r = await t.app.inject({ method: 'POST', url: `/api/upozorneni/${id}/vyreseno`, headers });
+    expect(r.json()).toMatchObject({ stav: 'vyreseno', vyreseno_kdo: 'Sestra Jana', volat: false });
+  });
+
+  it('starší „Převzít“ použije jméno přihlášeného', async () => {
+    const t = await server();
+    const { svoje } = naplnit(t);
+    const p = await t.app.inject({ method: 'POST', url: `/api/upozorneni/${svoje}/prevzit`, headers: t.hlavicky(), payload: { jmeno: 'Petr' } });
+    expect(p.json()).toMatchObject({ stav: 'prevzato', prevzal: 'Sestra Jana' });
   });
 });
 
@@ -126,11 +112,12 @@ describe('rozhovory přes API', () => {
       udalost({ typ: 'rozhovor_konec', delka_s: 3, repliky: 2, duvod: 'ticho' }, START + 4000),
     ));
     await t.f2.dokoncit();
-    const headers = await t.hlavicky();
+    const headers = t.hlavicky();
     const vse = (await t.app.inject({ method: 'GET', url: '/api/zarizeni/hugo-01/rozhovory', headers })).json();
     expect(vse.map((u: any) => u.typ)).toEqual(['rozhovor_start', 'replika', 'replika', 'rozhovor_konec']);
     expect(vse[1].uroven).toBe('dulezite');
     expect(t.historie).toEqual([{ zarizeni: 'hugo-01', pole: 'ZOBRAZENI_PREPISU', stara: '', nova: 'Sestra Jana' }]);
+    expect(t.ucty.zaznamy).toMatchObject([{ akce: 'zobrazeni_prepisu', uzivatel: { jmeno: 'Sestra Jana' }, zarizeni: 'hugo-01' }]);
 
     t.hodiny.ted += 61_000;
     const dulezite = (await t.app.inject({ method: 'GET', url: '/api/zarizeni/hugo-01/rozhovory?jen_dulezite=1', headers })).json();
@@ -138,10 +125,11 @@ describe('rozhovory přes API', () => {
     expect(t.historie).toHaveLength(2);
   });
 
-  it('živé obnovování stejného přepisu nezaplaví historii, jiný člověk nebo zařízení se zapíše', async () => {
+  it('živé obnovování stejného přepisu nezaplaví historii, jiné přihlášení nebo zařízení se zapíše', async () => {
     const t = await server();
-    const a = await t.hlavicky();
-    const b = await t.hlavicky();
+    t.zarizeni.set('hugo-02', { ...t.zarizeni.get('hugo-02')!, oddeleni: 'Odběry' });
+    const a = t.hlavicky();
+    const b = t.hlavicky();
     for (const [id, headers] of [['hugo-01', a], ['hugo-01', a], ['hugo-01', a], ['hugo-01', b], ['hugo-02', a]] as const) {
       await t.app.inject({ method: 'GET', url: `/api/zarizeni/${id}/rozhovory`, headers });
     }
@@ -153,7 +141,7 @@ describe('rozhovory přes API', () => {
     t.f2.prijmout('hugo-01', davka(udalost({ typ: 'replika', kdo: 'hugo', text: 'tajny text' }, START)));
     t.jadro.appendHistory = () => { throw new Error('disk plný'); };
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const r = await t.app.inject({ method: 'GET', url: '/api/zarizeni/hugo-01/rozhovory', headers: await t.hlavicky() });
+    const r = await t.app.inject({ method: 'GET', url: '/api/zarizeni/hugo-01/rozhovory', headers: t.hlavicky() });
     expect(r.statusCode).toBe(500);
     expect(r.body).not.toContain('tajny');
     log.mockRestore();
@@ -161,7 +149,7 @@ describe('rozhovory přes API', () => {
 
   it('neznámé zařízení 404 a do historie nic', async () => {
     const t = await server();
-    const r = await t.app.inject({ method: 'GET', url: '/api/zarizeni/hugo-77/rozhovory', headers: await t.hlavicky() });
+    const r = await t.app.inject({ method: 'GET', url: '/api/zarizeni/hugo-77/rozhovory', headers: t.hlavicky() });
     expect(r.statusCode).toBe(404);
     expect(t.historie).toEqual([]);
   });
