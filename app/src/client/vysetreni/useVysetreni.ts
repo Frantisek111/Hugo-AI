@@ -27,7 +27,7 @@ export interface PohledVysetreni {
   jazyk: Jazyk;
   pred: number | null;
   po: number | null;
-  souhrn: { text: string; cas: string } | null;
+  souhrn: { text: string; cas: string; aktualizovano?: boolean } | null;
   /** medvídek je připojený a smí dostat příkaz */
   dostupny: boolean;
   /** medvídek je u dítěte */

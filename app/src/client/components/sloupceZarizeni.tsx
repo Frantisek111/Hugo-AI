@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { UserPlus } from 'lucide-react';
 import { Button, StatusDot, type Column } from '../ui';
 import { DiteStitky } from '../vysetreni/DiteStitky';
+import { ChybaMedvidka } from './ChybaMedvidka';
 import { detiText, porovnatStav, stavVeVete, videnoText, vysetreniText, type PohledZarizeni } from '../lib/zarizeni';
 
 const porovnat = (a: string, b: string) => a.localeCompare(b, 'cs', { numeric: true });
@@ -78,6 +79,7 @@ export function sloupceZarizeni({ now, sloupce, onVydat, akce, skladat = false }
       cell: (p) => (
         <>
           <StatusDot tone={p.tone} text={skladat ? p.stavText : stavVeVete(p, now)} />
+          <ChybaMedvidka id={p.device.id} />
           {skladat && p.videnoNaposled && p.stav !== 'online' ? (
             <Slozene>
               viděn <time>{videnoText(p, now)}</time>

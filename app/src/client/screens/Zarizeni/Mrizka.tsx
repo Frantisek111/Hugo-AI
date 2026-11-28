@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { detiText, stavVeVete, videnoText, vysetreniText, type PohledZarizeni } from '../../lib/zarizeni';
 import { Card, StatusDot, cn } from '../../ui';
+import { ChybaMedvidka } from '../../components/ChybaMedvidka';
 
 export interface MrizkaProps {
   pohledy: PohledZarizeni[];
@@ -27,7 +28,7 @@ export function Mrizka({ pohledy, now, vybraneId, onOtevrit, akce }: MrizkaProps
                 <span className="font-medium">{p.device.nazev}</span>
                 <span className="text-text-muted">{p.device.umisteni || '—'}</span>
               </span>
-              <StatusDot tone={p.tone} text={stavVeVete(p, now)} />
+              <span><StatusDot tone={p.tone} text={stavVeVete(p, now)} /><ChybaMedvidka id={p.device.id} /></span>
               <span>{p.vydan ? `${detiText(p.device)}, ${vysetreniText(p.device)}` : 'Volný'}</span>
               <span className="text-text-muted">
                 Naposledy viděno: <time>{videnoText(p, now)}</time>. Baterie: <span className="num">{p.device.baterie === null ? '—' : `${p.device.baterie} %`}</span>

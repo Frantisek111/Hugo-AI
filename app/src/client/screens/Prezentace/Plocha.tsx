@@ -56,7 +56,7 @@ export interface PlochaProps {
 /** Plátno jednoho medvídka: vlevo přepis, vpravo kroky, strach a upozornění, dole stav a ukončení. */
 export function Plocha({ pohled, celaObrazovka, onCelaObrazovka, onZmenit, onUkoncit }: PlochaProps) {
   const { snapshot, spojeni: server } = useLive();
-  const { vsechna, privolani, zvuk } = useAlerts();
+  const { vsechna, privolani, prosby, zvuk } = useAlerts();
   const { zamceno } = useUcet();
   const { device, spojeni, navsteva, kroky, faze, dychani, osa, jazyk, pred, po, dostupny } = pohled;
   const id = device.id;
@@ -70,7 +70,7 @@ export function Plocha({ pohled, celaObrazovka, onCelaObrazovka, onZmenit, onUko
     () => vetyPrepisu(prepis.udalosti ?? [], zacatek ? { zacatek, dite_jmeno: jmenoVNavsteve } : null, ted),
     [prepis.udalosti, zacatek, jmenoVNavsteve, ted],
   );
-  const karta = kartaUpozorneni(vsechna, privolani, id, jmenoVNavsteve ? (zacatek ?? null) : null);
+  const karta = kartaUpozorneni(vsechna, privolani, id, jmenoVNavsteve ? (zacatek ?? null) : null, prosby);
 
   const jmeno = jmenoVNavsteve || device.CHILD_NAME;
   const stav = stavMedvidka(spojeni);

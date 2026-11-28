@@ -4,7 +4,7 @@
  * proto se tady neukazuje; na zamčené obrazovce ho ale PrezentaceScreen vrátí.
  */
 import { useEffect, useRef, useState } from 'react';
-import { BellRing, Check, DoorOpen } from 'lucide-react';
+import { BellRing, Check, DoorOpen, HandHelping } from 'lucide-react';
 import { UROVEN_POPIS, type Upozorneni } from '@shared/udalosti';
 import type { Device } from '@shared/schema';
 import { popisNeboNahrada, useAlerts } from '../../alerts/AlertsProvider';
@@ -114,6 +114,39 @@ function Vola({ u, dite, dalsich }: { u: Upozorneni; dite: Device | undefined; d
 
 const RAMECEK = 'flex shrink-0 flex-col gap-[0.35rem] rounded-lg border bg-surface-1 p-[0.9rem_1.1rem]';
 
+/** FÁZE 6: „Dítě prosí“ na plátně – oranžově, vzkaz velkým písmem, bez červeného bliknutí. „Vyřizuji“ = Jdu tam. */
+function ProsbaVelka({ u, dite, dalsich }: { u: Upozorneni; dite: Device | undefined; dalsich: number }) {
+  const { jduTam } = useAlerts();
+  const ted = useTed();
+  const [busy, setBusy] = useState(false);
+  const zobrazeno = useRef(Date.now());
+
+  async function vyrizuji() {
+    if (busy || Date.now() - zobrazeno.current < OCHRANA_MS) return;
+    setBusy(true);
+    await jduTam(u);
+    setBusy(false);
+  }
+
+  return (
+    <article aria-label="Dítě prosí" className={cn(RAMECEK, 'border-4 border-warn bg-warn/15')}>
+      <p className="flex flex-wrap items-center gap-[0.8rem] text-[1.5rem] font-semibold text-warn-ink">
+        <HandHelping className="h-[2rem] w-[2rem]" aria-hidden />
+        <span>Dítě prosí</span>
+        <span className="font-normal text-text-muted">{popisMedvidka(u, dite)}</span>
+      </p>
+      <p className="line-clamp-2 text-[2.4rem] font-semibold leading-tight">{u.vzkaz?.trim() || popisNeboNahrada(u)}</p>
+      {u.citace ? <p className="line-clamp-2 text-[1.5rem] leading-snug text-text-muted">„{u.citace}“</p> : null}
+      <div className="flex flex-wrap items-center gap-[1rem]">
+        <Button variant="primary" size="lg" icon={<HandHelping className="h-[1.5rem] w-[1.5rem]" />} className={velkeTlacitko} loading={busy} onClick={() => void vyrizuji()}>
+          Vyřizuji
+        </Button>
+        <span className="text-[1.4rem] text-text-muted">čeká {jakDlouho(u.cas, ted)}{dalsich > 0 ? `, další prosby: ${dalsich}` : ''}</span>
+      </div>
+    </article>
+  );
+}
+
 /** Vpravo dole: čekající přivolání, nebo kdo jde, nebo poslední upozornění vybraného medvídka. */
 export function KartaDole({ karta, zarizeni }: { karta: KartaUpozorneni; zarizeni: Device[] }) {
   const [vyresit, setVyresit] = useState<Upozorneni | null>(null);
@@ -122,6 +155,8 @@ export function KartaDole({ karta, zarizeni }: { karta: KartaUpozorneni; zarizen
   let obsah;
   if (karta.typ === 'vola') {
     obsah = <Vola key={karta.u.id} u={karta.u} dite={diteU(karta.u)} dalsich={karta.dalsich} />;
+  } else if (karta.typ === 'prosba') {
+    obsah = <ProsbaVelka key={karta.u.id} u={karta.u} dite={diteU(karta.u)} dalsich={karta.dalsich} />;
   } else if (karta.typ === 'jde') {
     const u = karta.u;
     obsah = (

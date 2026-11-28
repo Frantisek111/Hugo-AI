@@ -19,6 +19,7 @@ import { Button, ConfirmDialog, SidePanel, StatusDot, TabPanel, Tabs, useToast }
 import { VysetreniPanel } from '../vysetreni/VysetreniPanel';
 import { SpravceBrana } from './SpravceBrana';
 import { VydatDialog } from './VydatDialog';
+import { ChybaMedvidka } from './ChybaMedvidka';
 
 export interface PanelZarizeniProps {
   pohled: PohledZarizeni | null;
@@ -148,6 +149,7 @@ function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { poh
           <div className="flex flex-col gap-3">
             <p>
               <StatusDot tone={pohled.tone} text={stavVeVete(pohled, now)} />
+              <ChybaMedvidka id={device.id} />
             </p>
             <RadkoveAkce
               pohled={pohled}

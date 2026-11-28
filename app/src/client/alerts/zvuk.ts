@@ -4,7 +4,7 @@
  */
 
 /** normalni = důležité nebo informační přivolání, nalehave = naléhavé (jiný, ostřejší zvuk), eskalace = nikdo nešel včas */
-export type Hladina = 'normalni' | 'nalehave' | 'eskalace';
+export type Hladina = 'prosba' | 'normalni' | 'nalehave' | 'eskalace';
 
 interface Ton {
   /** frekvence v Hz */
@@ -19,6 +19,12 @@ interface Ton {
 const DING_DONG: Ton[] = [
   { f: 740, od: 0, delka: 260 },
   { f: 554, od: 300, delka: 360 },
+];
+
+/** FÁZE 6: prosba dítěte – měkká stoupavá dvojice, tichá a s dlouhou pauzou (pozornost bez poplachu). */
+const PROSBA: Ton[] = [
+  { f: 523, od: 0, delka: 240 },
+  { f: 659, od: 280, delka: 420 },
 ];
 
 /** Naléhavé přivolání: tři rychlé stoupavé tóny, jiné než u běžného přivolání, aby se daly rozeznat poslechem. */
@@ -37,6 +43,7 @@ const ESKALACE: Ton[] = [
 ];
 
 const NASTAVENI: Record<Hladina, { vzor: Ton[]; hlasitost: number; perioda: number }> = {
+  prosba: { vzor: PROSBA, hlasitost: 0.09, perioda: 12000 },
   normalni: { vzor: DING_DONG, hlasitost: 0.2, perioda: 3000 },
   nalehave: { vzor: NALEHAVE, hlasitost: 0.32, perioda: 1800 },
   eskalace: { vzor: ESKALACE, hlasitost: 0.55, perioda: 1300 },

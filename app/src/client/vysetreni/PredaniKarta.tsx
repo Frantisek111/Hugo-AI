@@ -8,7 +8,7 @@ export interface PredaniKartaProps {
   id: string;
   /** název medvídka a dítě do hlavičky tisku */
   popisek: string;
-  souhrn: { text: string; cas: string } | null;
+  souhrn: { text: string; cas: string; aktualizovano?: boolean } | null;
   /** zvětšené písmo pro obrazovku na dálku */
   velke?: boolean;
   className?: string;
@@ -86,7 +86,11 @@ export function PredaniKarta({ id, popisek, souhrn, velke = false, className }: 
     <Card as="section" aria-labelledby={`predani-${id}`} className={cn('flex flex-col gap-3', className)}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h3 id={`predani-${id}`} className={cn('font-semibold', velke ? 'text-3xl' : 'text-lg')}>Předání</h3>
-        {souhrn ? <p className="text-sm text-text-muted">Souhrn z <time dateTime={souhrn.cas} className="num">{cas}</time></p> : null}
+        {souhrn ? (
+          <p className="text-sm text-text-muted">
+            {souhrn.aktualizovano ? 'Aktualizováno' : 'Souhrn z'} <time dateTime={souhrn.cas} className="num">{souhrn.aktualizovano ? cas.slice(0, 5) : cas}</time>
+          </p>
+        ) : null}
       </div>
       {radky.length > 0 ? (
         <div className={cn('flex max-w-[70ch] flex-col gap-2 break-words', velke ? 'text-3xl leading-snug' : 'text-base')}>

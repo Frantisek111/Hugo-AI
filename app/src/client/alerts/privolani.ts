@@ -11,13 +11,20 @@ import type { Hladina } from './zvuk';
 /** Chybí-li pole (starší data), platí pravidlo ze serveru: volat je jen u naléhavých. */
 export const jePrivolani = (u: Pick<Upozorneni, 'volat' | 'uroven'>): boolean => u.volat ?? u.uroven === 'nalehave';
 
+/**
+ * FÁZE 6: prosba dítěte (deka, pití…) bez naléhavosti: místo celoobrazovkového přivolání karta „Dítě prosí“ a tichý zvuk.
+ * Naléhavá nebo eskalovaná prosba je obyčejné přivolání. Na zamčené obrazovce taky (karta by byla schovaná pod zámkem).
+ */
+export const jeMekkaProsba = (u: Pick<Upozorneni, 'prosba' | 'uroven' | 'eskalovano'>, zamceno = false): boolean =>
+  !zamceno && u.prosba === true && u.uroven !== 'nalehave' && !u.eskalovano;
+
 /** „prevzato“ je stará hodnota z fáze 2 a čte se jako „jde“. */
 export const jeVCesta = (u: Pick<Upozorneni, 'stav'>): boolean => u.stav === 'jde' || u.stav === 'prevzato';
 
 /** Přivolání, na které ještě nikdo nejde. Nejdřív eskalovaná, pak naléhavější, pak nejdéle čekající. */
-export function cekajiciPrivolani(l: Upozorneni[]): Upozorneni[] {
+export function cekajiciPrivolani(l: Upozorneni[], zamceno = false): Upozorneni[] {
   return l
-    .filter((u) => u.stav === 'nove' && jePrivolani(u))
+    .filter((u) => u.stav === 'nove' && jePrivolani(u) && !jeMekkaProsba(u, zamceno))
     .sort((a, b) => {
       if (a.eskalovano !== b.eskalovano) return a.eskalovano ? -1 : 1;
       const d = UROVEN_PORADI[b.uroven] - UROVEN_PORADI[a.uroven];
@@ -26,16 +33,23 @@ export function cekajiciPrivolani(l: Upozorneni[]): Upozorneni[] {
 }
 
 /** Přivolání, na které už někdo jde a ještě není vyřešené. Nejstarší první. */
-export function probihajiciPrivolani(l: Upozorneni[]): Upozorneni[] {
-  return l.filter((u) => jeVCesta(u) && jePrivolani(u)).sort((a, b) => a.cas.localeCompare(b.cas));
+export function probihajiciPrivolani(l: Upozorneni[], zamceno = false): Upozorneni[] {
+  return l.filter((u) => jeVCesta(u) && jePrivolani(u) && !jeMekkaProsba(u, zamceno)).sort((a, b) => a.cas.localeCompare(b.cas));
+}
+
+/** FÁZE 6: nevyřízené prosby dětí (čekají, nebo je někdo vyřizuje). Čekající nahoře, pak nejstarší. */
+export function aktivniProsby(l: Upozorneni[], zamceno = false): Upozorneni[] {
+  return l
+    .filter((u) => (u.stav === 'nove' || jeVCesta(u)) && jeMekkaProsba(u, zamceno))
+    .sort((a, b) => (a.stav === 'nove') !== (b.stav === 'nove') ? (a.stav === 'nove' ? -1 : 1) : a.cas.localeCompare(b.cas));
 }
 
 /** Poznámky bez přivolání, které nikdo neoznačil jako přečtené. */
 export const tichePoznamky = (l: Upozorneni[]): Upozorneni[] => l.filter((u) => u.stav === 'nove' && !jePrivolani(u));
 
 /** Jaký zvuk má znít; null = ticho. Nejhorší čekající přivolání rozhoduje. */
-export function hladinaZvuku(cekajici: Upozorneni[]): Hladina | null {
-  if (cekajici.length === 0) return null;
+export function hladinaZvuku(cekajici: Upozorneni[], cekajiciProsby = 0): Hladina | null {
+  if (cekajici.length === 0) return cekajiciProsby > 0 ? 'prosba' : null;
   if (cekajici.some((u) => u.eskalovano)) return 'eskalace';
   if (cekajici.some((u) => u.uroven === 'nalehave')) return 'nalehave';
   return 'normalni';

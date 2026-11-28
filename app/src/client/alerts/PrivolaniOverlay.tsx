@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { BellRing, Check, DoorOpen, VolumeX } from 'lucide-react';
+import { BellRing, Check, DoorOpen, HandHelping, VolumeX } from 'lucide-react';
+import type { Device } from '@shared/schema';
 import { UROVEN_POPIS, type Upozorneni } from '@shared/udalosti';
 import { ApiChyba } from '../api';
 import { useLive } from '../hooks/useLive';
@@ -262,12 +263,12 @@ export function VyreseniDialog({ u, onClose }: { u: Upozorneni | null; onClose: 
  * Po návratu sestra klikne „Vyřešeno“. Výšku zveřejňuje jako --banner-h (okna a panely začínají pod ním).
  */
 export function PrubehPrivolani() {
-  const { probihajici } = useAlerts();
+  const { probihajici, prosby } = useAlerts();
   const { zamceno } = useUcet();
   const { snapshot } = useLive();
   const koren = useRef<HTMLDivElement>(null);
   const [vyresit, setVyresit] = useState<Upozorneni | null>(null);
-  const prazdny = probihajici.length === 0;
+  const prazdny = probihajici.length === 0 && prosby.length === 0;
 
   useEffect(() => {
     const el = koren.current;
@@ -289,7 +290,11 @@ export function PrubehPrivolani() {
 
   return (
     <>
-      <div ref={koren} className="sticky top-0 z-40" role="status">
+      <div ref={koren} className="sticky top-0 z-40">
+        {prosby.map((u) => (
+          <ProsbaKarta key={u.id} u={u} zarizeni={snapshot?.zarizeni.find((d) => d.id === u.zarizeni)} onVyresit={() => setVyresit(u)} />
+        ))}
+        <div role="status">
         {probihajici.map((u) => {
           const zarizeni = zamceno ? null : snapshot?.zarizeni.find((d) => d.id === u.zarizeni);
           return (
@@ -311,9 +316,70 @@ export function PrubehPrivolani() {
             </div>
           );
         })}
+        </div>
       </div>
       <VyreseniDialog u={vyresit} onClose={() => setVyresit(null)} />
     </>
+  );
+}
+
+/** Ochrana jako u přivolání: tlačítko se nestiskne omylem hned, jak se karta objeví (mezerník, Enter, rychlé kliknutí). */
+const OCHRANA_PROSBY_MS = 800;
+
+/**
+ * FÁZE 6: „Dítě prosí“ – dítě samo o něco požádalo (deka, pití, maminka). Vzkaz velkým písmem, slova dítěte menším.
+ * „Vyřizuji“ = stejné potvrzení jako „Jdu tam“; pak karta zešedne a čeká na „Vyřešeno“.
+ */
+function ProsbaKarta({ u, zarizeni, onVyresit }: { u: Upozorneni; zarizeni: Device | undefined; onVyresit: () => void }) {
+  const { jduTam } = useAlerts();
+  const ted = useTed();
+  const zobrazeno = useRef(Date.now());
+  const [busy, setBusy] = useState(false);
+  const ceka = u.stav === 'nove';
+  const vzkaz = u.vzkaz?.trim() || popisNeboNahrada(u);
+  const kdo = popisMedvidka(u, zarizeni);
+
+  async function vyrizuji() {
+    if (busy || Date.now() - zobrazeno.current < OCHRANA_PROSBY_MS) return;
+    setBusy(true);
+    await jduTam(u);
+    setBusy(false);
+  }
+
+  if (!ceka) {
+    return (
+      <section aria-label={`Dítě prosí: ${vzkaz}`} className="border-b border-border bg-surface-2 text-text-muted">
+        <div className="mx-auto flex max-w-page flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2 sm:px-6">
+          <HandHelping className="hidden h-5 w-5 shrink-0 sm:block" aria-hidden />
+          <p className="min-w-0 flex-1 basis-72 break-words">
+            <span className="font-medium text-text">Dítě prosí: {vzkaz}</span>{' '}
+            <span>({kdo}). Vyřizuje {u.jde_kdo ?? 'někdo ze sester'}{u.jde_cas ? `, ${jenCas(u.jde_cas).slice(0, 5)}` : ''}.</span>
+          </p>
+          <Button icon={<Check className="h-4 w-4" />} onClick={onVyresit}>Vyřešeno</Button>
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <section role="alert" aria-label={`Dítě prosí: ${vzkaz}`} className="border-b-2 border-warn bg-warn/15 text-text">
+      <div className="mx-auto flex max-w-page flex-wrap items-center gap-x-5 gap-y-3 px-4 py-3 sm:px-6">
+        <HandHelping className="h-10 w-10 shrink-0 text-warn-ink" aria-hidden />
+        <div className="min-w-0 flex-1 basis-80">
+          <p className="text-sm font-semibold text-warn-ink">
+            Dítě prosí <span aria-hidden="true">·</span> {kdo} <span aria-hidden="true">·</span>{' '}
+            <time dateTime={u.cas}>{jenCas(u.cas).slice(0, 5)}</time>{' '}
+            {/* odpočet se mění každou sekundu: čtečka by kartu (role alert) předčítala pořád dokola */}
+            <span className="font-normal" aria-hidden="true">(před {jakDlouho(u.cas, ted)})</span>
+          </p>
+          <p className="mt-1 break-words text-2xl font-semibold leading-tight">{vzkaz}</p>
+          {u.citace?.trim() ? <p className="mt-1 break-words text-text-muted">„{u.citace.trim()}“</p> : null}
+        </div>
+        <Button variant="primary" size="lg" icon={<HandHelping className="h-5 w-5" />} loading={busy} onClick={() => void vyrizuji()}>
+          Vyřizuji
+        </Button>
+      </div>
+    </section>
   );
 }
 

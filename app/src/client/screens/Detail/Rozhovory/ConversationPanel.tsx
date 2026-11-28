@@ -1,13 +1,19 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
+import { HandHelping } from 'lucide-react';
 import { UROVEN_POPIS, type UlozenaUdalost, type Uroven } from '@shared/udalosti';
 import { api, ApiChyba } from '../../../api';
 import { useLive, useSseEvent } from '../../../hooks/useLive';
 import { prekladyDitete } from './preklad';
 import { Badge, Banner, Button, PinGate, Switch, TONE_SOFT, usePinGate, type Tone } from '../../../ui';
 
-type TimelineEntry = Extract<UlozenaUdalost, { typ: 'replika' | 'rozhovor_start' | 'rozhovor_konec' }>;
+type TimelineEntry = Extract<UlozenaUdalost, { typ: 'replika' | 'rozhovor_start' | 'rozhovor_konec' | 'upozorneni' }>;
 type Reply = Extract<TimelineEntry, { typ: 'replika' }>;
+type Prosba = Extract<TimelineEntry, { typ: 'upozorneni' }>;
+
+/** do časové osy patří repliky, začátek/konec a prosby dítěte (ostatní upozornění jsou v Upozornění) */
+const doOsy = (e: UlozenaUdalost): e is TimelineEntry =>
+  e.typ === 'replika' || e.typ === 'rozhovor_start' || e.typ === 'rozhovor_konec' || (e.typ === 'upozorneni' && e.prosba === true);
 
 const titles = { dite: 'Dítě', hugo: 'Hugo', system: 'Systém', sestra: 'Sestra' } as const;
 const alignment = { dite: 'self-start', hugo: 'self-end bg-surface-2', system: 'self-center text-center text-text-muted', sestra: 'self-end border-l-4 border-accent bg-surface-2' } as const;
@@ -22,22 +28,44 @@ function EventTime({ time }: { time: string }) {
   return <time dateTime={time} title={fullTime.format(date)} className="tabular-nums">{clock.format(date)}</time>;
 }
 
+/** FÁZE 6: odpověď = Claude + první zvuk (tts_ms z firmwaru 28.11. 15:00 = zvuk po první větě). Zelená < 2 s, oranžová < 4 s, jinak červená. */
+export function hodnoceniOdpovedi(ms: number): { tone: Tone; slovo: string } {
+  if (ms < 2000) return { tone: 'ok', slovo: 'rychlá' };
+  if (ms < 4000) return { tone: 'warn', slovo: 'pomalejší' };
+  return { tone: 'danger', slovo: 'pomalá' };
+}
+
 function Latency({ reply }: { reply: Reply }) {
-  const stages = [
-    ['Přepis', reply.stt_ms],
-    ['Claude', reply.claude_ms],
-    ['První zvuk', reply.tts_first_ms],
-  ] as const;
-  const measured = stages.filter(([, value]) => value !== undefined);
-  if (measured.length === 0) return null;
-  const total = measured.reduce((sum, [, value]) => sum + (value ?? 0), 0);
-  const totalLabel = measured.length === stages.length ? 'Celkem' : 'Součet měření';
+  const odpoved = reply.claude_ms !== undefined && reply.tts_first_ms !== undefined ? reply.claude_ms + reply.tts_first_ms : undefined;
+  if (odpoved === undefined && reply.stt_ms === undefined) return null;
+  const h = odpoved === undefined ? null : hodnoceniOdpovedi(odpoved);
   return (
-    <dl className="mt-3 flex flex-wrap gap-x-4 gap-y-1 border-t border-border pt-2 text-sm text-text-muted" aria-label="Odezva Huga">
-      {[...stages, [totalLabel, total] as const].map(([label, value]) => (
-        <div key={label} className="flex gap-1"><dt>{label}</dt><dd className="font-medium tabular-nums">{value === undefined ? '–' : `${number.format(value)} ms`}</dd></div>
-      ))}
+    <dl className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border pt-2 text-sm text-text-muted" aria-label="Odezva Huga">
+      {h && odpoved !== undefined ? (
+        <div className="flex items-center gap-1.5" title={`Claude ${number.format(reply.claude_ms ?? 0)} ms + první zvuk ${number.format(reply.tts_first_ms ?? 0)} ms`}>
+          <dt>Odpověď</dt>
+          <dd><Badge tone={h.tone}>{number.format(odpoved)} ms, {h.slovo}</Badge></dd>
+        </div>
+      ) : null}
+      {reply.stt_ms !== undefined ? (
+        <div className="flex gap-1"><dt>Přepis</dt><dd className="font-medium tabular-nums">{number.format(reply.stt_ms)} ms</dd></div>
+      ) : null}
     </dl>
+  );
+}
+
+function ProsbaRow({ entry }: { entry: Prosba }) {
+  const vzkaz = entry.vzkaz?.trim() || entry.popis;
+  return (
+    <li className="w-fit max-w-[95%] self-start rounded-lg border border-warn bg-warn/15 px-4 py-3 sm:max-w-[80%]">
+      <div className="mb-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+        <HandHelping className="h-4 w-4 text-warn-ink" aria-hidden />
+        <span className="font-semibold text-warn-ink">Dítě prosí</span>
+        <span className="text-text-muted"><EventTime time={entry.cas} /></span>
+      </div>
+      <p className="break-words font-medium [overflow-wrap:anywhere]">{vzkaz}</p>
+      {entry.citace?.trim() ? <p className="mt-1 break-words text-sm text-text-muted [overflow-wrap:anywhere]">„{entry.citace.trim()}“</p> : null}
+    </li>
   );
 }
 
@@ -46,6 +74,7 @@ function Preklad({ text }: { text: string }) {
 }
 
 function TimelineRow({ entry, anchor, target, prekladDitete }: { entry: TimelineEntry; anchor?: string; target: (node: HTMLLIElement | null) => void; prekladDitete?: string }) {
+  if (entry.typ === 'upozorneni') return <ProsbaRow entry={entry} />;
   if (entry.typ !== 'replika') {
     return (
       <li className="flex items-center gap-3 text-center text-sm text-text-muted before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border">
@@ -104,7 +133,7 @@ function ConversationTimeline({ id }: { id: string }) {
         const events = await api.rozhovory(id, importantOnly);
         if (!active) return;
         setError('');
-        setResult({ id, importantOnly, entries: events.filter((e): e is TimelineEntry => e.typ === 'replika' || e.typ === 'rozhovor_start' || e.typ === 'rozhovor_konec') });
+        setResult({ id, importantOnly, entries: events.filter(doOsy) });
       } catch (cause) {
         if (!active) return;
         if (cause instanceof ApiChyba && cause.status === 401) {

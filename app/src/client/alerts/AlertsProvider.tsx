@@ -4,7 +4,8 @@ import { api, ApiChyba } from '../api';
 import { useLive, useSseEvent } from '../hooks/useLive';
 import { useToast } from '../ui';
 import { ukazOznameni } from './oznameni';
-import { cekajiciPrivolani, hladinaZvuku, jePrivolani, probihajiciPrivolani, tichePoznamky } from './privolani';
+import { useUcet } from '../ucty/ucet';
+import { aktivniProsby, cekajiciPrivolani, hladinaZvuku, jePrivolani, probihajiciPrivolani, tichePoznamky } from './privolani';
 import { odemknoutZvukPriInterakci, spustitAlarm, stavZvuku, zastavitAlarm, type StavZvuku } from './zvuk';
 
 interface AlertsCtx {
@@ -20,6 +21,8 @@ interface AlertsCtx {
   probihajici: Upozorneni[];
   /** poznámky bez přivolání (volat: false), které nikdo neoznačil jako přečtené */
   poznamky: Upozorneni[];
+  /** FÁZE 6: nevyřízené prosby dětí (karta „Dítě prosí“); čekající první */
+  prosby: Upozorneni[];
   zvuk: StavZvuku;
   /** „Jdu tam“; vrátí true při úspěchu. Server podepíše přihlášeným uživatelem. */
   jduTam: (u: Upozorneni) => Promise<boolean>;
@@ -50,6 +53,7 @@ export function seraditUpozorneni(l: Upozorneni[]): Upozorneni[] {
 
 export function AlertsProvider({ children }: { children: ReactNode }) {
   const { snapshot } = useLive();
+  const { zamceno } = useUcet();
   const toast = useToast();
   const [zvuk, setZvuk] = useState<StavZvuku>(stavZvuku());
 
@@ -61,14 +65,17 @@ export function AlertsProvider({ children }: { children: ReactNode }) {
 
   const zdroj = snapshot?.upozorneni;
   const vsechna = useMemo(() => seraditUpozorneni(zdroj ?? []), [zdroj]);
-  const privolani = useMemo(() => cekajiciPrivolani(vsechna), [vsechna]);
-  const probihajici = useMemo(() => probihajiciPrivolani(vsechna), [vsechna]);
+  const privolani = useMemo(() => cekajiciPrivolani(vsechna, zamceno), [vsechna, zamceno]);
+  const probihajici = useMemo(() => probihajiciPrivolani(vsechna, zamceno), [vsechna, zamceno]);
+  const prosby = useMemo(() => aktivniProsby(vsechna, zamceno), [vsechna, zamceno]);
   const poznamky = useMemo(() => tichePoznamky(vsechna), [vsechna]);
-  const nova = useMemo(() => [...privolani, ...poznamky], [privolani, poznamky]);
+  const cekajiciProsby = useMemo(() => prosby.filter((u) => u.stav === 'nove'), [prosby]);
+  const nova = useMemo(() => [...privolani, ...cekajiciProsby, ...poznamky], [privolani, cekajiciProsby, poznamky]);
   const nalehave = useMemo(() => privolani.filter((u) => u.uroven === 'nalehave'), [privolani]);
 
   // Zvuk přivolání se NEDÁ ztlumit ani vypnout v nastavení: jde o bezpečí dítěte. Hraje, dokud někdo neklikne „Jdu tam“.
-  const hladina = hladinaZvuku(privolani);
+  // Prosba dítěte: tichý zvuk s dlouhou pauzou, dokud ji někdo nezačne vyřizovat (přivolání má vždy přednost).
+  const hladina = hladinaZvuku(privolani, cekajiciProsby.length);
   useEffect(() => {
     if (hladina) spustitAlarm(hladina);
     else zastavitAlarm();
@@ -124,8 +131,8 @@ export function AlertsProvider({ children }: { children: ReactNode }) {
   );
 
   const hodnota = useMemo<AlertsCtx>(
-    () => ({ vsechna, nova, privolani, nalehave, probihajici, poznamky, zvuk, jduTam, vyresit }),
-    [vsechna, nova, privolani, nalehave, probihajici, poznamky, zvuk, jduTam, vyresit],
+    () => ({ vsechna, nova, privolani, nalehave, probihajici, poznamky, prosby, zvuk, jduTam, vyresit }),
+    [vsechna, nova, privolani, nalehave, probihajici, poznamky, prosby, zvuk, jduTam, vyresit],
   );
 
   return <Ctx.Provider value={hodnota}>{children}</Ctx.Provider>;

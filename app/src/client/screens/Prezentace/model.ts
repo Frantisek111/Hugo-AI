@@ -3,7 +3,7 @@
  * Kroky vyšetření a strach počítají sdílené části z client/vysetreni/.
  */
 import type { UlozenaUdalost, Upozorneni } from '@shared/udalosti';
-import { jePrivolani, jeVCesta } from '../../alerts/privolani';
+import { jeMekkaProsba, jePrivolani, jeVCesta } from '../../alerts/privolani';
 
 export const POCET_VET = 8;
 /** bez vydaného dítěte se ukazuje jen nedávný rozhovor, ať na plátně nezůstane včerejší dítě */
@@ -52,7 +52,8 @@ export function vetyPrepisu(udalosti: UlozenaUdalost[], navsteva: OknoPrepisu | 
  * `videne === null` = první pohled po otevření: nic nebliká, jen se zapamatuje.
  */
 export function novaPrivolani(upozorneni: Upozorneni[], videne: Set<string> | null): { nova: Upozorneni[]; videne: Set<string> } {
-  const cekajici = upozorneni.filter((u) => u.stav === 'nove' && jePrivolani(u));
+  // prosba dítěte (deka, pití) obrazovku nečervená: má vlastní kartu a tichý zvuk
+  const cekajici = upozorneni.filter((u) => u.stav === 'nove' && jePrivolani(u) && !jeMekkaProsba(u));
   const dalsi = new Set(videne ?? []);
   const nova = videne ? cekajici.filter((u) => !videne.has(u.id)) : [];
   for (const u of cekajici) dalsi.add(u.id);
@@ -61,6 +62,7 @@ export function novaPrivolani(upozorneni: Upozorneni[], videne: Set<string> | nu
 
 export type KartaUpozorneni =
   | { typ: 'vola'; u: Upozorneni; dalsich: number }
+  | { typ: 'prosba'; u: Upozorneni; dalsich: number }
   | { typ: 'jde'; u: Upozorneni }
   | { typ: 'posledni'; u: Upozorneni }
   | { typ: 'nic' };
@@ -75,9 +77,14 @@ export function kartaUpozorneni(
   cekajici: Upozorneni[],
   zarizeni: string,
   od: string | null,
+  prosby: Upozorneni[] = [],
 ): KartaUpozorneni {
   const vybrany = cekajici.find((u) => u.zarizeni === zarizeni) ?? cekajici[0];
   if (vybrany) return { typ: 'vola', u: vybrany, dalsich: cekajici.length - 1 };
+  // FÁZE 6: čekající prosba dítěte (po přivolání, před „někdo jde“)
+  const cekajiciProsby = prosby.filter((u) => u.stav === 'nove');
+  const prosba = cekajiciProsby.find((u) => u.zarizeni === zarizeni) ?? cekajiciProsby[0];
+  if (prosba) return { typ: 'prosba', u: prosba, dalsich: cekajiciProsby.length - 1 };
   const meze = od ? Date.parse(od) : -Infinity;
   const moje = upozorneni
     .filter((u) => u.zarizeni === zarizeni && Date.parse(u.cas) >= meze)

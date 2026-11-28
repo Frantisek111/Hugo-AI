@@ -23,7 +23,7 @@ export function upozorneniProPohled(u: Upozorneni, pohled: Pohled, oddeleniZariz
   if (!jePrivolani(u)) return null;
   // volný text může obsahovat slova nebo jméno dítěte
   const { duvod: _duvod, poznamka: _poznamka, replika_id: _replika, ...zbytek } = u;
-  return { ...zbytek, popis: '', citace: '' };
+  return { ...zbytek, popis: '', citace: '', ...(u.prosba ? { vzkaz: '' } : {}) };
 }
 
 const BEZ_DITETE = { CHILD_NAME: '', CHILD_AGE: '', PROCEDURE: '' as const };
