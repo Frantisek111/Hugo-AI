@@ -290,7 +290,8 @@ export function PrubehPrivolani() {
 
   return (
     <>
-      <div ref={koren} className="sticky top-0 z-40 max-md:max-h-[32dvh] max-md:overflow-y-auto max-md:overscroll-contain">
+      {/* Průsvitné stavové barvy karet potřebují neprůhledný podklad nad obsahem stránky. */}
+      <div ref={koren} className="sticky top-0 z-40 bg-surface-1 max-md:max-h-[32dvh] max-md:overflow-y-auto max-md:overscroll-contain">
         {prosby.map((u) => (
           <ProsbaKarta key={u.id} u={u} zarizeni={snapshot?.zarizeni.find((d) => d.id === u.zarizeni)} onVyresit={() => setVyresit(u)} />
         ))}
