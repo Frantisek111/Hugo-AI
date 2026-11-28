@@ -1,0 +1,240 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { KnihaNavstev, NECINNOST_BEZ_VYDANI_MS, type ZarizeniNavstevy } from './kniha.js';
+
+const START = Date.parse('2026-11-28T10:00:00.700Z');
+const MIN = 60_000;
+const HODINA = 60 * MIN;
+
+const BRUNO: ZarizeniNavstevy = {
+  zarizeni: 'hugo-01', nazev_zarizeni: 'Medvídek Bruno', oddeleni: 'Odběry', umisteni: 'pokoj 12',
+  vysetreni: 'odber', jazyk: 'cs',
+};
+const EMA = { ...BRUNO, dite_jmeno: 'Ema', dite_vek: '6' };
+const SOUHRN = '1. Dítě: Ema, 6 let.\n2. Strach 4 → 1, pomohlo dýchání.\n3. Pozor: bojí se jehel.';
+
+function nova(soubor = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'hugo-navstevy-')), 'navstevy.jsonl')) {
+  const hodiny = { ted: START };
+  const zmeny = { pocet: 0 };
+  const kniha = new KnihaNavstev(soubor, () => hodiny.ted, () => { zmeny.pocet++; });
+  const disk = () => (fs.existsSync(soubor) ? fs.readFileSync(soubor, 'utf8') : '');
+  const znovu = () => new KnihaNavstev(soubor, () => hodiny.ted);
+  return { kniha, hodiny, zmeny, soubor, disk, znovu };
+}
+const za = (t: ReturnType<typeof nova>, ms: number) => { t.hodiny.ted += ms; return t.hodiny.ted; };
+
+describe('návštěva', () => {
+  it('vydání založí aktivní návštěvu s dítětem, jazykem a vyšetřením', () => {
+    const t = nova();
+    const n = t.kniha.vydat({ ...EMA, jazyk: 'uk', vysetreni: 'ekg' });
+    expect(n).toEqual({
+      id: expect.any(String), zarizeni: 'hugo-01', nazev_zarizeni: 'Medvídek Bruno', oddeleni: 'Odběry', umisteni: 'pokoj 12',
+      vysetreni: 'ekg', jazyk: 'uk', dite_jmeno: 'Ema', dite_vek: '6', zacatek: new Date(START).toISOString(), konec: null,
+      faze_aktualni: null, casova_osa: [], strach: { pred: null, po: null, behem: [] }, souhrn: null, anonymizovano: false,
+    });
+    expect(t.kniha.aktivni('hugo-01')).toEqual(n);
+    expect(t.kniha.aktivniVsechny()).toEqual({ 'hugo-01': n });
+    expect(t.zmeny.pocet).toBe(1);
+  });
+
+  it('kroky jdou do časové osy jen při změně; strach: před a po poslední vyhrává, během se připisuje', () => {
+    const t = nova();
+    t.kniha.vydat(EMA);
+    t.kniha.faze(BRUNO, 'priprava', za(t, MIN));
+    t.kniha.faze(BRUNO, 'priprava', za(t, MIN));
+    t.kniha.strach(BRUNO, { hodnota: 5, kdy: 'pred' }, t.hodiny.ted);
+    t.kniha.strach(BRUNO, { hodnota: 4, kdy: 'pred' }, t.hodiny.ted);
+    t.kniha.faze(BRUNO, 'vpich', za(t, MIN));
+    t.kniha.strach(BRUNO, { hodnota: 3, kdy: 'behem' }, t.hodiny.ted);
+    t.kniha.strach(BRUNO, { hodnota: 2, kdy: 'behem' }, za(t, 1000));
+    t.kniha.faze(BRUNO, 'priprava', za(t, MIN)); // sestra se vrátila o krok
+    t.kniha.strach(BRUNO, { hodnota: 1, kdy: 'po' }, t.hodiny.ted);
+    const n = t.kniha.aktivni('hugo-01')!;
+    expect(n.faze_aktualni).toBe('priprava');
+    expect(n.casova_osa.map((k) => k.krok)).toEqual(['priprava', 'vpich', 'priprava']);
+    expect(n.casova_osa[0].cas).toBe(new Date(START + MIN).toISOString());
+    expect(n.strach).toEqual({ pred: 4, po: 1, behem: [{ hodnota: 3, cas: expect.any(String) }, { hodnota: 2, cas: expect.any(String) }] });
+  });
+
+  it('souhrn se uloží a doplní jen chybějící hodnoty strachu', () => {
+    const t = nova();
+    t.kniha.vydat(EMA);
+    t.kniha.strach(BRUNO, { hodnota: 4, kdy: 'pred' }, t.hodiny.ted);
+    t.kniha.souhrn(BRUNO, { text: SOUHRN, strach_pred: 2, strach_po: 1 }, za(t, MIN));
+    expect(t.kniha.aktivni('hugo-01')).toMatchObject({ souhrn: { text: SOUHRN, cas: new Date(t.hodiny.ted).toISOString() }, strach: { pred: 4, po: 1 } });
+    t.kniha.souhrn(BRUNO, { text: 'novější' }, za(t, MIN));
+    expect(t.kniha.aktivni('hugo-01')!.souhrn!.text).toBe('novější');
+  });
+
+  it('nové vydání a vrácení ukončí předchozí; po restartu se stav složí ze souboru', () => {
+    const t = nova();
+    const prvni = t.kniha.vydat(EMA);
+    t.kniha.faze(BRUNO, 'priprava', za(t, MIN));
+    za(t, MIN);
+    const druha = t.kniha.vydat({ ...EMA, dite_jmeno: 'Ola' });
+    expect(t.kniha.vse().map((n) => n.id)).toEqual([druha.id, prvni.id]);
+    expect(t.kniha.vse()[1].konec).toBe(new Date(t.hodiny.ted).toISOString());
+    za(t, MIN);
+    t.kniha.ukoncit('hugo-01');
+    t.kniha.ukoncit('hugo-01');
+    expect(t.kniha.aktivni('hugo-01')).toBeUndefined();
+    expect(t.znovu().vse()).toEqual(t.kniha.vse());
+  });
+
+  it('poškozený řádek (useknutý zápis) ostatní návštěvy nezahodí', () => {
+    const t = nova();
+    t.kniha.vydat(EMA);
+    fs.appendFileSync(t.soubor, '{"typ":"zmena","id":"');
+    const po = t.znovu();
+    po.faze(BRUNO, 'gumicka', START + MIN);
+    expect(t.znovu().aktivni('hugo-01')).toMatchObject({ dite_jmeno: 'Ema', faze_aktualni: 'gumicka' });
+  });
+
+  it('upravit mění jen aktivní návštěvu', () => {
+    const t = nova();
+    t.kniha.vydat(EMA);
+    t.kniha.upravit('hugo-01', { dite_jmeno: 'Emma', jazyk: 'sk', umisteni: 'pokoj 3' });
+    expect(t.znovu().aktivni('hugo-01')).toMatchObject({ dite_jmeno: 'Emma', jazyk: 'sk', umisteni: 'pokoj 3', dite_vek: '6' });
+    t.kniha.ukoncit('hugo-01');
+    t.kniha.upravit('hugo-01', { dite_jmeno: 'x' });
+    expect(t.kniha.vse()[0].dite_jmeno).toBe('Emma');
+  });
+});
+
+describe('zprávy bez vydání a opožděné zprávy', () => {
+  it('bez aktivní návštěvy vznikne návštěva bez vydání (bez jména)', () => {
+    const t = nova();
+    t.kniha.strach(BRUNO, { hodnota: 3, kdy: 'pred' }, t.hodiny.ted);
+    t.kniha.faze(BRUNO, 'priprava', za(t, 1000));
+    expect(t.kniha.vse()).toHaveLength(1);
+    expect(t.kniha.aktivni('hugo-01')).toMatchObject({ dite_jmeno: '', dite_vek: '', konec: null, vysetreni: 'odber', strach: { pred: 3 } });
+  });
+
+  it('návštěva bez vydání se po delší nečinnosti uzavře, další dítě dostane novou', () => {
+    const t = nova();
+    t.kniha.faze(BRUNO, 'priprava', t.hodiny.ted);
+    const posledni = t.hodiny.ted;
+    za(t, NECINNOST_BEZ_VYDANI_MS + MIN);
+    t.kniha.faze(BRUNO, 'priprava', t.hodiny.ted);
+    expect(t.kniha.vse()).toHaveLength(2);
+    expect(t.kniha.vse()[1].konec).toBe(new Date(posledni).toISOString());
+  });
+
+  it('opožděná zpráva z doby předchozího dítěte nepatří novému', () => {
+    const t = nova();
+    t.kniha.vydat(EMA);
+    const behemEmy = za(t, 5 * MIN);
+    za(t, MIN);
+    t.kniha.vydat({ ...EMA, dite_jmeno: 'Ola' });
+    za(t, 10_000);
+    t.kniha.strach(BRUNO, { hodnota: 2, kdy: 'po' }, behemEmy);
+    t.kniha.souhrn(BRUNO, { text: SOUHRN }, behemEmy);
+    expect(t.kniha.aktivni('hugo-01')).toMatchObject({ dite_jmeno: 'Ola', souhrn: null, strach: { po: null } });
+    expect(t.kniha.vse()[1]).toMatchObject({ dite_jmeno: 'Ema', souhrn: { text: SOUHRN }, strach: { po: 2 } });
+  });
+
+  it('zpráva starší než všechny návštěvy zařízení se zahodí', () => {
+    const t = nova();
+    t.kniha.vydat(EMA);
+    t.kniha.souhrn(BRUNO, { text: 'cizí' }, START - HODINA);
+    expect(t.kniha.vse()).toHaveLength(1);
+    expect(t.disk()).not.toContain('cizí');
+  });
+
+  it('čas zaokrouhlený medvídkem na celé sekundy patří ještě nové návštěvě', () => {
+    const t = nova();
+    t.kniha.vydat(EMA);
+    t.kniha.faze(BRUNO, 'priprava', Math.floor(START / 1000) * 1000);
+    expect(t.kniha.aktivni('hugo-01')!.faze_aktualni).toBe('priprava');
+  });
+
+  it('souhrn a strach „po" krátce po vrácení doplní právě ukončenou návštěvu, nezaloží novou', () => {
+    const t = nova();
+    t.kniha.vydat(EMA);
+    za(t, 5 * MIN);
+    t.kniha.ukoncit('hugo-01');
+    t.kniha.strach(BRUNO, { hodnota: 1, kdy: 'po' }, za(t, 20_000));
+    t.kniha.souhrn(BRUNO, { text: SOUHRN }, t.hodiny.ted);
+    expect(t.kniha.vse()).toHaveLength(1);
+    expect(t.kniha.vse()[0]).toMatchObject({ strach: { po: 1 }, souhrn: { text: SOUHRN } });
+  });
+
+  it('prázdný souhrn bez čísel nic nezaloží', () => {
+    const t = nova();
+    t.kniha.souhrn(BRUNO, { text: '   ' }, t.hodiny.ted);
+    expect(t.kniha.vse()).toEqual([]);
+  });
+});
+
+describe('anonymizace', () => {
+  const sMerenim = () => {
+    const t = nova();
+    t.kniha.vydat(EMA);
+    t.kniha.faze(BRUNO, 'vpich', za(t, MIN));
+    t.kniha.strach(BRUNO, { hodnota: 4, kdy: 'pred' }, t.hodiny.ted);
+    t.kniha.strach(BRUNO, { hodnota: 1, kdy: 'po' }, t.hodiny.ted);
+    t.kniha.souhrn(BRUNO, { text: SOUHRN }, t.hodiny.ted);
+    t.kniha.upravit('hugo-01', { dite_jmeno: 'Emička' });
+    return t;
+  };
+
+  it('po retenci od konce smaže jméno, věk a souhrn i z disku; čísla zůstanou', () => {
+    const t = sMerenim();
+    t.kniha.ukoncit('hugo-01');
+    za(t, 24 * HODINA - MIN);
+    t.kniha.udrzba(24);
+    expect(t.kniha.vse()[0].dite_jmeno).toBe('Emička');
+    za(t, 2 * MIN);
+    t.kniha.udrzba(24);
+    const n = t.kniha.vse()[0];
+    expect(n).toMatchObject({
+      dite_jmeno: '', dite_vek: '', souhrn: null, anonymizovano: true,
+      strach: { pred: 4, po: 1 }, faze_aktualni: 'vpich', oddeleni: 'Odběry', vysetreni: 'odber',
+    });
+    expect(n.casova_osa).toHaveLength(1);
+    for (const tajne of ['Ema', 'Emička', 'jehel', '"6"']) expect(t.disk()).not.toContain(tajne);
+    expect(t.znovu().vse()).toEqual(t.kniha.vse());
+  });
+
+  it('probíhající vydání neanonymizuje, ani po dlouhé době', () => {
+    const t = sMerenim();
+    za(t, 100 * HODINA);
+    t.kniha.udrzba(24);
+    expect(t.kniha.aktivni('hugo-01')).toMatchObject({ dite_jmeno: 'Emička', anonymizovano: false });
+  });
+
+  it('opuštěnou návštěvu bez vydání uzavře a po retenci anonymizuje i její souhrn', () => {
+    const t = nova();
+    t.kniha.souhrn(BRUNO, { text: SOUHRN }, t.hodiny.ted);
+    za(t, 25 * HODINA);
+    t.kniha.udrzba(24);
+    expect(t.kniha.vse()[0]).toMatchObject({ konec: new Date(START).toISOString(), souhrn: null, anonymizovano: true });
+    expect(t.disk()).not.toContain('jehel');
+  });
+
+  it('do anonymizované návštěvy se text souhrnu už nevrátí', () => {
+    const t = sMerenim();
+    const behem = t.hodiny.ted;
+    t.kniha.ukoncit('hugo-01');
+    za(t, 25 * HODINA);
+    t.kniha.udrzba(24);
+    t.kniha.souhrn(BRUNO, { text: SOUHRN }, behem);
+    expect(t.kniha.vse()[0].souhrn).toBeNull();
+    expect(t.disk()).not.toContain('jehel');
+  });
+
+  it('po anonymizaci i kniha po restartu pozná návštěvu bez vydání', () => {
+    const t = nova();
+    t.kniha.vydat(EMA);
+    t.kniha.ukoncit('hugo-01');
+    za(t, 25 * HODINA);
+    t.kniha.faze(BRUNO, 'priprava', t.hodiny.ted);
+    t.kniha.udrzba(24);
+    const po = t.znovu();
+    za(t, NECINNOST_BEZ_VYDANI_MS + MIN);
+    po.udrzba(24);
+    expect(po.aktivni('hugo-01')).toBeUndefined();
+  });
+});
