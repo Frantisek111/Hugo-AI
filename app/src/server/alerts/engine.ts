@@ -32,6 +32,9 @@ export interface Hlaseni {
   konverzaceOd?: number;
   /** FÁZE 4: medvídek přivolává sestru; chybí = výchozí podle úrovně (viz vychoziVolat) */
   volat?: boolean;
+  /** FÁZE 6: prosba dítěte (deka, pití…) + vzkaz pro sestru */
+  prosba?: boolean;
+  vzkaz?: string;
   /** oddělení zařízení (filtr sester) */
   oddeleni?: string;
 }
@@ -40,7 +43,7 @@ export interface Hlaseni {
 export const ESKALACE_VOLANI_S: Record<Uroven, number> = { info: 60, dulezite: 60, nalehave: 20 };
 
 /** Chybí-li volat (starší firmware, nebo jen klasifikátor): naléhavé vždy volá, ostatní ne. */
-export const vychoziVolat = (h: Pick<Hlaseni, 'volat' | 'uroven'>) => h.volat ?? h.uroven === 'nalehave';
+export const vychoziVolat = (h: Pick<Hlaseni, 'volat' | 'uroven'> & { prosba?: boolean }) => h.volat ?? (h.uroven === 'nalehave' || h.prosba === true);
 
 /** nevyřízené = čeká na „Jdu tam“ (nove) nebo už někdo jde (jde); 'prevzato' je stará hodnota = jde */
 export const jeNevyrizene = (u: Pick<Upozorneni, 'stav'>) => u.stav === 'nove' || u.stav === 'jde' || u.stav === 'prevzato';
@@ -119,11 +122,13 @@ export class KnihaUpozorneni {
   nahlasit(h: Hlaseni): Upozorneni {
     const veta = klicVety(h.citace);
     const kdy = Date.parse(h.cas);
-    const stare = this.najdiKVete(h, veta, kdy) ?? this.najdiVRozhovoru(h, kdy);
+    // prosba je samostatná žádost (deka, pití…): nespojuje se s jiným upozorněním z rozhovoru, jen se stejnou větou
+    const stare = this.najdiKVete(h, veta, kdy) ?? (h.prosba ? undefined : this.najdiVRozhovoru(h, kdy));
     if (!stare) {
-      const { konverzaceOd: _od, ...udaje } = h;
+      const { konverzaceOd: _od, prosba, vzkaz, ...udaje } = h;
       const u = Upozorneni.parse({
         ...udaje, volat: vychoziVolat(h), oddeleni: h.oddeleni ?? '',
+        ...(prosba ? { prosba: true, vzkaz: (vzkaz ?? '').trim().slice(0, 300) } : {}),
         id: `u-${randomBytes(8).toString('hex')}`, stav: 'nove', eskalovano: false, ponechat: false,
       });
       this.zapsat({ typ: 'nove', upozorneni: u });
@@ -147,6 +152,10 @@ export class KnihaUpozorneni {
       zmena.volat = true;
       if (stare.stav !== 'jde') Object.assign(zmena, { stav: 'nove', eskalovano: false });
     }
+    if (h.prosba && !stare.prosba) {
+      Object.assign(zmena, { prosba: true, vzkaz: (h.vzkaz ?? '').trim().slice(0, 300) });
+      if (stare.stav === 'vyreseno' || stare.stav === 'prevzato') Object.assign(zmena, { stav: 'nove', eskalovano: false });
+    }
     if (stare.zdroj !== 'oba' && stare.zdroj !== h.zdroj) zmena.zdroj = 'oba';
     if (stejnaVeta) {
       // krátký popis od medvídka má přednost před zdůvodněním klasifikátoru
@@ -161,7 +170,8 @@ export class KnihaUpozorneni {
     const obsah = this.obsah(stare);
     obsah.vety.add(veta);
     obsah.posledni = Math.max(obsah.posledni, kdy);
-    return Object.keys(zmena).length ? this.zmenit(stare.id, zmena, zvyseni || volatNove ? 'nove' : 'zmena') : { ...stare };
+    const prosbaNova = zmena.prosba === true;
+    return Object.keys(zmena).length ? this.zmenit(stare.id, zmena, zvyseni || volatNove || prosbaNova ? 'nove' : 'zmena') : { ...stare };
   }
 
   private obsah(u: Upozorneni) {

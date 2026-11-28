@@ -78,3 +78,35 @@ describe('FÁZE 4: přivolání sestry (volat)', () => {
     expect(t.f2.upozorneni.vse().map((u) => u.id)).toEqual([u1.id]);
   });
 });
+
+describe('FÁZE 6: prosba dítěte', () => {
+  const prosba = (citace: string, vzkaz: string, ted = START, volat?: boolean) =>
+    udalost({ typ: 'upozorneni', uroven: 'info', popis: 'prosba', citace, prosba: true, vzkaz, ...(volat === undefined ? {} : { volat }) }, ted);
+
+  it('uloží prosbu se vzkazem, bez volat se volá; nespojí se s jiným upozorněním z rozhovoru', () => {
+    const t = testovaciFaze2();
+    t.f2.prijmout('hugo-01', davka(
+      udalost({ typ: 'rozhovor_start' }, START),
+      znacka('dulezite', 'bojím se', true, START + S),
+      prosba('je mi zima', '  Je mu zima, chce deku ', START + 5 * S),
+    ));
+    const vse = t.f2.upozorneni.vse();
+    expect(vse).toHaveLength(2);
+    const p = vse.find((u) => u.prosba)!;
+    expect(p).toMatchObject({ prosba: true, vzkaz: 'Je mu zima, chce deku', citace: 'je mi zima', volat: true, stav: 'nove' });
+  });
+
+  it('Vyřizuji = jdu; bez něj eskaluje po 60 s; v přepisu zůstane prosba i vzkaz', async () => {
+    const t = testovaciFaze2();
+    t.f2.prijmout('hugo-01', davka(prosba('chci pít', 'Chce pít', START, true), prosba('chci maminku', 'Chce maminku', START + 2 * S, true)));
+    const [a, b] = t.f2.upozorneni.vse();
+    t.f2.upozorneni.jdu(a.id, 'Novotná');
+    t.hodiny.ted += 61 * S;
+    await t.f2.eskalovat();
+    expect(t.f2.upozorneni.ziskej(a.id)).toMatchObject({ stav: 'jde', jde_kdo: 'Novotná' });
+    expect(t.f2.upozorneni.ziskej(a.id)!.eskalovano_cas).toBeUndefined();
+    expect(t.f2.upozorneni.ziskej(b.id)!.eskalovano_cas).toBeTruthy();
+    const prepis = t.f2.prepisy.nacti('hugo-01').filter((u) => u.typ === 'upozorneni');
+    expect(prepis.some((u) => u.typ === 'upozorneni' && u.prosba && u.vzkaz === 'Chce pít')).toBe(true);
+  });
+});

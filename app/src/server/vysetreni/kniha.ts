@@ -202,7 +202,8 @@ export class KnihaNavstev {
       // čísla ze souhrnu jen doplní, co nepřišlo samostatnou zprávou
       strach: { ...strach, pred: strach.pred ?? s.strach_pred ?? null, po: strach.po ?? s.strach_po ?? null },
       // po anonymizaci už se text se jménem dítěte vrátit nesmí
-      ...(text && !anonymizovano ? { souhrn: { text, cas: iso(cas) } } : {}),
+      // FÁZE 6: souhrn může přijít i během rozhovoru; další ho nahradí a označí jako aktualizovaný
+      ...(text && !anonymizovano ? { souhrn: { text, cas: iso(cas), ...(z.navsteva.souhrn ? { aktualizovano: true } : {}) } } : {}),
     }, cas);
   }
 

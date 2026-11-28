@@ -256,3 +256,15 @@ describe('anonymizace', () => {
     expect(po.aktivni('hugo-01')).toBeUndefined();
   });
 });
+
+describe('FÁZE 6: souhrn během rozhovoru', () => {
+  it('druhý souhrn nahradí první a označí se jako aktualizovaný', () => {
+    const t = nova();
+    t.kniha.vydat(EMA);
+    t.kniha.souhrn(BRUNO, { text: 'první' }, za(t, 1000));
+    expect(t.kniha.aktivni('hugo-01')?.souhrn).toEqual({ text: 'první', cas: new Date(t.hodiny.ted).toISOString() });
+    t.kniha.souhrn(BRUNO, { text: 'druhý' }, za(t, 60_000));
+    expect(t.kniha.aktivni('hugo-01')?.souhrn).toEqual({ text: 'druhý', cas: new Date(t.hodiny.ted).toISOString(), aktualizovano: true });
+    expect(t.znovu().aktivni('hugo-01')?.souhrn?.aktualizovano).toBe(true);
+  });
+});

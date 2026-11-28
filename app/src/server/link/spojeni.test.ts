@@ -37,7 +37,8 @@ describe('hello a párování', () => {
     expect(sparovano.id).toBe(d.id);
     expect(sparovano.token.length).toBeGreaterThanOrEqual(32);
     const config = await m.cekej('config');
-    expect(Object.keys(config).sort()).toEqual(CONFIG_KLICE);
+    // nový medvídek bez dítěte: prázdné jméno se neposílá (medvídek by ho bral jako smazání)
+    expect(Object.keys(config).sort()).toEqual(CONFIG_KLICE.filter((k) => k !== 'jmeno'));
     expect(config).toMatchObject({ nazev: 'Medvídek Nový', preruseni: true, hlasitost: 75 });
     expect(m.vse.map((z) => z.typ)).toEqual(['sparovani_ceka', 'sparovano', 'config']);
     expect(snimek(t).cekajiciNaParovani).toEqual([]);
@@ -423,9 +424,41 @@ describe('config a příkazy', () => {
     zmen({ poznamka: 'nová', MIC_GAIN_DB: 30 });
     expect(await m.nic('config')).toBe(true);
     zmen({ DEFAULT_VOLUME: 40, CHILD_NAME: 'Tom', BARGE_IN: 0 });
-    expect(await m.cekej('config')).toEqual({ typ: 'config', hlasitost: 40, jmeno: 'Tom', preruseni: false });
+    // změna jména pošle všechny údaje o dítěti spolu
+    const d = t.zarizeni.get('hugo-01')!;
+    expect(await m.cekej('config')).toEqual({
+      typ: 'config', hlasitost: 40, jmeno: 'Tom', vek: d.CHILD_AGE, vysetreni: d.PROCEDURE, jazyk: d.jazyk ?? 'cs', preruseni: false,
+    });
     t.jadro.notifyChange();
     expect(await m.nic('config')).toBe(true);
+    zmen({ DEFAULT_VOLUME: 41 });
+    expect(await m.cekej('config')).toEqual({ typ: 'config', hlasitost: 41 });
+  });
+
+  it('jazyk nebo věk pošle i jméno; smazané jméno se pošle prázdné, ale jen jednou', async () => {
+    const t = await testovaciSpojeni();
+    const { m } = await t.sparovany();
+    const zmen = (zmena: Record<string, unknown>) => { t.zarizeni.set('hugo-01', { ...t.zarizeni.get('hugo-01')!, ...zmena }); t.jadro.notifyChange(); };
+    zmen({ CHILD_NAME: 'Olena', CHILD_AGE: '7' });
+    await m.cekej('config');
+    zmen({ jazyk: 'uk' });
+    expect(await m.cekej('config')).toMatchObject({ jmeno: 'Olena', vek: '7', jazyk: 'uk' });
+    zmen({ CHILD_NAME: '', CHILD_AGE: '' });
+    expect(await m.cekej('config')).toMatchObject({ jmeno: '', vek: '' });
+    zmen({ PROCEDURE: 'ekg' });
+    const dalsi = await m.cekej('config');
+    expect(dalsi).toMatchObject({ vysetreni: 'ekg' });
+    expect(dalsi).not.toHaveProperty('jmeno');
+  });
+
+  it('chyba soniox/claude → spojeni.posledni_chyba (stt/llm) a zůstane i v přepisu', async () => {
+    const t = await testovaciSpojeni();
+    const { m } = await t.sparovany();
+    m.posli({ typ: 'chyba', faze: 'soniox', zprava: 'timeout 5 s' });
+    await az(() => snimek(t).spojeni!['hugo-01']?.posledni_chyba?.faze === 'stt', 'chyba stt');
+    expect(snimek(t).spojeni!['hugo-01'].posledni_chyba).toMatchObject({ faze: 'stt', zprava: 'timeout 5 s', cas: expect.any(String) });
+    m.posli({ typ: 'chyba', faze: 'claude', zprava: '529 overloaded' });
+    await az(() => snimek(t).spojeni!['hugo-01']?.posledni_chyba?.faze === 'llm', 'chyba llm');
   });
 
   it('posliConfig: celý nebo jen zadaná pole; offline false', async () => {

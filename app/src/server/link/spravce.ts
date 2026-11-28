@@ -69,6 +69,19 @@ const bezUdaju = (pripojeno: boolean, zbytek: Partial<SpojeniZarizeni> = {}): Sp
 
 const jeKrok = (k: string): k is Krok => Object.hasOwn(KROK_POPIS, k);
 
+/** FÁZE 6: chyba API z medvídka → druh pro štítek (stt = rozpoznávání řeči, llm = AI) */
+const DRUH_CHYBY: Record<string, string> = { soniox: 'stt', stt: 'stt', claude: 'llm', llm: 'llm', tts: 'tts' };
+
+/** FÁZE 6: údaje o dítěti jdou do medvídka vždy spolu (jmeno, vek, vysetreni, jazyk) */
+const POLE_DITETE = ['jmeno', 'vek', 'vysetreni', 'jazyk'] as const;
+
+/** Prázdné jméno medvídek bere jako „smaž jméno“: posílá se jen, když ho sestra opravdu smazala (dřív poslané nebylo prázdné). */
+function bezPrazdnehoJmena(c: ConfigZprava, dosud?: string): ConfigZprava {
+  if (c.jmeno || dosud) return c;
+  const { jmeno: _j, ...zbytek } = c;
+  return zbytek as ConfigZprava;
+}
+
 const typChyby = (e: unknown) => (e as NodeJS.ErrnoException)?.code ?? (e instanceof Error ? e.name : 'neznámá chyba');
 
 type Hacky = ReturnType<Faze2Sluzby['hooks']['snapshot']>;
@@ -297,6 +310,15 @@ export class SpravceSpojeni implements Link {
       case 'souhrn':
         this.vysetreni(spoj, z);
         return;
+      case 'chyba':
+        stav.posledni_chyba = {
+          faze: DRUH_CHYBY[z.faze.toLowerCase()] ?? (z.faze || 'jine'),
+          zprava: z.zprava.slice(0, 300),
+          cas: new Date(this.now()).toISOString(),
+        };
+        this.d.jadro.notifyChange();
+        this.ulozit(spoj, z, this.dalsiKlic());
+        return;
       case 'pamet':
         if (z.akce === 'smazano_vse') this.d.jadro.smazatPamet(spoj.id);
         else this.ulozit(spoj, z, this.dalsiKlic());
@@ -354,11 +376,17 @@ export class SpravceSpojeni implements Link {
       if (spoj.faze !== 'sparovany' || !spoj.poslanyConfig) continue;
       const zarizeni = this.d.jadro.getDevice(spoj.id);
       if (!zarizeni) continue;
+      const dosud = spoj.poslanyConfig;
       const novy = deviceToConfig(zarizeni);
-      const zmeny = Object.entries(novy).filter(([k, v]) => spoj.poslanyConfig![k as keyof ConfigZprava] !== v);
-      if (!zmeny.length) continue;
-      spoj.poslanyConfig = novy;
-      this.poslat(spoj, { ...Object.fromEntries(zmeny), typ: 'config' });
+      const jine = (k: keyof ConfigZprava) => (k === 'jmeno' ? (dosud.jmeno ?? '') !== novy.jmeno : dosud[k] !== novy[k]);
+      const klice = (Object.keys(novy) as (keyof ConfigZprava)[]).filter((k) => k !== 'typ' && jine(k));
+      if (!klice.length) continue;
+      // změna čehokoli o dítěti pošle všechna čtyři pole najednou (medvídek je má vždy pohromadě)
+      const poslat = new Set<keyof ConfigZprava>(klice);
+      if (klice.some((k) => (POLE_DITETE as readonly string[]).includes(k))) for (const k of POLE_DITETE) poslat.add(k);
+      const zprava = bezPrazdnehoJmena({ ...Object.fromEntries([...poslat].map((k) => [k, novy[k]])), typ: 'config' } as ConfigZprava, dosud.jmeno);
+      spoj.poslanyConfig = { ...novy, jmeno: zprava.jmeno ?? dosud.jmeno ?? '' };
+      this.poslat(spoj, zprava);
     }
   }
 
@@ -373,7 +401,8 @@ export class SpravceSpojeni implements Link {
     const zarizeni = this.d.jadro.getDevice(id);
     if (!zarizeni) return false;
     spoj.poslanyConfig = deviceToConfig(zarizeni);
-    this.poslat(spoj, spoj.poslanyConfig);
+    // celá konfigurace (po připojení): prázdné jméno neposílat, medvídek by smazal jméno, které mu dal příkaz vydat
+    this.poslat(spoj, bezPrazdnehoJmena(spoj.poslanyConfig));
     return true;
   }
 

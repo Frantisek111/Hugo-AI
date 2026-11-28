@@ -30,7 +30,9 @@ export const rozhovoryRoutes = (d: { jadro: Jadro; prepisy: Prepisy; now: () => 
       zapsane.set(klic, ted);
     }
 
-    const repliky = d.prepisy.nacti(id).filter((u) => u.typ === 'replika' || u.typ === 'rozhovor_start' || u.typ === 'rozhovor_konec');
+    // FÁZE 6: prosby dítěte patří do časové osy rozhovoru (oranžová položka), ostatní upozornění ne
+    const repliky = d.prepisy.nacti(id).filter((u) => u.typ === 'replika' || u.typ === 'rozhovor_start' || u.typ === 'rozhovor_konec'
+      || (u.typ === 'upozorneni' && u.prosba === true));
     return request.query.jen_dulezite === '1' ? repliky.filter((u) => u.uroven) : repliky;
   });
 };

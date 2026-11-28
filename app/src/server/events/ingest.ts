@@ -86,6 +86,7 @@ export class Prijem {
         if (u.typ === 'upozorneni' && (!predchozi || u.uroven === 'nalehave')) {
           this.nahlasit(zarizeni, {
             cas: u.cas, uroven: u.uroven, popis: u.popis, citace: u.citace, zdroj: 'medvidek', volat: u.volat,
+            ...(u.prosba ? { prosba: true, vzkaz: u.vzkaz ?? '' } : {}),
             replika_id: predchozi ? undefined : this.d.prepisy.najdiRepliku(id, u.citace, kdy, OKNO_SPOJENI_MS),
             konverzaceOd: predchozi ? undefined : this.konverzaceOd(id, kdy),
           });

@@ -38,6 +38,8 @@ const RYCHLOST = Math.max(0.1, Number(volba('rychlost') ?? 1) || 1);
 const PEVNA_URL = volba('url');
 const DOKOLA = args.includes('--dokola');
 const HNED = args.includes('--hned');
+/** FÁZE 6: na začátku rozhovoru pošle chybu rozpoznávání řeči (žlutý štítek v aplikaci) */
+const CHYBA = args.includes('--chyba');
 if (args.includes('--zapomen')) { try { fs.unlinkSync(TOKENY); } catch { /* nic */ } }
 
 const FW = 'simulátor 1.0';
@@ -354,6 +356,25 @@ class FalesnyMedvidek {
   }
 
   /* ---------------------------------------- FÁZE 5: vyšetření, strach, souhrn */
+  /** FÁZE 6: dítě o něco požádá → upozornění s prosbou a vzkazem (opakuje se do upozorneni_ack) */
+  private async prosba() {
+    const uk = this.cfg.jazyk === 'uk';
+    const dite = uk ? 'Мені холодно.' : 'Je mi zima.';
+    this.stav = 'poslouchá'; this.posliStav();
+    await spi(1500);
+    this.posledniDite = dite;
+    this.udalost({ typ: 'replika', kdo: 'dite', text: dite, ts: ts(), stt_ms: nahodne(250, 600) });
+    this.log(`dítě: ${dite}`);
+    const id = `${this.mac.slice(-5).replace(':', '')}-p${Date.now()}`;
+    const msg = { typ: 'upozorneni', id, uroven: 'info', popis: 'Dítě prosí o deku', citace: dite, volat: true, prosba: true, vzkaz: 'Je mu zima, chce deku', ts: ts() };
+    this.upozorneni.set(id, msg);
+    if (this.sparovan) this.posli(msg);
+    this.log('>>> PROSBA: Je mu zima, chce deku');
+    this.stav = 'mluví'; this.posliStav();
+    this.hugoVeta({ cs: 'Řeknu sestřičce, ať ti přinese deku. Hned to bude.', uk: 'Я скажу медсестрі, щоб принесла тобі ковдру. Зараз буде.' });
+    await spi(2500);
+  }
+
   private resetVysetreni() {
     this.faze = null; this.dychani = false; this.dychaniDo = 0; this.strachPred = null; this.strachPo = null;
   }
@@ -451,6 +472,10 @@ class FalesnyMedvidek {
     const s = SCENARE[this.scenar];
     this.log(`— rozhovor: ${this.cfg.jazyk === 'uk' ? 'ukrajinské dítě' : s.nazev} —`);
     this.udalost({ typ: 'rozhovor_start', ts: ts() });
+    if (CHYBA) {
+      this.udalost({ typ: 'chyba', faze: 'soniox', zprava: 'Soniox neodpověděl do 5 s (simulace).', ts: ts() });
+      this.log('CHYBA: rozpoznávání řeči (soniox)');
+    }
     this.udalost({ typ: 'replika', kdo: 'system', text: 'Dítě vzalo Huga do ruky, Hugo začíná rozhovor', ts: ts() });
     if (this.cfg.jazyk === 'uk') {
       for (const r of SCENAR_UK) {
@@ -467,10 +492,12 @@ class FalesnyMedvidek {
         kol += 2;
         if (kol === 2 && this.strachPred === null) { await spi(1500); this.zmeritStrach('pred', 4); }
       }
+      if (!this.ukoncit) await this.prosba();
     }
     for (const r of this.cfg.jazyk === 'uk' ? [] : s.repliky) {
       if (this.ukoncit) break;
       if (kol === 4 && this.strachPred === null) { this.hugoVeta(OTAZKA_STRACH); await spi(2000); this.zmeritStrach('pred', this.scenar === 1 ? 5 : 3); }
+      if (kol === 6) await this.prosba();
       if (r.kdo === 'dite') {
         this.stav = 'poslouchá'; this.posliStav();
         await spi(nahodne(1500, 3500));
