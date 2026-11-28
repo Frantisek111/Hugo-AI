@@ -64,6 +64,12 @@ export const MsgStav = z.object({
   rssi: int.optional(),
   fw: z.string().max(120).optional(),
   ts: int.optional(),
+  /** FÁZE 5 (PROTOCOL 7e): aktuální krok vyšetření, jazyk dítěte, strach a zda Hugo právě vede dýchání */
+  faze: z.string().max(20).optional(),
+  jazyk: z.string().max(8).optional(),
+  strach_pred: int.min(0).max(5).optional(),
+  strach_po: int.min(0).max(5).optional(),
+  dychani: z.boolean().optional(),
 }).passthrough();
 
 export const MsgRozhovorStart = z.object({ typ: z.literal('rozhovor_start'), ts: int.optional() }).passthrough();
@@ -78,13 +84,67 @@ export const MsgRozhovorKonec = z.object({
 
 export const MsgReplika = z.object({
   typ: z.literal('replika'),
-  kdo: z.enum(['dite', 'hugo', 'system']),
+  /** 'sestra' = zpráva sestřičky přečtená medvídkem (PROTOCOL 6a) */
+  kdo: z.enum(['dite', 'hugo', 'system', 'sestra']),
   text: z.string().max(4000),
   ts: int.optional(),
   stt_ms: int.optional(),
   claude_ms: int.optional(),
   tts_ms: int.optional(),
+  /** FÁZE 5 (7d): u Huga, když dítě nemluví česky: český překlad jeho věty */
+  preklad: z.string().max(4000).optional(),
+  /** FÁZE 5 (7d): u Huga: český překlad poslední věty dítěte */
+  preklad_dite: z.string().max(4000).optional(),
 }).passthrough();
+
+/* ------------------------------------------- FÁZE 5: vyšetření, strach, souhrn */
+
+export const MsgFaze = z.object({ typ: z.literal('faze'), faze: z.string().max(20), ts: int.optional() }).passthrough();
+export const MsgStrach = z.object({
+  typ: z.literal('strach'),
+  hodnota: int.min(0).max(5),
+  kdy: z.enum(['pred', 'po', 'behem']),
+  faze: z.string().max(20).optional(),
+  ts: int.optional(),
+}).passthrough();
+export const MsgSouhrn = z.object({
+  typ: z.literal('souhrn'),
+  /** 3 řádky česky: 1. Dítě … 2. Strach a co pomohlo … 3. Pozor … */
+  text: z.string().max(2000),
+  strach_pred: int.min(0).max(5).optional(),
+  strach_po: int.min(0).max(5).optional(),
+  ts: int.optional(),
+}).passthrough();
+export type MsgFaze = z.infer<typeof MsgFaze>;
+export type MsgStrach = z.infer<typeof MsgStrach>;
+export type MsgSouhrn = z.infer<typeof MsgSouhrn>;
+
+/** Kroky vyšetření podle `vysetreni` (PROTOCOL 7a). Prázdné vyšetření = odběr. */
+export const KROKY_VYSETRENI = {
+  odber: ['priprava', 'gumicka', 'dezinfekce', 'vpich', 'hotovo'],
+  ekg: ['priprava', 'nalepky', 'lezet', 'hotovo'],
+  uzv: ['priprava', 'gel', 'vysetreni', 'hotovo'],
+  jine: ['priprava', 'zakrok', 'hotovo'],
+} as const;
+export type Krok = (typeof KROKY_VYSETRENI)[keyof typeof KROKY_VYSETRENI][number];
+export const krokyPro = (vysetreni: string): readonly Krok[] =>
+  KROKY_VYSETRENI[(vysetreni in KROKY_VYSETRENI ? vysetreni : 'odber') as keyof typeof KROKY_VYSETRENI];
+export const KROK_POPIS: Record<Krok, string> = {
+  priprava: 'Příprava', gumicka: 'Gumička', dezinfekce: 'Dezinfekce', vpich: 'Vpich', hotovo: 'Hotovo',
+  nalepky: 'Nálepky', lezet: 'Ležet bez hnutí', gel: 'Gel', vysetreni: 'Vyšetření', zakrok: 'Zákrok',
+};
+/** kroky, při kterých medvídek vede dýchání (stav.dychani) */
+export const KROKY_DYCHANI: readonly Krok[] = ['vpich', 'zakrok'];
+
+export const JAZYKY = ['cs', 'uk', 'en', 'sk', 'auto'] as const;
+export type Jazyk = (typeof JAZYKY)[number];
+export const JAZYK_POPIS: Record<Jazyk, string> = {
+  cs: 'Čeština', uk: 'Ukrajinština', en: 'Angličtina', sk: 'Slovenština', auto: 'Poznat automaticky',
+};
+/** pro větu „Medvídek zprávu přeloží do …“ */
+export const JAZYK_DO: Record<Jazyk, string> = {
+  cs: 'češtiny', uk: 'ukrajinštiny', en: 'angličtiny', sk: 'slovenštiny', auto: 'jazyka dítěte',
+};
 
 export const MsgPamet = z.object({
   typ: z.literal('pamet'),
@@ -126,6 +186,7 @@ export const MsgOta = z.object({ typ: z.literal('ota'), ok: z.boolean(), zprava:
 /** Všechny zprávy po spárování. Neznámý typ: zaloguj (bez obsahu) a ignoruj, spojení nezavírej. */
 export const BearZprava = z.discriminatedUnion('typ', [
   MsgStav, MsgRozhovorStart, MsgRozhovorKonec, MsgReplika, MsgPamet, MsgChyba, MsgUpozorneni, MsgAck, MsgOta,
+  MsgFaze, MsgStrach, MsgSouhrn,
 ]);
 export type BearZprava = z.infer<typeof BearZprava>;
 export type MsgHello = z.infer<typeof MsgHello>;
@@ -153,13 +214,18 @@ export interface ConfigZprava {
   model?: string;          // id modelu Claude
   rychlost_hlasu?: number; // 0.7–1.2
   preruseni?: boolean;
+  /** FÁZE 5: jazyk dítěte */
+  jazyk?: Jazyk;
 }
 
-export const PRIKAZY = ['vydat', 'vratit', 'najit', 'zacit', 'ukoncit', 'hlasitost', 'restart', 'odparovat', 'ota'] as const;
+export const PRIKAZY = ['vydat', 'vratit', 'najit', 'zacit', 'ukoncit', 'hlasitost', 'restart', 'odparovat', 'ota', 'faze', 'souhrn', 'rict'] as const;
 export type PrikazNazev = (typeof PRIKAZY)[number];
 
 export type PrikazZprava = { typ: 'prikaz'; id: number } & (
-  | { prikaz: 'vydat'; jmeno: string; vek: string; vysetreni: 'odber' | 'ekg' | 'uzv' | 'jine' | ''; zacit: boolean }
+  | { prikaz: 'vydat'; jmeno: string; vek: string; vysetreni: 'odber' | 'ekg' | 'uzv' | 'jine' | ''; zacit: boolean; jazyk?: Jazyk }
+  | { prikaz: 'faze'; faze: Krok }
+  | { prikaz: 'souhrn' }
+  | { prikaz: 'rict'; text: string; hlas: 'sestra' | 'hugo' }
   | { prikaz: 'vratit' | 'najit' | 'zacit' | 'ukoncit' | 'restart' | 'odparovat' }
   | { prikaz: 'hlasitost'; hodnota: number }
   | { prikaz: 'ota'; url: string; md5?: string }
@@ -171,13 +237,15 @@ export interface UpozorneniAck { typ: 'upozorneni_ack'; id: string }
 export function deviceToConfig(d: {
   nazev: string; CHILD_NAME: string; CHILD_AGE: string; PROCEDURE: ConfigZprava['vysetreni'];
   DEFAULT_VOLUME: number; LED_BRIGHTNESS: number; LLM_MODEL: string; VOICE_SPEED: number; BARGE_IN: 0 | 1;
+  jazyk?: Jazyk;
 }): ConfigZprava {
   return {
     typ: 'config', nazev: d.nazev, jmeno: d.CHILD_NAME, vek: d.CHILD_AGE, vysetreni: d.PROCEDURE,
     hlasitost: d.DEFAULT_VOLUME, jas: d.LED_BRIGHTNESS, model: d.LLM_MODEL, rychlost_hlasu: d.VOICE_SPEED,
     preruseni: d.BARGE_IN === 1,
+    jazyk: d.jazyk ?? 'cs',
   };
 }
 
 /** Pole zařízení, která jdou do medvídka za běhu (změna = config zpráva hned). Ostatní = jen export config.h. */
-export const ZIVA_POLE = ['nazev', 'CHILD_NAME', 'CHILD_AGE', 'PROCEDURE', 'DEFAULT_VOLUME', 'LED_BRIGHTNESS', 'LLM_MODEL', 'VOICE_SPEED', 'BARGE_IN'] as const;
+export const ZIVA_POLE = ['nazev', 'CHILD_NAME', 'CHILD_AGE', 'PROCEDURE', 'DEFAULT_VOLUME', 'LED_BRIGHTNESS', 'LLM_MODEL', 'VOICE_SPEED', 'BARGE_IN', 'jazyk'] as const;

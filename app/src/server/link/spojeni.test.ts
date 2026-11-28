@@ -8,7 +8,7 @@ import { az, FalesnyMedvidek, MAC, MAC2, testovaciSpojeni, zavritVse, type Testo
 afterEach(async () => { await zavritVse(); vi.restoreAllMocks(); });
 
 const TS = Math.floor(START / 1000);
-const CONFIG_KLICE = ['hlasitost', 'jas', 'jmeno', 'model', 'nazev', 'preruseni', 'rychlost_hlasu', 'typ', 'vek', 'vysetreni'];
+const CONFIG_KLICE = ['hlasitost', 'jas', 'jazyk', 'jmeno', 'model', 'nazev', 'preruseni', 'rychlost_hlasu', 'typ', 'vek', 'vysetreni'];
 const snimek = (t: TestovaciSpojeni) => t.hacky.snapshot();
 const zarizeni = (t: TestovaciSpojeni, id = 'hugo-01') => t.hacky.overlay([...t.zarizeni.values()]).find((d) => d.id === id)!;
 

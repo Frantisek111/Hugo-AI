@@ -109,6 +109,8 @@ export const AKCE = [
   'jdu_tam', 'vyreseno',
   'uzivatel_vytvoren', 'uzivatel_upraven', 'heslo_reset', 'heslo_zmeneno', 'pin_zmenen', 'uzivatel_deaktivovan', 'uzivatel_aktivovan',
   'nastaveni_zmeneno', 'parovani', 'odparovani', 'ota', 'zobrazeni_prepisu',
+  /* FÁZE 5 */
+  'faze', 'souhrn_vyzadan', 'zprava_diteti', 'jazyk', 'export_vysledku',
 ] as const;
 export type AkceCinnosti = (typeof AKCE)[number];
 

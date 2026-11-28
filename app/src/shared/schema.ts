@@ -8,6 +8,7 @@
  */
 import { z } from 'zod';
 import type { CekajiciMedvidek, SpojeniZarizeni, Upozorneni, ZivyStav } from './udalosti';
+import type { Navsteva } from './vysetreni';
 
 /* ------------------------------------------------------------------ výčty */
 
@@ -106,6 +107,8 @@ export const DeviceMeta = z.object({
   wifi_profil: text(60),
   /** fakta, která si medvídek pamatuje o aktuálním dítěti */
   pamet: z.array(text(300)),
+  /** FÁZE 5: jazyk dítěte (cs výchozí); jde do medvídka v config i ve „vydat“ */
+  jazyk: z.enum(['cs', 'uk', 'en', 'sk', 'auto']).default('cs'),
 });
 export type DeviceMeta = z.infer<typeof DeviceMeta>;
 
@@ -228,6 +231,8 @@ export interface Snapshot {
   techPinNastaven?: boolean;
   /** FÁZE 4: snapshot pro zamčenou relaci – zarizeni bez údajů o dítěti, upozornění jen volat:true bez citace a popisu */
   zamceno?: boolean;
+  /** FÁZE 5: aktivní návštěvy (vyšetření) podle id zařízení – viz shared/vysetreni.ts */
+  navstevy?: Record<string, Navsteva>;
 }
 
 /* ----------------------------------------------------------- pomocníci */

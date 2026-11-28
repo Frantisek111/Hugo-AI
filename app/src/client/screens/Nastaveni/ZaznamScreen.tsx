@@ -29,6 +29,11 @@ const AKCE_POPIS: Record<AkceCinnosti, { text: string; tone: Tone }> = {
   odparovani: { text: 'Odpárování', tone: 'neutral' },
   ota: { text: 'Aktualizace firmwaru', tone: 'neutral' },
   zobrazeni_prepisu: { text: 'Zobrazení rozhovoru', tone: 'neutral' },
+  faze: { text: 'Krok vyšetření', tone: 'neutral' },
+  souhrn_vyzadan: { text: 'Souhrn vyžádán', tone: 'neutral' },
+  zprava_diteti: { text: 'Zpráva dítěti', tone: 'neutral' },
+  jazyk: { text: 'Jazyk dítěte', tone: 'neutral' },
+  export_vysledku: { text: 'Export výsledků', tone: 'neutral' },
 };
 
 const NA_STRANU = 100;

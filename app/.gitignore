@@ -20,3 +20,4 @@ data/firmware/
 .sim-tokeny.json
 data/uzivatele.json
 data/audit.jsonl
+data/navstevy.jsonl

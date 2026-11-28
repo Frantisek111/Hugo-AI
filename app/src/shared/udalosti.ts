@@ -65,7 +65,10 @@ export const EvRozhovorKonec = z.object({ ...zaklad, typ: z.literal('rozhovor_ko
   delka_s: z.number().int().nonnegative(), repliky: z.number().int().nonnegative(),
   duvod: z.enum(['ticho', 'tlacitko', 'nove_dite', 'chyba', 'jine']) });
 export const EvReplika = z.object({ ...zaklad, typ: z.literal('replika'),
-  kdo: z.enum(['dite', 'hugo', 'system']), text: z.string().max(2000),
+  kdo: z.enum(['dite', 'hugo', 'system', 'sestra']), text: z.string().max(2000),
+  /** FÁZE 5: český překlad Hugovy věty / poslední věty dítěte (dítě nemluví česky) */
+  preklad: z.string().max(2000).optional(),
+  preklad_dite: z.string().max(2000).optional(),
   stt_ms: z.number().int().nonnegative().optional(),
   claude_ms: z.number().int().nonnegative().optional(),
   tts_first_ms: z.number().int().nonnegative().optional() });
@@ -269,6 +272,12 @@ export interface SpojeniZarizeni {
   ip: string | null;
   /** výsledek poslední aktualizace firmwaru */
   ota: { ok: boolean; zprava: string; cas: string } | null;
+  /** FÁZE 5 (ze stav): krok vyšetření, jazyk, Hugo vede dýchání, strach (když je známý) */
+  faze?: string | null;
+  jazyk?: string | null;
+  dychani?: boolean;
+  strach_pred?: number | null;
+  strach_po?: number | null;
 }
 
 /** Medvídek připojený přes WS, kterého technik ještě nespároval. */

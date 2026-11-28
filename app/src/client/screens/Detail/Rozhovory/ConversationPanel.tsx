@@ -8,8 +8,8 @@ import { Badge, Banner, Button, PinGate, Switch, TONE_SOFT, usePinGate, type Ton
 type TimelineEntry = Extract<UlozenaUdalost, { typ: 'replika' | 'rozhovor_start' | 'rozhovor_konec' }>;
 type Reply = Extract<TimelineEntry, { typ: 'replika' }>;
 
-const titles = { dite: 'Dítě', hugo: 'Hugo', system: 'Systém' } as const;
-const alignment = { dite: 'self-start', hugo: 'self-end bg-surface-2', system: 'self-center text-center text-text-muted' } as const;
+const titles = { dite: 'Dítě', hugo: 'Hugo', system: 'Systém', sestra: 'Sestra' } as const;
+const alignment = { dite: 'self-start', hugo: 'self-end bg-surface-2', system: 'self-center text-center text-text-muted', sestra: 'self-end border-l-4 border-accent bg-surface-2' } as const;
 const tones = { info: 'info', dulezite: 'warn', nalehave: 'danger' } satisfies Record<Uroven, Tone>;
 const clock = new Intl.DateTimeFormat('cs-CZ', { hour: 'numeric', minute: '2-digit', second: '2-digit' });
 const fullTime = new Intl.DateTimeFormat('cs-CZ', { dateStyle: 'medium', timeStyle: 'medium' });
