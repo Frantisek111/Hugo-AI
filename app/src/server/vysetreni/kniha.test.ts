@@ -33,6 +33,7 @@ describe('návštěva', () => {
       id: expect.any(String), zarizeni: 'hugo-01', nazev_zarizeni: 'Medvídek Bruno', oddeleni: 'Odběry', umisteni: 'pokoj 12',
       vysetreni: 'ekg', jazyk: 'uk', dite_jmeno: 'Ema', dite_vek: '6', zacatek: new Date(START).toISOString(), konec: null,
       faze_aktualni: null, casova_osa: [], strach: { pred: null, po: null, behem: [] }, souhrn: null, anonymizovano: false,
+      stav: 'probiha',
     });
     expect(t.kniha.aktivni('hugo-01')).toEqual(n);
     expect(t.kniha.aktivniVsechny()).toEqual({ 'hugo-01': n });

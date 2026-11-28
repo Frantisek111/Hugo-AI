@@ -54,6 +54,8 @@ const Vydani = z.object({
   /** FÁZE 7: dítě z nemocničního systému a Profil pro MAX schválený sestrou */
   fhir_patient: z.string().trim().regex(/^[A-Za-z0-9\-.]{1,64}$/, 'Neplatné id pacienta.').optional(),
   kontext: z.string().trim().max(KONTEXT_MAX, `Nejvýše ${KONTEXT_MAX} znaků.`).optional(),
+  /** FÁZE 9: id návštěvy založené dopředu (příprava doma, plán) */
+  navsteva: z.string().uuid().optional(),
 }).strict();
 
 const Kontext = z.object({ text: z.string().trim().max(KONTEXT_MAX, `Nejvýše ${KONTEXT_MAX} znaků.`) }).strict();
@@ -160,7 +162,11 @@ export const zarizeniRoutes: FastifyPluginAsync<Partial<ZavislostiZarizeni>> = a
 
   app.post<{ Params: { id: string } }>('/api/zarizeni/:id/vydat', async (request) => {
     const { id } = request.params;
-    const { jmeno, vek, vysetreni, umisteni, zacit, jazyk, fhir_patient, kontext } = validBody(Vydani, request.body);
+    const { jmeno, vek, vysetreni, umisteni, zacit, jazyk, fhir_patient, kontext, navsteva } = validBody(Vydani, request.body);
+    const cekajici = navsteva ? navstevy.podleId(navsteva) : undefined;
+    if (navsteva && (!cekajici || cekajici.stav !== 'ceka')) throw new StorageError(409, 'Návštěva už není volná (má medvídka nebo je uzavřená).');
+    if (cekajici && !vidiOddeleni(request.uzivatel!, cekajici.oddeleni)) throw new StorageError(403, BEZ_OPRAVNENI);
+    const priprava = cekajici?.priprava?.map((p) => p.krok).join(',');
     // nejdřív yaml: když ho nejde zapsat, nic se nemaže
     const vydane = store.patch(id, { CHILD_NAME: jmeno, CHILD_AGE: vek, PROCEDURE: vysetreni, jazyk, pamet: [], ...(umisteni === undefined ? {} : { umisteni }) });
     zaznamenatCinnost(request, { akce: 'vydat', popis: `${vydane.nazev} → ${popisDitete(vydane)}${fhir_patient ? ' (z nemocničního systému)' : ''}`, zarizeni: id });
@@ -169,7 +175,11 @@ export const zarizeniRoutes: FastifyPluginAsync<Partial<ZavislostiZarizeni>> = a
     return predat(id, () => navstevy.vydat({
       zarizeni: id, nazev_zarizeni: vydane.nazev, oddeleni: vydane.oddeleni, umisteni: vydane.umisteni,
       vysetreni, jazyk, dite_jmeno: jmeno, dite_vek: vek, ...(fhir_patient ? { fhir_patient } : {}),
-    }), { prikaz: 'vydat', jmeno, vek, vysetreni, zacit, jazyk, ...(kontext ? { kontext } : {}) });
+    }, navsteva), {
+      prikaz: 'vydat', jmeno, vek, vysetreni, zacit, jazyk, ...(kontext ? { kontext } : {}),
+      // FÁZE 9 (PROTOCOL 8b): plán a připravené kroky z domova
+      ...(cekajici?.plan?.text ? { plan: cekajici.plan.text } : {}), ...(priprava ? { pripraveno: priprava } : {}),
+    });
   });
 
   /** smaže dítě ze zařízení a zapíše, komu byl medvídek vydaný */
