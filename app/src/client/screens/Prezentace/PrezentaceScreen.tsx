@@ -57,7 +57,7 @@ export default function PrezentaceScreen() {
     const puvodni = html.style.fontSize;
     const titulek = document.title;
     html.style.fontSize = MERITKO;
-    document.title = 'Prezentace, MAX Centrum';
+    document.title = 'Prezentace, Hugo AI';
     return () => {
       html.style.fontSize = puvodni;
       document.title = titulek;

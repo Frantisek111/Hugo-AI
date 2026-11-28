@@ -18,7 +18,7 @@ function run(command, args, cwd = mobile) {
 const cli = path.join(mobile, 'node_modules', '@capacitor', 'cli', 'bin', 'capacitor');
 if (!existsSync(android)) run(process.execPath, [cli, 'add', 'android']);
 run(process.execPath, [cli, 'sync', 'android']);
-copyFileSync(path.join(mobile, '..', 'brand', 'max-znak.svg'), path.join(platform, 'assets', 'public', 'max-znak.svg'));
+copyFileSync(path.join(mobile, 'www', 'hugo-znak.svg'), path.join(platform, 'assets', 'public', 'hugo-znak.svg'));
 mkdirSync(java, { recursive: true });
 cpSync(path.join(mobile, 'native', 'java'), java, { recursive: true });
 cpSync(path.join(mobile, 'native', 'res'), path.join(platform, 'res'), { recursive: true });

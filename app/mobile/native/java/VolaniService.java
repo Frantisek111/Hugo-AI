@@ -162,7 +162,7 @@ public final class VolaniService extends Service {
         String title = urgent ? "Naléhavé přivolání sestry" : "Přivolání sestry";
         notifications.notify(CALL_ID, new Notification.Builder(this, urgent ? URGENT : NORMAL)
             .setSmallIcon(R.drawable.hugo_notification).setContentTitle(title)
-            .setContentText("Otevřete MAX Centrum a potvrďte přivolání.")
+            .setContentText("Otevřete Hugo AI a potvrďte přivolání.")
             .setVisibility(Notification.VISIBILITY_PUBLIC).setCategory(Notification.CATEGORY_ALARM)
             .setContentIntent(openApp()).setOngoing(true).setAutoCancel(false).build());
     }

@@ -167,7 +167,7 @@ export default function IntegraceScreen() {
       <Card padding="lg" className="flex flex-col gap-2">
         <h2 className="text-lg font-semibold">Jak to spolu mluví</h2>
         <p className="text-text-muted">
-          Medvídek ⇄ MAX Centrum ⇄ IRIS (FHIR R4 + Vector Search). Do FHIR jde návštěva (Encounter), strach před a po
+          Medvídek ⇄ Hugo AI ⇄ IRIS (FHIR R4 + Vector Search). Do FHIR jde návštěva (Encounter), strach před a po
           (Observation), prosby dítěte (Communication), přivolání sestry (Flag), předávací souhrn (DocumentReference) a medvídek
           (Device). Celý přepis rozhovoru nikdy. Profil pro MAX z nemocničních dat vždy nejdřív vidí a schválí sestra.
         </p>

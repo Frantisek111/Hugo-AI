@@ -1,10 +1,10 @@
-# MAX Centrum pro Android
+# Hugo AI pro Android
 
 Mobilní aplikace pro sestry. Centrum běží na počítači oddělení, telefon zobrazuje stejné přihlášení a živé údaje. Přístup k oddělením a oprávnění kontroluje server.
 
 ## Instalace na telefon
 
-1. Na telefonu s Androidem 8 nebo novějším stáhněte [MAX Centrum 1.2 (.apk)](release/MAX-Centrum-1.2.apk). Jde o podepsané testovací sestavení.
+1. Na telefonu s Androidem 8 nebo novějším stáhněte [Hugo AI 1.2 (.apk)](release/MAX-Centrum-1.2.apk). Jde o podepsané sestavení.
 2. Otevřete stažený soubor. Pokud Android instalaci zablokuje, v zobrazeném nastavení povolte **Instalovat neznámé aplikace** pro prohlížeč nebo správce souborů, ze kterého APK otevíráte. Vraťte se k souboru a potvrďte **Instalovat**. Po instalaci můžete povolení zase vypnout.
 3. Připojte telefon k síti oddělení a pokračujte podle pokynů pro první připojení níže.
 
