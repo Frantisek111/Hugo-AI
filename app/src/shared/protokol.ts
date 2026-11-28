@@ -70,6 +70,9 @@ export const MsgStav = z.object({
   strach_pred: int.min(0).max(5).optional(),
   strach_po: int.min(0).max(5).optional(),
   dychani: z.boolean().optional(),
+  /** FÁZE 9 (PROTOCOL 8a): statečný plán a připravené kroky („gumicka,dezinfekce“), když jsou známé */
+  plan: z.string().max(400).optional(),
+  pripraveno: z.string().max(200).optional(),
 }).passthrough();
 
 export const MsgRozhovorStart = z.object({ typ: z.literal('rozhovor_start'), ts: int.optional() }).passthrough();
@@ -115,6 +118,13 @@ export const MsgSouhrn = z.object({
   strach_po: int.min(0).max(5).optional(),
   ts: int.optional(),
 }).passthrough();
+/* FÁZE 9 (PROTOCOL 8a): příprava na výkon */
+export const MsgPruvodce = z.object({
+  typ: z.literal('pruvodce'), krok: z.string().max(20), jak: z.enum(['vysvetleno', 'zkouska']), vysetreni: z.string().max(10).optional(), ts: int.optional(),
+}).passthrough();
+export const MsgPlan = z.object({ typ: z.literal('plan'), text: z.string().max(400), ts: int.optional() }).passthrough();
+export type MsgPruvodce = z.infer<typeof MsgPruvodce>;
+export type MsgPlan = z.infer<typeof MsgPlan>;
 export type MsgFaze = z.infer<typeof MsgFaze>;
 export type MsgStrach = z.infer<typeof MsgStrach>;
 export type MsgSouhrn = z.infer<typeof MsgSouhrn>;
@@ -190,7 +200,7 @@ export const MsgOta = z.object({ typ: z.literal('ota'), ok: z.boolean(), zprava:
 /** Všechny zprávy po spárování. Neznámý typ: zaloguj (bez obsahu) a ignoruj, spojení nezavírej. */
 export const BearZprava = z.discriminatedUnion('typ', [
   MsgStav, MsgRozhovorStart, MsgRozhovorKonec, MsgReplika, MsgPamet, MsgChyba, MsgUpozorneni, MsgAck, MsgOta,
-  MsgFaze, MsgStrach, MsgSouhrn,
+  MsgFaze, MsgStrach, MsgSouhrn, MsgPruvodce, MsgPlan,
 ]);
 export type BearZprava = z.infer<typeof BearZprava>;
 export type MsgHello = z.infer<typeof MsgHello>;
@@ -222,13 +232,16 @@ export interface ConfigZprava {
   jazyk?: Jazyk;
   /** FÁZE 7 (FW 28.11. 15:35): co o dítěti ví nemocnice, ≤ 2500 znaků; '' = smazat */
   kontext?: string;
+  /** FÁZE 9 (PROTOCOL 8b): statečný plán z aplikace rodiče (≤ 200) a připravené kroky „priprava,gumicka“ */
+  plan?: string;
+  pripraveno?: string;
 }
 
 export const PRIKAZY = ['vydat', 'vratit', 'najit', 'zacit', 'ukoncit', 'hlasitost', 'restart', 'odparovat', 'ota', 'faze', 'souhrn', 'rict'] as const;
 export type PrikazNazev = (typeof PRIKAZY)[number];
 
 export type PrikazZprava = { typ: 'prikaz'; id: number } & (
-  | { prikaz: 'vydat'; jmeno: string; vek: string; vysetreni: 'odber' | 'ekg' | 'uzv' | 'jine' | ''; zacit: boolean; jazyk?: Jazyk; kontext?: string }
+  | { prikaz: 'vydat'; jmeno: string; vek: string; vysetreni: 'odber' | 'ekg' | 'uzv' | 'jine' | ''; zacit: boolean; jazyk?: Jazyk; kontext?: string; plan?: string; pripraveno?: string }
   | { prikaz: 'faze'; faze: Krok }
   | { prikaz: 'souhrn' }
   | { prikaz: 'rict'; text: string; hlas: 'sestra' | 'hugo' }

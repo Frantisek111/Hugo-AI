@@ -177,6 +177,8 @@ export const Upozorneni = z.object({
   vzkaz: z.string().max(300).optional(),
   /** FÁZE 8: poznámka velmi podobná jiné od stejného medvídka do 3 minut: v seznamu ano, notifikace (zvuk, okno) ne */
   potlaceno: z.boolean().optional(),
+  /** FÁZE 9: kolikrát přišlo stejné / skoro stejné upozornění od stejného medvídka do 3 minut (sloučené; UI „×2“) */
+  opakovani: z.number().int().min(1).optional(),
   /** FÁZE 4 eskalace přivolání: bez „Jdu tam“ do 60 s (dulezite) / 20 s (nalehave) → vidí ho správce i všechna oddělení, banner zčervená, zvuk zesílí */
   eskalovano_cas: z.string().optional(),
   /** naléhavé bez převzetí déle než nastaveni.upozorneni.eskalace_s */
@@ -330,6 +332,8 @@ export interface VydatRequest {
   fhir_patient?: string;
   /** FÁZE 7: Profil pro MAX schválený sestrou (≤ 2500 znaků), jde medvídkovi jako kontext */
   kontext?: string;
+  /** FÁZE 9: id čekající návštěvy (založené dopředu), ke které se medvídek vydává */
+  navsteva?: string;
 }
 
 /** POST /api/zarizeni/:id/prikaz – jednoduché příkazy */
