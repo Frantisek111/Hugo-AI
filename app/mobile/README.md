@@ -2,6 +2,12 @@
 
 Mobilní aplikace pro sestry. Centrum běží na počítači oddělení, telefon zobrazuje stejné přihlášení a živé údaje. Přístup k oddělením a oprávnění kontroluje server.
 
+## Instalace na telefon
+
+1. Na telefonu s Androidem 8 nebo novějším stáhněte [HUGO Centrum (.apk)](release/hugo-centrum-debug.apk). Jde o podepsané testovací sestavení.
+2. Otevřete stažený soubor. Pokud Android instalaci zablokuje, v zobrazeném nastavení povolte **Instalovat neznámé aplikace** pro prohlížeč nebo správce souborů, ze kterého APK otevíráte. Vraťte se k souboru a potvrďte **Instalovat**. Po instalaci můžete povolení zase vypnout.
+3. Připojte telefon k síti oddělení a pokračujte podle pokynů pro první připojení níže.
+
 ## Sestavení APK
 
 Použijte Node.js 22+, JDK 21 a Android SDK s platformou API 36. Nastavte `JAVA_HOME` a `ANDROID_HOME`. Na Windows skript najde SDK také v běžné složce `%LOCALAPPDATA%\Android\Sdk`.
