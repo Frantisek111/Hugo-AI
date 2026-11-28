@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useBeforeUnload, useBlocker, useSearchParams, type Location } from 'react-router-dom';
 import { Eraser } from 'lucide-react';
 import { FIELDS, ZALOZKY, type Zalozka } from '@shared/fields';
@@ -46,8 +46,23 @@ const TECHNICKE = [
   { id: 'export', label: 'Export' },
 ];
 const PRO_TECHNIKY = { id: 'technik', label: 'Pro správce' };
+const ZALOZKY_SPRAVCE = [...ZAKLADNI, ...TECHNICKE];
+const ZALOZKY_SESTRY = [...ZAKLADNI, PRO_TECHNIKY];
 
 const jeFormular = (id: string): id is Zalozka => ZALOZKY.some((z) => z.id === id);
+const desktopQuery = '(min-width: 1024px)';
+
+function useSectionOrientation() {
+  const [desktop, setDesktop] = useState(() => window.matchMedia(desktopQuery).matches);
+  useEffect(() => {
+    const query = window.matchMedia(desktopQuery);
+    const update = () => setDesktop(query.matches);
+    query.addEventListener('change', update);
+    update();
+    return () => query.removeEventListener('change', update);
+  }, []);
+  return desktop ? 'vertical' : 'horizontal';
+}
 
 /** Co v adrese znamená „jiný panel“. Přepnutí záložky ani kotva v přepisu rozpracované úpravy neohrozí. */
 function klicPanelu(l: Location): string {
@@ -79,6 +94,9 @@ function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { poh
   const [firmware, setFirmware] = useState(false);
   const [odparovat, setOdparovat] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [focusInvalid, setFocusInvalid] = useState(false);
+  const content = useRef<HTMLDivElement>(null);
+  const orientation = useSectionOrientation();
 
   const dirty = open && draft.count > 0;
   const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && klicPanelu(currentLocation) !== klicPanelu(nextLocation));
@@ -91,10 +109,13 @@ function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { poh
   const discard = useRef(draft.discard);
   discard.current = draft.discard;
   useEffect(() => {
-    if (!open) discard.current();
+    if (!open) {
+      discard.current();
+      setFocusInvalid(false);
+    }
   }, [open]);
 
-  const zalozky = technik ? [...ZAKLADNI, ...TECHNICKE] : [...ZAKLADNI, PRO_TECHNIKY];
+  const zalozky = technik ? ZALOZKY_SPRAVCE : ZALOZKY_SESTRY;
   // u medvídka, který je u dítěte, se otevře rovnou průvodce vyšetřením
   const zAdresy = params.get('tab') ?? (pohled.vydan ? 'vysetreni' : 'stav');
   let aktivni = zalozky.some((z) => z.id === zAdresy) ? zAdresy : 'stav';
@@ -102,6 +123,27 @@ function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { poh
   if (!technik && TECHNICKE.some((z) => z.id === zAdresy)) aktivni = PRO_TECHNIKY.id;
   if (technik && zAdresy === PRO_TECHNIKY.id) aktivni = TECHNICKE[0].id;
   const nazevZalozky = zalozky.find((z) => z.id === aktivni)?.label ?? '';
+  const chybnePole = FIELDS.find((f) => draft.errors[f.klic]);
+
+  useLayoutEffect(() => {
+    if (!open || !focusInvalid || draft.saving || blocker.state === 'blocked') return;
+    if (chybnePole && chybnePole.zalozka !== aktivni && zalozky.some((z) => z.id === chybnePole.zalozka)) {
+      const next = new URLSearchParams(params);
+      next.set('tab', chybnePole.zalozka);
+      setParams(next, { replace: true });
+      return;
+    }
+    if (chybnePole) {
+      const field = content.current?.querySelector(`[data-config-field="${chybnePole.klic}"]`);
+      const advanced = field?.closest('details');
+      if (advanced) advanced.open = true;
+      const label = field?.querySelector('label');
+      const control = field?.querySelector<HTMLElement>('input[aria-invalid="true"], textarea[aria-invalid="true"], select[aria-invalid="true"]') ?? label?.control;
+      control?.focus({ preventScroll: true });
+      control?.scrollIntoView({ block: 'nearest' });
+    }
+    setFocusInvalid(false);
+  }, [open, focusInvalid, draft.saving, blocker.state, chybnePole, aktivni, zalozky, params, setParams]);
 
   function prepnout(tab: string) {
     const next = new URLSearchParams(params);
@@ -110,10 +152,17 @@ function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { poh
   }
 
   async function ulozit() {
-    if (!draft.count || draft.invalid || draft.saving) return;
+    if (!draft.count || draft.saving) return;
+    if (draft.invalid) {
+      setFocusInvalid(true);
+      return;
+    }
     const zpet = zpetnyPatch(device, draft.value);
     const odlozene = pohled.stav !== 'online' && pohled.stav !== 'chyba' && jdeDoMedvidka(zpet);
-    if (!(await draft.save())) return;
+    if (!(await draft.save())) {
+      setFocusInvalid(true);
+      return;
+    }
     toast.undo(odlozene ? ODLOZENO : 'Změny jsou uložené.', async () => {
       try {
         await api.ulozit(device.id, zpet);
@@ -138,16 +187,12 @@ function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { poh
     }
   }
 
-  const chybnePole = FIELDS.find((f) => draft.errors[f.klic]);
-  const zalozkaChyby = chybnePole && chybnePole.zalozka !== aktivni ? zalozky.find((z) => z.id === chybnePole.zalozka) : undefined;
-
   return (
     <>
-      <SidePanel size="full" open={open} onClose={onClose} title={device.nazev} subtitle={[device.umisteni, device.oddeleni].filter(Boolean).join(', ') || undefined}>
-        <div className="flex min-h-full flex-col gap-4">
-
-          <div className="flex flex-col gap-3">
-            <p>
+      <SidePanel size="full" workspace open={open} onClose={onClose} title={device.nazev} subtitle={[device.umisteni, device.oddeleni].filter(Boolean).join(', ') || undefined}>
+        <div className="flex min-h-0 flex-1 flex-col">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b border-border px-4 py-3 sm:px-5">
+            <p className="min-w-0">
               <StatusDot tone={pohled.tone} text={stavVeVete(pohled, now)} />
               <ChybaMedvidka id={device.id} />
             </p>
@@ -161,55 +206,56 @@ function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { poh
             />
           </div>
 
-          <Tabs
-            tabs={zalozky}
-            value={aktivni}
-            ariaLabel="Podrobnosti medvídka"
-            onChange={prepnout}
-            className="[&_[role=tablist]]:min-w-0 [&_[role=tablist]]:flex-wrap"
-          />
+          <div className="flex min-h-0 flex-1 flex-col lg:grid lg:grid-cols-[13rem_minmax(0,1fr)] xl:grid-cols-[15rem_minmax(0,1fr)]">
+            <Tabs
+              tabs={zalozky}
+              value={aktivni}
+              ariaLabel="Podrobnosti medvídka"
+              onChange={prepnout}
+              orientation={orientation}
+              className="!mx-0 shrink-0 border-b border-border bg-surface-2 py-1 lg:min-h-0 lg:border-b-0 lg:border-e lg:py-2 [&_[role=tablist]]:border-0 [&_[role=tab]]:min-h-11"
+            />
 
-          <TabPanel id={aktivni} value={aktivni} className="min-w-0 flex-1 !pt-0">
-            {aktivni === 'stav' ? <StavZalozka pohled={pohled} now={now} /> : null}
-            {jeFormular(aktivni) && snapshot ? (
-              <PoleZalozka key={aktivni} zalozka={aktivni} nazev={nazevZalozky} draft={draft} settings={snapshot.nastaveni} technik={technik} onUlozit={() => void ulozit()} />
-            ) : null}
-            {aktivni === 'vysetreni' ? <VysetreniPanel id={device.id} /> : null}
-            {aktivni === 'rozhovory' ? <ConversationPanel id={device.id} /> : null}
-            {aktivni === 'pamet' ? <MemoryPanel device={device} /> : null}
-            {aktivni === PRO_TECHNIKY.id ? <SpravceBrana titulek="Pro správce">{null}</SpravceBrana> : null}
-            {aktivni === 'diagnostika' ? (
-              <div className="flex flex-col gap-4">
-                <DiagnosticsPanel id={device.id} mac={device.mac} />
-                {device.mac ? (
-                  <div className="border-t border-border pt-4">
-                    <Button icon={<Eraser className="h-4 w-4" />} onClick={() => setOdparovat(true)}>Odpárovat</Button>
+            <div key={aktivni} ref={content} className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 sm:p-5 lg:px-8 lg:py-6">
+              <TabPanel id={aktivni} value={aktivni} className="min-w-0 !pt-0">
+                <h3 className="mb-4 text-lg font-semibold">{nazevZalozky}</h3>
+                {aktivni === 'stav' ? <StavZalozka pohled={pohled} now={now} /> : null}
+                {jeFormular(aktivni) && snapshot ? (
+                  <PoleZalozka key={aktivni} zalozka={aktivni} nazev={nazevZalozky} draft={draft} settings={snapshot.nastaveni} technik={technik} onUlozit={() => void ulozit()} />
+                ) : null}
+                {aktivni === 'vysetreni' ? <VysetreniPanel id={device.id} /> : null}
+                {aktivni === 'rozhovory' ? <ConversationPanel id={device.id} /> : null}
+                {aktivni === 'pamet' ? <MemoryPanel device={device} /> : null}
+                {aktivni === PRO_TECHNIKY.id ? <SpravceBrana titulek="Pro správce">{null}</SpravceBrana> : null}
+                {aktivni === 'diagnostika' ? (
+                  <div className="flex flex-col gap-4">
+                    <DiagnosticsPanel id={device.id} mac={device.mac} />
+                    {device.mac ? (
+                      <div className="border-t border-border pt-4">
+                        <Button icon={<Eraser className="h-4 w-4" />} onClick={() => setOdparovat(true)}>Odpárovat</Button>
+                      </div>
+                    ) : null}
                   </div>
                 ) : null}
-              </div>
-            ) : null}
-            {aktivni === 'export' && snapshot ? <ExportPanel device={device} settings={snapshot.nastaveni} dirty={draft.count > 0} /> : null}
-          </TabPanel>
+                {aktivni === 'export' && snapshot ? <ExportPanel device={device} settings={snapshot.nastaveni} dirty={draft.count > 0} /> : null}
+              </TabPanel>
+            </div>
+          </div>
 
           {draft.count > 0 ? (
-            <div className="sticky -bottom-4 z-10 -mx-5 -mb-4 flex flex-col gap-2 border-t border-border bg-surface-1 px-5 py-3">
+            <div className="shrink-0 space-y-2 border-t border-border bg-surface-1 px-4 py-3 sm:px-5">
               {draft.changedUnderneath ? <p role="status">Některá z upravovaných hodnot se mezitím změnila. Vaše úpravy zůstaly.</p> : null}
               {draft.saveError ? <p role="alert" className="font-medium text-danger-ink">{draft.saveError}</p> : null}
               {chybnePole ? (
                 <p role="alert" className="font-medium text-danger-ink">
                   Zkontrolujte pole „{chybnePole.stitek}“.
-                  {zalozkaChyby ? (
-                    <Button variant="ghost" className="ml-1 underline underline-offset-4" onClick={() => prepnout(zalozkaChyby.id)}>
-                      Přejít na pole
-                    </Button>
-                  ) : null}
                 </p>
               ) : null}
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p role="status" className="font-medium">Neuložené změny: <span className="num">{draft.count}</span></p>
                 <div className="flex gap-2">
                   <Button disabled={draft.saving} onClick={draft.discard}>Zahodit</Button>
-                  <Button variant="primary" disabled={draft.invalid} loading={draft.saving} onClick={() => void ulozit()}>Uložit</Button>
+                  <Button variant="primary" loading={draft.saving} onClick={() => void ulozit()}>Uložit</Button>
                 </div>
               </div>
             </div>

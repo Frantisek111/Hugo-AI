@@ -16,6 +16,8 @@ export interface SidePanelProps {
   footer?: ReactNode;
   /** šířka: md (28rem) | lg (36rem, výchozí) | full (celá obrazovka, obsah vycentrovaný) */
   size?: 'md' | 'lg' | 'full';
+  /** Pracovní plocha využije celou šířku a sama řídí posouvání obsahu. */
+  workspace?: boolean;
   className?: string;
 }
 
@@ -26,7 +28,7 @@ const WIDTH = { md: 'sm:max-w-md', lg: 'sm:max-w-xl', full: 'border-l-0' } as co
  * Escape a klik mimo ho zavřou. Začíná pod červeným pruhem naléhavých upozornění (--banner-h),
  * takže pruh zůstává stisknutelný. Kdo je otevřený, drží volající (typicky v adrese: ?zarizeni=id).
  */
-export function SidePanel({ open, onClose, title, subtitle, children, footer, size = 'lg', className }: SidePanelProps) {
+export function SidePanel({ open, onClose, title, subtitle, children, footer, size = 'lg', workspace = false, className }: SidePanelProps) {
   const panel = useRef<HTMLDivElement>(null);
   const titleId = useId();
   useOverlay(open, onClose, panel);
@@ -48,16 +50,16 @@ export function SidePanel({ open, onClose, title, subtitle, children, footer, si
         )}
       >
         <header className="border-b border-border px-5 py-4">
-          <div className={cn('flex items-start justify-between gap-3', size === 'full' && 'mx-auto w-full max-w-6xl')}>
+          <div className={cn('flex items-start justify-between gap-3', size === 'full' && !workspace && 'mx-auto w-full max-w-6xl')}>
             <div className="min-w-0">
-              <h2 id={titleId} className="truncate text-lg">{title}</h2>
+              <h2 id={titleId} className={cn('truncate', workspace ? 'text-xl font-semibold sm:text-2xl' : 'text-lg')}>{title}</h2>
               {subtitle ? <div className="mt-0.5 text-text-muted">{subtitle}</div> : null}
             </div>
             <IconButton label="Zavřít (Esc)" icon={<X className="h-4 w-4" />} onClick={onClose} className="-mr-2 -mt-1" />
           </div>
         </header>
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
-          {size === 'full' ? <div className="mx-auto w-full max-w-6xl">{children}</div> : children}
+        <div className={cn('min-h-0 flex-1', workspace ? 'flex flex-col overflow-hidden' : 'overflow-y-auto px-5 py-4')}>
+          {size === 'full' && !workspace ? <div className="mx-auto w-full max-w-6xl">{children}</div> : children}
         </div>
         {footer ? (
           <footer className="border-t border-border bg-surface-1 px-5 py-3">
