@@ -16,10 +16,10 @@ export interface PoleZalozkaProps {
   onUlozit: () => void;
 }
 
-/** Pole, která v panelu nejsou: stav počítá server ze spojení. Wi-Fi síť patří technikovi. */
+/** Pole, která v panelu nejsou: stav počítá server ze spojení. Wi-Fi síť a oddělení mění jen správce (server to u sestry odmítne). */
 function viditelna(pole: FieldMeta, technik: boolean): boolean {
   if (pole.klic === 'stav') return false;
-  if (pole.klic === 'wifi_profil') return technik;
+  if (pole.klic === 'wifi_profil' || pole.klic === 'oddeleni') return technik;
   return true;
 }
 

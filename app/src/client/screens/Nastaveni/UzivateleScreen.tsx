@@ -222,7 +222,8 @@ function UzivateleSeznam() {
           <Button icon={<Pencil className="h-4 w-4" />} onClick={() => setDialog({ u })} aria-label={`Upravit: ${u.jmeno}`}>Upravit</Button>
           {u.aktivni ? (
             <>
-              <Button icon={<KeyRound className="h-4 w-4" />} onClick={() => setAkce({ druh: 'reset', u })} aria-label={`Resetovat heslo: ${u.jmeno}`}>Reset hesla</Button>
+              {/* vlastní heslo správce mění sám v menu; server reset sebe sama odmítá (409) */}
+              {u.id !== ja?.id ? <Button icon={<KeyRound className="h-4 w-4" />} onClick={() => setAkce({ druh: 'reset', u })} aria-label={`Resetovat heslo: ${u.jmeno}`}>Reset hesla</Button> : null}
               <Button
                 variant="ghost"
                 icon={<UserMinus className="h-4 w-4" />}

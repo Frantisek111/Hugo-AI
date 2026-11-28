@@ -45,9 +45,8 @@ function reakce(s: number | undefined): string {
   return `${Math.floor(s / 60)} min ${s % 60} s`;
 }
 
-/** Datum z <input type="date"> jako začátek a konec toho dne v místním čase. */
-const zacatekDne = (d: string) => (d ? new Date(`${d}T00:00:00`).toISOString() : undefined);
-const konecDne = (d: string) => (d ? new Date(`${d}T23:59:59.999`).toISOString() : undefined);
+/** Server bere `od` a `do` jako RRRR-MM-DD (včetně celého dne), přesně jak je dává <input type="date">. */
+const zDatumu = (d: string) => d || undefined;
 
 function ZaznamObsah() {
   const [od, setOd] = useState('');
@@ -62,7 +61,7 @@ function ZaznamObsah() {
     api.uzivatele.seznam().then(setLide, () => setLide([]));
   }, []);
 
-  const filtr = useMemo<FiltrZaznamu>(() => ({ od: zacatekDne(od), do: konecDne(doD), uzivatel: uzivatel || undefined }), [od, doD, uzivatel]);
+  const filtr = useMemo<FiltrZaznamu>(() => ({ od: zDatumu(od), do: zDatumu(doD), uzivatel: uzivatel || undefined }), [od, doD, uzivatel]);
 
   const nacist = useCallback(async () => {
     try {
