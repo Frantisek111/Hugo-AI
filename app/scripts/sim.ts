@@ -151,7 +151,7 @@ class FalesnyMedvidek {
 
   async spustit() {
     for (;;) {
-      if (!this.url || this.pokusy >= 2) {
+      if (!PEVNA_URL && (!this.url || this.pokusy >= 2)) {
         this.log('Hledám HUGO Centrum (UDP 47800)…');
         this.url = await najdiServer(this.mac);
         this.pokusy = 0;
