@@ -3,6 +3,8 @@ import { useBeforeUnload, useBlocker, useSearchParams, type Location } from 'rea
 import { Eraser } from 'lucide-react';
 import { FIELDS, ZALOZKY, type Zalozka } from '@shared/fields';
 import { api, ApiChyba } from '../api';
+import { useAlerts } from '../alerts/AlertsProvider';
+import { jenVSeznamu } from '../alerts/privolani';
 import { useDeviceDraft } from '../hooks/useDeviceDraft';
 import { useLive } from '../hooks/useLive';
 import { useRole } from '../hooks/useRole';
@@ -17,6 +19,7 @@ import { RadkoveAkce } from '../screens/Zarizeni/RadkoveAkce';
 import { VratitDialog } from '../screens/Zarizeni/VratitDialog';
 import { Button, ConfirmDialog, SidePanel, StatusDot, TabPanel, Tabs, useToast } from '../ui';
 import { VysetreniPanel } from '../vysetreni/VysetreniPanel';
+import { PripravaDitete, TichaInformace } from '../vysetreni/PripravaDitete';
 import { SpravceBrana } from './SpravceBrana';
 import { VydatDialog } from './VydatDialog';
 import { ChybaMedvidka } from './ChybaMedvidka';
@@ -85,6 +88,7 @@ export function PanelZarizeni(props: PanelZarizeniProps) {
 function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { pohled: PohledZarizeni; open: boolean }) {
   const { device } = pohled;
   const { snapshot } = useLive();
+  const { vsechna } = useAlerts();
   const { technik } = useRole();
   const toast = useToast();
   const draft = useDeviceDraft(device);
@@ -97,6 +101,7 @@ function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { poh
   const [focusInvalid, setFocusInvalid] = useState(false);
   const content = useRef<HTMLDivElement>(null);
   const orientation = useSectionOrientation();
+  const tichaInfo = vsechna.some((u) => u.zarizeni === device.id && u.stav === 'nove' && u.uroven === 'info' && jenVSeznamu(u));
 
   const dirty = open && draft.count > 0;
   const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && klicPanelu(currentLocation) !== klicPanelu(nextLocation));
@@ -192,8 +197,9 @@ function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { poh
       <SidePanel size="full" workspace open={open} onClose={onClose} title={device.nazev} subtitle={[device.umisteni, device.oddeleni].filter(Boolean).join(', ') || undefined}>
         <div className="flex min-h-0 flex-1 flex-col">
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b border-border px-4 py-3 sm:px-5">
-            <p className="min-w-0">
+            <p className="flex min-w-0 flex-wrap items-center gap-2">
               <StatusDot tone={pohled.tone} text={stavVeVete(pohled, now)} />
+              {tichaInfo && <TichaInformace />}
               <ChybaMedvidka id={device.id} />
             </p>
             <RadkoveAkce
@@ -219,6 +225,7 @@ function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { poh
             <div key={aktivni} ref={content} className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 sm:p-5 lg:px-8 lg:py-6">
               <TabPanel id={aktivni} value={aktivni} className="min-w-0 !pt-0">
                 <h3 className="mb-4 text-lg font-semibold">{nazevZalozky}</h3>
+                {aktivni === 'stav' && snapshot?.navstevy?.[device.id] && <div className="mb-4"><PripravaDitete navsteva={snapshot.navstevy[device.id]} /></div>}
                 {aktivni === 'stav' ? <StavZalozka pohled={pohled} now={now} /> : null}
                 {jeFormular(aktivni) && snapshot ? (
                   <PoleZalozka key={aktivni} zalozka={aktivni} nazev={nazevZalozky} draft={draft} settings={snapshot.nastaveni} technik={technik} onUlozit={() => void ulozit()} />

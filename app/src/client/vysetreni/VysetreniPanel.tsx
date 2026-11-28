@@ -10,6 +10,7 @@ import { DychaciKruh } from './DychaciKruh';
 import { JazykStitek } from './JazykStitek';
 import { dalsiKrok, KROK_POPIS, popisCinnosti, textCasoveOsy, trvaniOsy, casSekundy, jeJazyk } from './model';
 import { PredaniKarta } from './PredaniKarta';
+import { PripravaDitete } from './PripravaDitete';
 import { Stepper } from './Stepper';
 import { StrachPredPo, StrachStitek } from './StrachPredPo';
 import { useKroky } from './useKroky';
@@ -177,6 +178,8 @@ export function VysetreniPanel({ id }: { id: string }) {
         <StrachStitek pred={pohled.pred} po={pohled.po} />
         <FhirStitek stav={pohled.navsteva?.fhir_stav} />
       </div>
+
+      <PripravaDitete navsteva={pohled.navsteva ?? undefined} />
 
       {konec && pohled.souhrn ? predani : null}
 

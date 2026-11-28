@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { JAZYKY, JAZYK_POPIS, type Jazyk } from '@shared/protokol';
 import { PROCEDURA_POPIS, PROCEDURY, type Device } from '@shared/schema';
+import type { Navsteva } from '@shared/vysetreni';
 import { api, ApiChyba } from '../api';
 import { vyhodnotit } from '../screens/Zarizeni/model';
 import type { PohledZarizeni } from '../lib/zarizeni';
@@ -36,8 +37,23 @@ export function VydatDialog({ open, onClose, zarizeni, volni, onHotovo }: VydatD
   const pacienti = usePacientiIris(open);
   const [pacient, setPacient] = useState('');
   const [profil, setProfil] = useState('');
+  const [navstevy, setNavstevy] = useState<Navsteva[]>([]);
+  const [navsteva, setNavsteva] = useState('');
 
   const vybrany: Device | undefined = zarizeni ?? volni.find((p) => p.device.id === id)?.device;
+  const cekajici = navstevy.filter((n) => n.oddeleni === vybrany?.oddeleni);
+
+  useEffect(() => {
+    if (!open) return;
+    let ziva = true;
+    setNavstevy([]);
+    void api.navstevy.seznam('ceka').then((data) => {
+      if (ziva) setNavstevy(data.filter((n) => n.stav === 'ceka'));
+    }, () => {
+      if (ziva) setNavstevy([]);
+    });
+    return () => { ziva = false; };
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -51,6 +67,7 @@ export function VydatDialog({ open, onClose, zarizeni, volni, onHotovo }: VydatD
     setChyby({});
     setPacient('');
     setProfil('');
+    setNavsteva('');
     // volni ani objekt zařízení záměrně nesledujeme: mění se s každou zprávou od medvídka
     // a nesmí přepisovat to, co sestra právě píše
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -59,6 +76,7 @@ export function VydatDialog({ open, onClose, zarizeni, volni, onHotovo }: VydatD
   async function odeslat() {
     const e: typeof chyby = {};
     if (!vybrany) e.id = 'Vyberte medvídka.';
+    if (navsteva && !cekajici.some((n) => n.id === navsteva)) e.server = 'Vyberte návštěvu ze stejného oddělení jako medvídek.';
     if (!jmeno.trim()) e.jmeno = 'Zadejte křestní jméno dítěte.';
     else if (jmeno.trim().length > 40) e.jmeno = 'Nejvýše 40 znaků.';
     if (vek.trim() !== '' && !(/^\d{1,2}$/.test(vek.trim()) && Number(vek) <= 18)) e.vek = 'Věk zadejte číslem 0 až 18, nebo nechte prázdné.';
@@ -70,6 +88,7 @@ export function VydatDialog({ open, onClose, zarizeni, volni, onHotovo }: VydatD
       const r = await api.vydat(vybrany.id, {
         jmeno: jmeno.trim(), vek: vek.trim(), vysetreni, umisteni: umisteni.trim() || undefined, zacit, jazyk,
         ...(pacient ? { fhir_patient: pacient } : {}), ...(pacient && profil.trim() ? { kontext: profil.trim() } : {}),
+        ...(navsteva ? { navsteva } : {}),
       });
       const v = vyhodnotit(r, `${vybrany.nazev} je vydaný. Dítě: ${jmeno.trim()}.`);
       if (!v.hotovo) {
@@ -87,6 +106,7 @@ export function VydatDialog({ open, onClose, zarizeni, volni, onHotovo }: VydatD
   }
 
   function vybratPacienta(idPacienta: string) {
+    setNavsteva('');
     setPacient(idPacienta);
     setProfil('');
     const p = pacienti.find((x) => x.id === idPacienta);
@@ -95,6 +115,18 @@ export function VydatDialog({ open, onClose, zarizeni, volni, onHotovo }: VydatD
     setVek(p.vek != null ? String(p.vek) : '');
     setJazyk(JAZYKY.find((j) => j === p.jazyk) ?? 'cs');
     if (p.vysetreni_dnes && (PROCEDURY as readonly string[]).includes(p.vysetreni_dnes)) setVysetreni(p.vysetreni_dnes as Vysetreni);
+  }
+
+  function vybratNavstevu(nova: string) {
+    const n = cekajici.find((p) => p.id === nova);
+    setNavsteva(n?.id ?? '');
+    setPacient('');
+    setProfil('');
+    setChyby({});
+    setJmeno(n?.dite_jmeno ?? '');
+    setVek(n?.dite_vek ?? '');
+    setJazyk(n?.jazyk ?? 'cs');
+    setVysetreni(PROCEDURY.find((p) => p === n?.vysetreni) || 'odber');
   }
 
   return (
@@ -127,7 +159,9 @@ export function VydatDialog({ open, onClose, zarizeni, volni, onHotovo }: VydatD
                 value={id}
                 onChange={(v) => {
                   setId(v);
-                  setUmisteni(volni.find((p) => p.device.id === v)?.device.umisteni ?? '');
+                  const medvidek = volni.find((p) => p.device.id === v)?.device;
+                  setUmisteni(medvidek?.umisteni ?? '');
+                  if (navsteva && medvidek?.oddeleni !== vybrany?.oddeleni) vybratNavstevu('');
                 }}
                 options={volni.map((p) => ({ value: p.device.id, label: `${p.device.nazev}${p.device.umisteni ? `, ${p.device.umisteni}` : ''}` }))}
               />
@@ -136,7 +170,12 @@ export function VydatDialog({ open, onClose, zarizeni, volni, onHotovo }: VydatD
         ) : (
           <p className="font-medium">{zarizeni.nazev}</p>
         )}
-        {pacienti.length > 0 ? (
+        {cekajici.length > 0 && (
+          <Field label="Čekající návštěva">
+            <Select value={navsteva} onChange={vybratNavstevu} placeholder="Nová návštěva" options={cekajici.map((n) => ({ value: n.id, label: `${n.dite_jmeno}${n.dite_vek ? `, ${n.dite_vek} let` : ''} · ${PROCEDURA_POPIS[PROCEDURY.find((p) => p === n.vysetreni) || 'odber']}` }))} />
+          </Field>
+        )}
+        {pacienti.length > 0 && !navsteva ? (
           <Field label="Dítě z nemocnice" help="Údaje i Profil pro MAX se načtou z nemocničního systému (InterSystems IRIS, FHIR).">
             <Select
               value={pacient}
@@ -147,16 +186,17 @@ export function VydatDialog({ open, onClose, zarizeni, volni, onHotovo }: VydatD
         ) : null}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-[minmax(0,1fr)_7rem]">
           <Field label="Křestní jméno dítěte" error={chyby.jmeno}>
-            <TextInput value={jmeno} onChange={(ev) => setJmeno(ev.target.value)} maxLength={40} autoFocus autoComplete="off" />
+            <TextInput value={jmeno} readOnly={Boolean(navsteva)} onChange={(ev) => setJmeno(ev.target.value)} maxLength={40} autoFocus autoComplete="off" />
           </Field>
           <Field label="Věk" error={chyby.vek}>
-            <TextInput value={vek} onChange={(ev) => setVek(ev.target.value)} inputMode="numeric" suffix="let" autoComplete="off" />
+            <TextInput value={vek} readOnly={Boolean(navsteva)} onChange={(ev) => setVek(ev.target.value)} inputMode="numeric" suffix="let" autoComplete="off" />
           </Field>
         </div>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Field label="Vyšetření">
             <Select
               value={vysetreni}
+              disabled={Boolean(navsteva)}
               onChange={(v) => setVysetreni(v as Vysetreni)}
               options={PROCEDURY.map((p) => ({ value: p, label: PROCEDURA_POPIS[p] }))}
             />
