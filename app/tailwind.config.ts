@@ -29,6 +29,7 @@ export default {
         danger: { DEFAULT: v('danger'), ink: v('danger-ink'), fg: v('danger-fg') },
         info: { DEFAULT: v('info'), ink: v('info-ink') },
         ring: v('ring'),
+        graf: { pred: v('graf-pred'), po: v('graf-po') },
       },
       fontFamily: {
         display: 'var(--font-display)',

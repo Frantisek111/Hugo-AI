@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { NavLink } from 'react-router-dom';
-import { Bell, CalendarDays, Cpu, History, LayoutDashboard, MonitorPlay, Moon, Settings, Sun } from 'lucide-react';
+import { BarChart3, Bell, CalendarDays, Cpu, History, LayoutDashboard, MonitorPlay, Moon, Settings, Sun } from 'lucide-react';
 import { useAlerts } from '../alerts/AlertsProvider';
 import { useLive } from '../hooks/useLive';
 import { useOddeleni } from '../hooks/useOddeleni';
@@ -23,6 +23,7 @@ const MENU: PolozkaMenu[] = [
   { to: '/upozorneni', label: 'Upozornění', icon: <Bell className="h-4 w-4" /> },
   { to: '/dnes', label: 'Dnes', icon: <CalendarDays className="h-4 w-4" /> },
   { to: '/historie', label: 'Historie', icon: <History className="h-4 w-4" /> },
+  { to: '/vysledky', label: 'Výsledky', icon: <BarChart3 className="h-4 w-4" /> },
   { to: '/prezentace', label: 'Prezentace', icon: <MonitorPlay className="h-4 w-4" /> },
   { to: '/nastaveni', label: 'Nastavení', icon: <Settings className="h-4 w-4" /> },
 ];
