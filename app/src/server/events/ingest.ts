@@ -85,7 +85,7 @@ export class Prijem {
 
         if (u.typ === 'upozorneni' && (!predchozi || u.uroven === 'nalehave')) {
           this.nahlasit(zarizeni, {
-            cas: u.cas, uroven: u.uroven, popis: u.popis, citace: u.citace, zdroj: 'medvidek',
+            cas: u.cas, uroven: u.uroven, popis: u.popis, citace: u.citace, zdroj: 'medvidek', volat: u.volat,
             replika_id: predchozi ? undefined : this.d.prepisy.najdiRepliku(id, u.citace, kdy, OKNO_SPOJENI_MS),
             konverzaceOd: predchozi ? undefined : this.konverzaceOd(id, kdy),
           });
@@ -150,7 +150,7 @@ export class Prijem {
   }
 
   private nahlasit(zarizeni: Device, h: Omit<Hlaseni, 'zarizeni' | 'nazev_zarizeni' | 'umisteni'>): void {
-    const u = this.d.kniha.nahlasit({ ...h, zarizeni: zarizeni.id, nazev_zarizeni: zarizeni.nazev, umisteni: zarizeni.umisteni });
+    const u = this.d.kniha.nahlasit({ ...h, zarizeni: zarizeni.id, nazev_zarizeni: zarizeni.nazev, umisteni: zarizeni.umisteni, oddeleni: zarizeni.oddeleni });
     // každá replika dostane úroveň své věty; replika z upozornění jeho úroveň, jen když jde o tutéž větu
     const oznaceni = new Map<string, Hlaseni['uroven']>();
     if (h.replika_id) oznaceni.set(h.replika_id, h.uroven);

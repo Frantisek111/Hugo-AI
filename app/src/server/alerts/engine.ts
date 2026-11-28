@@ -30,7 +30,20 @@ export interface Hlaseni {
   duvod?: string;
   /** začátek probíhajícího rozhovoru (ms); bez něj se spojuje jen podle věty */
   konverzaceOd?: number;
+  /** FÁZE 4: medvídek přivolává sestru; chybí = výchozí podle úrovně (viz vychoziVolat) */
+  volat?: boolean;
+  /** oddělení zařízení (filtr sester) */
+  oddeleni?: string;
 }
+
+/** FÁZE 4: eskalace přivolání bez „Jdu tam“ */
+export const ESKALACE_VOLANI_S: Record<Uroven, number> = { info: 60, dulezite: 60, nalehave: 20 };
+
+/** Chybí-li volat (starší firmware, nebo jen klasifikátor): naléhavé vždy volá, ostatní ne. */
+export const vychoziVolat = (h: Pick<Hlaseni, 'volat' | 'uroven'>) => h.volat ?? h.uroven === 'nalehave';
+
+/** nevyřízené = čeká na „Jdu tam“ (nove) nebo už někdo jde (jde); 'prevzato' je stará hodnota = jde */
+export const jeNevyrizene = (u: Pick<Upozorneni, 'stav'>) => u.stav === 'nove' || u.stav === 'jde' || u.stav === 'prevzato';
 
 export type Akce = 'nove' | 'zmena';
 
@@ -38,12 +51,14 @@ export type Akce = 'nove' | 'zmena';
 export function seradit(seznam: Upozorneni[]): Upozorneni[] {
   return seznam.sort((a, b) =>
     Number(a.stav !== 'nove') - Number(b.stav !== 'nove')
+    || Number(!jeNevyrizene(a)) - Number(!jeNevyrizene(b))
+    || Number(!a.volat) - Number(!b.volat)
     || UROVEN_PORADI[b.uroven] - UROVEN_PORADI[a.uroven]
     || b.cas.localeCompare(a.cas));
 }
 
 /** Nevyřízené naléhavé a „ponechat pro hlášení" se nemažou nikdy. */
-export const jeChranene = (u: Upozorneni) => u.ponechat || (u.uroven === 'nalehave' && u.stav === 'nove');
+export const jeChranene = (u: Upozorneni) => u.ponechat || (u.uroven === 'nalehave' && (u.stav === 'nove' || u.stav === 'jde'));
 
 function pouzitZmenu(u: Upozorneni, zmena: Partial<Upozorneni>): Upozorneni {
   const nove = { ...u, ...zmena };
@@ -51,6 +66,12 @@ function pouzitZmenu(u: Upozorneni, zmena: Partial<Upozorneni>): Upozorneni {
   if (zmena.stav === 'nove') {
     delete nove.prevzal;
     delete nove.prevzato_cas;
+    delete nove.jde_kdo;
+    delete nove.jde_cas;
+    delete nove.vyreseno_kdo;
+    delete nove.vyreseno_cas;
+    delete nove.poznamka;
+    delete nove.eskalovano_cas;
   }
   return nove;
 }
@@ -101,7 +122,10 @@ export class KnihaUpozorneni {
     const stare = this.najdiKVete(h, veta, kdy) ?? this.najdiVRozhovoru(h, kdy);
     if (!stare) {
       const { konverzaceOd: _od, ...udaje } = h;
-      const u = Upozorneni.parse({ ...udaje, id: `u-${randomBytes(8).toString('hex')}`, stav: 'nove', eskalovano: false, ponechat: false });
+      const u = Upozorneni.parse({
+        ...udaje, volat: vychoziVolat(h), oddeleni: h.oddeleni ?? '',
+        id: `u-${randomBytes(8).toString('hex')}`, stav: 'nove', eskalovano: false, ponechat: false,
+      });
       this.zapsat({ typ: 'nove', upozorneni: u });
       this.mapa.set(u.id, u);
       this.naZmenu('nove', { ...u });
@@ -114,8 +138,14 @@ export class KnihaUpozorneni {
     const zvyseni = uroven !== stare.uroven;
     if (zvyseni) {
       zmena.uroven = uroven;
-      // personál převzal něco méně vážného: musí to uvidět znovu
-      if (stare.stav === 'prevzato') Object.assign(zmena, { stav: 'nove', eskalovano: false });
+      // personál převzal / vyřešil něco méně vážného: musí to uvidět znovu (kdo už jde, jde dál)
+      if (stare.stav === 'prevzato' || stare.stav === 'vyreseno') Object.assign(zmena, { stav: 'nove', eskalovano: false });
+    }
+    // medvídek teď přivolává sestru, i když předtím jen poznamenal: z tichého upozornění je volání
+    const volatNove = vychoziVolat(h) && !stare.volat;
+    if (volatNove) {
+      zmena.volat = true;
+      if (stare.stav !== 'jde') Object.assign(zmena, { stav: 'nove', eskalovano: false });
     }
     if (stare.zdroj !== 'oba' && stare.zdroj !== h.zdroj) zmena.zdroj = 'oba';
     if (stejnaVeta) {
@@ -131,7 +161,7 @@ export class KnihaUpozorneni {
     const obsah = this.obsah(stare);
     obsah.vety.add(veta);
     obsah.posledni = Math.max(obsah.posledni, kdy);
-    return Object.keys(zmena).length ? this.zmenit(stare.id, zmena, zvyseni ? 'nove' : 'zmena') : { ...stare };
+    return Object.keys(zmena).length ? this.zmenit(stare.id, zmena, zvyseni || volatNove ? 'nove' : 'zmena') : { ...stare };
   }
 
   private obsah(u: Upozorneni) {
@@ -167,6 +197,35 @@ export class KnihaUpozorneni {
     if (!u) return undefined;
     if (u.stav === 'prevzato') return { ...u };
     return this.zmenit(id, { stav: 'prevzato', prevzal: jmeno, prevzato_cas: new Date(this.now()).toISOString() });
+  }
+
+  /** „Jdu tam“: jen u přivolání, které ještě nikdo nevzal. Vrací i reakční dobu v sekundách. */
+  jdu(id: string, kdo: string): { u: Upozorneni; reakce_s: number; uz: boolean } | undefined {
+    const u = this.mapa.get(id);
+    if (!u) return undefined;
+    const reakce_s = Math.max(0, Math.round((this.now() - Date.parse(u.cas)) / 1000));
+    if (u.stav === 'jde' || u.stav === 'vyreseno') return { u: { ...u }, reakce_s, uz: true };
+    const nove = this.zmenit(id, { stav: 'jde', jde_kdo: kdo, jde_cas: new Date(this.now()).toISOString() });
+    return { u: nove, reakce_s, uz: false };
+  }
+
+  /** „Vyřešeno“ (+ volitelná poznámka). Funguje i bez „Jdu tam“ (tichá upozornění). */
+  vyreseno(id: string, kdo: string, poznamka?: string): { u: Upozorneni; reakce_s: number; uz: boolean } | undefined {
+    const u = this.mapa.get(id);
+    if (!u) return undefined;
+    const reakce_s = Math.max(0, Math.round((this.now() - Date.parse(u.cas)) / 1000));
+    if (u.stav === 'vyreseno') return { u: { ...u }, reakce_s, uz: true };
+    const zmena: Partial<Upozorneni> = { stav: 'vyreseno', vyreseno_kdo: kdo, vyreseno_cas: new Date(this.now()).toISOString() };
+    if (poznamka?.trim()) zmena.poznamka = poznamka.trim().slice(0, 300);
+    return { u: this.zmenit(id, zmena), reakce_s, uz: false };
+  }
+
+  /** FÁZE 4: přivolání bez „Jdu tam“ déle než ESKALACE_VOLANI_S → eskalace (vidí všichni). Vrací nově eskalovaná. */
+  eskalovatVolani(): Upozorneni[] {
+    return [...this.mapa.values()]
+      .filter((u) => u.volat && u.stav === 'nove' && !u.eskalovano_cas
+        && this.now() - Date.parse(u.cas) >= ESKALACE_VOLANI_S[u.uroven] * 1000)
+      .map((u) => this.zmenit(u.id, { eskalovano: true, eskalovano_cas: new Date(this.now()).toISOString() }));
   }
 
   ponechat(id: string, ponechat: boolean): Upozorneni | undefined {

@@ -73,7 +73,9 @@ export const EvPamet = z.object({ ...zaklad, typ: z.literal('pamet'), fakt: z.st
 export const EvChyba = z.object({ ...zaklad, typ: z.literal('chyba'),
   faze: z.enum(['wifi', 'stt', 'llm', 'tts', 'audio', 'jine']), zprava: z.string().max(300) });
 export const EvUpozorneni = z.object({ ...zaklad, typ: z.literal('upozorneni'),
-  uroven: Uroven, popis: z.string().max(200), citace: z.string().max(1000) });
+  uroven: Uroven, popis: z.string().max(200), citace: z.string().max(1000),
+  /** FÁZE 4: medvídek přivolává sestru (viz Upozorneni.volat) */
+  volat: z.boolean().optional() });
 
 export const FirmwareUdalost = z.discriminatedUnion('typ', [EvStav, EvRozhovorStart, EvRozhovorKonec, EvReplika, EvPamet, EvChyba, EvUpozorneni]);
 export type FirmwareUdalost = z.infer<typeof FirmwareUdalost>;

@@ -58,7 +58,8 @@ export function vytvorFazi2(volby: {
   const retence = new Retence({ souhrny: path.join(dataDir, 'souhrny'), prepisy, kniha, jadro, now });
 
   async function eskalovat(): Promise<void> {
-    for (const u of kniha.eskalovat(jadro.getSettings().upozorneni.eskalace_s)) ntfy.pridat(u.id);
+    // FÁZE 4: přivolání sestry eskaluje po 60 s (důležité) / 20 s (naléhavé); push jen medvídek + místnost + úroveň
+    for (const u of kniha.eskalovatVolani()) ntfy.pridat(u.id);
     await ntfy.zpracovat();
   }
 

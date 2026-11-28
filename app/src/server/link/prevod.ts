@@ -66,7 +66,7 @@ export function naUdalost(z: BearZprava, klic: Klic): FirmwareUdalost | null {
     case 'pamet':
       return z.akce === 'pridano' ? { ...zaklad, typ: 'pamet', fakt: zkrat(z.fakt, 300) } : null;
     case 'upozorneni':
-      return { ...zaklad, typ: 'upozorneni', uroven: z.uroven, popis: zkrat(z.popis, 200), citace: zkrat(z.citace, 1000) };
+      return { ...zaklad, typ: 'upozorneni', uroven: z.uroven, popis: zkrat(z.popis, 200), citace: zkrat(z.citace, 1000), volat: z.volat };
     default:
       return null;
   }

@@ -144,11 +144,11 @@ describe('jeden rozhovor = jedno nevyřízené upozornění', () => {
 describe('převzetí a eskalace', () => {
   const nalehave = () => znacka('nalehave', 'Strejda mi ubližuje, jmenuju se Ema');
 
-  it('nepřevzaté naléhavé se po eskalace_s eskaluje a pošle push bez slov a jména dítěte', async () => {
+  it('nepřevzaté naléhavé přivolání se po 20 s eskaluje a pošle push bez slov a jména dítěte', async () => {
     const t = testovaciFaze2({ tajne: { NTFY_TOPIC: 'tajne-tema-xyz' } });
     t.nastaveni.upozorneni.ntfy_zapnuto = true;
     t.f2.prijmout('hugo-01', davka(nalehave()));
-    t.hodiny.ted += 119 * S;
+    t.hodiny.ted += 19 * S;
     await t.f2.eskalovat();
     expect(t.push).toEqual([]);
     t.hodiny.ted += 2 * S;
