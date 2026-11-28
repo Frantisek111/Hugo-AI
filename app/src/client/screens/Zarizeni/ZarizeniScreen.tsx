@@ -178,7 +178,7 @@ export default function ZarizeniScreen() {
 
       {!nacteno ? (
         spojeni === 'odpojeno' ? (
-          <EmptyState icon={<ServerOff className="h-5 w-5" />} title="Server neodpovídá" text="Zkontrolujte, že na tomto počítači běží HUGO Centrum. Stránka se pak připojí sama." />
+          <EmptyState icon={<ServerOff className="h-5 w-5" />} title="Server neodpovídá" text="Zkontrolujte, že na tomto počítači běží MAX Centrum. Stránka se pak připojí sama." />
         ) : (
           <SkeletonRows rows={6} columns={7} />
         )

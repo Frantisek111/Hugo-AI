@@ -1,5 +1,5 @@
 /**
- * FÁZE 7: modul InterSystems IRIS for Health – zápis do FHIR, vektorová paměť, demo data, Profil pro HUGO, Účinek HUGA.
+ * FÁZE 7: modul InterSystems IRIS for Health – zápis do FHIR, vektorová paměť, demo data, Profil pro MAX, Účinek Maxe.
  * Bez IRIS (IRIS_ENABLED vypnuto nebo server nedostupný) aplikace běží dál: cesty vrátí prázdno / „nepřipojeno“.
  */
 import type { FastifyPluginAsync } from 'fastify';

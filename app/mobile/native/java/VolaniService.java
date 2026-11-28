@@ -78,7 +78,7 @@ public final class VolaniService extends Service {
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         if (monitor != null) return START_NOT_STICKY;
         Notification persistent = new Notification.Builder(this, LINK).setSmallIcon(R.drawable.hugo_notification)
-            .setContentTitle("HUGO Centrum").setContentText("Sledování přivolání na oddělení je zapnuté.")
+            .setContentTitle(getString(R.string.app_name)).setContentText("Sledování přivolání na oddělení je zapnuté.")
             .setContentIntent(openApp()).setOngoing(true).setShowWhen(false).build();
         startForeground(LINK_ID, persistent);
         String origin = ServerAddress.read(this);
@@ -162,7 +162,7 @@ public final class VolaniService extends Service {
         String title = urgent ? "Naléhavé přivolání sestry" : "Přivolání sestry";
         notifications.notify(CALL_ID, new Notification.Builder(this, urgent ? URGENT : NORMAL)
             .setSmallIcon(R.drawable.hugo_notification).setContentTitle(title)
-            .setContentText("Otevřete HUGO Centrum a potvrďte přivolání.")
+            .setContentText("Otevřete MAX Centrum a potvrďte přivolání.")
             .setVisibility(Notification.VISIBILITY_PUBLIC).setCategory(Notification.CATEGORY_ALARM)
             .setContentIntent(openApp()).setOngoing(true).setAutoCancel(false).build());
     }

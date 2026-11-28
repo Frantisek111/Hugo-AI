@@ -91,7 +91,7 @@ export default function IntegraceScreen() {
           <div>
             <h2 className="text-lg font-semibold">InterSystems IRIS for Health</h2>
             <p className="text-text-muted">
-              HUGO zná dítě z nemocničního systému dřív, než ho pozdraví, a co se dozví, vrací do nemocnice jako FHIR.
+              MAX zná dítě z nemocničního systému dřív, než ho pozdraví, a co se dozví, vrací do nemocnice jako FHIR.
             </p>
           </div>
           <Badge tone={stav.zapnuto ? 'ok' : 'neutral'}>{stav.zapnuto ? 'Zapnuto' : 'Vypnuto'}</Badge>
@@ -108,7 +108,7 @@ export default function IntegraceScreen() {
           <Radek nazev="SQL (oficiální ovladač intersystems-irispython)" ok={stav.zapnuto ? stav.sql.ok : null}
             text={!stav.zapnuto ? 'Vypnuto' : stav.sql.ok ? 'Odpovídá' : stav.sql.chyba ?? 'Zatím neověřeno'} />
           <Radek nazev={`Vektorové hledání (${stav.vektory.dimenze} rozměrů, vícejazyčný model)`} ok={stav.zapnuto ? stav.vektory.ok : null}
-            text={!stav.zapnuto ? 'Vypnuto' : stav.vektory.ok ? `${stav.vektory.zaznamu ?? 0} záznamů v HUGO.Pamet` : stav.vektory.chyba ?? 'Zatím neověřeno'} />
+            text={!stav.zapnuto ? 'Vypnuto' : stav.vektory.ok ? `${stav.vektory.zaznamu ?? 0} záznamů v MAX.Pamet` : stav.vektory.chyba ?? 'Zatím neověřeno'} />
         </div>
         <div className="flex flex-wrap gap-2">
           <Button variant="primary" icon={<PlugZap className="h-4 w-4" />} loading={testuji} disabled={!stav.zapnuto} onClick={() => void otestovat()}>
@@ -167,9 +167,9 @@ export default function IntegraceScreen() {
       <Card padding="lg" className="flex flex-col gap-2">
         <h2 className="text-lg font-semibold">Jak to spolu mluví</h2>
         <p className="text-text-muted">
-          Medvídek ⇄ HUGO Centrum ⇄ IRIS (FHIR R4 + Vector Search). Do FHIR jde návštěva (Encounter), strach před a po
+          Medvídek ⇄ MAX Centrum ⇄ IRIS (FHIR R4 + Vector Search). Do FHIR jde návštěva (Encounter), strach před a po
           (Observation), prosby dítěte (Communication), přivolání sestry (Flag), předávací souhrn (DocumentReference) a medvídek
-          (Device). Celý přepis rozhovoru nikdy. Profil pro HUGO z nemocničních dat vždy nejdřív vidí a schválí sestra.
+          (Device). Celý přepis rozhovoru nikdy. Profil pro MAX z nemocničních dat vždy nejdřív vidí a schválí sestra.
         </p>
       </Card>
 

@@ -18,10 +18,17 @@ function run(command, args, cwd = mobile) {
 const cli = path.join(mobile, 'node_modules', '@capacitor', 'cli', 'bin', 'capacitor');
 if (!existsSync(android)) run(process.execPath, [cli, 'add', 'android']);
 run(process.execPath, [cli, 'sync', 'android']);
+copyFileSync(path.join(mobile, '..', 'brand', 'max-znak.svg'), path.join(platform, 'assets', 'public', 'max-znak.svg'));
 mkdirSync(java, { recursive: true });
 cpSync(path.join(mobile, 'native', 'java'), java, { recursive: true });
 cpSync(path.join(mobile, 'native', 'res'), path.join(platform, 'res'), { recursive: true });
 copyFileSync(path.join(mobile, 'native', 'AndroidManifest.xml'), path.join(platform, 'AndroidManifest.xml'));
+const strings = path.join(platform, 'res', 'values', 'strings.xml');
+const { appName } = JSON.parse(readFileSync(path.join(mobile, 'capacitor.config.json'), 'utf8'));
+writeFileSync(strings, readFileSync(strings, 'utf8').replace(
+  /(<string name="(?:app_name|title_activity_main)">)[^<]*(<\/string>)/g,
+  (_match, open, close) => open + appName + close,
+));
 const variables = path.join(android, 'variables.gradle');
 const androidVersions = readFileSync(variables, 'utf8');
 writeFileSync(variables, androidVersions.replace(/minSdkVersion = \d+/, 'minSdkVersion = 26'));
@@ -31,8 +38,8 @@ writeFileSync(wrapper, wrapperConfig.replace(/gradle-[\d.]+-(?:all|bin)\.zip/, '
 const appGradle = path.join(android, 'app', 'build.gradle');
 writeFileSync(appGradle, readFileSync(appGradle, 'utf8')
   .replace('proguard-android.txt', 'proguard-android-optimize.txt')
-  .replace(/^([ \t]*versionCode) \d+/m, '$1 2')
-  .replace(/^([ \t]*versionName) "[^"]*"/m, '$1 "1.1"'));
+  .replace(/^([ \t]*versionCode) \d+/m, '$1 3')
+  .replace(/^([ \t]*versionName) "[^"]*"/m, '$1 "1.2"'));
 copyFileSync(path.join(mobile, 'native', 'gradle.init'), path.join(android, 'hugo.init.gradle'));
 
 if (process.argv.includes('--build')) {

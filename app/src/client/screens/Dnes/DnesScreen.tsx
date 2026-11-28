@@ -1,4 +1,4 @@
-/** Obrazovka „Dnes": pás oddělení a předávací list pro každé dítě, které dnes mluvilo s Hugem. */
+/** Obrazovka „Dnes": pás oddělení a předávací list pro každé dítě, které dnes mluvilo s Maxem. */
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Lock, MessagesSquare, RefreshCw, ServerOff } from 'lucide-react';
@@ -12,7 +12,7 @@ import { useDnes } from './useDnes';
 function Hlavicka({ den }: { den?: string }) {
   return (
     <div className="flex flex-col gap-3">
-      <PageHeader title="Dnes" description={den ? nadpisDne(den) : 'Denní souhrn rozhovorů s Hugem.'} />
+      <PageHeader title="Dnes" description={den ? nadpisDne(den) : 'Denní souhrn rozhovorů s Maxem.'} />
       <p className="flex items-center gap-2 text-sm font-semibold">
         <Lock className="h-4 w-4 shrink-0 text-text-muted" aria-hidden />
         Citlivá data — jen pro zdravotnický personál.
@@ -62,7 +62,7 @@ function Obsah({ onDen }: { onDen: (den: string | undefined) => void }) {
         <EmptyState
           icon={<MessagesSquare className="h-6 w-6" />}
           title="Dnes tu zatím není žádný souhrn"
-          text="Karta dítěte se objeví, jakmile si dnes popovídá s Hugem. Stav medvídků zkontrolujete v Přehledu."
+          text="Karta dítěte se objeví, jakmile si dnes popovídá s Maxem. Stav medvídků zkontrolujete v Přehledu."
           action={
             <Link
               to="/"

@@ -15,7 +15,7 @@ type Prosba = Extract<TimelineEntry, { typ: 'upozorneni' }>;
 const doOsy = (e: UlozenaUdalost): e is TimelineEntry =>
   e.typ === 'replika' || e.typ === 'rozhovor_start' || e.typ === 'rozhovor_konec' || (e.typ === 'upozorneni' && e.prosba === true);
 
-const titles = { dite: 'Dítě', hugo: 'Hugo', system: 'Systém', sestra: 'Sestra' } as const;
+const titles = { dite: 'Dítě', hugo: 'Max', system: 'Systém', sestra: 'Sestra' } as const;
 const alignment = { dite: 'self-start', hugo: 'self-end bg-surface-2', system: 'self-center text-center text-text-muted', sestra: 'self-end border-l-4 border-accent bg-surface-2' } as const;
 const tones = { info: 'info', dulezite: 'warn', nalehave: 'danger' } satisfies Record<Uroven, Tone>;
 const clock = new Intl.DateTimeFormat('cs-CZ', { hour: 'numeric', minute: '2-digit', second: '2-digit' });
@@ -40,7 +40,7 @@ function Latency({ reply }: { reply: Reply }) {
   if (odpoved === undefined && reply.stt_ms === undefined) return null;
   const h = odpoved === undefined ? null : hodnoceniOdpovedi(odpoved);
   return (
-    <dl className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border pt-2 text-sm text-text-muted" aria-label="Odezva Huga">
+    <dl className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border pt-2 text-sm text-text-muted" aria-label="Odezva Maxe">
       {h && odpoved !== undefined ? (
         <div className="flex items-center gap-1.5" title={`Claude ${number.format(reply.claude_ms ?? 0)} ms + první zvuk ${number.format(reply.tts_first_ms ?? 0)} ms`}>
           <dt>Odpověď</dt>

@@ -1,5 +1,5 @@
 /**
- * DRÁTOVÝ PROTOKOL medvídek ↔ HUGO Centrum (fáze 3).
+ * DRÁTOVÝ PROTOKOL medvídek ↔ MAX Centrum (fáze 3).
  * Zdroj pravdy: hugo/firmware-arduino/PROTOCOL.md (firmware je hotový, NEMĚNIT ho).
  * Referenční minimální server: hugo/firmware-arduino/tools/hugo_test_server.py.
  * Vlastník tohoto souboru: orchestrátor.
@@ -64,7 +64,7 @@ export const MsgStav = z.object({
   rssi: int.optional(),
   fw: z.string().max(120).optional(),
   ts: int.optional(),
-  /** FÁZE 5 (PROTOCOL 7e): aktuální krok vyšetření, jazyk dítěte, strach a zda Hugo právě vede dýchání */
+  /** FÁZE 5 (PROTOCOL 7e): aktuální krok vyšetření, jazyk dítěte, strach a zda Max právě vede dýchání */
   faze: z.string().max(20).optional(),
   jazyk: z.string().max(8).optional(),
   strach_pred: int.min(0).max(5).optional(),
@@ -91,9 +91,9 @@ export const MsgReplika = z.object({
   stt_ms: int.optional(),
   claude_ms: int.optional(),
   tts_ms: int.optional(),
-  /** FÁZE 5 (7d): u Huga, když dítě nemluví česky: český překlad jeho věty */
+  /** FÁZE 5 (7d): u Maxe, když dítě nemluví česky: český překlad jeho věty */
   preklad: z.string().max(4000).optional(),
-  /** FÁZE 5 (7d): u Huga: český překlad poslední věty dítěte */
+  /** FÁZE 5 (7d): u Maxe: český překlad poslední věty dítěte */
   preklad_dite: z.string().max(4000).optional(),
 }).passthrough();
 
@@ -168,7 +168,7 @@ export const MsgUpozorneni = z.object({
   uroven: UrovenWire,
   popis: z.string().max(300).default(''),
   citace: z.string().max(2000).default(''),
-  /** FÁZE 4: true = Hugo dítěti řekl „Dám vědět sestřičce, za chvilku přijde“ → někdo musí jít.
+  /** FÁZE 4: true = Max dítěti řekl „Dám vědět sestřičce, za chvilku přijde“ → někdo musí jít.
    *  Chybí (starší firmware) → server použije true u nalehave, jinak false. */
   volat: z.boolean().optional(),
   /** FW 28.11. 15:00: dítě samo o něco požádalo (deka, pití, maminka, záchod) → karta „Dítě prosí“ s tlačítkem Vyřizuji */

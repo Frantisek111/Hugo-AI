@@ -22,7 +22,7 @@ function upoz(id: string, patch: Partial<Upozorneni> = {}): Upozorneni {
 }
 
 describe('vetyPrepisu', () => {
-  it('přiřadí preklad Hugovi a preklad_dite poslední dětské větě před ním', () => {
+  it('přiřadí preklad Maxovi a preklad_dite poslední dětské větě před ním', () => {
     const v = vetyPrepisu(
       [
         replika('dite', 'Я боюся', 3),

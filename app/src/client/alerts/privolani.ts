@@ -1,7 +1,7 @@
 /**
  * Přivolání sestry (FÁZE 4): čistá logika bez Reactu, ať jde snadno ověřit.
  *
- * Upozornění s `volat: true` znamená, že Hugo dítěti řekl „Dám vědět sestřičce, za chvilku přijde“. Někdo MUSÍ jít:
+ * Upozornění s `volat: true` znamená, že Max dítěti řekl „Dám vědět sestřičce, za chvilku přijde“. Někdo MUSÍ jít:
  * celoobrazovkové přivolání a zvuk, dokud někdo neklikne „Jdu tam“. `volat: false` je tichá poznámka v seznamu.
  */
 import { UROVEN_PORADI, type Upozorneni } from '@shared/udalosti';

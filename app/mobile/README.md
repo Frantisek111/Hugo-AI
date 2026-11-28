@@ -1,10 +1,10 @@
-# HUGO Centrum pro Android
+# MAX Centrum pro Android
 
 Mobilní aplikace pro sestry. Centrum běží na počítači oddělení, telefon zobrazuje stejné přihlášení a živé údaje. Přístup k oddělením a oprávnění kontroluje server.
 
 ## Instalace na telefon
 
-1. Na telefonu s Androidem 8 nebo novějším stáhněte [HUGO Centrum (.apk)](release/hugo-centrum-debug.apk). Jde o podepsané testovací sestavení.
+1. Na telefonu s Androidem 8 nebo novějším stáhněte [MAX Centrum (.apk)](release/max-centrum-debug.apk). Jde o podepsané testovací sestavení.
 2. Otevřete stažený soubor. Pokud Android instalaci zablokuje, v zobrazeném nastavení povolte **Instalovat neznámé aplikace** pro prohlížeč nebo správce souborů, ze kterého APK otevíráte. Vraťte se k souboru a potvrďte **Instalovat**. Po instalaci můžete povolení zase vypnout.
 3. Připojte telefon k síti oddělení a pokračujte podle pokynů pro první připojení níže.
 
@@ -37,7 +37,7 @@ Pro lokální vývoj s emulátorem lze použít `adb reverse tcp:5173 tcp:5173` 
 
 ## Přivolání a vyšetření
 
-Po přihlášení sleduje Android přivolání přes jedno spojení s centrem. Na pozadí přivolání zavibruje a zobrazí oznámení. Oznámení obsahuje pouze výzvu k otevření HUGO Centra. **Jdu tam** se potvrzuje v aplikaci. Běžná prosba dítěte má vlastní kartu. Naléhavá a eskalovaná prosba se chová jako přivolání.
+Po přihlášení sleduje Android přivolání přes jedno spojení s centrem. Na pozadí přivolání zavibruje a zobrazí oznámení. Oznámení obsahuje pouze výzvu k otevření MAX Centra. **Jdu tam** se potvrzuje v aplikaci. Běžná prosba dítěte má vlastní kartu. Naléhavá a eskalovaná prosba se chová jako přivolání.
 
 Během otevřeného vyšetření obrazovka zůstane rozsvícená. Po ukončení vyšetření nebo odložení aplikace zase platí obvyklý čas zhasnutí displeje.
 

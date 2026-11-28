@@ -32,7 +32,7 @@ export function VydatDialog({ open, onClose, zarizeni, volni, onHotovo }: VydatD
   const [zacit, setZacit] = useState(true);
   const [chyby, setChyby] = useState<{ jmeno?: string; vek?: string; id?: string; server?: string }>({});
   const [busy, setBusy] = useState(false);
-  /* FÁZE 7: dítě z nemocničního systému (IRIS FHIR) a Profil pro HUGO; bez IRIS je seznam prázdný a dialog jako dřív */
+  /* FÁZE 7: dítě z nemocničního systému (IRIS FHIR) a Profil pro MAX; bez IRIS je seznam prázdný a dialog jako dřív */
   const pacienti = usePacientiIris(open);
   const [pacient, setPacient] = useState('');
   const [profil, setProfil] = useState('');
@@ -137,7 +137,7 @@ export function VydatDialog({ open, onClose, zarizeni, volni, onHotovo }: VydatD
           <p className="font-medium">{zarizeni.nazev}</p>
         )}
         {pacienti.length > 0 ? (
-          <Field label="Dítě z nemocnice" help="Údaje i Profil pro HUGO se načtou z nemocničního systému (InterSystems IRIS, FHIR).">
+          <Field label="Dítě z nemocnice" help="Údaje i Profil pro MAX se načtou z nemocničního systému (InterSystems IRIS, FHIR).">
             <Select
               value={pacient}
               onChange={vybratPacienta}
@@ -165,7 +165,7 @@ export function VydatDialog({ open, onClose, zarizeni, volni, onHotovo }: VydatD
             <TextInput value={umisteni} onChange={(ev) => setUmisteni(ev.target.value)} maxLength={80} />
           </Field>
         </div>
-        <Field label="Jazyk dítěte" help={jazyk === 'cs' ? undefined : jazyk === 'auto' ? 'Hugo pozná jazyk dítěte z jeho řeči. Přepis uvidíte česky.' : 'Hugo bude s dítětem mluvit jeho jazykem. Přepis uvidíte česky.'}>
+        <Field label="Jazyk dítěte" help={jazyk === 'cs' ? undefined : jazyk === 'auto' ? 'Max pozná jazyk dítěte z jeho řeči. Přepis uvidíte česky.' : 'Max bude s dítětem mluvit jeho jazykem. Přepis uvidíte česky.'}>
           <Select value={jazyk} onChange={(v) => setJazyk(JAZYKY.find((j) => j === v) ?? 'cs')} options={JAZYKY.map((j) => ({ value: j, label: JAZYK_POPIS[j] }))} />
         </Field>
         <label className="flex min-h-9 cursor-pointer items-center gap-3 coarse:min-h-11">
