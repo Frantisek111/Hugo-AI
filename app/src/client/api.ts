@@ -1,6 +1,7 @@
 /** Typovaný klient API. Kontrakt viz src/shared/api.ts. */
 import type { ApiError, Diagnostika, ExportNahled, NewDeviceRequest, ZapisVysledek } from '@shared/api';
 import type { Dnes, FirmwareSoubor, ParovaniRequest, PrikazRequest, PrikazVysledek, SouhrnDne, UlozenaUdalost, Upozorneni, VydatRequest } from '@shared/udalosti';
+import type { Jazyk, Krok } from '@shared/protokol';
 import type { NovyUzivatel, PrvniSpravce, UcetStav, UpravaUzivatele, UzivatelVerejny, ZaznamCinnosti } from '@shared/ucty';
 import type { Device, DevicePatch, HistoryEntry, Settings, SettingsPatch, Snapshot, TajnaHodnota } from '@shared/schema';
 
@@ -82,9 +83,16 @@ export const api = {
   sparovat: (req: ParovaniRequest) => call<Device>('POST', '/api/parovani', req),
   odmitnout: (mac: string) => call<{ ok: true }>('DELETE', `/api/parovani/${e(mac)}`),
   odparovat: (id: string) => call<{ ok: true }>('POST', `/api/zarizeni/${e(id)}/odparovat`),
-  vydat: (id: string, req: VydatRequest) => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/vydat`, req),
+  /** FÁZE 5: jazyk dítěte jde ve „vydat“ (výchozí cs) */
+  vydat: (id: string, req: VydatRequest & { jazyk?: Jazyk }) => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/vydat`, req),
   vratit: (id: string) => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/vratit`),
   prikaz: (id: string, req: PrikazRequest) => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/prikaz`, req),
+  /* FÁZE 5 – vyšetření (viz src/shared/vysetreni.ts) */
+  faze: (id: string, faze: Krok) => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/faze`, { faze }),
+  /** požádá medvídka o nový souhrn pro sestru; souhrn přijde ve snapshotu (Navsteva.souhrn) */
+  souhrn: (id: string) => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/souhrn`),
+  rict: (id: string, text: string, hlas: 'sestra' | 'hugo') => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/rict`, { text, hlas }),
+  jazyk: (id: string, jazyk: Jazyk) => call<Device>('POST', `/api/zarizeni/${e(id)}/jazyk`, { jazyk }),
   firmwareSeznam: () => call<FirmwareSoubor[]>('GET', '/api/firmware'),
   firmwareNahrat: (soubor: File) => nahratBinarku(soubor),
   firmwareSmazat: (soubor: string) => call<{ ok: true }>('DELETE', `/api/firmware/${e(soubor)}`),

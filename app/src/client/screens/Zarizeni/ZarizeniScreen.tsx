@@ -112,6 +112,7 @@ export default function ZarizeniScreen() {
       onVydat={(x) => setVydat({ id: x.device.id })}
       onVratit={(x) => setVratitId(x.device.id)}
       onFirmware={(x) => setFirmwareId(x.device.id)}
+      onVysetreni={(x) => upravitAdresu({ zarizeni: x.device.id, tab: 'vysetreni' }, false)}
       className={className}
     />
   );

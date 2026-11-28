@@ -252,3 +252,18 @@
   outline-offset: -16px;
   animation: hugo-ramec 1s steps(1, end) infinite;
 }
+
+/* Dýchání při vpichu: 4 s nádech (kruh roste), 4 s výdech (kruh se zmenšuje). Jen transform; bez pohybu zůstává klidný kruh a text. */
+@keyframes hugo-dychani {
+  0%, 100% { transform: scale(0.5); }
+  50% { transform: scale(1); }
+}
+.dychani-kruh {
+  animation: hugo-dychani 8s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dychani-kruh {
+    animation: none;
+    transform: scale(0.8);
+  }
+}

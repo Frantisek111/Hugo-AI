@@ -16,6 +16,7 @@ import { StavZalozka } from '../screens/Zarizeni/panel/StavZalozka';
 import { RadkoveAkce } from '../screens/Zarizeni/RadkoveAkce';
 import { VratitDialog } from '../screens/Zarizeni/VratitDialog';
 import { Button, ConfirmDialog, SidePanel, StatusDot, TabPanel, Tabs, useToast } from '../ui';
+import { VysetreniPanel } from '../vysetreni/VysetreniPanel';
 import { SpravceBrana } from './SpravceBrana';
 import { VydatDialog } from './VydatDialog';
 
@@ -30,6 +31,7 @@ export interface PanelZarizeniProps {
 /** Záložky sestry. Technické záložky vidí jen technik, sestra místo nich dostane jedno odemčení. */
 const ZAKLADNI = [
   { id: 'stav', label: 'Přehled' },
+  { id: 'vysetreni', label: 'Vyšetření' },
   { id: 'dite', label: 'Dítě' },
   { id: 'rozhovory', label: 'Rozhovory' },
   { id: 'pamet', label: 'Paměť' },
@@ -92,7 +94,8 @@ function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { poh
   }, [open]);
 
   const zalozky = technik ? [...ZAKLADNI, ...TECHNICKE] : [...ZAKLADNI, PRO_TECHNIKY];
-  const zAdresy = params.get('tab') ?? 'stav';
+  // u medvídka, který je u dítěte, se otevře rovnou průvodce vyšetřením
+  const zAdresy = params.get('tab') ?? (pohled.vydan ? 'vysetreni' : 'stav');
   let aktivni = zalozky.some((z) => z.id === zAdresy) ? zAdresy : 'stav';
   // odkaz na technickou záložku: sestra uvidí odemčení, po přihlášení se otevře ta chtěná
   if (!technik && TECHNICKE.some((z) => z.id === zAdresy)) aktivni = PRO_TECHNIKY.id;
@@ -152,6 +155,7 @@ function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { poh
               onVydat={() => setVydat(true)}
               onVratit={() => setVratit(true)}
               onFirmware={() => setFirmware(true)}
+              onVysetreni={() => prepnout('vysetreni')}
             />
           </div>
 
@@ -168,6 +172,7 @@ function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { poh
             {jeFormular(aktivni) && snapshot ? (
               <PoleZalozka key={aktivni} zalozka={aktivni} nazev={nazevZalozky} draft={draft} settings={snapshot.nastaveni} technik={technik} onUlozit={() => void ulozit()} />
             ) : null}
+            {aktivni === 'vysetreni' ? <VysetreniPanel id={device.id} /> : null}
             {aktivni === 'rozhovory' ? <ConversationPanel id={device.id} /> : null}
             {aktivni === 'pamet' ? <MemoryPanel device={device} /> : null}
             {aktivni === PRO_TECHNIKY.id ? <SpravceBrana titulek="Pro správce">{null}</SpravceBrana> : null}

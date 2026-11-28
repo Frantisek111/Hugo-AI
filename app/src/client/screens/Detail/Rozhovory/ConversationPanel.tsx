@@ -1,8 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { UROVEN_POPIS, type UlozenaUdalost, type Uroven } from '@shared/udalosti';
 import { api, ApiChyba } from '../../../api';
 import { useLive, useSseEvent } from '../../../hooks/useLive';
+import { prekladyDitete } from './preklad';
 import { Badge, Banner, Button, PinGate, Switch, TONE_SOFT, usePinGate, type Tone } from '../../../ui';
 
 type TimelineEntry = Extract<UlozenaUdalost, { typ: 'replika' | 'rozhovor_start' | 'rozhovor_konec' }>;
@@ -40,7 +41,11 @@ function Latency({ reply }: { reply: Reply }) {
   );
 }
 
-function TimelineRow({ entry, anchor, target }: { entry: TimelineEntry; anchor?: string; target: (node: HTMLLIElement | null) => void }) {
+function Preklad({ text }: { text: string }) {
+  return <p className="mt-1 whitespace-pre-wrap break-words text-sm text-text-muted [overflow-wrap:anywhere]">Česky: {text}</p>;
+}
+
+function TimelineRow({ entry, anchor, target, prekladDitete }: { entry: TimelineEntry; anchor?: string; target: (node: HTMLLIElement | null) => void; prekladDitete?: string }) {
   if (entry.typ !== 'replika') {
     return (
       <li className="flex items-center gap-3 text-center text-sm text-text-muted before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border">
@@ -60,6 +65,8 @@ function TimelineRow({ entry, anchor, target }: { entry: TimelineEntry; anchor?:
         {level && <Badge tone={tones[level]}>{UROVEN_POPIS[level]}</Badge>}
       </div>
       <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{entry.text}</p>
+      {entry.kdo === 'hugo' && entry.preklad?.trim() ? <Preklad text={entry.preklad.trim()} /> : null}
+      {entry.kdo === 'dite' && prekladDitete ? <Preklad text={prekladDitete} /> : null}
       {entry.kdo === 'hugo' && <Latency reply={entry} />}
     </li>
   );
@@ -133,6 +140,7 @@ function ConversationTimeline({ id }: { id: string }) {
   useEffect(() => { if (spojeni === 'pripojeno') refresh.current(); }, [spojeni]);
 
   const rows = result?.id === id && result.importantOnly === importantOnly ? result.entries : undefined;
+  const preklady = useMemo(() => prekladyDitete(rows ?? []), [rows]);
   useLayoutEffect(() => {
     const list = scroller.current;
     if (!list) return;
@@ -158,7 +166,7 @@ function ConversationTimeline({ id }: { id: string }) {
           const list = event.currentTarget;
           followLatest.current = list.scrollHeight - list.scrollTop - list.clientHeight <= 32;
         }}>
-          {rows.map((entry) => <TimelineRow key={entry.id} entry={entry} anchor={anchor} target={(node) => { target.current = node; }} />)}
+          {rows.map((entry) => <TimelineRow key={entry.id} entry={entry} anchor={anchor} prekladDitete={preklady.get(entry.id)} target={(node) => { target.current = node; }} />)}
         </ol>
       )}
     </div>
