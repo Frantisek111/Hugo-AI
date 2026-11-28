@@ -142,14 +142,15 @@ export class KnihaUpozorneni {
     const veta = klicVety(h.citace);
     const kdy = Date.parse(h.cas);
     // prosba je samostatná žádost (deka, pití…): nespojuje se s jiným upozorněním z rozhovoru, jen se stejnou větou
-    const stare = this.najdiKVete(h, veta, kdy) ?? (h.prosba ? undefined : this.najdiVRozhovoru(h, kdy));
+    const vyzadujeNevyrizene = h.prosba === true || vychoziVolat(h);
+    const stare = this.najdiKVete(h, veta, kdy, vyzadujeNevyrizene)
+      ?? (h.prosba ? undefined : this.najdiVRozhovoru(h, kdy, vyzadujeNevyrizene))
+      ?? this.najdiPodobny(h, kdy, vyzadujeNevyrizene);
     if (!stare) {
       const { konverzaceOd: _od, prosba, vzkaz, ...udaje } = h;
       const u = Upozorneni.parse({
         ...udaje, volat: vychoziVolat(h), oddeleni: h.oddeleni ?? '',
         ...(prosba ? { prosba: true, vzkaz: (vzkaz ?? '').trim().slice(0, 300) } : {}),
-        // FÁZE 8: tichý duplikát poznámky (ne přivolání, ne prosba): v seznamu ano, notifikace ne
-        ...(!prosba && !vychoziVolat(h) && this.najdiPodobny(h, kdy) ? { potlaceno: true } : {}),
         id: `u-${randomBytes(8).toString('hex')}`, stav: 'nove', eskalovano: false, ponechat: false,
       });
       this.zapsat({ typ: 'nove', upozorneni: u });
@@ -177,6 +178,8 @@ export class KnihaUpozorneni {
       Object.assign(zmena, { prosba: true, vzkaz: (h.vzkaz ?? '').trim().slice(0, 300) });
       if (stare.stav === 'vyreseno' || stare.stav === 'prevzato') Object.assign(zmena, { stav: 'nove', eskalovano: false });
     }
+    const podobne = podobnostPopisu(stare.popis, h.popis) >= PRAH_PODOBNOSTI;
+    if (podobne) zmena.opakovani = (stare.opakovani ?? 1) + 1;
     if (stare.zdroj !== 'oba' && stare.zdroj !== h.zdroj) zmena.zdroj = 'oba';
     if (stejnaVeta) {
       // krátký popis od medvídka má přednost před zdůvodněním klasifikátoru
@@ -204,31 +207,32 @@ export class KnihaUpozorneni {
     return o;
   }
 
-  private najdiKVete(h: Hlaseni, veta: string, kdy: number): Upozorneni | undefined {
+  private najdiKVete(h: Hlaseni, veta: string, kdy: number, jenNevyrizene = false): Upozorneni | undefined {
     return [...this.mapa.values()].reverse().find((u) =>
       u.zarizeni === h.zarizeni
+      && (!jenNevyrizene || jeNevyrizene(u))
       && Math.min(Math.abs(Date.parse(u.cas) - kdy), Math.abs(this.obsah(u).posledni - kdy)) <= OKNO_SPOJENI_MS
       && this.obsah(u).vety.has(veta)
       // bez citace spojíme jen opravdu totéž
       && (veta !== '' || u.popis === h.popis));
   }
 
-  /** FÁZE 8: poznámka od stejného medvídka s velmi podobným popisem do 3 minut → nová notifikace se neukáže */
-  private najdiPodobny(h: Hlaseni, kdy: number): Upozorneni | undefined {
+  /** Podobné upozornění od stejného medvídka se do tří minut připojí k původnímu. */
+  private najdiPodobny(h: Hlaseni, kdy: number, jenNevyrizene = false): Upozorneni | undefined {
     if (!h.popis.trim()) return undefined;
     return [...this.mapa.values()].reverse().find((u) =>
       u.zarizeni === h.zarizeni
-      && !u.prosba && !u.volat
+      && (!jenNevyrizene || jeNevyrizene(u))
       && Math.abs(Math.max(Date.parse(u.cas), this.obsah(u).posledni) - kdy) <= OKNO_PODOBNE_MS
       && podobnostPopisu(u.popis, h.popis) >= PRAH_PODOBNOSTI);
   }
 
   /** nejzávažnější nevyřízené upozornění, ke kterému v tomto rozhovoru už něco přišlo */
-  private najdiVRozhovoru(h: Hlaseni, kdy: number): Upozorneni | undefined {
+  private najdiVRozhovoru(h: Hlaseni, kdy: number, jenNevyrizene = false): Upozorneni | undefined {
     const od = h.konverzaceOd;
     if (od === undefined) return undefined;
     return seradit([...this.mapa.values()].filter((u) =>
-      u.zarizeni === h.zarizeni && u.stav === 'nove'
+      u.zarizeni === h.zarizeni && (jenNevyrizene ? jeNevyrizene(u) : u.stav === 'nove')
       && this.obsah(u).posledni >= od
       && Math.abs(kdy - this.obsah(u).posledni) <= TICHO_V_ROZHOVORU_MS))[0];
   }

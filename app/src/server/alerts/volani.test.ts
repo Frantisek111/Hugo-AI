@@ -3,7 +3,7 @@ import { davka, START, testovaciFaze2, udalost } from '../events/testovaci-jadro
 
 const S = 1000;
 const znacka = (uroven: 'info' | 'dulezite' | 'nalehave', citace: string, volat?: boolean, ted = START) =>
-  udalost({ typ: 'upozorneni', uroven, popis: `popis ${uroven}`, citace, ...(volat === undefined ? {} : { volat }) }, ted);
+  udalost({ typ: 'upozorneni', uroven, popis: citace, citace, ...(volat === undefined ? {} : { volat }) }, ted);
 
 describe('FÁZE 4: přivolání sestry (volat)', () => {
   it('volat chybí: naléhavé volá, důležité je jen poznámka; oddělení se uloží', () => {
@@ -81,7 +81,7 @@ describe('FÁZE 4: přivolání sestry (volat)', () => {
 
 describe('FÁZE 6: prosba dítěte', () => {
   const prosba = (citace: string, vzkaz: string, ted = START, volat?: boolean) =>
-    udalost({ typ: 'upozorneni', uroven: 'info', popis: 'prosba', citace, prosba: true, vzkaz, ...(volat === undefined ? {} : { volat }) }, ted);
+    udalost({ typ: 'upozorneni', uroven: 'info', popis: vzkaz, citace, prosba: true, vzkaz, ...(volat === undefined ? {} : { volat }) }, ted);
 
   it('uloží prosbu se vzkazem, bez volat se volá; nespojí se s jiným upozorněním z rozhovoru', () => {
     const t = testovaciFaze2();
@@ -114,29 +114,62 @@ describe('FÁZE 6: prosba dítěte', () => {
 describe('FÁZE 8: pojistka proti opakovaným notifikacím', () => {
   const upo = (popis: string, ted: number, z: { uroven?: 'info' | 'dulezite' | 'nalehave'; volat?: boolean; zarizeni?: string } = {}) =>
     udalost({ typ: 'upozorneni', uroven: z.uroven ?? 'dulezite', popis, citace: `věta ${ted}`, volat: z.volat ?? false }, ted);
-  const ticha = (t: ReturnType<typeof testovaciFaze2>) => t.f2.upozorneni.vse().filter((u) => u.potlaceno).length;
-
-  it('velmi podobná poznámka od stejného medvídka do 3 minut: v seznamu je, ale potlačená (bez notifikace)', () => {
+  it('velmi podobné upozornění od stejného medvídka do 3 minut zvýší počítadlo původního', () => {
     const t = testovaciFaze2();
     t.f2.prijmout('hugo-01', davka(upo('Dítě se bojí jehly', START)));
     t.f2.prijmout('hugo-01', davka(upo('dítě se moc bojí jehly.', START + 60 * S)));
-    expect(t.f2.upozorneni.vse()).toHaveLength(2);
-    expect(ticha(t)).toBe(1);
+    const vse = t.f2.upozorneni.vse();
+    expect(vse).toHaveLength(1);
+    expect(vse[0]).toMatchObject({ id: vse[0].id, opakovani: 2 });
+    expect(vse[0].potlaceno).toBeUndefined();
+    expect(t.sse.filter((s) => s.event === 'upozorneni').map((s) => s.data.akce)).toEqual(['nove', 'zmena']);
   });
 
-  it('po 3 minutách, jiný popis nebo jiný medvídek: normální notifikace', () => {
+  it('po 3 minutách, jiný popis nebo jiný medvídek zůstane samostatné upozornění', () => {
     const t = testovaciFaze2();
     t.f2.prijmout('hugo-01', davka(upo('Dítě se bojí jehly', START)));
     t.f2.prijmout('hugo-01', davka(upo('Dítě se bojí jehly', START + 4 * 60 * S)));
     t.f2.prijmout('hugo-01', davka(upo('Chce za maminkou', START + 4 * 60 * S + 10 * S)));
     t.f2.prijmout('hugo-02', davka(upo('Dítě se bojí jehly', START + 30 * S)));
-    expect(ticha(t)).toBe(0);
+    expect(t.f2.upozorneni.vse()).toHaveLength(4);
   });
 
-  it('přivolání sestry se nikdy nepotlačí', () => {
+  it('opakované přivolání se připojí k nevyřízenému volání a zvýší počítadlo', () => {
     const t = testovaciFaze2();
     t.f2.prijmout('hugo-01', davka(upo('Dítě se bojí jehly', START)));
     t.f2.prijmout('hugo-01', davka(upo('Dítě se bojí jehly', START + 30 * S, { volat: true })));
-    expect(t.f2.upozorneni.vse().find((u) => u.volat)?.potlaceno).toBeUndefined();
+    t.f2.prijmout('hugo-01', davka(upo('dítě se moc bojí jehly', START + 50 * S, { volat: true })));
+    const vse = t.f2.upozorneni.vse();
+    expect(vse).toHaveLength(1);
+    expect(vse[0]).toMatchObject({ volat: true, stav: 'nove', opakovani: 3 });
+  });
+
+  it('nové přivolání po vyřešení podobného upozornění vytvoří samostatné volání', () => {
+    const t = testovaciFaze2();
+    t.f2.prijmout('hugo-01', davka(upo('Dítě se bojí jehly', START, { volat: true })));
+    const puvodni = t.f2.upozorneni.vse()[0];
+    t.f2.upozorneni.vyreseno(puvodni.id, 'Novotná');
+    t.f2.prijmout('hugo-01', davka(upo('dítě se moc bojí jehly', START + 30 * S, { volat: true })));
+    const vse = t.f2.upozorneni.vse();
+    expect(vse).toHaveLength(2);
+    const nove = vse.find((u) => u.id !== puvodni.id)!;
+    expect(nove).toMatchObject({ volat: true, stav: 'nove' });
+    expect(nove.potlaceno).toBeUndefined();
+  });
+
+  it('opakovaná prosba se spojí jen s podobnou nevyřízenou prosbou', () => {
+    const t = testovaciFaze2();
+    const prosba = (citace: string, popis: string, ted: number) => udalost({
+      typ: 'upozorneni', uroven: 'info', popis, citace, volat: true, prosba: true, vzkaz: 'Chce deku',
+    }, ted);
+    t.f2.prijmout('hugo-01', davka(prosba('je mi zima', 'je mu zima chce deku', START)));
+    t.f2.prijmout('hugo-01', davka(prosba('je mu chladno', 'je mu zima chce deku', START + 30 * S)));
+    const puvodni = t.f2.upozorneni.vse()[0];
+    expect(t.f2.upozorneni.vse()).toHaveLength(1);
+    expect(puvodni.opakovani).toBe(2);
+
+    t.f2.upozorneni.vyreseno(puvodni.id, 'Novotná');
+    t.f2.prijmout('hugo-01', davka(prosba('je mu zase zima', 'je mu zima chce deku', START + 60 * S)));
+    expect(t.f2.upozorneni.vse()).toHaveLength(2);
   });
 });
