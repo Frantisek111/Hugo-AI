@@ -72,6 +72,12 @@ export function useVysetreni(id: string): PohledVysetreni | null {
   return slozitVysetreni(snapshot, id);
 }
 
+/**
+ * Čtení přepisu se zapisuje do historie.log (kdo, kdy, které zařízení). Proto se přepis při živém sledování
+ * nenačítá po každé větě, ale nejvýš jednou za tuto dobu.
+ */
+const NEJKRATSI_PRODLEVA_MS = 8000;
+
 type Replika = Extract<UlozenaUdalost, { typ: 'replika' }>;
 export interface PosledniRadky { hugo: Replika | null; dite: Replika | null }
 
@@ -89,8 +95,10 @@ export function usePosledniRadky(id: string, zapnuto = true): PosledniRadky {
     let bezi = false;
     let znovu = false;
     let casovac: ReturnType<typeof setTimeout> | undefined;
+    let naposledy = 0;
     async function nacist() {
       bezi = true;
+      naposledy = Date.now();
       znovu = false;
       try {
         const udalosti = await api.rozhovory(id);
@@ -109,7 +117,8 @@ export function usePosledniRadky(id: string, zapnuto = true): PosledniRadky {
       if (!aktivni) return;
       if (bezi) { znovu = true; return; }
       if (casovac !== undefined) return;
-      casovac = setTimeout(() => { casovac = undefined; void nacist(); }, 250);
+      const cekat = naposledy === 0 ? 250 : Math.max(250, NEJKRATSI_PRODLEVA_MS - (Date.now() - naposledy));
+      casovac = setTimeout(() => { casovac = undefined; void nacist(); }, cekat);
     }
     obnovit.current = naplanovat;
     naplanovat();

@@ -19,13 +19,13 @@ const MAX_ZPRAVA = 500;
 /** Co medvídek právě říká, česky: překlad, když dítě nemluví česky. */
 function HugoRadek({ id, cinnost }: { id: string; cinnost: string }) {
   const { hugo } = usePosledniRadky(id);
-  if (!hugo) return <p>{cinnost}.</p>;
+  if (!hugo) return <span>{cinnost}.</span>;
   const cesky = hugo.preklad?.trim();
   return (
-    <p>
+    <span>
       <span className="font-medium text-text">{cinnost}:</span> „{cesky || hugo.text}“
       {cesky ? <span className="block text-xs">Původně: {hugo.text}</span> : null}
-    </p>
+    </span>
   );
 }
 
@@ -153,6 +153,8 @@ export function VysetreniPanel({ id }: { id: string }) {
   const popisek = `${pohled.device.nazev}, ${detiText(pohled.device)}`;
   const zakazano = !pohled.dostupny;
 
+  const predani = <PredaniKarta id={id} popisek={popisek} souhrn={pohled.souhrn} />;
+
   function zahajit() {
     setZahajeno(true);
     void poslat(pohled!.kroky[0]);
@@ -166,6 +168,9 @@ export function VysetreniPanel({ id }: { id: string }) {
         <JazykStitek jazyk={pohled.jazyk} />
         <StrachStitek pred={pohled.pred} po={pohled.po} />
       </div>
+
+      {/* Hotový souhrn je to první, co sestra při předání potřebuje: jde nahoru. Dokud není, karta zůstává dole. */}
+      {pohled.souhrn ? predani : null}
 
       <Card as="section" aria-label="Průvodce vyšetřením" className="flex flex-col gap-4">
         {!bezi ? (
@@ -194,7 +199,7 @@ export function VysetreniPanel({ id }: { id: string }) {
               mezernik
               podAktualnim={<HugoRadek id={id} cinnost={cinnost} />}
             />
-            {zakazano ? <p role="status" className="text-sm font-medium text-warn-ink">Medvídek je offline. Kroky se pošlou, až se připojí, nebo je spusťte na medvídkovi.</p> : null}
+            {zakazano ? <p role="status" className="text-sm font-medium text-warn-ink">Medvídek je offline, kroky mu nejde poslat. Až se připojí, ukáže se jeho aktuální krok.</p> : null}
             {chyba ? <p role="alert" className="text-sm font-medium text-danger-ink">{chyba}</p> : null}
             <DychaciKruh aktivni={pohled.dychani} className="self-center py-2" />
             <CasovaOsa pohled={pohled} />
@@ -207,7 +212,7 @@ export function VysetreniPanel({ id }: { id: string }) {
         <StrachPredPo pred={pohled.pred} po={pohled.po} konec={konec} />
       </Card>
 
-      <PredaniKarta id={id} popisek={popisek} souhrn={pohled.souhrn} />
+      {pohled.souhrn ? null : predani}
 
       <Card as="section" aria-label="Jazyk a zpráva dítěti" className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <JazykDitete pohled={pohled} />

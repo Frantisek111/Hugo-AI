@@ -92,6 +92,7 @@ export function Stepper({ kroky, aktualni, osa, odesilam = null, onKrok, zakazan
   }, [mezernik]);
 
   return (
+    <div className={cn('flex flex-col', xl ? 'gap-5' : 'gap-3')}>
     <ol ref={koren} aria-label={ariaLabel} className={cn('m-0 flex list-none flex-wrap p-0', xl ? 'gap-4' : 'gap-2')}>
       {kroky.map((krok, i) => {
         const s = stavKroku(kroky, krok, zobrazeny);
@@ -138,10 +139,15 @@ export function Stepper({ kroky, aktualni, osa, odesilam = null, onKrok, zakazan
                 </span>
               </span>
             </button>
-            {podAktualnim && s === 'aktualni' ? <div className={cn('mt-2 text-text-muted', xl ? 'text-2xl' : 'text-sm')}>{podAktualnim}</div> : null}
           </li>
         );
       })}
     </ol>
+    {podAktualnim && zobrazeny ? (
+      <div className={cn('text-text-muted', xl ? 'text-3xl' : 'text-sm')}>
+        <span className="font-semibold text-text">{KROK_POPIS[zobrazeny]}:</span> {podAktualnim}
+      </div>
+    ) : null}
+    </div>
   );
 }
