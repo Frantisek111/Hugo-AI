@@ -1,4 +1,5 @@
 /** Spuštění fáze 2 a spojení s medvídky nad skutečným jádrem: háčky, místní cesty, brána, hledání a časovače. */
+import { adresyTohotoPocitace } from '../mobil.js';
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { onRozhovorKonec, zrusSouhrn } from '../ai/souhrn.js';
@@ -60,7 +61,8 @@ export async function spustitFazi2(app: FastifyInstance): Promise<void> {
   const rodice = vytvoritRodice({
     kniha: f2.navstevy, dataDir: DATA_DIR, upozorneni: f2.getUpozorneni, spojeni: (id) => spravce.spojeni(id),
     posliConfig: (id, zmeny) => spravce.posliConfig(id, zmeny),
-    verejnaUrl: () => getSecret('RODIC_URL').trim() || `http://${lokalniIpPro('') || 'localhost'}:${getSettings().brana.port}`,
+    // RODIC_URL = veřejná adresa (Caddy / relay); bez ní adresa tohoto počítače v síti (rodič na stejné Wi-Fi)
+    verejnaUrl: () => getSecret('RODIC_URL').trim() || `http://${[...adresyTohotoPocitace()][0] ?? 'localhost'}:${getSettings().brana.port}`,
   });
   onChange(() => rodice.sluzba.zmeneno());
   await app.register(async (mistni) => {
