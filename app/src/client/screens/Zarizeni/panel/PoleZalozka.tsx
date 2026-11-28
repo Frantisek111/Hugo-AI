@@ -33,16 +33,17 @@ export function PoleZalozka({ zalozka, nazev, draft, settings, technik, onUlozit
   const jenPresConfig = pole.filter((p) => p.firmware && !zivaPole.includes(p.klic));
 
   const vykreslit = (p: FieldMeta) => (
-    <FieldControl
-      key={p.klic}
-      meta={p}
-      settings={settings}
-      value={draft.value(p.klic)}
-      error={draft.errors[p.klic]}
-      showDefault={technik}
-      onChange={(hodnota) => draft.change(p, hodnota)}
-      onBlur={() => draft.finishEditing(p)}
-    />
+    <div key={p.klic} data-config-field={p.klic} className="min-w-0 border-b border-border">
+      <FieldControl
+        meta={p}
+        settings={settings}
+        value={draft.value(p.klic)}
+        error={draft.errors[p.klic]}
+        showDefault={technik}
+        onChange={(hodnota) => draft.change(p, hodnota)}
+        onBlur={() => draft.finishEditing(p)}
+      />
+    </div>
   );
 
   return (
@@ -61,14 +62,14 @@ export function PoleZalozka({ zalozka, nazev, draft, settings, technik, onUlozit
               : `Až po nahrání config.h se projeví: ${jenPresConfig.map((p) => p.stitek).join(', ')}. Ostatní se pošlou hned.`}
           </p>
         ) : null}
-        {pole.filter((p) => !p.pokrocile).map(vykreslit)}
+        <div className="grid gap-x-8 lg:grid-cols-2">{pole.filter((p) => !p.pokrocile).map(vykreslit)}</div>
         {pokrocila.length > 0 ? (
           <details className="group mt-2 rounded border border-border bg-surface-2">
             <summary className="flex min-h-touch cursor-pointer list-none items-center justify-between gap-2 rounded px-3 font-medium">
               Pokročilé
               <ChevronDown className="h-4 w-4 group-open:rotate-180" aria-hidden />
             </summary>
-            <div className="px-3">{pokrocila.map(vykreslit)}</div>
+            <div className="grid gap-x-8 px-3 lg:grid-cols-2">{pokrocila.map(vykreslit)}</div>
           </details>
         ) : null}
         {/* Enter v textovém poli uloží i bez viditelného tlačítka ve formuláři */}
