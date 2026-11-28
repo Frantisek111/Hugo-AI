@@ -1,4 +1,5 @@
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
+import { jeMobilniHost } from '../mobil.js';
 import type { Upozorneni } from '../../shared/udalosti.js';
 import { getDevice, getSnapshot, onChange, storage, StorageError } from '../storage/index.js';
 import { snapshotProPohled, upozorneniProPohled, type Pohled } from '../ucty/pohled.js';
@@ -61,7 +62,8 @@ export function requireLocalRequest(request: FastifyRequest): void {
   const host = request.headers.host ?? '';
   const origin = request.headers.origin;
   const loopback = /^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/i.test(host);
-  if (!loopback || request.headers['sec-fetch-site'] === 'cross-site' || (origin && origin !== `http://${host}`)) {
+  // mobilní přístup (HUGO_MOBIL=1): i adresa tohoto počítače v síti, nikdy cizí jméno
+  if (!(loopback || jeMobilniHost(host)) || request.headers['sec-fetch-site'] === 'cross-site' || (origin && origin !== `http://${host}`)) {
     throw new StorageError(403, 'Tato funkce je dostupná pouze z místní aplikace.');
   }
 }

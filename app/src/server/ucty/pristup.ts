@@ -2,6 +2,7 @@
  * Oprávnění na serveru. Všechno tady selhává „zavřeně“: bez služby účtů nebo bez platné relace se nepustí nikdo.
  * Sestra vidí jen svá oddělení (+ eskalovaná přivolání), správce všechno.
  */
+import { jeMobilniHost } from '../mobil.js';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { UzivatelVerejny, ZaznamCinnosti } from '../../shared/ucty.js';
 import type { Upozorneni } from '../../shared/udalosti.js';
@@ -78,6 +79,8 @@ export async function requireSpravce(request: FastifyRequest, reply: FastifyRepl
   const p = overit(request);
   if ('kod' in p) return odmitnout(reply, p.kod, p.chyba);
   if (p.uzivatel.role !== 'spravce') return odmitnout(reply, 403, BEZ_OPRAVNENI);
+  // správa jen na počítači HUGO Centra, nikdy z telefonu v síti
+  if (jeMobilniHost(request.headers.host ?? '')) return odmitnout(reply, 403, 'Správa je dostupná jen na počítači HUGO Centra.');
   pustit(request, p);
   return undefined;
 }
