@@ -19,7 +19,7 @@ const MAX_ZAZNAMU = 200;
 
 /** co o medvídkovi potřebuje návštěva vědět (z jeho aktuálního nastavení) */
 export type ZarizeniNavstevy = Pick<Navsteva, 'zarizeni' | 'nazev_zarizeni' | 'oddeleni' | 'umisteni' | 'vysetreni' | 'jazyk'>;
-export type VydaniNavstevy = ZarizeniNavstevy & Pick<Navsteva, 'dite_jmeno' | 'dite_vek'>;
+export type VydaniNavstevy = ZarizeniNavstevy & Pick<Navsteva, 'dite_jmeno' | 'dite_vek'> & { fhir_patient?: string };
 export type UpravaNavstevy = Partial<Pick<Navsteva, 'nazev_zarizeni' | 'umisteni' | 'vysetreni' | 'dite_jmeno' | 'dite_vek'> & { jazyk: Jazyk }>;
 
 interface Zaznam {
@@ -45,6 +45,13 @@ export class KnihaNavstev {
   private readonly zaznamy = new Map<string, Zaznam>();
   /** id zařízení → id jeho probíhající návštěvy */
   private readonly probihajici = new Map<string, string>();
+  /** FÁZE 7: stav zápisu do FHIR podle id návštěvy (doplní modul IRIS; bez něj nic) */
+  private stavFhir: (id: string) => Navsteva['fhir_stav'] | undefined = () => undefined;
+
+  nastavStavFhir(f: (id: string) => Navsteva['fhir_stav'] | undefined): void {
+    this.stavFhir = f;
+  }
+
   /** id návštěvy → poslední věta Huga; jen v paměti, do souboru se nepíše (soukromí, velikost) */
   private readonly posledniHugo = new Map<string, NonNullable<Navsteva['posledni_hugo']>>();
 
@@ -87,13 +94,14 @@ export class KnihaNavstev {
   }
 
   private zalozit(udaje: VydaniNavstevy, kdy: number, bezVydani: boolean): Zaznam {
-    const { zarizeni, nazev_zarizeni, oddeleni, umisteni, vysetreni, jazyk, dite_jmeno, dite_vek } = udaje;
+    const { zarizeni, nazev_zarizeni, oddeleni, umisteni, vysetreni, jazyk, dite_jmeno, dite_vek, fhir_patient } = udaje;
     const z: Zaznam = {
       bezVydani, posledni: kdy,
       navsteva: {
         id: randomUUID(), zarizeni, nazev_zarizeni, oddeleni, umisteni, vysetreni, jazyk, dite_jmeno, dite_vek,
         zacatek: iso(kdy), konec: null, faze_aktualni: null, casova_osa: [], strach: { pred: null, po: null, behem: [] },
         souhrn: null, anonymizovano: false,
+        ...(fhir_patient ? { fhir_patient } : {}),
       },
     };
     pridejRadek(this.soubor, naRadek(z));
@@ -214,6 +222,8 @@ export class KnihaNavstev {
     if (!z) return undefined;
     const hugo = this.posledniHugo.get(z.navsteva.id);
     const navsteva = structuredClone(z.navsteva);
+    const fhir = this.stavFhir(navsteva.id);
+    if (fhir) navsteva.fhir_stav = fhir;
     return hugo ? { ...navsteva, posledni_hugo: { ...hugo } } : navsteva;
   }
 

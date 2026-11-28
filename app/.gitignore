@@ -21,3 +21,7 @@ data/firmware/
 data/uzivatele.json
 data/audit.jsonl
 data/navstevy.jsonl
+data/modely/
+data/fhir-fronta.json*
+data/fhir-mapa.json*
+__pycache__/

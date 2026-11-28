@@ -19,6 +19,7 @@ import { getSecret } from '../secrets.js';
 import { zaznamenej, zaznamenejUpozorneni } from '../statistiky.js';
 import { registrovatNavstevy } from '../vysetreni/hooks.js';
 import { navstevyRoutes } from '../vysetreni/routes.js';
+import { vytvoritIris } from '../iris/index.js';
 import { getDevice, getSettings, notifyChange, onChange, pridatFakt, storage } from '../storage/index.js';
 import { vytvorFazi2 } from './faze2.js';
 import { registerFaze2 } from './hooks.js';
@@ -52,6 +53,12 @@ export async function spustitFazi2(app: FastifyInstance): Promise<void> {
   });
   await app.register(navstevyRoutes, { kniha: f2.navstevy, oddeleniZarizeni: (id) => getDevice(id)?.oddeleni });
   await app.register(dnesRoutes, { getUpozorneni: f2.getUpozorneni, nactiPrepis: (id) => f2.prepisy.nacti(id) });
+  // FÁZE 7: InterSystems IRIS for Health (FHIR + vektory); bez IRIS jen nepersonalizuje
+  const iris = vytvoritIris({ dataDir: DATA_DIR, kniha: f2.navstevy, upozorneni: f2.getUpozorneni, zarizeni: getDevice, onChange });
+  await app.register(async (mistni) => {
+    mistni.addHook('onRequest', async (request) => requireLocalRequest(request));
+    await mistni.register(iris.routes);
+  });
 
   const { port } = getSettings().brana;
   await app.register(diagnostikaRoutes, {
@@ -63,7 +70,7 @@ export async function spustitFazi2(app: FastifyInstance): Promise<void> {
     adresaProMedvidka: async (id) => spravce.adresaServeru(id) ?? lokalniIpPro(spravce.spojeni(id)?.ip ?? ''),
   });
 
-  const zavirani: (() => unknown)[] = [() => spravce.zastavit()];
+  const zavirani: (() => unknown)[] = [() => spravce.zastavit(), () => iris.zastavit()];
   const brana = vytvorBranu({
     naSpojeni: (ws, ip, mistni) => spravce.prijmout(ws, ip, mistni),
     pluginy: [otaBrana({ slozka: FIRMWARE_SKLAD, overToken: (token) => spravce.overToken(token) })],

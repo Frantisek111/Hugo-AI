@@ -6,6 +6,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { FIELDS } from '../../shared/fields.js';
+import { KONTEXT_MAX } from '../../shared/iris.js';
 import { JAZYK_POPIS, JAZYKY, KROK_POPIS, krokyPro, type Krok } from '../../shared/protokol.js';
 import { Device, DevicePatch, Procedura, PROCEDURA_POPIS } from '../../shared/schema.js';
 import type { AkceCinnosti } from '../../shared/ucty.js';
@@ -50,7 +51,12 @@ const Vydani = z.object({
   umisteni: z.string().trim().max(80, 'Nejvýše 80 znaků.').optional(),
   zacit: z.boolean(),
   jazyk: z.enum(JAZYKY).default('cs'),
+  /** FÁZE 7: dítě z nemocničního systému a Profil pro HUGO schválený sestrou */
+  fhir_patient: z.string().trim().regex(/^[A-Za-z0-9\-.]{1,64}$/, 'Neplatné id pacienta.').optional(),
+  kontext: z.string().trim().max(KONTEXT_MAX, `Nejvýše ${KONTEXT_MAX} znaků.`).optional(),
 }).strict();
+
+const Kontext = z.object({ text: z.string().trim().max(KONTEXT_MAX, `Nejvýše ${KONTEXT_MAX} znaků.`) }).strict();
 
 const Faze = z.object({ faze: z.string().max(20) }).strict();
 const Rict = z.object({
@@ -154,14 +160,16 @@ export const zarizeniRoutes: FastifyPluginAsync<Partial<ZavislostiZarizeni>> = a
 
   app.post<{ Params: { id: string } }>('/api/zarizeni/:id/vydat', async (request) => {
     const { id } = request.params;
-    const { jmeno, vek, vysetreni, umisteni, zacit, jazyk } = validBody(Vydani, request.body);
+    const { jmeno, vek, vysetreni, umisteni, zacit, jazyk, fhir_patient, kontext } = validBody(Vydani, request.body);
     // nejdřív yaml: když ho nejde zapsat, nic se nemaže
     const vydane = store.patch(id, { CHILD_NAME: jmeno, CHILD_AGE: vek, PROCEDURE: vysetreni, jazyk, pamet: [], ...(umisteni === undefined ? {} : { umisteni }) });
-    zaznamenatCinnost(request, { akce: 'vydat', popis: `${vydane.nazev} → ${popisDitete(vydane)}`, zarizeni: id });
+    zaznamenatCinnost(request, { akce: 'vydat', popis: `${vydane.nazev} → ${popisDitete(vydane)}${fhir_patient ? ' (z nemocničního systému)' : ''}`, zarizeni: id });
+    // profil schválila sestra v aplikaci; do záznamu jen to, že odešel, nikdy jeho text
+    if (kontext) zaznamenatCinnost(request, { akce: 'profil_odeslan', popis: `${vydane.nazev}: Profil pro HUGO odeslán s vydáním`, zarizeni: id });
     return predat(id, () => navstevy.vydat({
       zarizeni: id, nazev_zarizeni: vydane.nazev, oddeleni: vydane.oddeleni, umisteni: vydane.umisteni,
-      vysetreni, jazyk, dite_jmeno: jmeno, dite_vek: vek,
-    }), { prikaz: 'vydat', jmeno, vek, vysetreni, zacit, jazyk });
+      vysetreni, jazyk, dite_jmeno: jmeno, dite_vek: vek, ...(fhir_patient ? { fhir_patient } : {}),
+    }), { prikaz: 'vydat', jmeno, vek, vysetreni, zacit, jazyk, ...(kontext ? { kontext } : {}) });
   });
 
   /** smaže dítě ze zařízení a zapíše, komu byl medvídek vydaný */
@@ -237,6 +245,16 @@ export const zarizeniRoutes: FastifyPluginAsync<Partial<ZavislostiZarizeni>> = a
     // do záznamu nikdy text zprávy: je to řeč o dítěti
     return poslat(request, request.params.id, { prikaz: 'rict', text, hlas }, 'zprava_diteti',
       `zpráva dítěti (${hlas === 'sestra' ? 'hlas sestry' : 'Hugův hlas'})`);
+  });
+
+  /** FÁZE 7: Profil pro HUGO (schválený sestrou) medvídkovi jako config kontext; text nikdy do záznamu činností */
+  app.post<{ Params: { id: string } }>('/api/zarizeni/:id/kontext', async (request) => {
+    const { id } = request.params;
+    const { text } = validBody(Kontext, request.body);
+    const { nazev } = store.requireDevice(id);
+    if (!link.posliConfig(id, { kontext: text })) throw new StorageError(409, OFFLINE);
+    zaznamenatCinnost(request, { akce: 'profil_odeslan', popis: `${nazev}: Profil pro HUGO ${text ? 'odeslán' : 'smazán'}`, zarizeni: id });
+    return { ok: true, zprava: '' } satisfies PrikazVysledek;
   });
 
   app.post<{ Params: { id: string } }>('/api/zarizeni/:id/jazyk', async (request) => {

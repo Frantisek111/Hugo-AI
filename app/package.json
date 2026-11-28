@@ -20,6 +20,7 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",
     "@fontsource/inter": "^5.1.0",
+    "@huggingface/transformers": "^3.7.6",
     "bcryptjs": "^3.0.3",
     "bonjour-service": "^1.4.4",
     "chokidar": "^4.0.1",
