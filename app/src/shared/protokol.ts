@@ -171,6 +171,10 @@ export const MsgUpozorneni = z.object({
   /** FÁZE 4: true = Hugo dítěti řekl „Dám vědět sestřičce, za chvilku přijde“ → někdo musí jít.
    *  Chybí (starší firmware) → server použije true u nalehave, jinak false. */
   volat: z.boolean().optional(),
+  /** FW 28.11. 15:00: dítě samo o něco požádalo (deka, pití, maminka, záchod) → karta „Dítě prosí“ s tlačítkem Vyřizuji */
+  prosba: z.boolean().optional(),
+  /** krátký vzkaz pro sestru, např. „Je mu zima, chce deku“ (jen u prosby) */
+  vzkaz: z.string().max(300).optional(),
   ts: int.optional(),
 }).passthrough();
 

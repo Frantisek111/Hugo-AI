@@ -51,7 +51,9 @@ export interface Navsteva {
   casova_osa: KrokCas[];
   strach: { pred: number | null; po: number | null; behem: { hodnota: number; cas: string }[] };
   /** předání pro sestru (3 řádky) */
-  souhrn: { text: string; cas: string } | null;
+  /** FÁZE 6: souhrn může přijít i během rozhovoru (hned po strachu „po“); nový nahradí starý a aktualizovano = true
+   *  (UI: „aktualizováno HH:MM“ podle cas) */
+  souhrn: { text: string; cas: string; aktualizovano?: boolean } | null;
   anonymizovano: boolean;
   /** poslední věta Huga (pro řádek „co Hugo právě dělá“ bez čtení přepisu); preklad = česky, když dítě nemluví česky.
    *  Jen v paměti/snapshotu aktivní návštěvy, neukládá se do navstevy.jsonl; zamčená relace ho nedostane. */

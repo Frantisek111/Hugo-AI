@@ -78,7 +78,10 @@ export const EvChyba = z.object({ ...zaklad, typ: z.literal('chyba'),
 export const EvUpozorneni = z.object({ ...zaklad, typ: z.literal('upozorneni'),
   uroven: Uroven, popis: z.string().max(200), citace: z.string().max(1000),
   /** FÁZE 4: medvídek přivolává sestru (viz Upozorneni.volat) */
-  volat: z.boolean().optional() });
+  volat: z.boolean().optional(),
+  /** FÁZE 6: prosba dítěte + vzkaz (viz Upozorneni.prosba) */
+  prosba: z.boolean().optional(),
+  vzkaz: z.string().max(300).optional() });
 
 export const FirmwareUdalost = z.discriminatedUnion('typ', [EvStav, EvRozhovorStart, EvRozhovorKonec, EvReplika, EvPamet, EvChyba, EvUpozorneni]);
 export type FirmwareUdalost = z.infer<typeof FirmwareUdalost>;
@@ -165,6 +168,13 @@ export const Upozorneni = z.object({
   vyreseno_kdo: z.string().optional(),
   vyreseno_cas: z.string().optional(),
   poznamka: z.string().max(300).optional(),
+  /** FÁZE 6: dítě samo o něco požádalo (deka, pití, maminka, záchod). UI: karta „Dítě prosí“ (vzkaz velkým písmem,
+   *  citace menším), měkký zvuk místo zvonění přivolání, tlačítko „Vyřizuji“ = POST /api/upozorneni/:id/jdu (stav 'jde',
+   *  karta zešedne „vyřizuje <jde_kdo>“), pak „Vyřešeno“. Naléhavé (uroven nalehave) zůstává červené a hlasité i s prosbou.
+   *  Bez „Vyřizuji“ eskaluje jako každé přivolání (60 s). */
+  prosba: z.boolean().optional(),
+  /** vzkaz pro sestru, např. „Je mu zima, chce deku“ */
+  vzkaz: z.string().max(300).optional(),
   /** FÁZE 4 eskalace přivolání: bez „Jdu tam“ do 60 s (dulezite) / 20 s (nalehave) → vidí ho správce i všechna oddělení, banner zčervená, zvuk zesílí */
   eskalovano_cas: z.string().optional(),
   /** naléhavé bez převzetí déle než nastaveni.upozorneni.eskalace_s */
@@ -272,6 +282,10 @@ export interface SpojeniZarizeni {
   ip: string | null;
   /** výsledek poslední aktualizace firmwaru */
   ota: { ok: boolean; zprava: string; cas: string } | null;
+  /** FÁZE 6: poslední chyba API z medvídka (zpráva chyba). faze: 'stt' (Soniox, rozpoznávání řeči) | 'llm' (Claude) | 'tts' | …
+   *  UI: žlutý štítek „Rozpoznávání řeči má potíže“ (stt) / „AI neodpovídá“ (llm), zprava v tooltipu,
+   *  skrýt 60 s po `cas` bez nové chyby. */
+  posledni_chyba?: { faze: string; zprava: string; cas: string } | null;
   /** FÁZE 5 (ze stav): krok vyšetření, jazyk, Hugo vede dýchání, strach (když je známý) */
   faze?: string | null;
   jazyk?: string | null;
