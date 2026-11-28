@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
-import { Link2, WifiOff } from 'lucide-react';
+import { ChevronRight, Link2, UserRoundPlus, WifiOff } from 'lucide-react';
 import { UROVEN_POPIS, type CekajiciMedvidek, type Uroven } from '@shared/udalosti';
 import { useAlerts } from '../../alerts/AlertsProvider';
 import { PanelZarizeni } from '../../components/PanelZarizeni';
@@ -9,9 +9,9 @@ import { sloupceZarizeni } from '../../components/sloupceZarizeni';
 import { VydatDialog } from '../../components/VydatDialog';
 import { usePohledy } from '../../hooks/usePohledy';
 import { useRole } from '../../hooks/useRole';
-import type { PohledZarizeni } from '../../lib/zarizeni';
+import { detiText, videnoText, vysetreniText, type PohledZarizeni } from '../../lib/zarizeni';
 import { jenCas, relativniCas } from '../../lib/format';
-import { Badge, Banner, Button, EmptyState, PageHeader, SkeletonRows, Table, seraditRadky, useShortcuts, type SortState, type Tone } from '../../ui';
+import { Badge, Banner, Button, EmptyState, PageHeader, SkeletonRows, StatusDot, Table, seraditRadky, useShortcuts, type SortState, type Tone } from '../../ui';
 
 const TON: Record<Uroven, Tone> = { nalehave: 'danger', dulezite: 'warn', info: 'info' };
 const PORADI: Record<Uroven, number> = { nalehave: 0, dulezite: 1, info: 2 };
@@ -24,6 +24,45 @@ function Sekce({ id, nadpis, pocet, children }: { id: string; nadpis: string; po
       </h2>
       {children}
     </section>
+  );
+}
+
+function MobilniMedvidci({ rows, now, otevrit, vydat }: {
+  rows: PohledZarizeni[];
+  now: number;
+  otevrit: (row: PohledZarizeni) => void;
+  vydat?: (row: PohledZarizeni) => void;
+}) {
+  return (
+    <ul className="grid gap-2.5 md:hidden">
+      {rows.map((p) => (
+        <li key={p.device.id} className="rounded-lg border border-border bg-surface-1">
+          <button type="button" onClick={() => otevrit(p)}
+            className="flex min-h-16 w-full items-start justify-between gap-3 rounded-lg px-3.5 py-3 text-left hover:bg-surface-2">
+            <span className="min-w-0">
+              <span className="block break-words text-base font-semibold">{p.device.nazev}</span>
+              {p.device.umisteni && <span className="mt-0.5 block break-words text-sm text-text-muted">{p.device.umisteni}</span>}
+              <span className="mt-2 block text-sm text-text-muted"><StatusDot tone={p.tone} text={p.stavText} /></span>
+            </span>
+            <ChevronRight className="mt-0.5 h-5 w-5 shrink-0 text-text-muted" aria-hidden />
+          </button>
+          {p.vydan && (
+            <div className="border-t border-border px-3.5 py-2.5 text-sm">
+              <span className="break-words font-medium">{detiText(p.device)}</span>
+              {p.device.PROCEDURE && <span className="block text-text-muted">{vysetreniText(p.device)}</span>}
+            </div>
+          )}
+          {p.stav === 'offline' && p.videnoNaposled && (
+            <div className="border-t border-border px-3.5 py-2.5 text-sm text-text-muted">Naposledy online {videnoText(p, now)}</div>
+          )}
+          {vydat && (
+            <div className="border-t border-border p-2">
+              <Button variant="secondary" className="min-h-11 w-full" icon={<UserRoundPlus className="h-4 w-4" />} onClick={() => vydat(p)}>Vydat dítěti</Button>
+            </div>
+          )}
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -109,16 +148,25 @@ export default function PrehledScreen() {
   });
   const sloupceOffline = sloupceZarizeni({ now, sloupce: ['nazev', 'umisteni', 'dite', 'stav'] });
   const razeni = (rows: PohledZarizeni[], sl: typeof sloupceVse) => seraditRadky(rows, sl, sortV);
-  const stranka = (rows: PohledZarizeni[], sl: typeof sloupceVse, caption: string) => (
-    <Table columns={sl} rows={razeni(rows, sl)} rowKey={(p) => p.device.id} caption={caption} sort={sortV} onSortChange={setSortV} onRowClick={otevritPanel} selectedKey={otevreneId} />
-  );
+  const vydat = (p: PohledZarizeni | null) => { setVydatPro(p); setVydatOtevreno(true); };
+  const stranka = (rows: PohledZarizeni[], sl: typeof sloupceVse, caption: string, nabidnoutVydani = false) => {
+    const sorted = razeni(rows, sl);
+    return (
+      <>
+        <MobilniMedvidci rows={sorted} now={now} otevrit={otevritPanel} vydat={nabidnoutVydani ? vydat : undefined} />
+        <div className="hidden md:block">
+          <Table columns={sl} rows={sorted} rowKey={(p) => p.device.id} caption={caption} sort={sortV} onSortChange={setSortV} onRowClick={otevritPanel} selectedKey={otevreneId} />
+        </div>
+      </>
+    );
+  };
 
   const prazdno = pohledy.length === 0;
   const volniProVydani = skupiny.volni;
 
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader
+      <div className="hidden md:block"><PageHeader
         title="Přehled"
         description="Co se právě děje na oddělení."
         actions={
@@ -126,7 +174,25 @@ export default function PrehledScreen() {
             Vydat dítěti
           </Button>
         }
-      />
+      /></div>
+      <section className="grid gap-3.5 md:hidden" aria-labelledby="mobilni-prehled">
+        <h1 id="mobilni-prehled" className="text-2xl font-semibold tracking-tight">Přehled oddělení</h1>
+        <dl className="grid grid-cols-3 divide-x divide-border rounded-lg border border-border bg-surface-1">
+          {[
+            ['Volní', skupiny.volni.length],
+            ['U dítěte', pohledy.filter((p) => p.vydan).length],
+            ['Upozornění', nepreverzata.length],
+          ].map(([label, amount]) => (
+            <div key={label} className="flex min-w-0 flex-col-reverse gap-0.5 px-2.5 py-3 sm:px-4">
+              <dt className="text-xs text-text-muted">{label}</dt>
+              <dd className="num text-2xl font-semibold leading-none">{amount}</dd>
+            </div>
+          ))}
+        </dl>
+        <Button variant="primary" size="lg" className="min-h-12 w-full" icon={<UserRoundPlus className="h-5 w-5" />} onClick={() => vydat(null)}>
+          Vydat dítěti
+        </Button>
+      </section>
 
       {nepreverzata.length > 0 ? (
         <Sekce id="p-upozorneni" nadpis="Nepřevzatá upozornění" pocet={nepreverzata.length}>
@@ -184,12 +250,12 @@ export default function PrehledScreen() {
             {skupiny.vPouziti.length > 0 ? (
               stranka(skupiny.vPouziti, sloupceVse, 'Medvídci vydaní dětem')
             ) : (
-              <p className="text-text-muted">Žádný medvídek teď není u dítěte. Vydáte ho tlačítkem „Vydat dítěti“ nebo klávesou N.</p>
+              <p className="text-text-muted">Žádný medvídek teď není u dítěte.<span className="hidden md:inline"> Vydáte ho tlačítkem „Vydat dítěti“ nebo klávesou N.</span></p>
             )}
           </Sekce>
           <Sekce id="p-volni" nadpis="Volní" pocet={skupiny.volni.length}>
             {skupiny.volni.length > 0 ? (
-              stranka(skupiny.volni, sloupceVolni, 'Volní medvídci')
+              stranka(skupiny.volni, sloupceVolni, 'Volní medvídci', true)
             ) : (
               <p className="text-text-muted">Žádný volný medvídek není online.</p>
             )}

@@ -122,7 +122,7 @@ public final class CentrumActivity extends Activity {
         if (isFinishing() || (connectionError != null && connectionError.isShowing())) return;
         connectionError = new AlertDialog.Builder(this)
             .setTitle("Centrum není dostupné")
-            .setMessage("Zkontrolujte připojení k síti oddělení a dostupnost serveru HUGO Centrum.")
+            .setMessage("Zkontrolujte připojení k síti oddělení a dostupnost serveru MAX Centrum.")
             .setPositiveButton("Zkusit znovu", (dialog, which) -> web.loadUrl(origin + "/"))
             .setNeutralButton("Změnit adresu", (dialog, which) -> resetServer())
             .create();
@@ -166,7 +166,7 @@ public final class CentrumActivity extends Activity {
             web.goBack();
             return;
         }
-        new AlertDialog.Builder(this).setTitle("HUGO Centrum")
+        new AlertDialog.Builder(this).setTitle(R.string.app_name)
             .setNegativeButton("Zůstat", null)
             .setNeutralButton("Změnit adresu", (dialog, which) -> resetServer())
             .setPositiveButton("Na pozadí", (dialog, which) -> moveTaskToBack(true))

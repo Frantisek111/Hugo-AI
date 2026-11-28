@@ -61,18 +61,26 @@ function Menu() {
   );
 }
 
-function MobilniMenu({ hledani }: { hledani: string }) {
+function MobilniMenu({ hledani, cekajici }: { hledani: string; cekajici: number }) {
   const dalsi = useRef<HTMLDetailsElement>(null);
   const android = navigator.userAgent.includes('HugoCentrumAndroid/');
-  const vedlejsiMenu = MENU.slice(3).filter((p) => !android || p.to !== '/nastaveni');
-  const polozka = 'flex min-h-12 min-w-0 flex-col items-center justify-center gap-1 rounded px-1 text-xs font-medium';
+  const vedlejsiMenu = MENU.slice(4).filter((p) => !android || p.to !== '/nastaveni');
+  const polozka = 'relative flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 rounded px-0.5 text-[0.6875rem] font-medium';
   return (
-    <nav aria-label="Hlavní navigace" className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 gap-1 border-t border-border bg-surface-1 px-1 pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] md:hidden">
-      {MENU.slice(0, 3).map((p) => (
+    <nav aria-label="Hlavní navigace" className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 gap-0.5 border-t border-border bg-surface-1 px-1 pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] md:hidden">
+      {MENU.slice(0, 4).map((p) => (
         <NavLink key={p.to} to={{ pathname: p.to, search: hledani }} end={p.end}
+          aria-label={p.to === '/upozorneni' && cekajici ? `Upozornění, počet čekajících: ${cekajici}` : undefined}
           onClick={() => { if (dalsi.current) dalsi.current.open = false; }}
           className={({ isActive }) => cn(polozka, isActive ? 'bg-accent-soft text-accent-ink' : 'text-text-muted')}>
-          {p.icon}
+          <span className="relative" aria-hidden>
+            {p.icon}
+            {p.to === '/upozorneni' && cekajici > 0 && (
+              <span className="num absolute -right-4 -top-2 min-w-4 rounded-sm bg-surface-3 px-0.5 text-center text-[0.625rem] leading-4 text-warn-ink">
+                {cekajici > 99 ? '99+' : cekajici}
+              </span>
+            )}
+          </span>
           {p.label}
         </NavLink>
       ))}
@@ -127,24 +135,21 @@ export function AppShell({ children }: { children: ReactNode }) {
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-30 border-b border-border bg-surface-1">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2 sm:px-6">
-            <NavLink to="/" className="flex items-center gap-2 md:hidden" aria-label="MAX Centrum">
+            <NavLink to="/" className="flex min-h-11 flex-col items-start justify-center gap-1 md:hidden" aria-label="MAX Centrum">
               <Znacka />
+              <span className="pl-9 text-xs text-text-muted" role="status"><StatusDot tone={s.tone} size={6} text={s.text} /></span>
             </NavLink>
             <div className="w-56 max-w-full max-md:order-last max-md:w-full md:order-none">
               <Select ariaLabel="Oddělení" value={jedine ? povolena[0] : oddeleni} onChange={nastavit} options={oddeleniMoznosti} placeholder={jedine ? undefined : spravce ? 'Všechna oddělení' : 'Všechna moje oddělení'} disabled={jedine} />
             </div>
             <div className="ml-auto flex items-center gap-1">
-              <span role="status" className="mr-2 hidden items-center sm:inline-flex">
+              <span role="status" className="mr-2 hidden items-center md:inline-flex">
                 <StatusDot tone={s.tone} text={s.text} />
-              </span>
-              <span role="status" className="inline-flex h-9 items-center sm:hidden" title={s.text}>
-                <StatusDot tone={s.tone} />
-                <span className="sr-only">{s.text}</span>
               </span>
               <NavLink
                 to="/upozorneni"
                 className={cn(
-                  'inline-flex min-h-9 items-center gap-2 rounded px-3 font-medium transition-colors duration-150 hover:bg-surface-2 coarse:min-h-11',
+                  'hidden min-h-9 items-center gap-2 rounded px-3 font-medium transition-colors duration-150 hover:bg-surface-2 coarse:min-h-11 md:inline-flex',
                   privolani.length > 0 ? 'text-danger-ink' : nova.length > 0 ? 'text-warn-ink' : 'text-text-muted',
                 )}
                 aria-label={nova.length === 0 ? 'Upozornění, nic nečeká' : `Upozornění, ${nova.length} čeká`}
@@ -164,7 +169,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <main id="obsah" tabIndex={-1} className="mx-auto flex w-full max-w-page flex-col gap-5 px-4 pb-[calc(5rem+env(safe-area-inset-bottom))] pt-6 outline-none sm:px-6 md:pb-20">
           {children}
         </main>
-        <MobilniMenu hledani={hledani} />
+        <MobilniMenu hledani={hledani} cekajici={nova.length} />
       </div>
     </div>
   );
