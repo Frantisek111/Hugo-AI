@@ -142,7 +142,7 @@ function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { poh
 
   return (
     <>
-      <SidePanel open={open} onClose={onClose} title={device.nazev} subtitle={[device.umisteni, device.oddeleni].filter(Boolean).join(', ') || undefined}>
+      <SidePanel size="full" open={open} onClose={onClose} title={device.nazev} subtitle={[device.umisteni, device.oddeleni].filter(Boolean).join(', ') || undefined}>
         <div className="flex min-h-full flex-col gap-4">
           {cekaNaPrevzeti ? (
             // červený pruh stránky je pod otevřeným panelem nedostupný, proto se naléhavé ukáže i tady

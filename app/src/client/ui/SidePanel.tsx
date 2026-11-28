@@ -14,12 +14,12 @@ export interface SidePanelProps {
   children: ReactNode;
   /** lepivá spodní lišta s hlavními akcemi */
   footer?: ReactNode;
-  /** šířka: md (28rem) | lg (36rem, výchozí) */
-  size?: 'md' | 'lg';
+  /** šířka: md (28rem) | lg (36rem, výchozí) | full (celá obrazovka, obsah vycentrovaný) */
+  size?: 'md' | 'lg' | 'full';
   className?: string;
 }
 
-const WIDTH = { md: 'sm:max-w-md', lg: 'sm:max-w-xl' } as const;
+const WIDTH = { md: 'sm:max-w-md', lg: 'sm:max-w-xl', full: 'border-l-0' } as const;
 
 /**
  * Pravý boční panel nad seznamem, aby sestra neztratila kontext. Stránka pod ním je zablokovaná,
@@ -47,15 +47,23 @@ export function SidePanel({ open, onClose, title, subtitle, children, footer, si
           className,
         )}
       >
-        <header className="flex items-start justify-between gap-3 border-b border-border px-5 py-4">
-          <div className="min-w-0">
-            <h2 id={titleId} className="truncate text-lg">{title}</h2>
-            {subtitle ? <div className="mt-0.5 text-text-muted">{subtitle}</div> : null}
+        <header className="border-b border-border px-5 py-4">
+          <div className={cn('flex items-start justify-between gap-3', size === 'full' && 'mx-auto w-full max-w-6xl')}>
+            <div className="min-w-0">
+              <h2 id={titleId} className="truncate text-lg">{title}</h2>
+              {subtitle ? <div className="mt-0.5 text-text-muted">{subtitle}</div> : null}
+            </div>
+            <IconButton label="Zavřít (Esc)" icon={<X className="h-4 w-4" />} onClick={onClose} className="-mr-2 -mt-1" />
           </div>
-          <IconButton label="Zavřít panel (Esc)" icon={<X className="h-4 w-4" />} onClick={onClose} className="-mr-2 -mt-1" />
         </header>
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
-        {footer ? <footer className="flex flex-wrap items-center justify-end gap-3 border-t border-border bg-surface-1 px-5 py-3">{footer}</footer> : null}
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+          {size === 'full' ? <div className="mx-auto w-full max-w-6xl">{children}</div> : children}
+        </div>
+        {footer ? (
+          <footer className="border-t border-border bg-surface-1 px-5 py-3">
+            <div className={cn('flex flex-wrap items-center justify-end gap-3', size === 'full' && 'mx-auto w-full max-w-6xl')}>{footer}</div>
+          </footer>
+        ) : null}
       </div>
     </div>,
     document.body,

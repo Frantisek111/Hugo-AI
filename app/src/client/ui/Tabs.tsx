@@ -41,7 +41,7 @@ export function Tabs({ tabs, value, onChange, ariaLabel, className }: TabsProps)
   }
 
   return (
-    <div className={cn('-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0', className)}>
+    <div className={cn('-mx-4 overflow-x-auto overflow-y-hidden px-4 sm:mx-0 sm:px-0', className)}>
       <div role="tablist" aria-label={ariaLabel} className="flex min-w-max gap-1 border-b border-border">
         {tabs.map((t, i) => {
           const active = t.id === value;
