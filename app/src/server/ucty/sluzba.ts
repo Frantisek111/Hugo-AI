@@ -186,6 +186,15 @@ export class SluzbaUctu {
     return nyni;
   }
 
+  /** „Zamknout obrazovku“: sestra odchází od sdíleného počítače */
+  zamknout(p: Prihlaseny): UcetStav {
+    if (!p.relace.zamceno) {
+      this.relace.zamknout(p.relace);
+      this.zaznam({ uzivatel: kdo(p.uzivatel), akce: 'zamceni', popis: 'Obrazovka zamčena ručně' });
+    }
+    return this.stav(p.token);
+  }
+
   async odemknout(p: Prihlaseny, udaje: { pin?: string; heslo?: string }): Promise<UcetStav> {
     if (!p.relace.zamceno) return this.stav(p.token);
     let overeny: Prihlaseny;

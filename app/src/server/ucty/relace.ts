@@ -56,11 +56,16 @@ export class SpravaRelaci {
       return undefined;
     }
     if (!r.zamceno && ted - r.posledniAktivita >= ZAMEK_MS) {
-      r.zamceno = true; // nejdřív příznak: obnovit() se sem vrací
+      this.zamknout(r);
       this.udalosti.zamceni(r);
-      this.obnovit(r);
     }
     return r;
+  }
+
+  /** po nečinnosti i na přání; otevřené obrazovce hned pošle zamčený pohled */
+  zamknout(r: Relace): void {
+    r.zamceno = true; // nejdřív příznak: obnovit() se vrací do najit()
+    this.obnovit(r);
   }
 
   aktivita(r: Relace): void {

@@ -83,6 +83,16 @@ describe('upozornění přes API', () => {
     expect((await t.app.inject({ method: 'POST', url: '/api/upozorneni/nic/jdu', headers })).statusCode).toBe(404);
   });
 
+  it('tichou poznámku (volat:false) jde rovnou vyřešit, „Jdu tam“ u ní ne', async () => {
+    const t = await server();
+    t.f2.prijmout('hugo-01', davka(udalost({ typ: 'upozorneni', uroven: 'dulezite', popis: 'p', citace: 'strach z jehly', volat: false }, START)));
+    const [{ id }] = t.f2.upozorneni.vse();
+    const headers = t.hlavicky();
+    expect((await t.app.inject({ method: 'POST', url: `/api/upozorneni/${id}/jdu`, headers })).statusCode).toBe(409);
+    const r = await t.app.inject({ method: 'POST', url: `/api/upozorneni/${id}/vyreseno`, headers });
+    expect(r.json()).toMatchObject({ stav: 'vyreseno', vyreseno_kdo: 'Sestra Jana', volat: false });
+  });
+
   it('starší „Převzít“ použije jméno přihlášeného', async () => {
     const t = await server();
     const { svoje } = naplnit(t);

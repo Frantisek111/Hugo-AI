@@ -92,6 +92,8 @@ export const uctyRoutes = (sluzba: SluzbaUctu, volby: { auditSoubor?: string } =
     return prihlasit(reply, await sluzba.prihlasit(osobni_cislo, heslo, tokenZCookie(request)));
   });
 
+  app.post('/api/ucet/zamknout', async (request) => sluzba.zamknout(vlastniRelace(request, sluzba, { iZamcena: true })));
+
   app.post('/api/ucet/odemknout', async (request) => {
     const p = vlastniRelace(request, sluzba, { iZamcena: true });
     return sluzba.odemknout(p, telo(Odemceni, request.body));

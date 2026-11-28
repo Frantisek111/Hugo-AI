@@ -544,6 +544,26 @@ describe('zámek po 15 minutách', () => {
     expect(await odemknout({ pin: '4821' })).toBe(200);
   });
 
+  it('„Zamknout obrazovku“ zamkne hned: data 423, živé spojení dostane zamčený pohled, odemkne PIN', async () => {
+    const s = await server();
+    const spravce = await s.zalozitSpravce();
+    const { cookie } = await s.zalozitSestru(spravce, { ...SESTRA, pin: '4821' });
+    const spojeni = await s.sledovat(cookie);
+    await spojeni.dalsi('snapshot');
+
+    const r = await s.volat('POST', '/api/ucet/zamknout', cookie);
+    expect(r.json()).toMatchObject({ zamceno: true, uzivatel: { jmeno: 'Jana Nováková' } });
+    const zamceny = (await spojeni.dalsi('snapshot'))!.data;
+    expect([zamceny.zamceno, zamceny.zarizeni[0].CHILD_NAME]).toEqual([true, '']);
+    await s.volat('POST', '/api/ucet/aktivita', cookie);
+    expect((await s.volat('GET', '/api/stav', cookie)).statusCode).toBe(423);
+    expect((await s.volat('POST', '/api/ucet/zamknout', cookie)).json().zamceno).toBe(true); // podruhé nic nedělá
+    expect(s.zaznamy.filter((z) => z.akce === 'zamceni')).toMatchObject([{ uzivatel: { jmeno: 'Jana Nováková' }, popis: 'Obrazovka zamčena ručně' }]);
+    expect((await s.volat('POST', '/api/ucet/odemknout', cookie, { pin: '4821' })).json().zamceno).toBe(false);
+    expect((await s.volat('GET', '/api/stav', cookie)).statusCode).toBe(200);
+    expect((await s.volat('POST', '/api/ucet/zamknout')).statusCode).toBe(401);
+  });
+
   it('PIN jde nastavit a zrušit jen s heslem', async () => {
     const s = await server();
     const cookie = await s.zalozitSpravce();
