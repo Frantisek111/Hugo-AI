@@ -3,6 +3,7 @@ import type { ApiError, Diagnostika, ExportNahled, NewDeviceRequest, ZapisVysled
 import type { Dnes, FirmwareSoubor, ParovaniRequest, PrikazRequest, PrikazVysledek, SouhrnDne, UlozenaUdalost, Upozorneni, VydatRequest } from '@shared/udalosti';
 import type { Jazyk, Krok } from '@shared/protokol';
 import type { NovyUzivatel, PrvniSpravce, UcetStav, UpravaUzivatele, UzivatelVerejny, ZaznamCinnosti } from '@shared/ucty';
+import type { Vysledky } from '@shared/vysetreni';
 import type { Device, DevicePatch, HistoryEntry, Settings, SettingsPatch, Snapshot, TajnaHodnota } from '@shared/schema';
 
 export class ApiChyba extends Error {
@@ -93,6 +94,10 @@ export const api = {
   souhrn: (id: string) => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/souhrn`),
   rict: (id: string, text: string, hlas: 'sestra' | 'hugo') => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/rict`, { text, hlas }),
   jazyk: (id: string, jazyk: Jazyk) => call<Device>('POST', `/api/zarizeni/${e(id)}/jazyk`, { jazyk }),
+  /* FÁZE 5 – Výsledky */
+  vysledky: (f: FiltrVysledku) => call<Vysledky>('GET', `/api/vysledky${dotazVysledku(f)}`),
+  /** URL pro <a href download>; prohlížeč pošle cookie relace sám */
+  vysledkyCsvUrl: (f: FiltrVysledku) => `/api/vysledky${dotazVysledku(f, 'csv')}`,
   firmwareSeznam: () => call<FirmwareSoubor[]>('GET', '/api/firmware'),
   firmwareNahrat: (soubor: File) => nahratBinarku(soubor),
   firmwareSmazat: (soubor: string) => call<{ ok: true }>('DELETE', `/api/firmware/${e(soubor)}`),
@@ -123,6 +128,14 @@ export const api = {
   /** URL pro <a href download>; prohlížeč pošle cookie relace sám */
   zaznamCsvUrl: (f: FiltrZaznamu = {}) => `/api/zaznam-cinnosti${dotazZaznamu({ ...f, format: 'csv' })}`,
 };
+
+export interface FiltrVysledku { obdobi: Vysledky['obdobi']; oddeleni?: string; vysetreni?: string }
+
+function dotazVysledku(f: FiltrVysledku, format?: 'csv'): string {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries({ ...f, format })) if (v) p.set(k, v);
+  return `?${p.toString()}`;
+}
 
 export interface FiltrZaznamu { od?: string; do?: string; uzivatel?: string; format?: 'csv' }
 

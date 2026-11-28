@@ -17,6 +17,7 @@ import UpozorneniScreen from './screens/Upozorneni/UpozorneniScreen';
 import NenalezenaStranka from './pages/NenalezenaStranka';
 import DnesScreen from './screens/Dnes/DnesScreen';
 import PrezentaceScreen from './screens/Prezentace/PrezentaceScreen';
+import VysledkyScreen from './screens/Vysledky/VysledkyScreen';
 import { PresmerovatDetail } from './screens/Zarizeni/PresmerovatDetail';
 
 /** Rám všech stránek: přihlášení, pruh „Jde: …“, levé menu, horní lišta a obsah; nad vším přivolání sestry. */
@@ -83,6 +84,7 @@ export const routes: RouteObject[] = [
       { path: '/zarizeni', element: <ZarizeniScreen /> },
       { path: '/zarizeni/:id/:tab?', element: <PresmerovatDetail /> },
       { path: '/historie', element: <Historie /> },
+      { path: '/vysledky', element: <VysledkyScreen /> },
       {
         path: '/nastaveni',
         element: <NastaveniLayout />,
