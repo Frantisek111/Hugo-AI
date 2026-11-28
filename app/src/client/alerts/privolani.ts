@@ -52,7 +52,9 @@ export function popisMedvidka(u: Pick<Upozorneni, 'nazev_zarizeni' | 'umisteni'>
     const n = Number(vek);
     casti.push(`${vek} ${n === 1 ? 'rok' : n >= 2 && n <= 4 ? 'roky' : 'let'}`);
   }
-  return `Medvídek ${u.nazev_zarizeni}${casti.length > 0 ? ` (${casti.join(', ')})` : ''}`;
+  // název už obvykle začíná „Medvídek …“; nezdvojovat
+  const nazev = /^medv[ií]dek(\s|$)/i.test(u.nazev_zarizeni.trim()) ? u.nazev_zarizeni.trim() : `Medvídek ${u.nazev_zarizeni}`;
+  return `${nazev}${casti.length > 0 ? ` (${casti.join(', ')})` : ''}`;
 }
 
 /** „2:05“ nebo „45 s“ od vzniku přivolání. */

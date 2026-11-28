@@ -40,7 +40,13 @@ function KartaPrivolani({ u, prvni }: { u: Upozorneni; prvni: boolean }) {
   const naleh = u.uroven === 'nalehave' || u.eskalovano;
   const jePin = uzivatel?.ma_pin ?? false;
 
+  // Přivolání se objeví samo, často uprostřed psaní: stisk klávesy nebo dotek v prvních 800 ms
+  // nesmí nikoho omylem „poslat“ k dítěti (pak by nikdo jiný nešel).
+  const zobrazeno = useRef(Date.now());
+  const prilisBrzy = () => Date.now() - zobrazeno.current < 800;
+
   async function jit() {
+    if (prilisBrzy()) return;
     setBusy(true);
     await jduTam(u);
     setBusy(false);
@@ -78,7 +84,7 @@ function KartaPrivolani({ u, prvni }: { u: Upozorneni; prvni: boolean }) {
         </span>
       </div>
 
-      <h2 id={popisId} className="mt-3 text-2xl font-semibold leading-tight sm:text-3xl">
+      <h2 id={popisId} tabIndex={-1} autoFocus={prvni} className="mt-3 text-2xl font-semibold leading-tight outline-none sm:text-3xl">
         {popisMedvidka(u, zarizeni)} volá sestru
       </h2>
 
@@ -114,10 +120,9 @@ function KartaPrivolani({ u, prvni }: { u: Upozorneni; prvni: boolean }) {
             variant={naleh ? 'danger' : 'primary'}
             size="lg"
             loading={busy}
-            autoFocus={prvni}
             icon={<DoorOpen className="h-5 w-5" />}
             className="min-h-14 w-full text-lg sm:w-auto sm:min-w-[16rem] coarse:min-h-16"
-            onClick={() => (zamceno ? setOveruji(true) : void jit())}
+            onClick={() => { if (prilisBrzy()) return; if (zamceno) setOveruji(true); else void jit(); }}
           >
             Jdu tam
           </Button>
@@ -146,7 +151,8 @@ export function PrivolaniOverlay() {
     const hlidatFokus = (e: FocusEvent) => {
       const el = koren.current;
       if (!el || (e.target instanceof Node && el.contains(e.target))) return;
-      (el.querySelector<HTMLElement>(FOKUSOVATELNE) ?? el).focus();
+      // na dialog, ne na první tlačítko: zbloudilý Enter nesmí stisknout „Jdu tam“
+      el.focus();
     };
     const tab = (e: KeyboardEvent) => {
       const el = koren.current;
@@ -177,6 +183,7 @@ export function PrivolaniOverlay() {
   return (
     <div
       ref={koren}
+      tabIndex={-1}
       role="alertdialog"
       aria-modal="true"
       aria-labelledby="privolani-nadpis"
