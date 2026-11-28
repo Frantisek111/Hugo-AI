@@ -73,7 +73,7 @@ function KartaPrivolani({ u, prvni }: { u: Upozorneni; prvni: boolean }) {
   return (
     <article
       aria-describedby={popisId}
-      className={cn('rounded-lg border-l-8 bg-surface-1 p-5 text-text sm:p-6', naleh ? 'border-l-danger' : u.uroven === 'dulezite' ? 'border-l-warn' : 'border-l-info')}
+      className={cn('rounded-lg border-l-8 bg-surface-1 p-4 text-text sm:p-6', naleh ? 'border-l-danger' : u.uroven === 'dulezite' ? 'border-l-warn' : 'border-l-info')}
     >
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <Badge tone={u.uroven === 'nalehave' ? 'danger' : u.uroven === 'dulezite' ? 'warn' : 'info'}>{UROVEN_POPIS[u.uroven]}</Badge>
@@ -101,8 +101,8 @@ function KartaPrivolani({ u, prvni }: { u: Upozorneni; prvni: boolean }) {
 
       <div className="mt-5">
         {overuji ? (
-          <form onSubmit={(e) => void overitAJit(e)} className="flex flex-wrap items-end gap-3">
-            <Field label={jePin ? `PIN: ${uzivatel?.jmeno ?? ''}` : `Heslo: ${uzivatel?.jmeno ?? ''}`} error={chyba} className="min-w-[12rem] flex-1">
+          <form onSubmit={(e) => void overitAJit(e)} className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
+            <Field label={jePin ? `PIN: ${uzivatel?.jmeno ?? ''}` : `Heslo: ${uzivatel?.jmeno ?? ''}`} error={chyba} className="min-w-0 flex-1 sm:min-w-[12rem]">
               <TextInput
                 type="password"
                 inputMode={jePin ? 'numeric' : undefined}
@@ -190,7 +190,7 @@ export function PrivolaniOverlay() {
       aria-labelledby="privolani-nadpis"
       className={cn('fixed inset-0 z-[80] flex flex-col overflow-y-auto', naleh ? 'bg-danger text-danger-fg' : 'bg-bg text-text', eskalace && 'privolani-eskalace')}
     >
-      <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center gap-4 px-4 py-6 sm:px-6">
+      <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-4 px-3 py-4 sm:justify-center sm:px-6 sm:py-6">
         <div className="flex items-center gap-3">
           <BellRing className="h-7 w-7 shrink-0" aria-hidden />
           <h1 id="privolani-nadpis" className="text-2xl font-semibold">
@@ -290,7 +290,7 @@ export function PrubehPrivolani() {
 
   return (
     <>
-      <div ref={koren} className="sticky top-0 z-40">
+      <div ref={koren} className="sticky top-0 z-40 max-md:max-h-[32dvh] max-md:overflow-y-auto max-md:overscroll-contain">
         {prosby.map((u) => (
           <ProsbaKarta key={u.id} u={u} zarizeni={snapshot?.zarizeni.find((d) => d.id === u.zarizeni)} onVyresit={() => setVyresit(u)} />
         ))}
@@ -363,9 +363,9 @@ function ProsbaKarta({ u, zarizeni, onVyresit }: { u: Upozorneni; zarizeni: Devi
 
   return (
     <section role="alert" aria-label={`Dítě prosí: ${vzkaz}`} className="border-b-2 border-warn bg-warn/15 text-text">
-      <div className="mx-auto flex max-w-page flex-wrap items-center gap-x-5 gap-y-3 px-4 py-3 sm:px-6">
-        <HandHelping className="h-10 w-10 shrink-0 text-warn-ink" aria-hidden />
-        <div className="min-w-0 flex-1 basis-80">
+      <div className="mx-auto flex max-w-page flex-wrap items-start gap-x-3 gap-y-3 px-4 py-3 sm:items-center sm:gap-x-5 sm:px-6">
+        <HandHelping className="h-6 w-6 shrink-0 text-warn-ink sm:h-10 sm:w-10" aria-hidden />
+        <div className="min-w-0 flex-1 basis-0 sm:basis-80">
           <p className="text-sm font-semibold text-warn-ink">
             Dítě prosí <span aria-hidden="true">·</span> {kdo} <span aria-hidden="true">·</span>{' '}
             <time dateTime={u.cas}>{jenCas(u.cas).slice(0, 5)}</time>{' '}
@@ -375,7 +375,7 @@ function ProsbaKarta({ u, zarizeni, onVyresit }: { u: Upozorneni; zarizeni: Devi
           <p className="mt-1 break-words text-2xl font-semibold leading-tight">{vzkaz}</p>
           {u.citace?.trim() ? <p className="mt-1 break-words text-text-muted">„{u.citace.trim()}“</p> : null}
         </div>
-        <Button variant="primary" size="lg" icon={<HandHelping className="h-5 w-5" />} loading={busy} onClick={() => void vyrizuji()}>
+        <Button variant="primary" size="lg" className="max-sm:w-full" icon={<HandHelping className="h-5 w-5" />} loading={busy} onClick={() => void vyrizuji()}>
           Vyřizuji
         </Button>
       </div>

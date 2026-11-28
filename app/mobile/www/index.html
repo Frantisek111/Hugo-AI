@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="cs">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>HUGO Centrum</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="setup.js" defer></script>
+  </head>
+  <body>
+    <main aria-labelledby="title">
+      <p class="brand">HUGO Centrum</p>
+      <h1 id="title">Připojit k centru</h1>
+      <p>Zadejte adresu centra, kterou vám poskytlo vaše oddělení.</p>
+      <form>
+        <label for="server">Adresa serveru</label>
+        <input id="server" name="server" type="url" inputmode="url" autocomplete="off" spellcheck="false"
+          autocapitalize="none" placeholder="http://192.168.1.50:5173" aria-describedby="address-help" required>
+        <small id="address-help">Telefon musí být připojený k síti oddělení.</small>
+        <p id="error" role="alert" hidden></p>
+        <button type="submit">Ověřit a připojit</button>
+      </form>
+    </main>
+  </body>
+</html>
