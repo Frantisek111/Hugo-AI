@@ -197,7 +197,7 @@ export function KartaDole({ karta, zarizeni }: { karta: KartaUpozorneni; zarizen
     obsah = (
       <article aria-label="Upozornění" className={cn(RAMECEK, 'border-dashed border-border-strong')}>
         <p className="text-[1.7rem] font-semibold">Zatím žádné upozornění</p>
-        <p className="text-[1.4rem] leading-snug text-text-muted">Když Hugo zavolá sestru, objeví se to tady a obrazovka zčervená.</p>
+        <p className="text-[1.4rem] leading-snug text-text-muted">Když Max zavolá sestru, objeví se to tady a obrazovka zčervená.</p>
       </article>
     );
   }

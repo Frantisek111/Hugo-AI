@@ -103,17 +103,17 @@ describe('návštěva', () => {
   });
 });
 
-describe('poslední věta Huga', () => {
+describe('poslední věta Maxe', () => {
   it('drží se jen v paměti u probíhající návštěvy, s překladem; vrácením zmizí', () => {
     const t = nova();
     t.kniha.hugo('hugo-01', { text: 'Ahoj' }, START);
     expect(t.kniha.aktivni('hugo-01')).toBeUndefined();
     t.kniha.vydat({ ...EMA, jazyk: 'uk' });
-    t.kniha.hugo('hugo-01', { text: '  Привіт, я Гуго. ', preklad: 'Ahoj, já jsem Hugo.' }, za(t, 1000));
+    t.kniha.hugo('hugo-01', { text: '  Привіт, я Макс. ', preklad: 'Ahoj, já jsem Max.' }, za(t, 1000));
     expect(t.kniha.aktivni('hugo-01')?.posledni_hugo).toEqual({
-      text: 'Привіт, я Гуго.', preklad: 'Ahoj, já jsem Hugo.', cas: new Date(t.hodiny.ted).toISOString(),
+      text: 'Привіт, я Макс.', preklad: 'Ahoj, já jsem Max.', cas: new Date(t.hodiny.ted).toISOString(),
     });
-    expect(t.disk()).not.toContain('Гуго');
+    expect(t.disk()).not.toContain('Макс');
     expect(t.znovu().aktivni('hugo-01')?.posledni_hugo).toBeUndefined();
     t.kniha.ukoncit('hugo-01');
     t.kniha.vydat(EMA);

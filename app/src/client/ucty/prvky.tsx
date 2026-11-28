@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
-import { Logo } from '../components/Logo';
+import { Znacka } from '../components/Logo';
 import { Card, Field, TextInput, cn, type TextInputProps } from '../ui';
 
 /** Obrazovka na střed pro přihlášení, první spuštění a zámek: bez menu, jen karta. */
@@ -9,8 +9,7 @@ export function Stranka({ titulek, popis, children, siroka }: { titulek: string;
     <main className="grid min-h-dvh place-items-center bg-bg px-4 py-8 text-text">
       <div className={cn('flex w-full flex-col gap-5', siroka ? 'max-w-lg' : 'max-w-md')}>
         <div className="flex items-center gap-2.5">
-          <Logo />
-          <span className="text-base font-medium tracking-tight">HUGO Centrum</span>
+          <Znacka />
         </div>
         <Card padding="lg" className="flex flex-col gap-5">
           <div className="flex flex-col gap-1.5">

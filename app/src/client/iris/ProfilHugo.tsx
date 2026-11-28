@@ -56,7 +56,7 @@ export interface ProfilEditorProps {
 }
 
 /**
- * „Profil pro HUGO“: návrh z nemocničního systému (FHIR) a vektorového hledání, který sestra vždy vidí, může upravit
+ * „Profil pro MAX“: návrh z nemocničního systému (FHIR) a vektorového hledání, který sestra vždy vidí, může upravit
  * a teprve pak odešle. Bez diagnóz, léků a výsledků (hlídá server).
  */
 export function ProfilEditor({ patient, zarizeni, vysetreni, text, onText }: ProfilEditorProps) {
@@ -87,7 +87,7 @@ export function ProfilEditor({ patient, zarizeni, vysetreni, text, onText }: Pro
     <section aria-labelledby={`${id}-nadpis`} className="flex flex-col gap-2 rounded-md border border-border bg-surface-2 p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 id={`${id}-nadpis`} className="flex items-center gap-2 font-semibold">
-          <Sparkles className="h-4 w-4 text-accent-ink" aria-hidden /> Profil pro HUGO
+          <Sparkles className="h-4 w-4 text-accent-ink" aria-hidden /> Profil pro MAX
         </h3>
         <div className="flex items-center gap-2">
           {profil ? <span className="text-xs text-text-muted">{profil.zpusob === 'claude' ? 'Sestaveno AI z nemocničních dat' : 'Sestaveno ze šablony'}</span> : null}

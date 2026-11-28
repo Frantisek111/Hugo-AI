@@ -1,4 +1,4 @@
-# Protokol medvídek ↔ HUGO Centrum
+# Protokol medvídek ↔ MAX Centrum
 
 Zdrojem pravdy je dokument firmwaru `firmware-arduino/PROTOCOL.md` (firmware je hotový a mění ho jen jeho autor).
 V aplikaci ho přesně popisuje `src/shared/protokol.ts` (typy a validace všech zpráv).

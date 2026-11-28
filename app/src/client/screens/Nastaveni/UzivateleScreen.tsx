@@ -300,7 +300,7 @@ function UzivateleSeznam() {
       ) : viditelni.length === 0 ? (
         <EmptyState icon={<Users className="h-5 w-5" />} title="Nikdo neodpovídá hledání" action={<Button onClick={() => { setHledat(''); setFiltrOdd(''); }}>Zrušit filtry</Button>} />
       ) : (
-        <Table columns={sloupce} rows={seraditRadky(viditelni, sloupce, sort)} rowKey={(u) => u.id} caption="Uživatelé HUGO Centra" sort={sort} onSortChange={setSort} className="max-h-none" />
+        <Table columns={sloupce} rows={seraditRadky(viditelni, sloupce, sort)} rowKey={(u) => u.id} caption="Uživatelé MAX Centra" sort={sort} onSortChange={setSort} className="max-h-none" />
       )}
 
       <UzivatelDialog open={dialog != null} uzivatel={dialog?.u ?? null} oddeleni={oddeleni} onClose={() => setDialog(null)} onUlozeno={ulozeno} />

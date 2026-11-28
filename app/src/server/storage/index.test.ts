@@ -119,7 +119,7 @@ describe('YAML úložiště', () => {
     const nove = prvni.add({ nazev: 'Bruno' });
     // do prázdného seznamu se přidává čitelným blokem, ne na jeden řádek v hranatých závorkách
     expect(readFileSync(cil.devices, 'utf8')).toMatch(/zarizeni:\r?\n  - /);
-    expect(readFileSync(cil.devices, 'utf8')).toContain('# HUGO Centrum');
+    expect(readFileSync(cil.devices, 'utf8')).toContain('# MAX Centrum');
     expect(new YamlStorage(cil, () => {}, vzory).getDevice(nove.id)?.nazev).toBe('Bruno');
   });
 

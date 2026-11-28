@@ -8,7 +8,7 @@ export function inzerovatMdns(port: number): () => Promise<void> {
     // bez vlastní obsluhy chyb knihovna vyhodí výjimku a shodí server
     const bonjour = new Bonjour(undefined, ohlas);
     // port v názvu: druhá aplikace na stejném počítači nekoliduje se jménem první
-    bonjour.publish({ name: `HUGO Centrum (${os.hostname()}:${port})`, type: 'hugo', protocol: 'tcp', port }).on('error', ohlas);
+    bonjour.publish({ name: `MAX Centrum (${os.hostname()}:${port})`, type: 'hugo', protocol: 'tcp', port }).on('error', ohlas);
     return () => new Promise<void>((ok) => {
       const konec = () => { clearTimeout(pojistka); bonjour.destroy(); ok(); };
       const pojistka = setTimeout(konec, 1000);

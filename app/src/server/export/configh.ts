@@ -109,7 +109,7 @@ export function generateConfigH(
     extra += section('Chování rozhovoru (přepisuje výchozí hodnoty ve sketchi)', overrides.map((key) => [key, device[key]]));
   }
   const missing = settings.brana.app_url ? bridge.filter(([key]) => !seen.has(key)) : [];
-  if (missing.length) extra += section('Spojení s HUGO Centrem', missing);
+  if (missing.length) extra += section('Spojení s MAX Centrem', missing);
   const lineEnd = template.includes('\r\n') ? '\r\n' : '\n';
   let result = output;
   if (extra) result += (output.endsWith('\n') ? '' : lineEnd) + extra.replace(/\n/g, lineEnd);

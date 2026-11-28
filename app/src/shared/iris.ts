@@ -1,5 +1,5 @@
 /**
- * FÁZE 7 – KONTRAKT: InterSystems IRIS for Health (FHIR R4 + Vector Search) a „Profil pro HUGO“.
+ * FÁZE 7 – KONTRAKT: InterSystems IRIS for Health (FHIR R4 + Vector Search) a „Profil pro MAX“.
  * Vlastník: orchestrátor. Aplikace MUSÍ fungovat i bez IRIS (IRIS_ENABLED=0 nebo nedostupné): jen nepersonalizuje
  * a fronta FHIR čeká (nic se neztratí).
  *
@@ -12,12 +12,12 @@
  *   strach pred/po → Observation survey, kód fear-before/fear-after, valueInteger
  *   upozorneni s prosbou → Communication (kategorie prosba-ditete, payload vzkaz, note citace)
  *   upozorneni volat dulezite/nalehave → Flag active; jdu/vyreseno → PUT inactive
- *   souhrn → DocumentReference „Předávací souhrn HUGO“ (base64), další souhrn téže návštěvy → PUT
+ *   souhrn → DocumentReference „Předávací souhrn MAX“ (base64), další souhrn téže návštěvy → PUT
  *   medvídek → Device (jeden na medvídka)
  *   Celý přepis rozhovoru do FHIR NIKDY.
  *
  * VEKTORY (server/iris/vektory + sidecar app/sidecar/iris_sql.py s oficiálním ovladačem intersystems-irispython):
- *   tabulka HUGO.Pamet (PatientRef, EncounterRef, Vysetreni, Druh souhrn|co_pomohlo|poznamka_personalu, Text, Vytvoreno,
+ *   tabulka MAX.Pamet (PatientRef, EncounterRef, Vysetreni, Druh souhrn|co_pomohlo|poznamka_personalu, Text, Vytvoreno,
  *   Embedding VECTOR(DOUBLE, 384)); embeddingy paraphrase-multilingual-MiniLM-L12-v2 (cs + uk), nebo IRIS EMBEDDING().
  *
  * API (cookie relace; správce = Integrace; sestra jen svá oddělení; vše do Záznamu činností):
@@ -113,7 +113,7 @@ export interface ZdrojProfilu {
 }
 
 export interface ProfilHugo {
-  /** ≤ PROFIL_MAX znaků, česky, pokyny pro Huga, BEZ diagnóz, léků a výsledků */
+  /** ≤ PROFIL_MAX znaků, česky, pokyny pro Maxe, BEZ diagnóz, léků a výsledků */
   text: string;
   zdroje: ZdrojProfilu[];
   vytvoreno: string;

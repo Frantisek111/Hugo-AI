@@ -5,7 +5,7 @@ const dite = (id: string) => ({ typ: 'replika', id, kdo: 'dite' });
 const hugo = (id: string, preklad_dite?: string) => ({ typ: 'replika', id, kdo: 'hugo', preklad_dite });
 
 describe('překlady vět dítěte', () => {
-  it('překlad z Hugovy repliky patří nejbližší větě dítěte před ní', () => {
+  it('překlad z Maxovy repliky patří nejbližší větě dítěte před ní', () => {
     const m = prekladyDitete([dite('a'), hugo('b', 'Bojím se.'), dite('c'), hugo('d', 'Už ne.')]);
     expect([...m]).toEqual([['a', 'Bojím se.'], ['c', 'Už ne.']]);
   });

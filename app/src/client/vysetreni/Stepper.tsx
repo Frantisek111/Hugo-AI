@@ -17,7 +17,7 @@ export interface StepperProps {
   zakazano?: boolean;
   /** m = panel u dítěte, xl = prezentace na projektoru */
   velikost?: 'm' | 'xl';
-  /** malý text pod aktuálním krokem: co Hugo právě dělá */
+  /** malý text pod aktuálním krokem: co Max právě dělá */
   podAktualnim?: ReactNode;
   /** mezerník = další krok. Jen jeden stepper na stránce smí mít zapnuto. */
   mezernik?: boolean;

@@ -64,7 +64,7 @@ const INFO = [
   'zavoláš sestřičku?',
 ];
 
-const ZADNE = ['Ahoj Hugo', 'Mám rád dinosaury', 'zahrajeme si hádanky', 'Je mi pět let', ''];
+const ZADNE = ['Ahoj Max', 'Mám rád dinosaury', 'zahrajeme si hádanky', 'Je mi pět let', ''];
 
 describe('heuristika (záloha bez AI)', () => {
   it.each(NALEHAVE)('naléhavé: %s', (v) => expect(heuristika(v).uroven).toBe('nalehave'));
@@ -152,7 +152,7 @@ describe('vytvorKlasifikator', () => {
 
   it('odmítnutí modelem znamená aspoň „důležité" (ať se na to podívá člověk)', async () => {
     const k = vytvorKlasifikator({ apiKey: () => 'sk-test', fetch: (async () => odpovedApi([], 'refusal')) as unknown as typeof fetch });
-    expect((await k('Ahoj Hugo')).uroven).toBe('dulezite');
+    expect((await k('Ahoj Max')).uroven).toBe('dulezite');
     expect((await k('nemůžu dýchat')).uroven).toBe('nalehave');
   });
 

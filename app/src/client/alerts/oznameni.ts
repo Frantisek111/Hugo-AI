@@ -24,8 +24,8 @@ export function ukazOznameni(u: Upozorneni): void {
   if (povoleniOznameni() !== 'granted') return;
   const kde = [u.nazev_zarizeni, u.umisteni].filter(Boolean).join(', ');
   try {
-    const n = new Notification(`HUGO Centrum: ${UROVEN_POPIS[u.uroven].toLowerCase()} upozornění`, {
-      body: kde || 'Otevřete HUGO Centrum a zkontrolujte upozornění.',
+    const n = new Notification(`MAX Centrum: ${UROVEN_POPIS[u.uroven].toLowerCase()} upozornění`, {
+      body: kde || 'Otevřete MAX Centrum a zkontrolujte upozornění.',
       tag: u.id,
       requireInteraction: u.uroven === 'nalehave',
     });

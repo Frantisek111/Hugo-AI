@@ -95,8 +95,8 @@ export async function naplnitDemoData(klient: FhirKlient, pamet: VektorovaPamet 
     if (d.poznamka) {
       await vytvor({
         resourceType: 'DocumentReference', status: 'current', subject, date: den(dnes, -1).toISOString(),
-        type: { coding: [{ system: HUGO_CS, code: 'poznamky-personalu' }], text: 'Poznámky personálu pro HUGO' },
-        content: [{ attachment: { contentType: 'text/plain; charset=utf-8', title: 'Poznámky personálu pro HUGO', data: b64(d.poznamka) } }],
+        type: { coding: [{ system: HUGO_CS, code: 'poznamky-personalu' }], text: 'Poznámky personálu pro MAX' },
+        content: [{ attachment: { contentType: 'text/plain; charset=utf-8', title: 'Poznámky personálu pro MAX', data: b64(d.poznamka) } }],
       });
       await pamet?.vlozit({ patient, vysetreni: d.vysetreni, druh: 'poznamka_personalu', text: d.poznamka }).catch(() => undefined);
     }
@@ -117,8 +117,8 @@ export async function naplnitDemoData(klient: FhirKlient, pamet: VektorovaPamet 
       }
       await vytvor({
         resourceType: 'DocumentReference', status: 'current', subject, date: kdy.toISOString(),
-        type: { coding: [{ system: HUGO_CS, code: 'predavaci-souhrn' }], text: 'Předávací souhrn HUGO' },
-        content: [{ attachment: { contentType: 'text/plain; charset=utf-8', title: 'Předávací souhrn HUGO', data: b64(d.minule.souhrn) } }],
+        type: { coding: [{ system: HUGO_CS, code: 'predavaci-souhrn' }], text: 'Předávací souhrn MAX' },
+        content: [{ attachment: { contentType: 'text/plain; charset=utf-8', title: 'Předávací souhrn MAX', data: b64(d.minule.souhrn) } }],
         context: { encounter: [{ reference: `Encounter/${enc}` }] },
       });
       souhrnu++;
@@ -129,7 +129,7 @@ export async function naplnitDemoData(klient: FhirKlient, pamet: VektorovaPamet 
     }
   }
 
-  // anonymní děti: jen věk, vyšetření a čísla (Účinek HUGA) + co pomohlo (vektorové hledání)
+  // anonymní děti: jen věk, vyšetření a čísla (Účinek Maxe) + co pomohlo (vektorové hledání)
   for (const [i, [vys, vek, pred, po, text]] of OSTATNI.entries()) {
     const kdy = den(dnes, -(3 + i * 4));
     const enc = await vytvor({
@@ -148,8 +148,8 @@ export async function naplnitDemoData(klient: FhirKlient, pamet: VektorovaPamet 
     const souhrn = `1. Dítě: ${vek} let, ${VYSETRENI_POPIS[vys].toLowerCase()}.\n2. Strach a co pomohlo: před ${pred}, po ${po}. ${text}\n3. Pozor: bez zvláštností.`;
     await vytvor({
       resourceType: 'DocumentReference', status: 'current', date: kdy.toISOString(),
-      type: { coding: [{ system: HUGO_CS, code: 'predavaci-souhrn' }], text: 'Předávací souhrn HUGO' },
-      content: [{ attachment: { contentType: 'text/plain; charset=utf-8', title: 'Předávací souhrn HUGO', data: b64(souhrn) } }],
+      type: { coding: [{ system: HUGO_CS, code: 'predavaci-souhrn' }], text: 'Předávací souhrn MAX' },
+      content: [{ attachment: { contentType: 'text/plain; charset=utf-8', title: 'Předávací souhrn MAX', data: b64(souhrn) } }],
       context: { encounter: [{ reference: `Encounter/${enc}` }] },
     });
     souhrnu++;

@@ -154,7 +154,7 @@ it('Dnes vyžaduje relaci a vrací jen karty s dnešní aktivitou', async () => 
     const ucty = testovaciUcty();
     await app.register(dnesRoutes, {
       getUpozorneni: () => [{
-        id: 'alert-1', zarizeni: 'hugo-02', nazev_zarizeni: 'Hugo 02', umisteni: 'Pokoj 2',
+        id: 'alert-1', zarizeni: 'hugo-02', nazev_zarizeni: 'Max 02', umisteni: 'Pokoj 2',
         cas: new Date().toISOString(), uroven: 'dulezite', popis: 'Žádost o pomoc',
         citace: 'Potřebuju pomoc.', zdroj: 'medvidek', stav: 'nove', eskalovano: false, ponechat: false,
       }],
