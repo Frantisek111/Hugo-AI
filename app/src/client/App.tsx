@@ -12,7 +12,7 @@ import NastaveniScreen from './screens/Nastaveni/NastaveniScreen';
 import UpozorneniScreen from './screens/Upozorneni/UpozorneniScreen';
 import NenalezenaStranka from './pages/NenalezenaStranka';
 import DnesScreen from './screens/Dnes/DnesScreen';
-import DetailScreen from './screens/Detail/DetailScreen';
+import { PresmerovatDetail } from './screens/Zarizeni/PresmerovatDetail';
 
 /** Rám všech stránek: červený pruh naléhavých upozornění, levé menu, horní lišta a obsah. */
 function Shell() {
@@ -44,8 +44,8 @@ function Shell() {
 /**
  * Datový router (nutný pro useBlocker v detailu). Nové obrazovky přidávejte sem.
  *   /                    – Přehled (nástěnka oddělení), při prvním otevření s upozorněním Dnes
- *   /zarizeni            – tabulka zařízení + boční panel (?zarizeni=<id>)
- *   /zarizeni/:id/:tab?  – plné nastavení medvídka (screens/Detail)
+ *   /zarizeni            – tabulka zařízení + boční panel (?zarizeni=<id>&tab=<záložka>)
+ *   /zarizeni/:id/:tab?  – stará adresa detailu, přesměruje do panelu
  */
 export const routes: RouteObject[] = [
   {
@@ -53,7 +53,7 @@ export const routes: RouteObject[] = [
     children: [
       { path: '/', element: <PrehledScreen /> },
       { path: '/zarizeni', element: <ZarizeniScreen /> },
-      { path: '/zarizeni/:id/:tab?', element: <DetailScreen /> },
+      { path: '/zarizeni/:id/:tab?', element: <PresmerovatDetail /> },
       { path: '/historie', element: <Historie /> },
       { path: '/nastaveni', element: <NastaveniScreen /> },
       { path: '/dnes', element: <DnesScreen /> },
