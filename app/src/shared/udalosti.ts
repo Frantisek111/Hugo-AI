@@ -308,6 +308,8 @@ export interface VydatRequest {
   umisteni?: string;
   /** medvídek rovnou pozdraví */
   zacit: boolean;
+  /** FÁZE 5: jazyk dítěte (výchozí 'cs') */
+  jazyk?: 'cs' | 'uk' | 'en' | 'sk' | 'auto';
 }
 
 /** POST /api/zarizeni/:id/prikaz – jednoduché příkazy */

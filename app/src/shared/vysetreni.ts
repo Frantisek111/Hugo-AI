@@ -53,6 +53,9 @@ export interface Navsteva {
   /** předání pro sestru (3 řádky) */
   souhrn: { text: string; cas: string } | null;
   anonymizovano: boolean;
+  /** poslední věta Huga (pro řádek „co Hugo právě dělá“ bez čtení přepisu); preklad = česky, když dítě nemluví česky.
+   *  Jen v paměti/snapshotu aktivní návštěvy, neukládá se do navstevy.jsonl; zamčená relace ho nedostane. */
+  posledni_hugo?: { text: string; preklad?: string; cas: string } | null;
 }
 
 export interface VysledkyRadek {

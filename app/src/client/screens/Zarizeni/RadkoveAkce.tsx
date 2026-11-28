@@ -1,8 +1,9 @@
 import { useState, type KeyboardEvent, type MouseEvent } from 'react';
-import { Download, LocateFixed, Minus, Plus, RotateCcw, UserPlus } from 'lucide-react';
+import { Download, LocateFixed, Minus, Plus, RotateCcw, Stethoscope, UserPlus } from 'lucide-react';
 import { api, ApiChyba } from '../../api';
 import type { PohledZarizeni } from '../../lib/zarizeni';
 import { Button, IconButton, cn, useToast } from '../../ui';
+import { useVysetreni } from '../../vysetreni/useVysetreni';
 import { KROK_HLASITOSTI, duvodBezAktualizace, omezitHlasitost, vyhodnotit } from './model';
 
 const textChyby = (e: unknown, nahrada: string) => (e instanceof ApiChyba ? e.message : nahrada);
@@ -80,6 +81,8 @@ export interface RadkoveAkceProps {
   onVydat: (p: PohledZarizeni) => void;
   onVratit: (p: PohledZarizeni) => void;
   onFirmware: (p: PohledZarizeni) => void;
+  /** otevře průvodce vyšetřením (u vydaného medvídka); bez něj se tlačítko neukáže */
+  onVysetreni?: (p: PohledZarizeni) => void;
   className?: string;
 }
 
@@ -89,8 +92,25 @@ const nesiritKlavesy = (e: KeyboardEvent) => {
   if (['Enter', ' ', 'ArrowUp', 'ArrowDown'].includes(e.key)) e.stopPropagation();
 };
 
+/** „Zahájit vyšetření“, dokud nic neběží; pak „Vyšetření“ (otevře rozběhnutého průvodce). */
+function VysetreniTlacitko({ pohled, onVysetreni }: { pohled: PohledZarizeni; onVysetreni: (p: PohledZarizeni) => void }) {
+  const v = useVysetreni(pohled.device.id);
+  const bezi = v?.faze != null;
+  return (
+    <Button
+      className="min-w-[7.5rem]"
+      variant={bezi ? 'secondary' : 'primary'}
+      icon={<Stethoscope className="h-4 w-4" />}
+      onClick={() => onVysetreni(pohled)}
+      aria-label={`${bezi ? 'Průvodce vyšetřením' : 'Zahájit vyšetření'}: ${pohled.device.nazev}`}
+    >
+      {bezi ? 'Vyšetření' : 'Zahájit vyšetření'}
+    </Button>
+  );
+}
+
 /** Akce na jedno kliknutí v řádku tabulky i na dlaždici: Vydat / Vrátit, Najít, hlasitost, firmware (technik). */
-export function RadkoveAkce({ pohled, technik, onVydat, onVratit, onFirmware, className }: RadkoveAkceProps) {
+export function RadkoveAkce({ pohled, technik, onVydat, onVratit, onFirmware, onVysetreni, className }: RadkoveAkceProps) {
   const { device, vydan } = pohled;
   const duvod = duvodBezAktualizace(pohled);
   const duvodId = `ota-duvod-${device.id}`;
@@ -106,6 +126,7 @@ export function RadkoveAkce({ pohled, technik, onVydat, onVratit, onFirmware, cl
           Vydat dítěti
         </Button>
       )}
+      {vydan && onVysetreni ? <VysetreniTlacitko pohled={pohled} onVysetreni={onVysetreni} /> : null}
       <NajitTlacitko pohled={pohled} />
       <Hlasitost pohled={pohled} />
       {technik ? (
