@@ -10,7 +10,7 @@ import { duvodBezAktualizace, vyhodnotit } from './model';
 const textChyby = (e: unknown, nahrada: string) => (e instanceof ApiChyba ? e.message : nahrada);
 const kb = (n: number) => `${Math.round(n / 1024).toLocaleString('cs-CZ')} kB`;
 
-/** Technik: aktualizace firmwaru jednoho medvídka přes Wi-Fi. Nevratné, proto samostatné potvrzení. */
+/** Správce: aktualizace firmwaru jednoho medvídka přes Wi-Fi. Nevratné, proto samostatné potvrzení. */
 export function FirmwareDialog({ pohled, onClose }: { pohled: PohledZarizeni | null; onClose: () => void }) {
   const toast = useToast();
   const [soubory, setSoubory] = useState<FirmwareSoubor[] | null>(null);

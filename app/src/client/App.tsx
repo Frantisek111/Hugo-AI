@@ -3,40 +3,47 @@ import { AppShell } from './components/AppShell';
 import { FileErrorBanner } from './components/FileErrorBanner';
 import { ToastProvider } from './ui';
 import { AlertsProvider } from './alerts/AlertsProvider';
-import { NalehaveBanner } from './alerts/NalehaveBanner';
+import { PrivolaniOverlay, PrubehPrivolani } from './alerts/PrivolaniOverlay';
+import { UcetBrana } from './ucty/UcetBrana';
 import { OddeleniProvider } from './hooks/useOddeleni';
 import PrehledScreen from './screens/Prehled/PrehledScreen';
 import ZarizeniScreen from './screens/Zarizeni/ZarizeniScreen';
 import Historie from './pages/Historie';
-import NastaveniScreen from './screens/Nastaveni/NastaveniScreen';
+import NastaveniLayout from './screens/Nastaveni/NastaveniLayout';
+import NastaveniObecne from './screens/Nastaveni/NastaveniScreen';
+import UzivateleScreen from './screens/Nastaveni/UzivateleScreen';
+import ZaznamScreen from './screens/Nastaveni/ZaznamScreen';
 import UpozorneniScreen from './screens/Upozorneni/UpozorneniScreen';
 import NenalezenaStranka from './pages/NenalezenaStranka';
 import DnesScreen from './screens/Dnes/DnesScreen';
 import { PresmerovatDetail } from './screens/Zarizeni/PresmerovatDetail';
 
-/** Rám všech stránek: červený pruh naléhavých upozornění, levé menu, horní lišta a obsah. */
+/** Rám všech stránek: přihlášení, pruh „Jde: …“, levé menu, horní lišta a obsah; nad vším přivolání sestry. */
 function Shell() {
   return (
     <ToastProvider>
-      <AlertsProvider>
-        <OddeleniProvider>
-          <NalehaveBanner />
-          {/* Okna zablokují jen tento kontejner (inert); červený pruh nahoře zůstává stisknutelný. */}
-          <div id="aplikace">
-          <a
-            href="#obsah"
-            className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded focus:bg-surface-1 focus:px-4 focus:py-3 focus:font-medium focus:shadow-float"
-          >
-            Přeskočit na obsah
-          </a>
-          <AppShell>
-            <FileErrorBanner />
-            <Outlet />
-          </AppShell>
-          </div>
-          <ScrollRestoration />
-        </OddeleniProvider>
-      </AlertsProvider>
+      <UcetBrana>
+        <AlertsProvider>
+          <OddeleniProvider>
+            {/* Přivolání sestry a „Jde: …“ leží mimo #aplikace: zůstanou stisknutelné nad okny i nad zámkem obrazovky. */}
+            <PrubehPrivolani />
+            <div id="aplikace">
+              <a
+                href="#obsah"
+                className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded focus:bg-surface-1 focus:px-4 focus:py-3 focus:font-medium focus:shadow-float"
+              >
+                Přeskočit na obsah
+              </a>
+              <AppShell>
+                <FileErrorBanner />
+                <Outlet />
+              </AppShell>
+            </div>
+            <PrivolaniOverlay />
+            <ScrollRestoration />
+          </OddeleniProvider>
+        </AlertsProvider>
+      </UcetBrana>
     </ToastProvider>
   );
 }
@@ -46,6 +53,7 @@ function Shell() {
  *   /                    – Přehled (nástěnka oddělení), při prvním otevření s upozorněním Dnes
  *   /zarizeni            – tabulka zařízení + boční panel (?zarizeni=<id>&tab=<záložka>)
  *   /zarizeni/:id/:tab?  – stará adresa detailu, přesměruje do panelu
+ *   /nastaveni           – Obecné; /nastaveni/uzivatele a /nastaveni/zaznam jen pro správce
  */
 export const routes: RouteObject[] = [
   {
@@ -55,7 +63,15 @@ export const routes: RouteObject[] = [
       { path: '/zarizeni', element: <ZarizeniScreen /> },
       { path: '/zarizeni/:id/:tab?', element: <PresmerovatDetail /> },
       { path: '/historie', element: <Historie /> },
-      { path: '/nastaveni', element: <NastaveniScreen /> },
+      {
+        path: '/nastaveni',
+        element: <NastaveniLayout />,
+        children: [
+          { index: true, element: <NastaveniObecne /> },
+          { path: 'uzivatele', element: <UzivateleScreen /> },
+          { path: 'zaznam', element: <ZaznamScreen /> },
+        ],
+      },
       { path: '/dnes', element: <DnesScreen /> },
       { path: '/upozorneni', element: <UpozorneniScreen /> },
       { path: '*', element: <NenalezenaStranka /> },

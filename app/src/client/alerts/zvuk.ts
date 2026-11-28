@@ -3,7 +3,8 @@
  * proto je ctx.state "suspended", dokud se někdo stránky nedotkne; UI to umí zobrazit (stav()).
  */
 
-type Hladina = 'normalni' | 'eskalace';
+/** normalni = důležité nebo informační přivolání, nalehave = naléhavé (jiný, ostřejší zvuk), eskalace = nikdo nešel včas */
+export type Hladina = 'normalni' | 'nalehave' | 'eskalace';
 
 interface Ton {
   /** frekvence v Hz */
@@ -14,15 +15,31 @@ interface Ton {
   delka: number;
 }
 
-/** Dvoutónové „ding-dong": naléhavé, ale ne ostré. */
-const VZOR: Ton[] = [
+/** Dvoutónové „ding-dong“: pozornost, ale ne poplach. */
+const DING_DONG: Ton[] = [
   { f: 740, od: 0, delka: 260 },
   { f: 554, od: 300, delka: 360 },
 ];
 
-const NASTAVENI: Record<Hladina, { hlasitost: number; perioda: number }> = {
-  normalni: { hlasitost: 0.14, perioda: 2600 },
-  eskalace: { hlasitost: 0.4, perioda: 1300 },
+/** Naléhavé přivolání: tři rychlé stoupavé tóny, jiné než u běžného přivolání, aby se daly rozeznat poslechem. */
+const NALEHAVE: Ton[] = [
+  { f: 880, od: 0, delka: 150 },
+  { f: 1109, od: 190, delka: 150 },
+  { f: 1319, od: 380, delka: 260 },
+];
+
+/** Eskalace: střídavé hlasité tóny, nejde je přeslechnout. */
+const ESKALACE: Ton[] = [
+  { f: 1047, od: 0, delka: 220 },
+  { f: 698, od: 250, delka: 220 },
+  { f: 1047, od: 500, delka: 220 },
+  { f: 698, od: 750, delka: 220 },
+];
+
+const NASTAVENI: Record<Hladina, { vzor: Ton[]; hlasitost: number; perioda: number }> = {
+  normalni: { vzor: DING_DONG, hlasitost: 0.2, perioda: 3000 },
+  nalehave: { vzor: NALEHAVE, hlasitost: 0.32, perioda: 1800 },
+  eskalace: { vzor: ESKALACE, hlasitost: 0.55, perioda: 1300 },
 };
 
 let ctx: AudioContext | null = null;
@@ -85,14 +102,14 @@ export function pipnout(): void {
   zahrat([{ f: 660, od: 0, delka: 280 }], 0.12);
 }
 
-/** Opakuje vzor, dokud se nezavolá zastavitAlarm(). Zavolání s jinou hladinou přepne rytmus a hlasitost. */
+/** Opakuje vzor, dokud se nezavolá zastavitAlarm(). Zavolání s jinou hladinou přepne zvuk, rytmus a hlasitost. */
 export function spustitAlarm(hladina: Hladina): void {
   if (smycka != null && aktualni === hladina) return;
   zastavitAlarm();
   aktualni = hladina;
-  const { hlasitost, perioda } = NASTAVENI[hladina];
-  zahrat(VZOR, hlasitost);
-  smycka = window.setInterval(() => zahrat(VZOR, hlasitost), perioda);
+  const { vzor, hlasitost, perioda } = NASTAVENI[hladina];
+  zahrat(vzor, hlasitost);
+  smycka = window.setInterval(() => zahrat(vzor, hlasitost), perioda);
 }
 
 export function zastavitAlarm(): void {

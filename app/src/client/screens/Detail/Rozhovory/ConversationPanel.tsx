@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { UROVEN_POPIS, type UlozenaUdalost, type Uroven } from '@shared/udalosti';
-import { api, ApiChyba, relace } from '../../../api';
+import { api, ApiChyba } from '../../../api';
 import { useLive, useSseEvent } from '../../../hooks/useLive';
 import { Badge, Banner, Button, PinGate, Switch, TONE_SOFT, usePinGate, type Tone } from '../../../ui';
 
@@ -126,14 +126,6 @@ function ConversationTimeline({ id }: { id: string }) {
     schedule();
     return () => { active = false; clearTimeout(timer); };
   }, [id, importantOnly, vyprsela]);
-
-  useEffect(() => {
-    const session = relace.get();
-    if (!session) { vyprsela(); return; }
-    const delay = new Date(session.plati_do).getTime() - Date.now();
-    const timer = setTimeout(vyprsela, Math.max(0, delay));
-    return () => clearTimeout(timer);
-  }, [vyprsela]);
 
   useSseEvent<{ zarizeni: string }>('rozhovor', ({ zarizeni }) => {
     if (zarizeni === id) refresh.current();

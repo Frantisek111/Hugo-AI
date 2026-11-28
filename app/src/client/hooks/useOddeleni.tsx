@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useMemo, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { useRole } from './useRole';
 
 const KEY = 'hugo-oddeleni';
 const PARAM = 'oddeleni';
@@ -27,7 +28,11 @@ const OddeleniCtx = createContext<Ctx>({ oddeleni: '', nastavit: () => undefined
 export function OddeleniProvider({ children }: { children: ReactNode }) {
   const [params, setParams] = useSearchParams();
   const zAdresy = params.get(PARAM);
-  const oddeleni = zAdresy ?? ulozene();
+  const { spravce, oddeleni: svoje } = useRole();
+  let oddeleni = zAdresy ?? ulozene();
+  // Sestra smí jen svoje oddělení (server jiná stejně nepošle): cizí volba z adresy nebo z paměti se nahradí
+  if (!spravce && oddeleni && !svoje.includes(oddeleni)) oddeleni = '';
+  if (!spravce && svoje.length === 1) oddeleni = svoje[0];
 
   const nastavit = useCallback(
     (o: string) => {

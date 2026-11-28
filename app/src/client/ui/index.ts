@@ -17,7 +17,7 @@ export { Select, type SelectProps, type SelectOption } from './Select';
 export { EmptyState, type EmptyStateProps } from './EmptyState';
 export { Banner, type BannerProps } from './Banner';
 export { PageHeader, type PageHeaderProps } from './PageHeader';
-export { PinGate, PinForm, usePinGate, type PinFormProps } from './PinGate';
+export { PinGate, usePinGate } from './PinGate';
 export { Table, seraditRadky, type TableProps, type Column, type SortState, type SortDir } from './Table';
 export { SidePanel, type SidePanelProps } from './SidePanel';
 export { Skeleton, SkeletonRows } from './Skeleton';

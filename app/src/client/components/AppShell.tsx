@@ -1,14 +1,13 @@
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { NavLink } from 'react-router-dom';
-import { Bell, CalendarDays, Cpu, History, LayoutDashboard, LockKeyhole, LogOut, Moon, Settings, Sun, Volume2, VolumeX } from 'lucide-react';
-import { relace } from '../api';
+import { Bell, CalendarDays, Cpu, History, LayoutDashboard, Moon, Settings, Sun } from 'lucide-react';
 import { useAlerts } from '../alerts/AlertsProvider';
-import { useZtlumeni } from '../alerts/ztlumeni';
 import { useLive } from '../hooks/useLive';
 import { useOddeleni } from '../hooks/useOddeleni';
 import { useRole } from '../hooks/useRole';
 import { useTheme } from '../hooks/useTheme';
-import { Button, Dialog, IconButton, PinForm, Select, StatusDot, cn } from '../ui';
+import { UzivatelskeMenu } from '../ucty/UzivatelskeMenu';
+import { IconButton, Select, StatusDot, cn } from '../ui';
 import { Logo } from './Logo';
 
 interface PolozkaMenu {
@@ -60,43 +59,19 @@ function Menu({ vodorovne }: { vodorovne?: boolean }) {
   );
 }
 
-/** V úzkém bočním panelu (pod 900 px) jen ikona; v horní liště na malém displeji s textem. */
-function RoleTlacitko({ kompaktni }: { kompaktni?: boolean }) {
-  const { technik, jmeno } = useRole();
-  const [dialog, setDialog] = useState(false);
-  return (
-    <>
-      {technik ? (
-        <Button variant="ghost" icon={<LogOut className="h-4 w-4" />} onClick={() => relace.set(null)} title={jmeno ? `Přihlášen: ${jmeno}` : 'Odhlásit technika'} className={kompaktni ? 'max-[899px]:min-h-[44px] max-[899px]:min-w-[44px] max-[899px]:px-0' : undefined}>
-          <span className={kompaktni ? 'max-[899px]:sr-only' : undefined}>Odhlásit technika</span>
-        </Button>
-      ) : (
-        <Button variant="ghost" icon={<LockKeyhole className="h-4 w-4" />} onClick={() => setDialog(true)} title="Přihlásit technika" className={kompaktni ? 'max-[899px]:min-h-[44px] max-[899px]:min-w-[44px] max-[899px]:px-0' : undefined}>
-          <span className={kompaktni ? 'max-[899px]:sr-only' : undefined}>Technik</span>
-        </Button>
-      )}
-      <Dialog
-        open={dialog}
-        onClose={() => setDialog(false)}
-        title="Přihlášení technika"
-        description="Technik nastavuje Wi-Fi, klíče, párování, firmware a ladění zvuku. Sestra tohle nepotřebuje."
-        size="sm"
-      >
-        <PinForm role="technik" potvrzeni="Přihlásit technika" onHotovo={() => setDialog(false)} />
-      </Dialog>
-    </>
-  );
-}
-
 /** Rám aplikace: levé menu, horní lišta (oddělení, server, počet upozornění, role, vzhled) a obsah. */
 export function AppShell({ children }: { children: ReactNode }) {
   const { snapshot, spojeni } = useLive();
-  const { nova, nalehave, zvukZapnut } = useAlerts();
-  const zt = useZtlumeni();
+  const { nova, privolani } = useAlerts();
+  const { spravce, oddeleni: svojeOddeleni } = useRole();
   const { oddeleni, nastavit } = useOddeleni();
   const { tema, prepnout } = useTheme();
   const s = SPOJENI[spojeni];
-  const oddeleniMoznosti = (snapshot?.nastaveni.oddeleni ?? []).map((o) => ({ value: o, label: o }));
+  // Sestra vidí jen svoje oddělení; správce všechna
+  const vsechnaOddeleni = snapshot?.nastaveni.oddeleni ?? [];
+  const povolena = spravce ? vsechnaOddeleni : vsechnaOddeleni.filter((o) => svojeOddeleni.includes(o));
+  const oddeleniMoznosti = povolena.map((o) => ({ value: o, label: o }));
+  const jedine = !spravce && povolena.length === 1;
 
   return (
     <div className="flex min-h-dvh">
@@ -106,9 +81,6 @@ export function AppShell({ children }: { children: ReactNode }) {
           <span className="text-base font-medium tracking-tight max-[899px]:hidden">HUGO Centrum</span>
         </NavLink>
         <Menu />
-        <div className="mt-auto flex flex-col gap-1">
-          <RoleTlacitko kompaktni />
-        </div>
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
@@ -119,7 +91,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               <span className="font-medium">HUGO Centrum</span>
             </NavLink>
             <div className="w-56 max-w-full max-md:order-last max-md:w-full md:order-none">
-              <Select ariaLabel="Oddělení" value={oddeleni} onChange={nastavit} options={oddeleniMoznosti} placeholder="Všechna oddělení" />
+              <Select ariaLabel="Oddělení" value={jedine ? povolena[0] : oddeleni} onChange={nastavit} options={oddeleniMoznosti} placeholder={jedine ? undefined : spravce ? 'Všechna oddělení' : 'Všechna moje oddělení'} disabled={jedine} />
             </div>
             <div className="ml-auto flex items-center gap-1">
               <span role="status" className="mr-2 hidden items-center sm:inline-flex">
@@ -133,31 +105,19 @@ export function AppShell({ children }: { children: ReactNode }) {
                 to="/upozorneni"
                 className={cn(
                   'inline-flex min-h-9 items-center gap-2 rounded px-3 font-medium transition-colors duration-150 hover:bg-surface-2 coarse:min-h-11',
-                  nalehave.length > 0 ? 'text-danger-ink' : nova.length > 0 ? 'text-warn-ink' : 'text-text-muted',
+                  privolani.length > 0 ? 'text-danger-ink' : nova.length > 0 ? 'text-warn-ink' : 'text-text-muted',
                 )}
-                aria-label={nova.length === 0 ? 'Upozornění, žádná nepřevzatá' : `Upozornění, ${nova.length} nepřevzatých`}
+                aria-label={nova.length === 0 ? 'Upozornění, nic nečeká' : `Upozornění, ${nova.length} čeká`}
               >
                 <Bell className="h-4 w-4" aria-hidden />
                 <span className="num">{nova.length}</span>
               </NavLink>
-              {zvukZapnut ? (
-                zt.ztlumeno ? (
-                  <Button variant="ghost" icon={<VolumeX className="h-4 w-4" />} onClick={zt.zapnout} title="Zapnout zvuk upozornění na tomto počítači">
-                    <span className="max-sm:sr-only">Zvuk ztlumen do {zt.text}</span>
-                    <span className="font-semibold underline underline-offset-2 max-sm:sr-only">Zapnout</span>
-                  </Button>
-                ) : (
-                  <Button variant="ghost" icon={<Volume2 className="h-4 w-4" />} onClick={() => zt.ztlumit()} title="Ztlumit zvuk upozornění na tomto počítači na 15 minut">
-                    <span className="max-sm:sr-only">Ztlumit na 15 min</span>
-                  </Button>
-                )
-              ) : null}
-              <div className="md:hidden"><RoleTlacitko /></div>
               <IconButton
                 label={tema === 'dark' ? 'Přepnout na světlý vzhled' : 'Přepnout na tmavý vzhled'}
                 icon={tema === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
                 onClick={prepnout}
               />
+              <UzivatelskeMenu />
             </div>
           </div>
           <div className="border-t border-border px-3 py-1 md:hidden">

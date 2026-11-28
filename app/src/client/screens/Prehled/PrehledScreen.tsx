@@ -153,12 +153,12 @@ export default function PrehledScreen() {
           title="Nový medvídek čeká na spárování"
           action={
             <Button variant="secondary" icon={<Link2 className="h-4 w-4" />} onClick={() => setParovat(cekajici[0])}>
-              {technik ? 'Spárovat' : 'Spárovat (technik)'}
+              {technik ? 'Spárovat' : 'Spárovat (správce)'}
             </Button>
           }
         >
           {cekajici.length === 1
-            ? `MAC ${cekajici[0].mac}, firmware ${cekajici[0].fw || '—'}. Zatím se nemůže hlásit, dokud ho technik nespáruje.`
+            ? `MAC ${cekajici[0].mac}, firmware ${cekajici[0].fw || '—'}. Zatím se nemůže hlásit, dokud ho správce nespáruje.`
             : `${cekajici.length} nových medvídků čeká na spárování. Prvním je ${cekajici[0].mac}.`}
         </Banner>
       ) : null}
@@ -170,7 +170,7 @@ export default function PrehledScreen() {
           text={
             cekajici.length > 0
               ? 'Spárujte medvídka, který se právě přihlásil.'
-              : 'Zapněte medvídka ve stejné Wi-Fi síti jako tento počítač. Do deseti sekund se tu objeví a technik ho spáruje.'
+              : 'Zapněte medvídka ve stejné Wi-Fi síti jako tento počítač. Do deseti sekund se tu objeví a správce ho spáruje.'
           }
         />
       ) : (

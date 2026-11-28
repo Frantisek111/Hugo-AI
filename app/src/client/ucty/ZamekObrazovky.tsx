@@ -1,0 +1,174 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { ArrowLeftRight, LockKeyhole, LockKeyholeOpen } from 'lucide-react';
+import { OsobniCislo, ROLE_POPIS } from '@shared/ucty';
+import { ApiChyba } from '../api';
+import { Button, Field, TextInput } from '../ui';
+import { blokovatAplikaci } from '../ui/overlay';
+import { HesloPole, Stranka } from './prvky';
+import { textChyby, ucet, ulozeneCislo, useUcet } from './ucet';
+
+/**
+ * Zámek obrazovky po 15 minutách nečinnosti. Zakrývá aplikaci (server zamčené relaci stejně neposílá údaje o dětech)
+ * a odemyká se PINem nebo heslem přihlášeného. Na sdíleném počítači může přijít jiná sestra: „Přepnout uživatele“.
+ * Přivolání sestry se nad zámkem ukazuje a zvoní dál (PrivolaniOverlay leží nad ním, bez údajů o dítěti).
+ */
+export function ZamekObrazovky() {
+  const { uzivatel } = useUcet();
+  const [rezim, setRezim] = useState<'odemknout' | 'prepnout'>('odemknout');
+  const koren = useRef<HTMLDivElement>(null);
+
+  useEffect(() => blokovatAplikaci(), []);
+  useEffect(() => {
+    // Obrazovka pod zámkem nesmí jít ovládat klávesnicí ani čtečkou
+    const el = koren.current;
+    if (!el) return;
+    const hlidat = (e: FocusEvent) => {
+      if (e.target instanceof Node && !el.contains(e.target) && !document.querySelector('[role="alertdialog"]')?.contains(e.target)) {
+        el.querySelector<HTMLElement>('input, button')?.focus();
+      }
+    };
+    document.addEventListener('focusin', hlidat);
+    return () => document.removeEventListener('focusin', hlidat);
+  }, []);
+
+  if (!uzivatel) return null;
+
+  return (
+    <div ref={koren} role="dialog" aria-modal="true" aria-labelledby="zamek-nadpis" className="fixed inset-0 z-[70] overflow-y-auto bg-bg">
+      <Stranka
+        titulek="Obrazovka je zamčená"
+        popis={rezim === 'odemknout' ? 'Po 15 minutách bez používání se obrazovka zamkne, ať údaje o dětech nevidí cizí lidé.' : 'Přihlaste se svým osobním číslem a heslem. Předchozí uživatel bude odhlášen.'}
+      >
+        <span id="zamek-nadpis" className="sr-only">Obrazovka je zamčená</span>
+        {rezim === 'odemknout' ? <Odemknout onPrepnout={() => setRezim('prepnout')} /> : <Prepnout onZpet={() => setRezim('odemknout')} />}
+      </Stranka>
+    </div>
+  );
+}
+
+function Odemknout({ onPrepnout }: { onPrepnout: () => void }) {
+  const { uzivatel } = useUcet();
+  const maPin = uzivatel?.ma_pin ?? false;
+  const [heslem, setHeslem] = useState(!maPin);
+  const [kod, setKod] = useState('');
+  const [chyba, setChyba] = useState<string | undefined>();
+  const [busy, setBusy] = useState(false);
+
+  async function odeslat(hodnota: string) {
+    if (!hodnota || busy) return;
+    setBusy(true);
+    setChyba(undefined);
+    try {
+      await ucet.odemknout(heslem ? { heslo: hodnota } : { pin: hodnota });
+    } catch (e) {
+      setKod('');
+      setChyba(e instanceof ApiChyba && (e.status === 429 || e.status === 0) ? e.message : heslem ? 'Heslo nesedí.' : 'PIN nesedí.');
+      setBusy(false);
+    }
+  }
+
+  function zmenaKodu(v: string) {
+    if (heslem) {
+      setKod(v);
+      return;
+    }
+    const cisla = v.replace(/\D/g, '').slice(0, 4);
+    setKod(cisla);
+    if (cisla.length === 4) void odeslat(cisla);
+  }
+
+  return (
+    <form
+      className="flex flex-col gap-4"
+      onSubmit={(e: FormEvent) => {
+        e.preventDefault();
+        void odeslat(kod);
+      }}
+    >
+      <div className="rounded border border-border bg-surface-2 px-3 py-2">
+        <p className="font-medium">{uzivatel?.jmeno}</p>
+        <p className="text-sm text-text-muted">
+          {uzivatel ? ROLE_POPIS[uzivatel.role] : ''}
+          {uzivatel && uzivatel.oddeleni.length > 0 ? `, ${uzivatel.oddeleni.join(', ')}` : ''}
+        </p>
+      </div>
+      {heslem ? (
+        <HesloPole label="Heslo" value={kod} onChange={zmenaKodu} autoComplete="current-password" error={chyba} autoFocus />
+      ) : (
+        <Field label="PIN" help="Čtyři číslice." error={chyba}>
+          <TextInput
+            type="password"
+            inputMode="numeric"
+            pattern="[0-9]*"
+            autoComplete="one-time-code"
+            maxLength={4}
+            value={kod}
+            onChange={(e) => zmenaKodu(e.target.value)}
+            className="text-center text-xl tracking-[0.5em] coarse:min-h-14"
+            autoFocus
+          />
+        </Field>
+      )}
+      <div className="flex flex-wrap items-center gap-3">
+        <Button type="submit" variant="primary" size="lg" loading={busy} icon={<LockKeyholeOpen className="h-4 w-4" />}>Odemknout</Button>
+        <Button size="lg" icon={<ArrowLeftRight className="h-4 w-4" />} onClick={onPrepnout}>Přepnout uživatele</Button>
+      </div>
+      {maPin ? (
+        <button
+          type="button"
+          onClick={() => {
+            setHeslem((v) => !v);
+            setKod('');
+            setChyba(undefined);
+          }}
+          className="self-start rounded text-sm text-accent underline underline-offset-4"
+        >
+          {heslem ? 'Odemknout PINem' : 'Odemknout heslem'}
+        </button>
+      ) : null}
+    </form>
+  );
+}
+
+function Prepnout({ onZpet }: { onZpet: () => void }) {
+  const [cislo, setCislo] = useState(ulozeneCislo);
+  const [heslo, setHeslo] = useState('');
+  const [chyba, setChyba] = useState<string | undefined>();
+  const [busy, setBusy] = useState(false);
+
+  async function odeslat() {
+    if (!OsobniCislo.safeParse(cislo).success || !heslo) {
+      setChyba('Zadejte osobní číslo a heslo.');
+      return;
+    }
+    setBusy(true);
+    setChyba(undefined);
+    try {
+      await ucet.prihlasit(cislo, heslo);
+    } catch (e) {
+      setHeslo('');
+      setChyba(textChyby(e, 'Přihlášení se nepodařilo. Zkuste to znovu.'));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form
+      className="flex flex-col gap-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void odeslat();
+      }}
+    >
+      <Field label="Osobní číslo">
+        <TextInput value={cislo} onChange={(e) => setCislo(e.target.value)} autoComplete="username" maxLength={30} spellCheck={false} autoFocus />
+      </Field>
+      <HesloPole label="Heslo" value={heslo} onChange={setHeslo} autoComplete="current-password" />
+      {chyba ? <p role="alert" className="font-medium text-danger-ink">{chyba}</p> : null}
+      <div className="flex flex-wrap items-center gap-3">
+        <Button type="submit" variant="primary" size="lg" loading={busy} icon={<LockKeyhole className="h-4 w-4" />}>Přihlásit</Button>
+        <Button size="lg" onClick={onZpet}>Zpět</Button>
+      </div>
+    </form>
+  );
+}

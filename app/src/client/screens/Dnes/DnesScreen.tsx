@@ -2,7 +2,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Lock, MessagesSquare, RefreshCw, ServerOff } from 'lucide-react';
-import { relace } from '../../api';
 import { Banner, Button, cn, EmptyState, PageHeader, PinGate, usePinGate } from '../../ui';
 import { BUTTON_SIZE, BUTTON_VARIANT } from '../../ui/Button';
 import { DiteKarta } from './DiteKarta';
@@ -22,25 +21,9 @@ function Hlavicka({ den }: { den?: string }) {
   );
 }
 
-/** Relace platí omezeně – na odloženém tabletu nesmí slova dětí zůstat viset na obrazovce. */
-function useHlidaniRelace(vyprsela: () => void) {
-  useEffect(() => {
-    const zkontrolovat = () => {
-      if (relace.get() === null) vyprsela();
-    };
-    const t = window.setInterval(zkontrolovat, 15_000);
-    document.addEventListener('visibilitychange', zkontrolovat);
-    return () => {
-      window.clearInterval(t);
-      document.removeEventListener('visibilitychange', zkontrolovat);
-    };
-  }, [vyprsela]);
-}
-
 function Obsah({ onDen }: { onDen: (den: string | undefined) => void }) {
   // zamčením se obsah odpojí, takže data dětí nezůstanou ani v paměti obrazovky
   const { vyprsela } = usePinGate();
-  useHlidaniRelace(vyprsela);
   const { data, chyba, nacteno, bezKlice, generovane, chybyKaret, nacist, pregenerovat } = useDnes(vyprsela);
   const karty = useMemo(() => seradKarty(data?.karty ?? []), [data]);
 

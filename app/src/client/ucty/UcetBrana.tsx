@@ -1,0 +1,172 @@
+import { useEffect, useState, type ReactNode } from 'react';
+import { LogIn, ServerOff, ShieldCheck } from 'lucide-react';
+import { OsobniCislo, PrvniSpravce } from '@shared/ucty';
+import { useLive } from '../hooks/useLive';
+import { Banner, Button, EmptyState, Field, SkeletonRows, TextInput } from '../ui';
+import { HesloPole, Stranka, chybyPoli } from './prvky';
+import { obnovitUcet, snapshotRekl, textChyby, ucet, ulozeneCislo, useUcet } from './ucet';
+import { ZamekObrazovky } from './ZamekObrazovky';
+import { ZmenaHeslaForm } from './ZmenaHesla';
+
+/** První spuštění: v databázi není žádný uživatel, takže se vytvoří první správce. Žádné výchozí heslo. */
+function PrvniSpravceObrazovka() {
+  const [jmeno, setJmeno] = useState('');
+  const [cislo, setCislo] = useState('');
+  const [heslo, setHeslo] = useState('');
+  const [heslo2, setHeslo2] = useState('');
+  const [chyby, setChyby] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+
+  async function odeslat() {
+    const v = PrvniSpravce.safeParse({ jmeno, osobni_cislo: cislo, heslo, heslo2 });
+    if (!v.success) {
+      setChyby(chybyPoli(v.error.issues));
+      return;
+    }
+    setChyby({});
+    setBusy(true);
+    try {
+      await ucet.prvniSpravce(v.data);
+    } catch (e) {
+      setChyby({ server: textChyby(e, 'Správce se nepodařilo vytvořit. Zkuste to znovu.') });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Stranka
+      titulek="Vytvořit prvního správce"
+      popis="Aplikace zatím nemá žádné uživatele. Správce vytváří účty sester, páruje medvídky a spravuje nastavení. Heslo si zapamatujte: nikdo jiný ho nezjistí."
+      siroka
+    >
+      <form
+        className="flex flex-col gap-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void odeslat();
+        }}
+      >
+        <Field label="Jméno a příjmení" error={chyby.jmeno}>
+          <TextInput value={jmeno} onChange={(e) => setJmeno(e.target.value)} autoComplete="name" maxLength={80} autoFocus />
+        </Field>
+        <Field label="Osobní číslo" help="Pod ním se budete přihlašovat." error={chyby.osobni_cislo}>
+          <TextInput value={cislo} onChange={(e) => setCislo(e.target.value)} autoComplete="username" maxLength={30} spellCheck={false} />
+        </Field>
+        <HesloPole label="Heslo" help="Aspoň 8 znaků." value={heslo} onChange={setHeslo} autoComplete="new-password" error={chyby.heslo} />
+        <HesloPole label="Heslo znovu" value={heslo2} onChange={setHeslo2} autoComplete="new-password" error={chyby.heslo2} />
+        {chyby.server ? <p role="alert" className="font-medium text-danger-ink">{chyby.server}</p> : null}
+        <div>
+          <Button type="submit" variant="primary" size="lg" loading={busy} icon={<ShieldCheck className="h-4 w-4" />}>Vytvořit správce a přihlásit</Button>
+        </div>
+      </form>
+    </Stranka>
+  );
+}
+
+/** Přihlášení osobním číslem a heslem. Po 5 špatných pokusech server 5 minut nepustí (429). */
+function PrihlaseniObrazovka() {
+  const { oznameni } = useUcet();
+  const [cislo, setCislo] = useState(ulozeneCislo);
+  const [heslo, setHeslo] = useState('');
+  const [chyba, setChyba] = useState<string | undefined>();
+  const [busy, setBusy] = useState(false);
+
+  async function odeslat() {
+    if (!OsobniCislo.safeParse(cislo).success || !heslo) {
+      setChyba('Zadejte osobní číslo a heslo.');
+      return;
+    }
+    setChyba(undefined);
+    setBusy(true);
+    try {
+      await ucet.prihlasit(cislo, heslo);
+    } catch (e) {
+      setHeslo('');
+      setChyba(textChyby(e, 'Přihlášení se nepodařilo. Zkuste to znovu.'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Stranka titulek="Přihlášení" popis="Přihlaste se osobním číslem a heslem. Při odchodu od počítače se obrazovka po 15 minutách sama zamkne.">
+      {oznameni ? <Banner tone="warn" title={oznameni} /> : null}
+      <form
+        className="flex flex-col gap-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void odeslat();
+        }}
+      >
+        <Field label="Osobní číslo">
+          <TextInput value={cislo} onChange={(e) => setCislo(e.target.value)} autoComplete="username" maxLength={30} spellCheck={false} autoFocus={!cislo} />
+        </Field>
+        <HesloPole label="Heslo" value={heslo} onChange={setHeslo} autoComplete="current-password" autoFocus={Boolean(cislo)} />
+        {chyba ? <p role="alert" className="font-medium text-danger-ink">{chyba}</p> : null}
+        <div>
+          <Button type="submit" variant="primary" size="lg" loading={busy} icon={<LogIn className="h-4 w-4" />}>Přihlásit</Button>
+        </div>
+      </form>
+    </Stranka>
+  );
+}
+
+/** Po dočasném heslu (nový účet, reset) je změna hesla povinná; do té doby server odmítá všechno ostatní. */
+function PovinnaZmenaHesla() {
+  const { uzivatel } = useUcet();
+  return (
+    <Stranka titulek="Nastavte si vlastní heslo" popis={`Přihlášen(a): ${uzivatel?.jmeno ?? ''}. Dočasné heslo platí jen pro první přihlášení. Zadejte ho a pak vymyslete nové.`}>
+      <ZmenaHeslaForm starePopisek="Dočasné heslo" potvrzeni="Uložit heslo a pokračovat" />
+      <div>
+        <Button variant="ghost" onClick={() => void ucet.odhlasit()}>Odhlásit</Button>
+      </div>
+    </Stranka>
+  );
+}
+
+function Nacitani({ nedostupny }: { nedostupny: boolean }) {
+  useEffect(() => {
+    if (!nedostupny) return;
+    // server ještě nenaběhl nebo spadl: zkoušíme to, dokud neodpoví
+    const t = window.setInterval(() => void obnovitUcet(), 4000);
+    return () => window.clearInterval(t);
+  }, [nedostupny]);
+  return (
+    <Stranka titulek={nedostupny ? 'Server neodpovídá' : 'Načítám'}>
+      {nedostupny ? (
+        <EmptyState icon={<ServerOff className="h-5 w-5" />} title="HUGO Centrum se nepodařilo spojit" text="Zkontrolujte, že na tomto počítači běží HUGO Centrum. Stránka se připojí sama." />
+      ) : (
+        <SkeletonRows rows={3} columns={1} />
+      )}
+    </Stranka>
+  );
+}
+
+/** Zámek zamčené relace se musí objevit i tehdy, když to stav účtu ještě neví, ale snapshot už ano. */
+function HlidacZamku() {
+  const { snapshot } = useLive();
+  const zamceno = snapshot?.zamceno;
+  useEffect(() => snapshotRekl(zamceno), [zamceno]);
+  return null;
+}
+
+/**
+ * Brána celé aplikace: nic z ní se neukáže bez přihlášení.
+ *   první spuštění → průvodce správcem → přihlášení → povinná změna hesla → aplikace (a při 15 min nečinnosti zámek).
+ * Přivolání sestry (PrivolaniOverlay) žije uvnitř, takže zvoní i nad zámkem obrazovky.
+ */
+export function UcetBrana({ children }: { children: ReactNode }) {
+  const u = useUcet();
+  if (!u.nacteno || u.nedostupny) return <Nacitani nedostupny={u.nedostupny} />;
+  if (u.prvniSpusteni) return <PrvniSpravceObrazovka />;
+  if (!u.uzivatel) return <PrihlaseniObrazovka />;
+  if (u.uzivatel.musi_zmenit_heslo) return <PovinnaZmenaHesla />;
+  return (
+    <>
+      <HlidacZamku />
+      {children}
+      {u.zamceno ? <ZamekObrazovky /> : null}
+    </>
+  );
+}

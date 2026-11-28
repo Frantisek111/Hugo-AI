@@ -2,30 +2,29 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { UROVEN_PORADI, type Upozorneni } from '@shared/udalosti';
 import { api, ApiChyba } from '../api';
 import { useLive, useSseEvent } from '../hooks/useLive';
-import { Dialog, PinForm, useToast } from '../ui';
-import { zapamatovatJmeno } from '../ui/PinGate';
+import { useToast } from '../ui';
 import { ukazOznameni } from './oznameni';
-import { useZtlumeni } from './ztlumeni';
-import { odemknoutZvukPriInterakci, pipnout, spustitAlarm, stavZvuku, zastavitAlarm, type StavZvuku } from './zvuk';
-
-/** Jak dlouho po převzetí zůstane uklidňující potvrzení v horní části obrazovky. */
-const POTVRZENI_MS = 10 * 60_000;
+import { cekajiciPrivolani, hladinaZvuku, jePrivolani, probihajiciPrivolani, tichePoznamky } from './privolani';
+import { odemknoutZvukPriInterakci, spustitAlarm, stavZvuku, zastavitAlarm, type StavZvuku } from './zvuk';
 
 interface AlertsCtx {
-  /** všechna upozornění ze snapshotu: nevyřízená a převzatá za posledních 24 h, od nejzávažnějších */
+  /** všechna upozornění ze snapshotu (u zamčené obrazovky jen přivolání), od nejzávažnějších */
   vsechna: Upozorneni[];
-  /** čekají na převzetí */
+  /** čekají na reakci: přivolání, na které nikdo nejde, a nepřečtené tiché poznámky */
   nova: Upozorneni[];
-  /** nevyřízená nalehave – červený pruh */
+  /** přivolání, na které ještě nikdo nejde (zvoní, celá obrazovka) */
+  privolani: Upozorneni[];
+  /** čekající přivolání úrovně naléhavé */
   nalehave: Upozorneni[];
-  /** nedávno převzatá nalehave – potvrzení v pruhu */
-  prevzata: Upozorneni[];
+  /** přivolání, na které někdo jde a ještě není vyřešené */
+  probihajici: Upozorneni[];
+  /** poznámky bez přivolání (volat: false), které nikdo neoznačil jako přečtené */
+  poznamky: Upozorneni[];
   zvuk: StavZvuku;
-  /** globální přepínač zvuku v Nastavení (nastaveni.upozorneni.zvuk) */
-  zvukZapnut: boolean;
-  skryt: (id: string) => void;
-  /** převezme upozornění; vrátí true při úspěchu. Když vypršela relace, otevře okno s PINem a zkusí to znovu. */
-  prevzit: (u: Upozorneni, jmeno: string) => Promise<boolean>;
+  /** „Jdu tam“; vrátí true při úspěchu. Server podepíše přihlášeným uživatelem. */
+  jduTam: (u: Upozorneni) => Promise<boolean>;
+  /** „Vyřešeno“ s volitelnou poznámkou */
+  vyresit: (u: Upozorneni, poznamka?: string) => Promise<boolean>;
 }
 
 const Ctx = createContext<AlertsCtx | null>(null);
@@ -36,13 +35,14 @@ export function useAlerts(): AlertsCtx {
   return c;
 }
 
-/** Popis může být z důvodu soukromí vynechaný (prázdný); toast pak řekne, kde si podrobnosti přečíst. */
-export const POPIS_NAHRADA = 'Podrobnosti uvidíte po přihlášení v Upozornění.';
+/** Popis může být z důvodu soukromí vynechaný (prázdný); text pak řekne, kde si podrobnosti přečíst. */
+export const POPIS_NAHRADA = 'Podrobnosti uvidíte po odemknutí v Upozornění.';
 export const popisNeboNahrada = (u: Pick<Upozorneni, 'popis'>) => (u.popis?.trim() ? u.popis : POPIS_NAHRADA);
 
 export function seraditUpozorneni(l: Upozorneni[]): Upozorneni[] {
+  const poradi = (u: Upozorneni) => (u.stav === 'nove' ? 0 : u.stav === 'jde' || u.stav === 'prevzato' ? 1 : 2);
   return [...l].sort((a, b) => {
-    if (a.stav !== b.stav) return a.stav === 'nove' ? -1 : 1;
+    if (poradi(a) !== poradi(b)) return poradi(a) - poradi(b);
     const d = UROVEN_PORADI[b.uroven] - UROVEN_PORADI[a.uroven];
     return d !== 0 ? d : b.cas.localeCompare(a.cas);
   });
@@ -51,75 +51,72 @@ export function seraditUpozorneni(l: Upozorneni[]): Upozorneni[] {
 export function AlertsProvider({ children }: { children: ReactNode }) {
   const { snapshot } = useLive();
   const toast = useToast();
-  const [skryta, setSkryta] = useState<Set<string>>(new Set());
   const [zvuk, setZvuk] = useState<StavZvuku>(stavZvuku());
-  const [cekajici, setCekajici] = useState<{ u: Upozorneni; jmeno: string } | null>(null);
-  const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
     odemknoutZvukPriInterakci();
-    const t = window.setInterval(() => {
-      setNow(Date.now());
-      setZvuk(stavZvuku());
-    }, 5000);
+    const t = window.setInterval(() => setZvuk(stavZvuku()), 3000);
     return () => window.clearInterval(t);
   }, []);
 
   const zdroj = snapshot?.upozorneni;
   const vsechna = useMemo(() => seraditUpozorneni(zdroj ?? []), [zdroj]);
-  const nova = useMemo(() => vsechna.filter((u) => u.stav === 'nove'), [vsechna]);
-  const nalehave = useMemo(() => nova.filter((u) => u.uroven === 'nalehave'), [nova]);
-  const prevzata = useMemo(
-    () =>
-      vsechna.filter(
-        (u) => u.uroven === 'nalehave' && u.stav === 'prevzato' && !skryta.has(u.id) && u.prevzato_cas != null && now - new Date(u.prevzato_cas).getTime() < POTVRZENI_MS,
-      ),
-    [vsechna, skryta, now],
-  );
+  const privolani = useMemo(() => cekajiciPrivolani(vsechna), [vsechna]);
+  const probihajici = useMemo(() => probihajiciPrivolani(vsechna), [vsechna]);
+  const poznamky = useMemo(() => tichePoznamky(vsechna), [vsechna]);
+  const nova = useMemo(() => [...privolani, ...poznamky], [privolani, poznamky]);
+  const nalehave = useMemo(() => privolani.filter((u) => u.uroven === 'nalehave'), [privolani]);
 
-  // Opakovaný zvuk, dokud je nějaké naléhavé upozornění nepřevzaté. Po eskalaci rychleji a hlasitěji.
-  const zvukZapnut = snapshot?.nastaveni.upozorneni.zvuk ?? true;
-  const eskalace = nalehave.some((u) => u.eskalovano);
-  // Ztlumení platí jen pro tento počítač; eskalované naléhavé upozornění zazní vždy (bezpečí pacienta).
-  const { ztlumeno } = useZtlumeni();
-  const smiHrat = zvukZapnut && (!ztlumeno || eskalace);
-  const jeNalehave = nalehave.length > 0;
+  // Zvuk přivolání se NEDÁ ztlumit ani vypnout v nastavení: jde o bezpečí dítěte. Hraje, dokud někdo neklikne „Jdu tam“.
+  const hladina = hladinaZvuku(privolani);
   useEffect(() => {
-    if (jeNalehave && smiHrat) spustitAlarm(eskalace ? 'eskalace' : 'normalni');
+    if (hladina) spustitAlarm(hladina);
     else zastavitAlarm();
     return zastavitAlarm;
-  }, [jeNalehave, eskalace, smiHrat]);
+  }, [hladina]);
 
-  // Okamžitá reakce na nové upozornění (toast, pípnutí, oznámení prohlížeče)
+  // Karta v pozadí: blikající nadpis, ať je přivolání vidět i na jiné záložce
+  const pocetPrivolani = privolani.length;
+  useEffect(() => {
+    if (pocetPrivolani === 0) return;
+    const puvodni = document.title;
+    let zapnuto = false;
+    const t = window.setInterval(() => {
+      zapnuto = !zapnuto;
+      document.title = zapnuto ? `(${pocetPrivolani}) Volá sestru` : puvodni;
+    }, 1000);
+    return () => {
+      window.clearInterval(t);
+      document.title = puvodni;
+    };
+  }, [pocetPrivolani]);
+
+  // Nové přivolání: oznámení prohlížeče (jen medvídek a místnost, nikdy dítě). Tiché poznámky nedělají nic.
   useSseEvent<{ akce: 'nove' | 'zmena'; upozorneni: Upozorneni }>('upozorneni', ({ akce, upozorneni: u }) => {
-    if (akce !== 'nove') return;
-    const kde = [u.nazev_zarizeni, u.umisteni].filter(Boolean).join(', ');
-    if (u.uroven === 'dulezite') {
-      toast.show({ tone: 'warn', text: `Důležité upozornění: ${kde}. ${popisNeboNahrada(u)}`, durationMs: 12000 });
-      if (zvukZapnut && !ztlumeno) pipnout();
-      ukazOznameni(u);
-    } else if (u.uroven === 'info') {
-      toast.show({ tone: 'info', text: `${kde}: ${popisNeboNahrada(u)}`, durationMs: 8000 });
-    } else {
-      ukazOznameni(u);
-    }
+    if (akce === 'nove' && jePrivolani(u)) ukazOznameni(u);
   });
 
-  const skryt = useCallback((id: string) => setSkryta((s) => new Set(s).add(id)), []);
-
-  const odeslat = useCallback(
-    async (u: Upozorneni, jmeno: string): Promise<boolean> => {
+  const jduTam = useCallback(
+    async (u: Upozorneni): Promise<boolean> => {
       try {
-        await api.prevzit(u.id, jmeno);
-        zapamatovatJmeno(jmeno);
-        toast.show({ tone: 'ok', text: `Upozornění z ${u.nazev_zarizeni} převzal(a) ${jmeno}.` });
+        await api.jduTam(u.id);
         return true;
       } catch (e) {
-        if (e instanceof ApiChyba && e.status === 401) {
-          setCekajici({ u, jmeno });
-          return false;
-        }
-        toast.show({ tone: 'danger', text: e instanceof ApiChyba ? e.message : 'Upozornění se nepodařilo převzít. Zkuste to znovu.' });
+        // 409: někdo byl rychlejší. Snapshot ho za chvíli ukáže, tady jen vysvětlíme, proč tlačítko nezabralo.
+        toast.show({ tone: 'danger', text: e instanceof ApiChyba ? e.message : 'Nepodařilo se potvrdit „Jdu tam“. Zkuste to znovu.', durationMs: 10000 });
+        return false;
+      }
+    },
+    [toast],
+  );
+
+  const vyresit = useCallback(
+    async (u: Upozorneni, poznamka?: string): Promise<boolean> => {
+      try {
+        await api.vyreseno(u.id, poznamka);
+        return true;
+      } catch (e) {
+        toast.show({ tone: 'danger', text: e instanceof ApiChyba ? e.message : 'Nepodařilo se uložit „Vyřešeno“. Zkuste to znovu.', durationMs: 10000 });
         return false;
       }
     },
@@ -127,29 +124,9 @@ export function AlertsProvider({ children }: { children: ReactNode }) {
   );
 
   const hodnota = useMemo<AlertsCtx>(
-    () => ({ vsechna, nova, nalehave, prevzata, zvuk, zvukZapnut, skryt, prevzit: odeslat }),
-    [vsechna, nova, nalehave, prevzata, zvuk, zvukZapnut, skryt, odeslat],
+    () => ({ vsechna, nova, privolani, nalehave, probihajici, poznamky, zvuk, jduTam, vyresit }),
+    [vsechna, nova, privolani, nalehave, probihajici, poznamky, zvuk, jduTam, vyresit],
   );
 
-  return (
-    <Ctx.Provider value={hodnota}>
-      {children}
-      <Dialog
-        open={cekajici != null}
-        onClose={() => setCekajici(null)}
-        title="Přihlaste se k převzetí"
-        description="Převzetí upozornění je potřeba podepsat jménem. Zadejte PIN personálu."
-        size="sm"
-      >
-        <PinForm
-          potvrzeni="Přihlásit a převzít"
-          onHotovo={() => {
-            const k = cekajici;
-            setCekajici(null);
-            if (k) void odeslat(k.u, k.jmeno);
-          }}
-        />
-      </Dialog>
-    </Ctx.Provider>
-  );
+  return <Ctx.Provider value={hodnota}>{children}</Ctx.Provider>;
 }

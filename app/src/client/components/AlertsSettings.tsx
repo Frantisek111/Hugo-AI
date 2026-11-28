@@ -7,7 +7,7 @@ import { SettingsSection } from './SettingsSection';
 
 type Cast = { upozorneni: Settings['upozorneni']; brana: Settings['brana'] };
 
-/** Upozornění a soukromí, brána pro medvídky. Klíče (PIN, token, téma ntfy) jsou výše v Klíčích a heslech. */
+/** Upozornění a soukromí, brána pro medvídky. Klíče (token, téma ntfy) jsou výše v Klíčích a heslech. */
 export function AlertsSettings({ settings }: { settings: Settings }) {
   const toast = useToast();
   const zdroj: Cast = { upozorneni: settings.upozorneni, brana: settings.brana };
@@ -53,7 +53,7 @@ export function AlertsSettings({ settings }: { settings: Settings }) {
     <SettingsSection
       id="s-upozorneni"
       title="Upozornění a soukromí"
-      description="Jak aplikace upozorní personál, když dítě řekne něco důležitého, a jak dlouho se rozhovory uchovávají. PIN personálu a technika a téma ntfy najdete v Klíčích a heslech."
+      description="Jak aplikace upozorní personál, když dítě řekne něco důležitého, a jak dlouho se rozhovory uchovávají. Téma ntfy najdete v Klíčích a heslech."
       dirty={dirty}
       saving={saving}
       error={serverChyba ?? (dirty && maChyby ? 'Opravte zvýrazněná pole, jinak nejde uložit.' : null)}
@@ -63,15 +63,15 @@ export function AlertsSettings({ settings }: { settings: Settings }) {
       }}
       onSave={() => void ulozit()}
     >
-      <Switch checked={u.zvuk} onChange={(v) => patchU({ zvuk: v })}>
-        Přehrávat zvuk při naléhavém upozornění
-      </Switch>
+      <p className="rounded border border-border bg-surface-2 px-3 py-2">
+        Zvuk přivolání sestry nejde vypnout ani ztlumit: hraje, dokud někdo neklikne „Jdu tam“. Poznámky bez přivolání jsou tiché.
+      </p>
 
       <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
         <Field label="Uchovat rozhovory" help="Po kolika hodinách se smažou přepisy a souhrny. Nevyřízená naléhavá upozornění a ta s volbou „Ponechat pro hlášení“ se nemažou nikdy." error={chyby.retence_hodin}>
           <NumberInput value={u.retence_hodin} onChange={(v) => patchU({ retence_hodin: v ?? Number.NaN })} min={1} max={720} unit="hodin" />
         </Field>
-        <Field label="Eskalace po" help="Za jak dlouho bez převzetí se naléhavé upozornění zvýrazní, zesílí zvuk a odešle se push." error={chyby.eskalace_s}>
+        <Field label="Eskalace po" help="Za jak dlouho bez „Jdu tam“ se přivolání zčervená, zesílí zvuk, ukáže se správci a všem oddělením a odešle se push." error={chyby.eskalace_s}>
           <NumberInput value={u.eskalace_s} onChange={(v) => patchU({ eskalace_s: v ?? Number.NaN })} min={30} max={1800} step={10} unit="s" />
         </Field>
       </div>
