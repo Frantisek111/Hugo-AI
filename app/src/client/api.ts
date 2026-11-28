@@ -1,4 +1,5 @@
 /** Typovaný klient API. Kontrakt viz src/shared/api.ts. */
+import type { FhirOperace, IrisStav, IrisTest, NavstevaFhir, PacientFhir, ProfilHugo, ProfilRequest, UcinekHuga } from '@shared/iris';
 import type { ApiError, Diagnostika, ExportNahled, NewDeviceRequest, ZapisVysledek } from '@shared/api';
 import type { Dnes, FirmwareSoubor, ParovaniRequest, PrikazRequest, PrikazVysledek, SouhrnDne, UlozenaUdalost, Upozorneni, VydatRequest } from '@shared/udalosti';
 import type { Jazyk, Krok } from '@shared/protokol';
@@ -102,6 +103,20 @@ export const api = {
   firmwareNahrat: (soubor: File) => nahratBinarku(soubor),
   firmwareSmazat: (soubor: string) => call<{ ok: true }>('DELETE', `/api/firmware/${e(soubor)}`),
   aktualizovat: (id: string, soubor: string) => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/ota`, { soubor }),
+
+  /* FÁZE 7 – InterSystems IRIS for Health (viz src/shared/iris.ts) */
+  iris: {
+    stav: () => call<IrisStav>('GET', '/api/iris/stav'),
+    test: () => call<IrisTest>('POST', '/api/iris/test'),
+    seed: () => call<{ pacientu: number; souhrnu: number; uz_bylo?: boolean }>('POST', '/api/iris/seed'),
+    znovu: (id: string) => call<FhirOperace>('POST', `/api/iris/operace/${e(id)}/znovu`),
+    pacienti: (hledat = '') => call<PacientFhir[]>('GET', `/api/iris/pacienti${hledat.trim() ? `?hledat=${e(hledat.trim())}` : ''}`),
+    historie: (patient: string) => call<NavstevaFhir[]>('GET', `/api/iris/pacienti/${e(patient)}/historie`),
+    profil: (req: ProfilRequest) => call<ProfilHugo>('POST', '/api/iris/profil', req),
+    ucinek: () => call<UcinekHuga>('GET', '/api/iris/ucinek'),
+  },
+  /** Profil pro HUGO (schválený sestrou) medvídkovi jako kontext */
+  kontext: (id: string, text: string) => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/kontext`, { text }),
 
   /* FÁZE 4 – účty (viz src/shared/ucty.ts) */
   ucet: {

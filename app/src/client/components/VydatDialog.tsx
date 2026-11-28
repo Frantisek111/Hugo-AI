@@ -5,6 +5,7 @@ import { api, ApiChyba } from '../api';
 import { vyhodnotit } from '../screens/Zarizeni/model';
 import type { PohledZarizeni } from '../lib/zarizeni';
 import { Button, Dialog, Field, Select, TextInput, useToast } from '../ui';
+import { popisPacienta, ProfilEditor, usePacientiIris } from '../iris/ProfilHugo';
 
 export interface VydatDialogProps {
   open: boolean;
@@ -31,6 +32,10 @@ export function VydatDialog({ open, onClose, zarizeni, volni, onHotovo }: VydatD
   const [zacit, setZacit] = useState(true);
   const [chyby, setChyby] = useState<{ jmeno?: string; vek?: string; id?: string; server?: string }>({});
   const [busy, setBusy] = useState(false);
+  /* FÁZE 7: dítě z nemocničního systému (IRIS FHIR) a Profil pro HUGO; bez IRIS je seznam prázdný a dialog jako dřív */
+  const pacienti = usePacientiIris(open);
+  const [pacient, setPacient] = useState('');
+  const [profil, setProfil] = useState('');
 
   const vybrany: Device | undefined = zarizeni ?? volni.find((p) => p.device.id === id)?.device;
 
@@ -44,6 +49,8 @@ export function VydatDialog({ open, onClose, zarizeni, volni, onHotovo }: VydatD
     setJazyk('cs');
     setZacit(true);
     setChyby({});
+    setPacient('');
+    setProfil('');
     // volni ani objekt zařízení záměrně nesledujeme: mění se s každou zprávou od medvídka
     // a nesmí přepisovat to, co sestra právě píše
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -60,7 +67,10 @@ export function VydatDialog({ open, onClose, zarizeni, volni, onHotovo }: VydatD
 
     setBusy(true);
     try {
-      const r = await api.vydat(vybrany.id, { jmeno: jmeno.trim(), vek: vek.trim(), vysetreni, umisteni: umisteni.trim() || undefined, zacit, jazyk });
+      const r = await api.vydat(vybrany.id, {
+        jmeno: jmeno.trim(), vek: vek.trim(), vysetreni, umisteni: umisteni.trim() || undefined, zacit, jazyk,
+        ...(pacient ? { fhir_patient: pacient } : {}), ...(pacient && profil.trim() ? { kontext: profil.trim() } : {}),
+      });
       const v = vyhodnotit(r, `${vybrany.nazev} je vydaný. Dítě: ${jmeno.trim()}.`);
       if (!v.hotovo) {
         setChyby({ server: v.text });
@@ -76,17 +86,28 @@ export function VydatDialog({ open, onClose, zarizeni, volni, onHotovo }: VydatD
     }
   }
 
+  function vybratPacienta(idPacienta: string) {
+    setPacient(idPacienta);
+    setProfil('');
+    const p = pacienti.find((x) => x.id === idPacienta);
+    if (!p) return;
+    setJmeno(p.jmeno);
+    setVek(p.vek != null ? String(p.vek) : '');
+    setJazyk(JAZYKY.find((j) => j === p.jazyk) ?? 'cs');
+    if (p.vysetreni_dnes && (PROCEDURY as readonly string[]).includes(p.vysetreni_dnes)) setVysetreni(p.vysetreni_dnes as Vysetreni);
+  }
+
   return (
     <Dialog
       open={open}
       onClose={onClose}
       title="Vydat dítěti"
       description="Medvídek dostane jméno a věk dítěte i druh vyšetření a podle toho dítě uklidní."
-      size="md"
+      size={pacient ? 'lg' : 'md'}
       footer={
         <>
           <Button onClick={onClose}>Zrušit</Button>
-          <Button variant="primary" loading={busy} onClick={() => void odeslat()}>Vydat medvídka</Button>
+          <Button variant="primary" loading={busy} onClick={() => void odeslat()}>{pacient && profil.trim() ? 'Vydat a odeslat profil' : 'Vydat medvídka'}</Button>
         </>
       }
     >
@@ -115,6 +136,15 @@ export function VydatDialog({ open, onClose, zarizeni, volni, onHotovo }: VydatD
         ) : (
           <p className="font-medium">{zarizeni.nazev}</p>
         )}
+        {pacienti.length > 0 ? (
+          <Field label="Dítě z nemocnice" help="Údaje i Profil pro HUGO se načtou z nemocničního systému (InterSystems IRIS, FHIR).">
+            <Select
+              value={pacient}
+              onChange={vybratPacienta}
+              options={[{ value: '', label: 'Nové dítě, ručně' }, ...pacienti.map((p) => ({ value: p.id, label: popisPacienta(p) }))]}
+            />
+          </Field>
+        ) : null}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-[minmax(0,1fr)_7rem]">
           <Field label="Křestní jméno dítěte" error={chyby.jmeno}>
             <TextInput value={jmeno} onChange={(ev) => setJmeno(ev.target.value)} maxLength={40} autoFocus autoComplete="off" />
@@ -145,6 +175,7 @@ export function VydatDialog({ open, onClose, zarizeni, volni, onHotovo }: VydatD
             <span className="text-text-muted">, medvídek dítě pozdraví</span>
           </span>
         </label>
+        {pacient ? <ProfilEditor patient={pacient} zarizeni={vybrany?.id} vysetreni={vysetreni} text={profil} onText={setProfil} /> : null}
         {chyby.server ? <p role="alert" className="font-medium text-danger-ink">{chyby.server}</p> : null}
         <button type="submit" className="hidden" aria-hidden tabIndex={-1} />
       </form>
