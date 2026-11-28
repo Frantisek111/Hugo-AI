@@ -296,7 +296,8 @@ export class SpravceSpojeni implements Link {
         this.d.jadro.notifyChange();
         return;
       case 'upozorneni': {
-        // potvrdit až po uložení; bez potvrzení ho medvídek pošle za 2 s znovu
+        // potvrdit hned po uložení: i tiché info a duplikát se stejným id (ten se jen potvrdí, nic nového se neukáže).
+        // Jen když se zápis na disk nepovede, potvrzení nepřijde a medvídek ho pošle znovu: upozornění se tak neztratí.
         if (this.ulozit(spoj, z, klicUpozorneni(spoj.mac, z.id))) this.poslat(spoj, { typ: 'upozorneni_ack', id: z.id });
         return;
       }

@@ -44,8 +44,18 @@ export function aktivniProsby(l: Upozorneni[], zamceno = false): Upozorneni[] {
     .sort((a, b) => (a.stav === 'nove') !== (b.stav === 'nove') ? (a.stav === 'nove' ? -1 : 1) : a.cas.localeCompare(b.cas));
 }
 
-/** Poznámky bez přivolání, které nikdo neoznačil jako přečtené. */
-export const tichePoznamky = (l: Upozorneni[]): Upozorneni[] => l.filter((u) => u.stav === 'nove' && !jePrivolani(u));
+/**
+ * FÁZE 8: notifikace (zvuk, vyskakovací okno, oznámení prohlížeče) JEN když: volat, prosba, nebo úroveň důležité/naléhavé.
+ * Informace bez přivolání a bez prosby a tichý duplikát (potlaceno, podobná poznámka do 3 min) jen tiše do seznamu.
+ */
+export const maNotifikovat = (u: Pick<Upozorneni, 'volat' | 'uroven' | 'prosba' | 'potlaceno'>): boolean =>
+  !u.potlaceno && (jePrivolani(u) || u.prosba === true || u.uroven === 'dulezite' || u.uroven === 'nalehave');
+
+/** Poznámky bez přivolání, které mají notifikovat (důležité, naléhavé) a nikdo je neoznačil jako přečtené. */
+export const tichePoznamky = (l: Upozorneni[]): Upozorneni[] => l.filter((u) => u.stav === 'nove' && !jePrivolani(u) && maNotifikovat(u));
+
+/** Jen tiše v seznamu (šedě, bez zvuku): informace a tiché duplikáty. Nepočítají se mezi „čeká“. */
+export const jenVSeznamu = (u: Pick<Upozorneni, 'volat' | 'uroven' | 'prosba' | 'potlaceno'>): boolean => !maNotifikovat(u);
 
 /** Jaký zvuk má znít; null = ticho. Nejhorší čekající přivolání rozhoduje. */
 export function hladinaZvuku(cekajici: Upozorneni[], cekajiciProsby = 0): Hladina | null {

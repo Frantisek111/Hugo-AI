@@ -110,3 +110,33 @@ describe('FÁZE 6: prosba dítěte', () => {
     expect(prepis.some((u) => u.typ === 'upozorneni' && u.prosba && u.vzkaz === 'Chce pít')).toBe(true);
   });
 });
+
+describe('FÁZE 8: pojistka proti opakovaným notifikacím', () => {
+  const upo = (popis: string, ted: number, z: { uroven?: 'info' | 'dulezite' | 'nalehave'; volat?: boolean; zarizeni?: string } = {}) =>
+    udalost({ typ: 'upozorneni', uroven: z.uroven ?? 'dulezite', popis, citace: `věta ${ted}`, volat: z.volat ?? false }, ted);
+  const ticha = (t: ReturnType<typeof testovaciFaze2>) => t.f2.upozorneni.vse().filter((u) => u.potlaceno).length;
+
+  it('velmi podobná poznámka od stejného medvídka do 3 minut: v seznamu je, ale potlačená (bez notifikace)', () => {
+    const t = testovaciFaze2();
+    t.f2.prijmout('hugo-01', davka(upo('Dítě se bojí jehly', START)));
+    t.f2.prijmout('hugo-01', davka(upo('dítě se moc bojí jehly.', START + 60 * S)));
+    expect(t.f2.upozorneni.vse()).toHaveLength(2);
+    expect(ticha(t)).toBe(1);
+  });
+
+  it('po 3 minutách, jiný popis nebo jiný medvídek: normální notifikace', () => {
+    const t = testovaciFaze2();
+    t.f2.prijmout('hugo-01', davka(upo('Dítě se bojí jehly', START)));
+    t.f2.prijmout('hugo-01', davka(upo('Dítě se bojí jehly', START + 4 * 60 * S)));
+    t.f2.prijmout('hugo-01', davka(upo('Chce za maminkou', START + 4 * 60 * S + 10 * S)));
+    t.f2.prijmout('hugo-02', davka(upo('Dítě se bojí jehly', START + 30 * S)));
+    expect(ticha(t)).toBe(0);
+  });
+
+  it('přivolání sestry se nikdy nepotlačí', () => {
+    const t = testovaciFaze2();
+    t.f2.prijmout('hugo-01', davka(upo('Dítě se bojí jehly', START)));
+    t.f2.prijmout('hugo-01', davka(upo('Dítě se bojí jehly', START + 30 * S, { volat: true })));
+    expect(t.f2.upozorneni.vse().find((u) => u.volat)?.potlaceno).toBeUndefined();
+  });
+});

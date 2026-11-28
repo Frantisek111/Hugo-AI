@@ -175,6 +175,8 @@ export const Upozorneni = z.object({
   prosba: z.boolean().optional(),
   /** vzkaz pro sestru, např. „Je mu zima, chce deku“ */
   vzkaz: z.string().max(300).optional(),
+  /** FÁZE 8: poznámka velmi podobná jiné od stejného medvídka do 3 minut: v seznamu ano, notifikace (zvuk, okno) ne */
+  potlaceno: z.boolean().optional(),
   /** FÁZE 4 eskalace přivolání: bez „Jdu tam“ do 60 s (dulezite) / 20 s (nalehave) → vidí ho správce i všechna oddělení, banner zčervená, zvuk zesílí */
   eskalovano_cas: z.string().optional(),
   /** naléhavé bez převzetí déle než nastaveni.upozorneni.eskalace_s */

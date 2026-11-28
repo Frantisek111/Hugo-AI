@@ -5,8 +5,8 @@ import { useLive, useSseEvent } from '../hooks/useLive';
 import { useToast } from '../ui';
 import { ukazOznameni } from './oznameni';
 import { useUcet } from '../ucty/ucet';
-import { aktivniProsby, cekajiciPrivolani, hladinaZvuku, jePrivolani, probihajiciPrivolani, tichePoznamky } from './privolani';
-import { odemknoutZvukPriInterakci, spustitAlarm, stavZvuku, zastavitAlarm, type StavZvuku } from './zvuk';
+import { aktivniProsby, cekajiciPrivolani, hladinaZvuku, jePrivolani, maNotifikovat, popisMedvidka, probihajiciPrivolani, tichePoznamky } from './privolani';
+import { odemknoutZvukPriInterakci, pipnout, spustitAlarm, stavZvuku, zastavitAlarm, type StavZvuku } from './zvuk';
 
 interface AlertsCtx {
   /** všechna upozornění ze snapshotu (u zamčené obrazovky jen přivolání), od nejzávažnějších */
@@ -98,9 +98,15 @@ export function AlertsProvider({ children }: { children: ReactNode }) {
     };
   }, [pocetPrivolani]);
 
-  // Nové přivolání: oznámení prohlížeče (jen medvídek a místnost, nikdy dítě). Tiché poznámky nedělají nic.
+  // FÁZE 8: notifikace jen u přivolání, prosby a důležitých/naléhavých. Informace a tiché duplikáty nic nedělají (jen seznam).
+  // Přivolání a prosba mají vlastní zvuk a okno; důležitá/naléhavá poznámka jednou pípne a ukáže okno s popisem.
   useSseEvent<{ akce: 'nove' | 'zmena'; upozorneni: Upozorneni }>('upozorneni', ({ akce, upozorneni: u }) => {
-    if (akce === 'nove' && jePrivolani(u)) ukazOznameni(u);
+    if (akce !== 'nove' || !maNotifikovat(u)) return;
+    ukazOznameni(u);
+    if (!jePrivolani(u) && !u.prosba) {
+      pipnout();
+      toast.show({ tone: u.uroven === 'nalehave' ? 'danger' : 'warn', text: `${popisMedvidka(u)}: ${popisNeboNahrada(u)}`, durationMs: 15000 });
+    }
   });
 
   const jduTam = useCallback(

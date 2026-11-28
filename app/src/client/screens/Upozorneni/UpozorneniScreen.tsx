@@ -5,7 +5,7 @@ import { UROVEN_POPIS, type Uroven, type Upozorneni } from '@shared/udalosti';
 import { api, ApiChyba } from '../../api';
 import { VyreseniDialog } from '../../alerts/PrivolaniOverlay';
 import { seraditUpozorneni, useAlerts } from '../../alerts/AlertsProvider';
-import { jeVCesta, jePrivolani } from '../../alerts/privolani';
+import { jeVCesta, jePrivolani, jenVSeznamu } from '../../alerts/privolani';
 import { jenCas, relativniCas } from '../../lib/format';
 import { Badge, Banner, Button, Card, EmptyState, PageHeader, Switch, cn, useToast, type Tone } from '../../ui';
 
@@ -48,9 +48,11 @@ function Polozka({ u, onZmena, onVyresit }: { u: Upozorneni; onZmena: () => void
   }
 
   return (
-    <Card as="li" padding="none" className={cn('border-l-4 p-5', PRUH[u.uroven])}>
+    <Card as="li" padding="none" className={cn('border-l-4 p-5', jenVSeznamu(u) ? 'border-l-border bg-surface-2 text-text-muted' : PRUH[u.uroven])}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <Badge tone={TON[u.uroven]}>{UROVEN_POPIS[u.uroven]}</Badge>
+        <Badge tone={jenVSeznamu(u) ? 'neutral' : TON[u.uroven]}>{UROVEN_POPIS[u.uroven]}</Badge>
+        {/* FÁZE 8: tiché položky – bez zvuku a okna, jen pro přehled */}
+        {jenVSeznamu(u) ? <Badge tone="neutral">{u.potlaceno ? 'Opakování, bez notifikace' : 'Tichá informace'}</Badge> : null}
         <Badge tone={privolani ? 'neutral' : 'ok'}>{privolani ? 'Přivolání sestry' : 'Poznámka bez přivolání'}</Badge>
         {u.eskalovano && u.stav === 'nove' ? <Badge tone="danger">Čeká příliš dlouho</Badge> : null}
         <h3 className="text-lg">
