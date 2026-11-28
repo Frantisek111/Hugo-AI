@@ -16,6 +16,7 @@ import ZaznamScreen from './screens/Nastaveni/ZaznamScreen';
 import UpozorneniScreen from './screens/Upozorneni/UpozorneniScreen';
 import NenalezenaStranka from './pages/NenalezenaStranka';
 import DnesScreen from './screens/Dnes/DnesScreen';
+import PrezentaceScreen from './screens/Prezentace/PrezentaceScreen';
 import { PresmerovatDetail } from './screens/Zarizeni/PresmerovatDetail';
 
 /** Rám všech stránek: přihlášení, pruh „Jde: …“, levé menu, horní lišta a obsah; nad vším přivolání sestry. */
@@ -49,6 +50,24 @@ function Shell() {
 }
 
 /**
+ * Rám prezentace: přihlášení a upozornění jako jinde, ale bez menu, pruhu „Jde: …“ a celoobrazovkového přivolání.
+ * Přivolání kreslí prezentace sama (a na zamčené obrazovce přivolání vrací).
+ */
+function ShellPrezentace() {
+  return (
+    <ToastProvider>
+      <UcetBrana>
+        <AlertsProvider>
+          <OddeleniProvider>
+            <Outlet />
+          </OddeleniProvider>
+        </AlertsProvider>
+      </UcetBrana>
+    </ToastProvider>
+  );
+}
+
+/**
  * Datový router (nutný pro useBlocker v detailu). Nové obrazovky přidávejte sem.
  *   /                    – Přehled (nástěnka oddělení), při prvním otevření s upozorněním Dnes
  *   /zarizeni            – tabulka zařízení + boční panel (?zarizeni=<id>&tab=<záložka>)
@@ -56,6 +75,7 @@ function Shell() {
  *   /nastaveni           – Obecné; /nastaveni/uzivatele a /nastaveni/zaznam jen pro správce
  */
 export const routes: RouteObject[] = [
+  { element: <ShellPrezentace />, children: [{ path: '/prezentace', element: <PrezentaceScreen /> }] },
   {
     element: <Shell />,
     children: [
