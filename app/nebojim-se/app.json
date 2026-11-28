@@ -1,0 +1,32 @@
+{
+  "expo": {
+    "name": "MAX – Nebojím se",
+    "slug": "max-nebojim-se",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "backgroundColor": "#fbf4e6",
+    "android": {
+      "package": "cz.hugoai.max.nebojimse",
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "backgroundColor": "#FBF4E6",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "permissions": ["CAMERA", "VIBRATE", "POST_NOTIFICATIONS", "WAKE_LOCK"],
+      "blockedPermissions": ["android.permission.RECORD_AUDIO", "android.permission.READ_EXTERNAL_STORAGE", "android.permission.WRITE_EXTERNAL_STORAGE", "android.permission.SYSTEM_ALERT_WINDOW"],
+      "predictiveBackGestureEnabled": false
+    },
+    "plugins": [
+      ["expo-splash-screen", { "backgroundColor": "#FBF4E6", "image": "./assets/splash-icon.png", "imageWidth": 160 }],
+      ["expo-camera", { "cameraPermission": "Kamera slouží jen ke skenování QR kódu od sestřičky.", "microphonePermission": false, "recordAudioAndroid": false }],
+      ["expo-notifications", { "icon": "./assets/notification-icon.png", "color": "#8A72D8" }],
+      "expo-secure-store",
+      ["expo-audio", { "microphonePermission": false }],
+      "expo-font",
+      ["expo-build-properties", { "android": { "minSdkVersion": 24, "usesCleartextTraffic": true } }]
+    ]
+  }
+}
