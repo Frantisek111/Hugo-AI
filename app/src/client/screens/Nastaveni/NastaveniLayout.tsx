@@ -18,7 +18,7 @@ export default function NastaveniLayout() {
         description={spravce ? 'Oznámení na tomto počítači, párování medvídků, firmware, síť, uživatelé a záznam činností.' : 'Oznámení na tomto počítači nastaví kdokoli. Ostatní nastavení spravuje správce.'}
       />
       {spravce ? (
-        <nav aria-label="Části nastavení" className="-mb-2 flex gap-1 overflow-x-auto border-b border-border">
+        <nav aria-label="Části nastavení" className="-mb-2 flex gap-1 overflow-x-auto shadow-[inset_0_-1px_0_rgb(var(--border))]">
           {ODKAZY.map((o) => (
             <NavLink
               key={o.to}
@@ -26,7 +26,7 @@ export default function NastaveniLayout() {
               end={o.end}
               className={({ isActive }) =>
                 cn(
-                  '-mb-px inline-flex min-h-10 items-center whitespace-nowrap border-b-2 px-4 font-medium transition-colors duration-150 coarse:min-h-12',
+                  'inline-flex min-h-10 items-center whitespace-nowrap border-b-2 px-4 font-medium transition-colors duration-150 coarse:min-h-12',
                   isActive ? 'border-accent text-accent-ink' : 'border-transparent text-text-muted hover:text-text',
                 )
               }

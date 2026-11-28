@@ -180,7 +180,7 @@ export function PrivolaniOverlay() {
       role="alertdialog"
       aria-modal="true"
       aria-labelledby="privolani-nadpis"
-      className={cn('fixed inset-0 z-[80] flex flex-col overflow-y-auto', naleh ? 'bg-danger text-danger-fg' : 'bg-bg text-text', eskalace && 'alert-eskalace')}
+      className={cn('fixed inset-0 z-[80] flex flex-col overflow-y-auto', naleh ? 'bg-danger text-danger-fg' : 'bg-bg text-text', eskalace && 'privolani-eskalace')}
     >
       <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center gap-4 px-4 py-6 sm:px-6">
         <div className="flex items-center gap-3">

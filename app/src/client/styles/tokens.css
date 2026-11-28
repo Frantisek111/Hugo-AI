@@ -243,3 +243,12 @@
   outline-offset: -8px;
   animation: hugo-blink 1s steps(1, end) infinite;
 }
+/* Přivolání přes celou obrazovku bliká jen rámečkem: průsvitné pozadí by nechalo prosvítat stránku pod ním (údaje o dětech). */
+@keyframes hugo-ramec {
+  50% { outline-color: transparent; }
+}
+.privolani-eskalace {
+  outline: 8px solid rgb(var(--danger-fg));
+  outline-offset: -16px;
+  animation: hugo-ramec 1s steps(1, end) infinite;
+}
