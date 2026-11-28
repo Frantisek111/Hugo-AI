@@ -126,7 +126,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-dvh">
       <aside className="sticky top-0 hidden h-dvh w-52 shrink-0 flex-col gap-4 border-r border-border bg-surface-1 px-3 py-4 md:flex max-[899px]:w-16 max-[899px]:px-2" aria-label="Postranní lišta">
-        <NavLink to="/" className="flex min-h-9 items-center gap-2.5 rounded px-2 coarse:min-h-11 max-[899px]:min-h-[44px] max-[899px]:min-w-[44px] max-[899px]:justify-center max-[899px]:px-0" aria-label="MAX Centrum, přejít na přehled" title="MAX Centrum">
+        <NavLink to="/" className="flex min-h-9 items-center gap-2.5 rounded px-2 coarse:min-h-11 max-[899px]:min-h-[44px] max-[899px]:min-w-[44px] max-[899px]:justify-center max-[899px]:px-0" aria-label="Hugo AI, přejít na přehled" title="Hugo AI">
           <Znacka bezTextu="max-[899px]:hidden" />
         </NavLink>
         <Menu />
@@ -135,7 +135,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-30 border-b border-border bg-surface-1">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2 sm:px-6">
-            <NavLink to="/" className="flex min-h-11 flex-col items-start justify-center gap-1 md:hidden" aria-label="MAX Centrum">
+            <NavLink to="/" className="flex min-h-11 flex-col items-start justify-center gap-1 md:hidden" aria-label="Hugo AI">
               <Znacka />
               <span className="pl-9 text-xs text-text-muted" role="status"><StatusDot tone={s.tone} size={6} text={s.text} /></span>
             </NavLink>

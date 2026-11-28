@@ -40,7 +40,7 @@ async function call<T>(method: string, url: string, body?: unknown): Promise<T> 
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
-    throw new ApiChyba(0, { chyba: 'Server neodpovídá. Běží MAX Centrum (npm run dev)?' });
+    throw new ApiChyba(0, { chyba: 'Server neodpovídá. Běží Hugo AI (npm run dev)?' });
   }
   if (res.status === 204) return undefined as T;
   const data = await res.json().catch(() => null);
@@ -168,7 +168,7 @@ async function nahratBinarku(soubor: File): Promise<FirmwareSoubor> {
   try {
     res = await fetch('/api/firmware', { method: 'POST', headers, credentials: 'same-origin', body: soubor });
   } catch {
-    throw new ApiChyba(0, { chyba: 'Server neodpovídá. Běží MAX Centrum (npm run dev)?' });
+    throw new ApiChyba(0, { chyba: 'Server neodpovídá. Běží Hugo AI (npm run dev)?' });
   }
   const data = await res.json().catch(() => null);
   if (res.status === 401 || res.status === 423) oznamitRelaci(res.status);
