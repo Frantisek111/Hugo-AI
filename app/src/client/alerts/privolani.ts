@@ -1,0 +1,64 @@
+/**
+ * Přivolání sestry (FÁZE 4): čistá logika bez Reactu, ať jde snadno ověřit.
+ *
+ * Upozornění s `volat: true` znamená, že Hugo dítěti řekl „Dám vědět sestřičce, za chvilku přijde“. Někdo MUSÍ jít:
+ * celoobrazovkové přivolání a zvuk, dokud někdo neklikne „Jdu tam“. `volat: false` je tichá poznámka v seznamu.
+ */
+import { UROVEN_PORADI, type Upozorneni } from '@shared/udalosti';
+import type { Device } from '@shared/schema';
+import type { Hladina } from './zvuk';
+
+/** Chybí-li pole (starší data), platí pravidlo ze serveru: volat je jen u naléhavých. */
+export const jePrivolani = (u: Pick<Upozorneni, 'volat' | 'uroven'>): boolean => u.volat ?? u.uroven === 'nalehave';
+
+/** „prevzato“ je stará hodnota z fáze 2 a čte se jako „jde“. */
+export const jeVCesta = (u: Pick<Upozorneni, 'stav'>): boolean => u.stav === 'jde' || u.stav === 'prevzato';
+
+/** Přivolání, na které ještě nikdo nejde. Nejdřív eskalovaná, pak naléhavější, pak nejdéle čekající. */
+export function cekajiciPrivolani(l: Upozorneni[]): Upozorneni[] {
+  return l
+    .filter((u) => u.stav === 'nove' && jePrivolani(u))
+    .sort((a, b) => {
+      if (a.eskalovano !== b.eskalovano) return a.eskalovano ? -1 : 1;
+      const d = UROVEN_PORADI[b.uroven] - UROVEN_PORADI[a.uroven];
+      return d !== 0 ? d : a.cas.localeCompare(b.cas);
+    });
+}
+
+/** Přivolání, na které už někdo jde a ještě není vyřešené. Nejstarší první. */
+export function probihajiciPrivolani(l: Upozorneni[]): Upozorneni[] {
+  return l.filter((u) => jeVCesta(u) && jePrivolani(u)).sort((a, b) => a.cas.localeCompare(b.cas));
+}
+
+/** Poznámky bez přivolání, které nikdo neoznačil jako přečtené. */
+export const tichePoznamky = (l: Upozorneni[]): Upozorneni[] => l.filter((u) => u.stav === 'nove' && !jePrivolani(u));
+
+/** Jaký zvuk má znít; null = ticho. Nejhorší čekající přivolání rozhoduje. */
+export function hladinaZvuku(cekajici: Upozorneni[]): Hladina | null {
+  if (cekajici.length === 0) return null;
+  if (cekajici.some((u) => u.eskalovano)) return 'eskalace';
+  if (cekajici.some((u) => u.uroven === 'nalehave')) return 'nalehave';
+  return 'normalni';
+}
+
+/** Medvídek, místnost, dítě: „Medvídek Bruno (pokoj 12, Ema, 6 let)“. Dítě jen když ho známe (zamčená obrazovka ho nemá). */
+export function popisMedvidka(u: Pick<Upozorneni, 'nazev_zarizeni' | 'umisteni'>, dite?: Pick<Device, 'CHILD_NAME' | 'CHILD_AGE'> | null): string {
+  const casti: string[] = [];
+  if (u.umisteni) casti.push(u.umisteni);
+  const jmeno = dite?.CHILD_NAME?.trim();
+  const vek = dite?.CHILD_AGE?.trim();
+  if (jmeno) casti.push(jmeno);
+  if (vek) {
+    const n = Number(vek);
+    casti.push(`${vek} ${n === 1 ? 'rok' : n >= 2 && n <= 4 ? 'roky' : 'let'}`);
+  }
+  return `Medvídek ${u.nazev_zarizeni}${casti.length > 0 ? ` (${casti.join(', ')})` : ''}`;
+}
+
+/** „2:05“ nebo „45 s“ od vzniku přivolání. */
+export function jakDlouho(odIso: string, ted: number): string {
+  const s = Math.max(0, Math.round((ted - new Date(odIso).getTime()) / 1000));
+  if (Number.isNaN(s)) return '';
+  if (s < 60) return `${s} s`;
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}

@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useBeforeUnload, useBlocker, useSearchParams, type Location } from 'react-router-dom';
-import { Eraser, LogOut } from 'lucide-react';
+import { Eraser } from 'lucide-react';
 import { FIELDS, ZALOZKY, type Zalozka } from '@shared/fields';
-import { api, ApiChyba, relace } from '../api';
-import { useAlerts } from '../alerts/AlertsProvider';
+import { api, ApiChyba } from '../api';
 import { useDeviceDraft } from '../hooks/useDeviceDraft';
 import { useLive } from '../hooks/useLive';
 import { useRole } from '../hooks/useRole';
@@ -16,8 +15,8 @@ import { PoleZalozka } from '../screens/Zarizeni/panel/PoleZalozka';
 import { StavZalozka } from '../screens/Zarizeni/panel/StavZalozka';
 import { RadkoveAkce } from '../screens/Zarizeni/RadkoveAkce';
 import { VratitDialog } from '../screens/Zarizeni/VratitDialog';
-import { Banner, Button, ConfirmDialog, SidePanel, StatusDot, TabPanel, Tabs, useToast } from '../ui';
-import { TechnikBrana } from './TechnikBrana';
+import { Button, ConfirmDialog, SidePanel, StatusDot, TabPanel, Tabs, useToast } from '../ui';
+import { SpravceBrana } from './SpravceBrana';
 import { VydatDialog } from './VydatDialog';
 
 export interface PanelZarizeniProps {
@@ -43,7 +42,7 @@ const TECHNICKE = [
   { id: 'diagnostika', label: 'Diagnostika' },
   { id: 'export', label: 'Export' },
 ];
-const PRO_TECHNIKY = { id: 'technik', label: 'Pro techniky' };
+const PRO_TECHNIKY = { id: 'technik', label: 'Pro správce' };
 
 const jeFormular = (id: string): id is Zalozka => ZALOZKY.some((z) => z.id === id);
 
@@ -68,8 +67,7 @@ export function PanelZarizeni(props: PanelZarizeniProps) {
 function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { pohled: PohledZarizeni; open: boolean }) {
   const { device } = pohled;
   const { snapshot } = useLive();
-  const { technik, jmeno } = useRole();
-  const { nalehave } = useAlerts();
+  const { technik } = useRole();
   const toast = useToast();
   const draft = useDeviceDraft(device);
   const [params, setParams] = useSearchParams();
@@ -126,7 +124,7 @@ function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { poh
     setBusy(true);
     try {
       await api.odparovat(device.id);
-      toast.show({ tone: 'ok', text: `${device.nazev} je odpárován. Aby se znovu připojil, musí ho technik spárovat.` });
+      toast.show({ tone: 'ok', text: `${device.nazev} je odpárován. Aby se znovu připojil, musí ho správce spárovat.` });
       setOdparovat(false);
       onClose();
     } catch (e) {
@@ -138,18 +136,11 @@ function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { poh
 
   const chybnePole = FIELDS.find((f) => draft.errors[f.klic]);
   const zalozkaChyby = chybnePole && chybnePole.zalozka !== aktivni ? zalozky.find((z) => z.id === chybnePole.zalozka) : undefined;
-  const cekaNaPrevzeti = nalehave[0];
 
   return (
     <>
       <SidePanel size="full" open={open} onClose={onClose} title={device.nazev} subtitle={[device.umisteni, device.oddeleni].filter(Boolean).join(', ') || undefined}>
         <div className="flex min-h-full flex-col gap-4">
-          {cekaNaPrevzeti ? (
-            // červený pruh stránky je pod otevřeným panelem nedostupný, proto se naléhavé ukáže i tady
-            <Banner tone="danger" title="Naléhavé upozornění čeká na převzetí" action={<Button onClick={onClose}>Zavřít panel a převzít</Button>}>
-              {[cekaNaPrevzeti.nazev_zarizeni, cekaNaPrevzeti.umisteni].filter(Boolean).join(', ')}
-            </Banner>
-          ) : null}
 
           <div className="flex flex-col gap-3">
             <p>
@@ -179,7 +170,7 @@ function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { poh
             ) : null}
             {aktivni === 'rozhovory' ? <ConversationPanel id={device.id} /> : null}
             {aktivni === 'pamet' ? <MemoryPanel device={device} /> : null}
-            {aktivni === PRO_TECHNIKY.id ? <TechnikBrana titulek="Pro techniky">{null}</TechnikBrana> : null}
+            {aktivni === PRO_TECHNIKY.id ? <SpravceBrana titulek="Pro správce">{null}</SpravceBrana> : null}
             {aktivni === 'diagnostika' ? (
               <div className="flex flex-col gap-4">
                 <DiagnosticsPanel id={device.id} mac={device.mac} />
@@ -192,13 +183,6 @@ function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { poh
             ) : null}
             {aktivni === 'export' && snapshot ? <ExportPanel device={device} settings={snapshot.nastaveni} dirty={draft.count > 0} /> : null}
           </TabPanel>
-
-          {technik ? (
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-text-muted">
-              <p>Režim technika{jmeno ? `: ${jmeno}` : ''}</p>
-              <Button variant="ghost" icon={<LogOut className="h-4 w-4" />} onClick={() => relace.set(null)}>Odhlásit technika</Button>
-            </div>
-          ) : null}
 
           {draft.count > 0 ? (
             <div className="sticky -bottom-4 z-10 -mx-5 -mb-4 flex flex-col gap-2 border-t border-border bg-surface-1 px-5 py-3">
@@ -233,7 +217,7 @@ function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { poh
       <ConfirmDialog
         open={odparovat}
         title="Odpárovat medvídka?"
-        text="Medvídek zapomene token a přestane se aplikaci hlásit. Znovu se připojí, až ho technik spáruje."
+        text="Medvídek zapomene token a přestane se aplikaci hlásit. Znovu se připojí, až ho správce spáruje."
         confirmLabel="Odpárovat"
         danger
         busy={busy}

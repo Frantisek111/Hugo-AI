@@ -100,15 +100,42 @@ function connect() {
       source = null;
       zastavitHlidace();
       set({ spojeni: 'odpojeno' });
-      window.setTimeout(connect, 3000);
+      // Server spojení odmítl (401: odhlášen nebo deaktivován) nebo spadl: zeptáme se na stav účtu a zkusíme to znovu
+      naKonecSpojeni?.();
+      window.setTimeout(() => { if (jeOdberatel()) connect(); }, 3000);
       return;
     }
+    // spojení se zrovna rozpadlo: ověříme, jestli je uživatel pořád přihlášený (deaktivace končí relaci hned)
+    naKonecSpojeni?.();
     if (casovacVypadku != null || state.spojeni === 'odpojeno') return;
     casovacVypadku = window.setTimeout(() => {
       casovacVypadku = null;
       set({ spojeni: 'pripojuji' });
     }, PRODLEVA_VYPADKU_MS);
   };
+}
+
+/** Volá se, když prohlížeč spojení vzdal; účet pak ověří, jestli je uživatel pořád přihlášený (ucty/ucet.ts). */
+let naKonecSpojeni: (() => void) | null = null;
+export function nastavitNaKonecSpojeni(fn: (() => void) | null): void {
+  naKonecSpojeni = fn;
+}
+
+const jeOdberatel = () => listeners.size > 0 || [...eventHandlers.values()].some((s) => s.size > 0);
+
+/**
+ * Zahodí spojení i snapshot. Po přihlášení, odhlášení, odemčení nebo přepnutí uživatele: každý uživatel dostává
+ * jiná data (oddělení, zamčený snapshot bez údajů o dětech), takže nové spojení musí začít od nuly.
+ */
+export function resetLive(): void {
+  source?.close();
+  source = null;
+  zastavitHlidace();
+  if (casovacVypadku != null) window.clearTimeout(casovacVypadku);
+  casovacVypadku = null;
+  attached.clear();
+  set({ snapshot: null, spojeni: 'pripojuji' });
+  if (jeOdberatel()) connect();
 }
 
 function subscribe(l: () => void) {

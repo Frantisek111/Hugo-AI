@@ -9,7 +9,7 @@ import { Button, ConfirmDialog, StatusDot, useToast } from '../ui';
 import { ParovaniDialog } from './ParovaniDialog';
 import { SettingsSection } from './SettingsSection';
 
-/** Technik: medvídci čekající na spárování a seznam spárovaných s možností odpárovat. */
+/** Správce: medvídci čekající na spárování a seznam spárovaných s možností odpárovat. */
 export function ParovaniSekce() {
   const { vse, now, snapshot } = usePohledy();
   const toast = useToast();
@@ -83,7 +83,7 @@ export function ParovaniSekce() {
       <ConfirmDialog
         open={odparovat != null}
         title="Odpárovat medvídka?"
-        text={`${odparovat?.device.nazev ?? 'Medvídek'} zapomene token a přestane se aplikaci hlásit. Znovu se připojí, až ho technik spáruje.`}
+        text={`${odparovat?.device.nazev ?? 'Medvídek'} zapomene token a přestane se aplikaci hlásit. Znovu se připojí, až ho správce spáruje.`}
         confirmLabel="Odpárovat"
         danger
         busy={busy}

@@ -139,7 +139,7 @@ export default function ZarizeniScreen() {
         </Link>
       }
     >
-      Spárování potvrzuje technik.
+      Spárování potvrzuje správce.
     </Banner>
   ) : null;
 

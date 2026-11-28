@@ -1,6 +1,7 @@
 /** Typovaný klient API. Kontrakt viz src/shared/api.ts. */
 import type { ApiError, Diagnostika, ExportNahled, NewDeviceRequest, ZapisVysledek } from '@shared/api';
-import type { Dnes, FirmwareSoubor, ParovaniRequest, PrikazRequest, PrikazVysledek, Relace, Role, SouhrnDne, UlozenaUdalost, Upozorneni, VydatRequest } from '@shared/udalosti';
+import type { Dnes, FirmwareSoubor, ParovaniRequest, PrikazRequest, PrikazVysledek, SouhrnDne, UlozenaUdalost, Upozorneni, VydatRequest } from '@shared/udalosti';
+import type { NovyUzivatel, PrvniSpravce, UcetStav, UpravaUzivatele, UzivatelVerejny, ZaznamCinnosti } from '@shared/ucty';
 import type { Device, DevicePatch, HistoryEntry, Settings, SettingsPatch, Snapshot, TajnaHodnota } from '@shared/schema';
 
 export class ApiChyba extends Error {
@@ -9,40 +10,38 @@ export class ApiChyba extends Error {
   }
 }
 
-/* FÁZE 2: relace personálu (PIN). Token jen v sessionStorage – zavřením karty zmizí. */
-const RELACE_KEY = 'hugo-relace';
-/** událost okna při přihlášení a odhlášení (pro useRole) */
-export const RELACE_ZMENA = 'hugo-relace-zmena';
-export const relace = {
-  get(): Relace | null {
-    try {
-      const r = JSON.parse(sessionStorage.getItem(RELACE_KEY) ?? 'null') as Relace | null;
-      return r && new Date(r.plati_do) > new Date() ? r : null;
-    } catch { return null; }
-  },
-  set(r: Relace | null) {
-    try { r ? sessionStorage.setItem(RELACE_KEY, JSON.stringify(r)) : sessionStorage.removeItem(RELACE_KEY); } catch { /* soukromé okno */ }
-    window.dispatchEvent(new Event(RELACE_ZMENA));
-  },
-};
+/**
+ * FÁZE 4: relace je httpOnly cookie `hugo_relace`, kterou nastavuje server; skript ji nevidí.
+ * Obrazovky se o změně relace dozvědí přes tyto odběry (viz ucty/ucet.ts):
+ *   401 = nikdo není přihlášený (nebo uživatele deaktivovali), 423 = obrazovka je zamčená.
+ */
+const naRelaci = new Set<(status: 401 | 423) => void>();
+export function odebiratZmenyRelace(fn: (status: 401 | 423) => void): () => void {
+  naRelaci.add(fn);
+  return () => naRelaci.delete(fn);
+}
+const oznamitRelaci = (status: 401 | 423) => naRelaci.forEach((f) => f(status));
+
+/** Cesty, u kterých 401/423 nic neznamená (přihlášení samo, odemčení, dotaz na stav). */
+const BEZ_OZNAMENI = /^\/api\/ucet\/(stav|prihlasit|prvni-spravce|odemknout)$/;
 
 async function call<T>(method: string, url: string, body?: unknown): Promise<T> {
   let res: Response;
   const headers: Record<string, string> = {};
   if (body !== undefined) headers['Content-Type'] = 'application/json';
-  const r = relace.get();
-  if (r) headers['X-Hugo-Relace'] = r.token;
   try {
     res = await fetch(url, {
       method,
       headers,
+      credentials: 'same-origin',
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
     throw new ApiChyba(0, { chyba: 'Server neodpovídá. Běží HUGO Centrum (npm run dev)?' });
   }
+  if (res.status === 204) return undefined as T;
   const data = await res.json().catch(() => null);
-  if (res.status === 401) relace.set(null);
+  if ((res.status === 401 || res.status === 423) && !BEZ_OZNAMENI.test(url)) oznamitRelaci(res.status);
   if (!res.ok) throw new ApiChyba(res.status, data ?? { chyba: `Neočekávaná chyba serveru (${res.status}).` });
   return data as T;
 }
@@ -68,21 +67,18 @@ export const api = {
   historie: (zarizeni?: string) => call<HistoryEntry[]>('GET', `/api/historie${zarizeni ? `?zarizeni=${e(zarizeni)}` : ''}`),
   otevritSlozku: () => call<{ ok: true }>('POST', '/api/system/otevrit-slozku'),
 
-  /* FÁZE 2 – chráněné relací personálu (ApiChyba.status 401 = zadat PIN) */
-  prihlasit: async (jmeno: string, pin: string, role: Role = 'sestra') => {
-    const r = await call<Relace>('POST', '/api/relace', { jmeno, pin, role });
-    relace.set(r);
-    return r;
-  },
+  /* FÁZE 2 – upozornění a rozhovory (vyžadují přihlášení) */
   upozorneni: () => call<Upozorneni[]>('GET', '/api/upozorneni'),
-  prevzit: (id: string, jmeno: string) => call<Upozorneni>('POST', `/api/upozorneni/${e(id)}/prevzit`, { jmeno }),
+  /** FÁZE 4: „Jdu tam“ a „Vyřešeno“ podepisuje server přihlášeným uživatelem */
+  jduTam: (id: string) => call<Upozorneni>('POST', `/api/upozorneni/${e(id)}/jdu`),
+  vyreseno: (id: string, poznamka?: string) => call<Upozorneni>('POST', `/api/upozorneni/${e(id)}/vyreseno`, poznamka?.trim() ? { poznamka: poznamka.trim() } : {}),
   ponechat: (id: string, ponechat: boolean) => call<Upozorneni>('POST', `/api/upozorneni/${e(id)}/ponechat`, { ponechat }),
   rozhovory: (id: string, jenDulezite = false) =>
     call<UlozenaUdalost[]>('GET', `/api/zarizeni/${e(id)}/rozhovory${jenDulezite ? '?jen_dulezite=1' : ''}`),
   dnes: () => call<Dnes>('GET', '/api/dnes'),
   pregenerovat: (id: string) => call<SouhrnDne>('POST', `/api/dnes/${e(id)}/pregenerovat`),
 
-  /* FÁZE 3 – párování, vydání dítěti, příkazy, firmware (technik = relace s rolí 'technik') */
+  /* FÁZE 3 – párování, vydání dítěti, příkazy, firmware (správce) */
   sparovat: (req: ParovaniRequest) => call<Device>('POST', '/api/parovani', req),
   odmitnout: (mac: string) => call<{ ok: true }>('DELETE', `/api/parovani/${e(mac)}`),
   odparovat: (id: string) => call<{ ok: true }>('POST', `/api/zarizeni/${e(id)}/odparovat`),
@@ -93,21 +89,53 @@ export const api = {
   firmwareNahrat: (soubor: File) => nahratBinarku(soubor),
   firmwareSmazat: (soubor: string) => call<{ ok: true }>('DELETE', `/api/firmware/${e(soubor)}`),
   aktualizovat: (id: string, soubor: string) => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/ota`, { soubor }),
+
+  /* FÁZE 4 – účty (viz src/shared/ucty.ts) */
+  ucet: {
+    stav: () => call<UcetStav>('GET', '/api/ucet/stav'),
+    prvniSpravce: (b: PrvniSpravce) => call<UcetStav>('POST', '/api/ucet/prvni-spravce', b),
+    prihlasit: (osobni_cislo: string, heslo: string) => call<UcetStav>('POST', '/api/ucet/prihlasit', { osobni_cislo, heslo }),
+    odemknout: (b: { pin?: string; heslo?: string }) => call<UcetStav>('POST', '/api/ucet/odemknout', b),
+    /** ruční zamknutí obrazovky (odchod od sdíleného počítače) */
+    zamknout: () => call<UcetStav>('POST', '/api/ucet/zamknout'),
+    aktivita: () => call<void>('POST', '/api/ucet/aktivita'),
+    odhlasit: () => call<void>('POST', '/api/ucet/odhlasit'),
+    zmenitHeslo: (stare: string, nove: string) => call<UcetStav>('POST', '/api/ucet/zmenit-heslo', { stare, nove }),
+    nastavitPin: (pin: string | null, heslo: string) => call<UcetStav>('POST', '/api/ucet/pin', { pin, heslo }),
+  },
+  uzivatele: {
+    seznam: () => call<UzivatelVerejny[]>('GET', '/api/uzivatele'),
+    pridat: (b: NovyUzivatel) => call<{ uzivatel: UzivatelVerejny; docasne_heslo: string }>('POST', '/api/uzivatele', b),
+    upravit: (id: string, b: UpravaUzivatele) => call<UzivatelVerejny>('PUT', `/api/uzivatele/${e(id)}`, b),
+    resetHesla: (id: string) => call<{ docasne_heslo: string }>('POST', `/api/uzivatele/${e(id)}/reset-hesla`),
+    deaktivovat: (id: string) => call<UzivatelVerejny>('POST', `/api/uzivatele/${e(id)}/deaktivovat`),
+    aktivovat: (id: string) => call<UzivatelVerejny>('POST', `/api/uzivatele/${e(id)}/aktivovat`),
+  },
+  zaznamCinnosti: (f: FiltrZaznamu = {}) => call<ZaznamCinnosti[]>('GET', `/api/zaznam-cinnosti${dotazZaznamu(f)}`),
+  /** URL pro <a href download>; prohlížeč pošle cookie relace sám */
+  zaznamCsvUrl: (f: FiltrZaznamu = {}) => `/api/zaznam-cinnosti${dotazZaznamu({ ...f, format: 'csv' })}`,
 };
+
+export interface FiltrZaznamu { od?: string; do?: string; uzivatel?: string; format?: 'csv' }
+
+function dotazZaznamu(f: FiltrZaznamu): string {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(f)) if (v) p.set(k, v);
+  const t = p.toString();
+  return t ? `?${t}` : '';
+}
 
 /** Nahraje .bin jako surová data (ne JSON). Max 3 MB, hlídá server. */
 async function nahratBinarku(soubor: File): Promise<FirmwareSoubor> {
   const headers: Record<string, string> = { 'Content-Type': 'application/octet-stream', 'X-Nazev-Souboru': encodeURIComponent(soubor.name) };
-  const r = relace.get();
-  if (r) headers['X-Hugo-Relace'] = r.token;
   let res: Response;
   try {
-    res = await fetch('/api/firmware', { method: 'POST', headers, body: soubor });
+    res = await fetch('/api/firmware', { method: 'POST', headers, credentials: 'same-origin', body: soubor });
   } catch {
     throw new ApiChyba(0, { chyba: 'Server neodpovídá. Běží HUGO Centrum (npm run dev)?' });
   }
   const data = await res.json().catch(() => null);
-  if (res.status === 401) relace.set(null);
+  if (res.status === 401 || res.status === 423) oznamitRelaci(res.status);
   if (!res.ok) throw new ApiChyba(res.status, data ?? { chyba: `Soubor se nepodařilo nahrát (${res.status}).` });
   return data as FirmwareSoubor;
 }

@@ -11,7 +11,7 @@ import { SettingsSection } from './SettingsSection';
 const MAX_BAJTU = 3 * 1024 * 1024;
 const kb = (n: number) => `${(n / 1024).toLocaleString('cs-CZ', { maximumFractionDigits: 0 })} kB`;
 
-/** Technik: nahrání zkompilovaného .bin a aktualizace medvídků přes Wi-Fi (OTA). */
+/** Správce: nahrání zkompilovaného .bin a aktualizace medvídků přes Wi-Fi (OTA). */
 export function FirmwareSekce() {
   const toast = useToast();
   const { vse, now } = usePohledy();

@@ -3,7 +3,7 @@ import type { CekajiciMedvidek } from '@shared/udalosti';
 import { api, ApiChyba } from '../api';
 import { useLive } from '../hooks/useLive';
 import { useRole } from '../hooks/useRole';
-import { Button, Dialog, Field, PinForm, Select, TextInput, useToast } from '../ui';
+import { Button, Dialog, Field, Select, TextInput, useToast } from '../ui';
 
 export interface ParovaniDialogProps {
   open: boolean;
@@ -11,7 +11,7 @@ export interface ParovaniDialogProps {
   medvidek: CekajiciMedvidek | null;
 }
 
-/** Spárování nového medvídka: technik zadá název, oddělení a místnost, nebo ho přiřadí existujícímu zařízení. */
+/** Spárování nového medvídka: správce zadá název, oddělení a místnost, nebo ho přiřadí existujícímu zařízení. */
 export function ParovaniDialog({ open, onClose, medvidek }: ParovaniDialogProps) {
   const { snapshot } = useLive();
   const { technik } = useRole();
@@ -124,10 +124,7 @@ export function ParovaniDialog({ open, onClose, medvidek }: ParovaniDialogProps)
           <button type="submit" className="hidden" aria-hidden tabIndex={-1} />
         </form>
       ) : (
-        <div className="flex flex-col gap-3">
-          <p>Spárovat medvídka může jen technik. Přihlaste se PINem technika.</p>
-          <PinForm role="technik" potvrzeni="Přihlásit technika" onHotovo={() => undefined} />
-        </div>
+        <p>Spárovat medvídka může jen správce. Požádejte ho, nebo se přihlaste jako správce.</p>
       )}
     </Dialog>
   );

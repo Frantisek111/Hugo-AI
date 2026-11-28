@@ -1,19 +1,26 @@
-import { useEffect, useState } from 'react';
-import type { Role } from '@shared/udalosti';
-import { RELACE_ZMENA, relace } from '../api';
+import type { RoleUctu } from '@shared/ucty';
+import { useUcet } from '../ucty/ucet';
+
+export interface RolePohled {
+  role: RoleUctu;
+  /** správce: párování, OTA, nastavení, uživatelé, model AI */
+  spravce: boolean;
+  /**
+   * Starší název pro `spravce` (do fáze 4 měla aplikace „technika“ s PINem). Nová místa používejte `spravce`.
+   */
+  technik: boolean;
+  jmeno: string | null;
+  /** oddělení sestry; u správce prázdné = všechna */
+  oddeleni: string[];
+}
 
 /**
- * Role přihlášeného: bez relace je to sestra (smí vydat, vrátit, najít, vidět upozornění z banneru).
- * Technik se přihlásí PINem (TECH_PIN) a odemkne Wi-Fi, klíče, párování, firmware a ladění zvuku.
+ * Role přihlášeného. Aplikace je dostupná jen po přihlášení, takže role je vždy známá; než se načte stav účtu,
+ * platí nejméně oprávnění (sestra).
  */
-export function useRole(): { role: Role; technik: boolean; jmeno: string | null } {
-  const [, nova] = useState(0);
-  useEffect(() => {
-    const h = () => nova((v) => v + 1);
-    window.addEventListener(RELACE_ZMENA, h);
-    return () => window.removeEventListener(RELACE_ZMENA, h);
-  }, []);
-  const r = relace.get();
-  const role: Role = r?.role === 'technik' ? 'technik' : 'sestra';
-  return { role, technik: role === 'technik', jmeno: r?.jmeno ?? null };
+export function useRole(): RolePohled {
+  const { uzivatel } = useUcet();
+  const role: RoleUctu = uzivatel?.role === 'spravce' ? 'spravce' : 'sestra';
+  const spravce = role === 'spravce';
+  return { role, spravce, technik: spravce, jmeno: uzivatel?.jmeno ?? null, oddeleni: uzivatel?.oddeleni ?? [] };
 }

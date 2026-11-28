@@ -1,0 +1,312 @@
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { BellRing, Check, DoorOpen, VolumeX } from 'lucide-react';
+import { UROVEN_POPIS, type Upozorneni } from '@shared/udalosti';
+import { ApiChyba } from '../api';
+import { useLive } from '../hooks/useLive';
+import { jenCas } from '../lib/format';
+import { ucet, useUcet } from '../ucty/ucet';
+import { Badge, Button, Dialog, Field, TextInput, cn } from '../ui';
+import { blokovatAplikaci } from '../ui/overlay';
+import { popisNeboNahrada, useAlerts } from './AlertsProvider';
+import { jakDlouho, popisMedvidka } from './privolani';
+
+/** Čas „teď“, který se každou sekundu obnoví (čekací doba a eskalace se mají hýbat před očima). */
+function useTed(ms = 1000): number {
+  const [ted, setTed] = useState(() => Date.now());
+  useEffect(() => {
+    const t = window.setInterval(() => setTed(Date.now()), ms);
+    return () => window.clearInterval(t);
+  }, [ms]);
+  return ted;
+}
+
+const FOKUSOVATELNE = 'input:not([disabled]), button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
+
+/* ------------------------------------------------------------------ celoobrazovkové přivolání */
+
+function KartaPrivolani({ u, prvni }: { u: Upozorneni; prvni: boolean }) {
+  const { snapshot } = useLive();
+  const { zamceno, uzivatel } = useUcet();
+  const { jduTam } = useAlerts();
+  const ted = useTed();
+  const [busy, setBusy] = useState(false);
+  const [overuji, setOveruji] = useState(false);
+  const [kod, setKod] = useState('');
+  const [chyba, setChyba] = useState<string | undefined>();
+  const popisId = useId();
+
+  // Zamčená obrazovka nesmí ukázat dítě, i kdyby ho server omylem poslal
+  const zarizeni = zamceno ? null : snapshot?.zarizeni.find((d) => d.id === u.zarizeni);
+  const naleh = u.uroven === 'nalehave' || u.eskalovano;
+  const jePin = uzivatel?.ma_pin ?? false;
+
+  async function jit() {
+    setBusy(true);
+    await jduTam(u);
+    setBusy(false);
+  }
+
+  async function overitAJit(e: FormEvent) {
+    e.preventDefault();
+    if (!kod) return;
+    setBusy(true);
+    setChyba(undefined);
+    try {
+      await ucet.odemknout(jePin ? { pin: kod } : { heslo: kod });
+    } catch (err) {
+      setChyba(err instanceof ApiChyba && err.status === 429 ? err.message : jePin ? 'PIN nesedí.' : 'Heslo nesedí.');
+      setBusy(false);
+      return;
+    }
+    // po odemčení se nahraje plný snapshot; „Jdu tam“ se podepíše přihlášeným uživatelem
+    await jduTam(u);
+    setBusy(false);
+  }
+
+  return (
+    <article
+      aria-describedby={popisId}
+      className={cn('rounded-lg border-l-8 bg-surface-1 p-5 text-text sm:p-6', naleh ? 'border-l-danger' : u.uroven === 'dulezite' ? 'border-l-warn' : 'border-l-info')}
+    >
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <Badge tone={u.uroven === 'nalehave' ? 'danger' : u.uroven === 'dulezite' ? 'warn' : 'info'}>{UROVEN_POPIS[u.uroven]}</Badge>
+        {u.eskalovano ? <Badge tone="danger">Čeká příliš dlouho</Badge> : null}
+        <span className="num ml-auto text-text-muted">
+          {/* živé počítadlo čtečka nehlásí každou sekundu; ta dostane jen čas vzniku */}
+          <span className="sr-only">Od {jenCas(u.cas)}</span>
+          <span aria-hidden>{jenCas(u.cas)}, čeká {jakDlouho(u.cas, ted)}</span>
+        </span>
+      </div>
+
+      <h2 id={popisId} className="mt-3 text-2xl font-semibold leading-tight sm:text-3xl">
+        {popisMedvidka(u, zarizeni)} volá sestru
+      </h2>
+
+      {zamceno ? (
+        <p className="mt-3 text-lg text-text-muted">Podrobnosti uvidíte po odemknutí.</p>
+      ) : (
+        <>
+          <p className="mt-3 text-lg">{popisNeboNahrada(u)}</p>
+          {u.citace ? <blockquote className="mt-3 border-l-4 border-border-strong pl-3 text-xl">„{u.citace}“</blockquote> : null}
+        </>
+      )}
+      {u.eskalovano ? <p className="mt-3 font-medium text-danger-ink">Nikdo zatím nejde. Přivolání vidí i správce a všechna oddělení.</p> : null}
+
+      <div className="mt-5">
+        {overuji ? (
+          <form onSubmit={(e) => void overitAJit(e)} className="flex flex-wrap items-end gap-3">
+            <Field label={jePin ? `PIN: ${uzivatel?.jmeno ?? ''}` : `Heslo: ${uzivatel?.jmeno ?? ''}`} error={chyba} className="min-w-[12rem] flex-1">
+              <TextInput
+                type="password"
+                inputMode={jePin ? 'numeric' : undefined}
+                autoComplete={jePin ? 'one-time-code' : 'current-password'}
+                maxLength={jePin ? 4 : 200}
+                value={kod}
+                onChange={(e) => setKod(e.target.value)}
+                autoFocus
+              />
+            </Field>
+            <Button type="submit" variant={naleh ? 'danger' : 'primary'} size="lg" loading={busy} icon={<DoorOpen className="h-5 w-5" />}>Potvrdit a jít</Button>
+            <Button size="lg" onClick={() => { setOveruji(false); setKod(''); setChyba(undefined); }}>Zpět</Button>
+          </form>
+        ) : (
+          <Button
+            variant={naleh ? 'danger' : 'primary'}
+            size="lg"
+            loading={busy}
+            autoFocus={prvni}
+            icon={<DoorOpen className="h-5 w-5" />}
+            className="min-h-14 w-full text-lg sm:w-auto sm:min-w-[16rem] coarse:min-h-16"
+            onClick={() => (zamceno ? setOveruji(true) : void jit())}
+          >
+            Jdu tam
+          </Button>
+        )}
+        {zamceno && !overuji ? <p className="mt-2 text-text-muted">Obrazovka je zamčená: „Jdu tam“ potvrdíte {jePin ? 'PINem' : 'heslem'}, ať je vidět, kdo jde.</p> : null}
+      </div>
+    </article>
+  );
+}
+
+/**
+ * Přivolání sestry přes celou obrazovku. Zůstane, dokud na každé přivolání někdo neklikne „Jdu tam“; zvuk hraje celou dobu
+ * a nejde ztlumit. Leží mimo kontejner #aplikace i mimo okna, takže ho nic nezakryje ani nezablokuje. Běží i na zamčené obrazovce.
+ */
+export function PrivolaniOverlay() {
+  const { privolani, zvuk } = useAlerts();
+  const koren = useRef<HTMLDivElement>(null);
+  const otevreno = privolani.length > 0;
+  const naleh = privolani.some((u) => u.uroven === 'nalehave' || u.eskalovano);
+  const eskalace = privolani.some((u) => u.eskalovano);
+
+  // Stránka pod přivoláním se nedá ovládat (ani klávesnicí); fokus zůstává uvnitř
+  useEffect(() => {
+    if (!otevreno) return;
+    const uvolnit = blokovatAplikaci();
+    const hlidatFokus = (e: FocusEvent) => {
+      const el = koren.current;
+      if (!el || (e.target instanceof Node && el.contains(e.target))) return;
+      (el.querySelector<HTMLElement>(FOKUSOVATELNE) ?? el).focus();
+    };
+    const tab = (e: KeyboardEvent) => {
+      const el = koren.current;
+      if (e.key !== 'Tab' || !el) return;
+      const prvky = [...el.querySelectorAll<HTMLElement>(FOKUSOVATELNE)];
+      if (prvky.length === 0) return;
+      const prvni = prvky[0];
+      const posledni = prvky[prvky.length - 1];
+      if (e.shiftKey && document.activeElement === prvni) {
+        e.preventDefault();
+        posledni.focus();
+      } else if (!e.shiftKey && document.activeElement === posledni) {
+        e.preventDefault();
+        prvni.focus();
+      }
+    };
+    document.addEventListener('focusin', hlidatFokus);
+    document.addEventListener('keydown', tab, true);
+    return () => {
+      document.removeEventListener('focusin', hlidatFokus);
+      document.removeEventListener('keydown', tab, true);
+      uvolnit();
+    };
+  }, [otevreno]);
+
+  if (!otevreno) return null;
+
+  return (
+    <div
+      ref={koren}
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby="privolani-nadpis"
+      className={cn('fixed inset-0 z-[80] flex flex-col overflow-y-auto', naleh ? 'bg-danger text-danger-fg' : 'bg-bg text-text', eskalace && 'privolani-eskalace')}
+    >
+      <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center gap-4 px-4 py-6 sm:px-6">
+        <div className="flex items-center gap-3">
+          <BellRing className="h-7 w-7 shrink-0" aria-hidden />
+          <h1 id="privolani-nadpis" className="text-2xl font-semibold">
+            {privolani.length === 1 ? 'Medvídek volá sestru' : `Medvídci volají sestru (${privolani.length})`}
+          </h1>
+        </div>
+        {privolani.map((u, i) => (
+          <KartaPrivolani key={u.id} u={u} prvni={i === 0} />
+        ))}
+        {zvuk === 'zablokovano' ? (
+          <p role="status" className={cn('flex items-center gap-2 font-medium', naleh && 'text-danger-fg')}>
+            <VolumeX className="h-5 w-5 shrink-0" aria-hidden />
+            Prohlížeč zvuk zatím blokuje. Klepněte kamkoli na obrazovku a zvuk se zapne.
+          </p>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ „Jde: Novotná, 10:42“ */
+
+export function VyreseniDialog({ u, onClose }: { u: Upozorneni | null; onClose: () => void }) {
+  const { vyresit } = useAlerts();
+  const [poznamka, setPoznamka] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [chyba, setChyba] = useState<string | undefined>();
+
+  useEffect(() => {
+    if (u) {
+      setPoznamka('');
+      setChyba(undefined);
+    }
+  }, [u?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function potvrdit() {
+    if (!u) return;
+    setBusy(true);
+    const ok = await vyresit(u, poznamka);
+    setBusy(false);
+    if (ok) onClose();
+    else setChyba('Nepodařilo se uložit. Zkuste to znovu.');
+  }
+
+  return (
+    <Dialog
+      open={u != null}
+      onClose={onClose}
+      title="Přivolání vyřešeno"
+      description={u ? `${popisMedvidka(u)}. Poznámka je nepovinná a uloží se do záznamu činností.` : undefined}
+      size="sm"
+      footer={
+        <>
+          <Button onClick={onClose}>Zrušit</Button>
+          <Button variant="primary" loading={busy} icon={<Check className="h-4 w-4" />} onClick={() => void potvrdit()}>Vyřešeno</Button>
+        </>
+      }
+    >
+      <form onSubmit={(e) => { e.preventDefault(); void potvrdit(); }}>
+        <Field label="Poznámka" error={chyba}>
+          <TextInput value={poznamka} onChange={(e) => setPoznamka(e.target.value)} maxLength={300} autoFocus autoComplete="off" />
+        </Field>
+      </form>
+    </Dialog>
+  );
+}
+
+/**
+ * Pruh nad celou aplikací, dokud někdo ze sester jde k dítěti: ostatní vidí, že se o přivolání ví.
+ * Po návratu sestra klikne „Vyřešeno“. Výšku zveřejňuje jako --banner-h (okna a panely začínají pod ním).
+ */
+export function PrubehPrivolani() {
+  const { probihajici } = useAlerts();
+  const { zamceno } = useUcet();
+  const { snapshot } = useLive();
+  const koren = useRef<HTMLDivElement>(null);
+  const [vyresit, setVyresit] = useState<Upozorneni | null>(null);
+  const prazdny = probihajici.length === 0;
+
+  useEffect(() => {
+    const el = koren.current;
+    const nastav = (v: number) => document.documentElement.style.setProperty('--banner-h', `${v}px`);
+    if (!el) {
+      nastav(0);
+      return;
+    }
+    nastav(el.offsetHeight);
+    const ro = new ResizeObserver(() => nastav(el.offsetHeight));
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      nastav(0);
+    };
+  }, [prazdny]);
+
+  if (prazdny) return null;
+
+  return (
+    <>
+      <div ref={koren} className="sticky top-0 z-40" role="status">
+        {probihajici.map((u) => {
+          const zarizeni = zamceno ? null : snapshot?.zarizeni.find((d) => d.id === u.zarizeni);
+          return (
+            <div key={u.id} className="border-b border-ok/30 bg-ok/15 text-ok-ink">
+              <div className="mx-auto flex max-w-page flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2 sm:px-6">
+                <DoorOpen className="hidden h-5 w-5 shrink-0 sm:block" aria-hidden />
+                <p className="min-w-0 flex-1 basis-72 break-words">
+                  <strong>Jde: {u.jde_kdo ?? 'někdo ze sester'}{u.jde_cas ? `, ${jenCas(u.jde_cas).slice(0, 5)}` : ''}.</strong>{' '}
+                  {popisMedvidka(u, zarizeni)} volal sestru.
+                </p>
+                {zamceno ? (
+                  <span>Po odemknutí obrazovky potvrdíte „Vyřešeno“.</span>
+                ) : (
+                  <Button icon={<Check className="h-4 w-4" />} onClick={() => setVyresit(u)} className="border-ok bg-surface-1 text-ok-ink hover:bg-surface-2">
+                    Vyřešeno
+                  </Button>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      <VyreseniDialog u={vyresit} onClose={() => setVyresit(null)} />
+    </>
+  );
+}
+

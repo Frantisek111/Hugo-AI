@@ -9,6 +9,28 @@ import { useEffect, useRef, type RefObject } from 'react';
 const zasobnik: number[] = [];
 let dalsiId = 1;
 
+/**
+ * Zablokuje stránku pod oknem (`inert` na #aplikace, bez posouvání). Počítá se: stránka se uvolní, až když
+ * zmizí poslední okno, přivolání nebo zámek obrazovky. Vrací funkci, která své zablokování zruší.
+ */
+let blokace = 0;
+export function blokovatAplikaci(): () => void {
+  blokace++;
+  document.getElementById('aplikace')?.setAttribute('inert', '');
+  document.body.style.overflow = 'hidden';
+  let zruseno = false;
+  return () => {
+    if (zruseno) return;
+    zruseno = true;
+    blokace--;
+    if (blokace <= 0) {
+      blokace = 0;
+      document.getElementById('aplikace')?.removeAttribute('inert');
+      document.body.style.overflow = '';
+    }
+  };
+}
+
 const FOKUSOVATELNE = 'input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
 
 /** Zablokuje stránku pod oknem, zachytí Escape (jen nejhornější okno) a po zavření vrátí fokus. */
@@ -20,10 +42,8 @@ export function useOverlay(open: boolean, onClose: () => void, panel: RefObject<
     if (!open) return;
     const id = dalsiId++;
     zasobnik.push(id);
-    const aplikace = document.getElementById('aplikace');
     const predchozi = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    aplikace?.setAttribute('inert', '');
-    document.body.style.overflow = 'hidden';
+    const uvolnit = blokovatAplikaci();
 
     // Fokus do okna, pokud tam ještě není (autoFocus ho tam dá sám)
     queueMicrotask(() => {
@@ -44,10 +64,7 @@ export function useOverlay(open: boolean, onClose: () => void, panel: RefObject<
     return () => {
       window.removeEventListener('keydown', onKey, true);
       zasobnik.splice(zasobnik.indexOf(id), 1);
-      if (zasobnik.length === 0) {
-        aplikace?.removeAttribute('inert');
-        document.body.style.overflow = '';
-      }
+      uvolnit();
       predchozi?.focus?.();
     };
   }, [open, panel]);

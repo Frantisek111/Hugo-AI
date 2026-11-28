@@ -8,11 +8,11 @@ import { FirmwareSekce } from '../../components/FirmwareSekce';
 import { OznameniBlok } from '../../components/OznameniBlok';
 import { ParovaniSekce } from '../../components/ParovaniSekce';
 import { SettingsSection } from '../../components/SettingsSection';
-import { TechnikBrana } from '../../components/TechnikBrana';
+import { SpravceBrana } from '../../components/SpravceBrana';
 import { HlasyEditor, OddeleniEditor, TajneSeznam, WifiEditor } from '../../components/settings';
 import { useDraft } from '../../hooks/useDraft';
 import { useLive } from '../../hooks/useLive';
-import { Button, Field, PageHeader, SkeletonRows, TextInput, useToast } from '../../ui';
+import { Button, Field, SkeletonRows, TextInput, useToast } from '../../ui';
 
 function chybaZ(e: unknown, vychozi: string): string {
   if (!(e instanceof ApiChyba)) return vychozi;
@@ -42,8 +42,8 @@ function useSectionSave() {
   return { save, saving, error, setError };
 }
 
-/** Část pro technika: vlastní komponenta, aby hooky běžely, až když je technik přihlášený. */
-function NastaveniTechnik() {
+/** Část pro správce: vlastní komponenta, aby hooky běžely, až když je přihlášený správce. */
+function NastaveniSpravce() {
   const { snapshot } = useLive();
   const toast = useToast();
   const n = snapshot?.nastaveni;
@@ -78,8 +78,8 @@ function NastaveniTechnik() {
 
       <SettingsSection
         id="s-tajne"
-        title="Klíče, hesla a PINy"
-        description="Uložené jsou v souboru .env, který se nikdy neukládá do gitu. Prohlížeč vidí jen zkrácenou podobu, celou hodnotu nikdy. PIN personálu chrání přepisy a upozornění, PIN technika tuto část."
+        title="Klíče a hesla"
+        description="Uložené jsou v souboru .env, který se nikdy neukládá do gitu. Prohlížeč vidí jen zkrácenou podobu, celou hodnotu nikdy. Hesla uživatelů jsou jinde a nikdo je nezjistí."
       >
         <TajneSeznam profily={n.wifi_profily} verze={n.wifi_profily.map((p) => p.nazev).join('|')} />
       </SettingsSection>
@@ -163,11 +163,10 @@ function NastaveniTechnik() {
   );
 }
 
-export default function NastaveniScreen() {
+/** Nastavení → Obecné: oznámení na tomto počítači (kdokoli) a část správce. */
+export default function NastaveniObecne() {
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader title="Nastavení" description="Oznámení na tomto počítači nastaví kdokoli. Párování, firmware, síť a klíče nastavuje technik." />
-
       <section aria-labelledby="n-pocitac" className="flex max-w-4xl flex-col gap-3">
         <h2 id="n-pocitac" className="text-base">Tento počítač</h2>
         <OznameniBlok />
@@ -178,11 +177,11 @@ export default function NastaveniScreen() {
         </p>
       </section>
 
-      <section aria-labelledby="n-technik" className="flex flex-col gap-3">
-        <h2 id="n-technik" className="text-base">Technik</h2>
-        <TechnikBrana>
-          <NastaveniTechnik />
-        </TechnikBrana>
+      <section aria-labelledby="n-spravce" className="flex flex-col gap-3">
+        <h2 id="n-spravce" className="text-base">Správce</h2>
+        <SpravceBrana>
+          <NastaveniSpravce />
+        </SpravceBrana>
       </section>
     </div>
   );

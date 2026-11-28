@@ -1,34 +1,39 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BellOff, Check, MessageSquareText, Pin } from 'lucide-react';
+import { BellOff, Check, DoorOpen, MessageSquareText, Pin } from 'lucide-react';
 import { UROVEN_POPIS, type Uroven, type Upozorneni } from '@shared/udalosti';
 import { api, ApiChyba } from '../../api';
+import { VyreseniDialog } from '../../alerts/PrivolaniOverlay';
 import { seraditUpozorneni, useAlerts } from '../../alerts/AlertsProvider';
+import { jeVCesta, jePrivolani } from '../../alerts/privolani';
 import { jenCas, relativniCas } from '../../lib/format';
-import { Badge, Banner, Button, Card, EmptyState, PageHeader, PinGate, Switch, TextInput, cn, useToast, type Tone } from '../../ui';
-import { usePinGate, ulozeneJmeno } from '../../ui/PinGate';
+import { Badge, Banner, Button, Card, EmptyState, PageHeader, Switch, cn, useToast, type Tone } from '../../ui';
 
 const TON: Record<Uroven, Tone> = { nalehave: 'danger', dulezite: 'warn', info: 'info' };
 const PRUH: Record<Uroven, string> = { nalehave: 'border-l-danger', dulezite: 'border-l-warn', info: 'border-l-info' };
 
 const ZDROJ = { medvidek: 'Zachytil medvídek', klasifikator: 'Zachytila kontrola na serveru', oba: 'Zachytil medvídek i kontrola na serveru' } as const;
 
-function Polozka({ u, onZmena }: { u: Upozorneni; onZmena: () => void }) {
-  const { prevzit } = useAlerts();
-  const gate = usePinGate();
-  const toast = useToast();
-  const [jmeno, setJmeno] = useState(ulozeneJmeno);
-  const [busy, setBusy] = useState(false);
-  const [chyba, setChyba] = useState<string | undefined>();
+const hodiny = (iso: string) => jenCas(iso).slice(0, 5);
 
-  async function potvrdit() {
-    if (!jmeno.trim()) {
-      setChyba('Zadejte své jméno.');
-      return;
-    }
-    setChyba(undefined);
+function Polozka({ u, onZmena, onVyresit }: { u: Upozorneni; onZmena: () => void; onVyresit: (u: Upozorneni) => void }) {
+  const { jduTam, vyresit } = useAlerts();
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const privolani = jePrivolani(u);
+  const jde = jeVCesta(u);
+  const jdeCas = u.jde_cas ?? u.prevzato_cas;
+
+  async function jit() {
     setBusy(true);
-    const ok = await prevzit(u, jmeno.trim());
+    const ok = await jduTam(u);
+    setBusy(false);
+    if (ok) onZmena();
+  }
+
+  async function prectene() {
+    setBusy(true);
+    const ok = await vyresit(u);
     setBusy(false);
     if (ok) onZmena();
   }
@@ -38,8 +43,7 @@ function Polozka({ u, onZmena }: { u: Upozorneni; onZmena: () => void }) {
       await api.ponechat(u.id, v);
       onZmena();
     } catch (e) {
-      if (e instanceof ApiChyba && e.status === 401) gate.vyprsela();
-      else toast.show({ tone: 'danger', text: e instanceof ApiChyba ? e.message : 'Nastavení se nepodařilo uložit.' });
+      toast.show({ tone: 'danger', text: e instanceof ApiChyba ? e.message : 'Nastavení se nepodařilo uložit.' });
     }
   }
 
@@ -47,6 +51,7 @@ function Polozka({ u, onZmena }: { u: Upozorneni; onZmena: () => void }) {
     <Card as="li" padding="none" className={cn('border-l-4 p-5', PRUH[u.uroven])}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <Badge tone={TON[u.uroven]}>{UROVEN_POPIS[u.uroven]}</Badge>
+        <Badge tone={privolani ? 'neutral' : 'ok'}>{privolani ? 'Přivolání sestry' : 'Poznámka bez přivolání'}</Badge>
         {u.eskalovano && u.stav === 'nove' ? <Badge tone="danger">Čeká příliš dlouho</Badge> : null}
         <h3 className="text-lg">
           {u.nazev_zarizeni}
@@ -63,27 +68,29 @@ function Polozka({ u, onZmena }: { u: Upozorneni; onZmena: () => void }) {
         {ZDROJ[u.zdroj]}.{u.duvod ? ` ${u.duvod}` : ''}
       </p>
 
-      <div className="mt-4 flex flex-wrap items-end gap-x-6 gap-y-3 border-t border-border pt-4">
+      <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-border pt-4">
         {u.stav === 'nove' ? (
-          <form
-            className="flex flex-wrap items-end gap-3"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void potvrdit();
-            }}
-          >
-            <div className="flex flex-col gap-1">
-              <label htmlFor={`prevzit-${u.id}`} className="text-sm font-medium">Vaše jméno</label>
-              <TextInput id={`prevzit-${u.id}`} value={jmeno} onChange={(e) => setJmeno(e.target.value)} invalid={Boolean(chyba)} maxLength={60} className="w-56" autoComplete="name" />
-            </div>
-            <Button type="submit" variant="primary" loading={busy} icon={<Check className="h-4 w-4" />}>Převzato</Button>
-            {chyba ? <p role="alert" className="basis-full text-sm font-medium text-danger-ink">{chyba}</p> : null}
-          </form>
+          privolani ? (
+            <Button variant={u.uroven === 'nalehave' ? 'danger' : 'primary'} loading={busy} icon={<DoorOpen className="h-4 w-4" />} onClick={() => void jit()}>Jdu tam</Button>
+          ) : (
+            <Button loading={busy} icon={<Check className="h-4 w-4" />} onClick={() => void prectene()}>Označit jako přečtené</Button>
+          )
+        ) : jde ? (
+          <>
+            <p className="inline-flex items-center gap-2 text-ok-ink">
+              <DoorOpen className="h-5 w-5" aria-hidden />
+              Jde: <strong>{u.jde_kdo ?? u.prevzal ?? 'někdo ze sester'}</strong>
+              {jdeCas ? `, ${hodiny(jdeCas)}` : ''}
+            </p>
+            <Button variant="primary" icon={<Check className="h-4 w-4" />} onClick={() => onVyresit(u)}>Vyřešeno</Button>
+          </>
         ) : (
-          <p className="inline-flex items-center gap-2 text-ok-ink">
+          <p className="inline-flex flex-wrap items-center gap-x-2 text-ok-ink">
             <Check className="h-5 w-5" aria-hidden />
-            Převzal(a) <strong>{u.prevzal}</strong>
-            {u.prevzato_cas ? ` v ${jenCas(u.prevzato_cas)}` : ''}
+            {privolani ? 'Vyřešil(a)' : 'Přečetl(a)'} <strong>{u.vyreseno_kdo ?? 'někdo ze sester'}</strong>
+            {u.vyreseno_cas ? `, ${hodiny(u.vyreseno_cas)}` : ''}
+            {u.jde_kdo ? <span className="text-text-muted">(šel(a): {u.jde_kdo})</span> : null}
+            {u.poznamka ? <span className="basis-full text-text">Poznámka: {u.poznamka}</span> : null}
           </p>
         )}
         <div className="ml-auto flex flex-wrap items-center gap-x-5 gap-y-1">
@@ -102,9 +109,9 @@ function Polozka({ u, onZmena }: { u: Upozorneni; onZmena: () => void }) {
 
 function Seznam() {
   const { vsechna } = useAlerts();
-  const gate = usePinGate();
   const [seznam, setSeznam] = useState<Upozorneni[] | null>(null);
   const [chyba, setChyba] = useState<string | null>(null);
+  const [vyresit, setVyresit] = useState<Upozorneni | null>(null);
 
   // Změní se, kdykoli přibude nebo se změní nějaké upozornění ve snapshotu: seznam se pak načte znovu.
   const podpis = vsechna.map((u) => `${u.id}:${u.stav}:${u.ponechat}:${u.eskalovano}`).join('|');
@@ -114,10 +121,11 @@ function Seznam() {
       setSeznam(seraditUpozorneni(await api.upozorneni()));
       setChyba(null);
     } catch (e) {
-      if (e instanceof ApiChyba && e.status === 401) gate.vyprsela();
-      else setChyba(e instanceof ApiChyba ? e.message : 'Upozornění se nepodařilo načíst.');
+      // 401 a 423 řeší brána účtu (přihlášení, zámek); tady se nic neukazuje
+      if (e instanceof ApiChyba && (e.status === 401 || e.status === 423)) return;
+      setChyba(e instanceof ApiChyba ? e.message : 'Upozornění se nepodařilo načíst.');
     }
-  }, [gate]);
+  }, []);
 
   useEffect(() => {
     void nacist();
@@ -135,23 +143,28 @@ function Seznam() {
     );
   }
   const cekaji = seznam.filter((u) => u.stav === 'nove');
-  const prevzata = seznam.filter((u) => u.stav === 'prevzato');
+  const bezi = seznam.filter((u) => jeVCesta(u));
+  const hotova = seznam.filter((u) => u.stav === 'vyreseno');
+  const sekce = (id: string, nadpis: string, l: Upozorneni[]) =>
+    l.length > 0 ? (
+      <section aria-labelledby={id} className="flex flex-col gap-3">
+        <h2 id={id} className="text-lg">{nadpis} ({l.length})</h2>
+        <ul className="flex flex-col gap-4">{l.map((u) => <Polozka key={u.id} u={u} onZmena={nacist} onVyresit={setVyresit} />)}</ul>
+      </section>
+    ) : null;
   return (
     <div className="flex flex-col gap-8">
-      {cekaji.length > 0 ? (
-        <section aria-labelledby="u-cekaji" className="flex flex-col gap-3">
-          <h2 id="u-cekaji" className="text-lg">Čekají na převzetí ({cekaji.length})</h2>
-          <ul className="flex flex-col gap-4">{cekaji.map((u) => <Polozka key={u.id} u={u} onZmena={nacist} />)}</ul>
-        </section>
-      ) : (
-        <Banner tone="ok" title="Všechna upozornění jsou převzatá" />
-      )}
-      {prevzata.length > 0 ? (
-        <section aria-labelledby="u-prevzata" className="flex flex-col gap-3">
-          <h2 id="u-prevzata" className="text-lg">Převzatá ({prevzata.length})</h2>
-          <ul className="flex flex-col gap-4">{prevzata.map((u) => <Polozka key={u.id} u={u} onZmena={nacist} />)}</ul>
-        </section>
-      ) : null}
+      {cekaji.length === 0 ? <Banner tone="ok" title="Nic nečeká na reakci" /> : null}
+      {sekce('u-cekaji', 'Čekají na reakci', cekaji)}
+      {sekce('u-bezi', 'Někdo už jde', bezi)}
+      {sekce('u-hotova', 'Vyřešená a přečtená', hotova)}
+      <VyreseniDialog
+        u={vyresit}
+        onClose={() => {
+          setVyresit(null);
+          void nacist();
+        }}
+      />
     </div>
   );
 }
@@ -159,10 +172,11 @@ function Seznam() {
 export default function UpozorneniScreen() {
   return (
     <div className="flex flex-col gap-8">
-      <PageHeader title="Upozornění" description="Důležité okamžiky z rozhovorů s dětmi. Nejnaléhavější jsou nahoře. Je to citlivý obsah jen pro zdravotnický personál." />
-      <PinGate titulek="Upozornění jen pro zdravotnický personál">
-        <Seznam />
-      </PinGate>
+      <PageHeader
+        title="Upozornění"
+        description="Přivolání sestry a poznámky z rozhovorů s dětmi. Přivolání se ukazují přes celou obrazovku, poznámky jen tady. Je to citlivý obsah jen pro zdravotnický personál."
+      />
+      <Seznam />
     </div>
   );
 }
