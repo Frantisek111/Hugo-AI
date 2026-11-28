@@ -41,7 +41,35 @@ function set(next: Partial<LiveState>) {
 const PRODLEVA_VYPADKU_MS = 2500;
 let casovacVypadku: number | null = null;
 
+/**
+ * Server posílá událost „ping“ každých 15 s. Spojení, které umře potichu (tablet vypadne z Wi-Fi),
+ * prohlížeč neohlásí, takže po takovém tichu ho sami zahodíme: jinak by obrazovka dál hlásila
+ * „Server připojen“ a nová naléhavá upozornění by nechodila.
+ */
+const TICHO_MS = 35_000;
+let hlidac: number | null = null;
+
+function zastavitHlidace() {
+  if (hlidac != null) window.clearTimeout(hlidac);
+  hlidac = null;
+}
+
+/** Od serveru něco přišlo (nebo začíná nové spojení): ticho se měří od teď. */
+function ziva() {
+  zastavitHlidace();
+  hlidac = window.setTimeout(() => {
+    hlidac = null;
+    source?.close();
+    source = null;
+    if (casovacVypadku != null) window.clearTimeout(casovacVypadku);
+    casovacVypadku = null;
+    set({ spojeni: 'odpojeno' });
+    connect();
+  }, TICHO_MS);
+}
+
 function jePripojeno() {
+  ziva();
   if (casovacVypadku != null) window.clearTimeout(casovacVypadku);
   casovacVypadku = null;
   if (state.spojeni !== 'pripojeno') set({ spojeni: 'pripojeno' });
@@ -50,7 +78,10 @@ function jePripojeno() {
 function connect() {
   if (source) return;
   source = new EventSource('/api/udalosti');
+  ziva();
+  source.addEventListener('ping', jePripojeno);
   source.addEventListener('snapshot', (ev) => {
+    ziva();
     try {
       const snapshot = JSON.parse((ev as MessageEvent).data) as Snapshot;
       if (casovacVypadku != null) window.clearTimeout(casovacVypadku);
@@ -67,6 +98,7 @@ function connect() {
     if (source?.readyState === EventSource.CLOSED) {
       // prohlížeč se už nepokusí znovu: zahodíme spojení a zkusíme to sami za 3 s
       source = null;
+      zastavitHlidace();
       set({ spojeni: 'odpojeno' });
       window.setTimeout(connect, 3000);
       return;

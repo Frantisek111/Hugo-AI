@@ -57,7 +57,8 @@ export const stavRoutes: FastifyPluginAsync = async (app) => {
     });
     const send = () => writeFrame(stream, `event: snapshot\ndata: ${JSON.stringify(getSnapshot())}\n\n`);
     const off = onChange(send);
-    const ping = setInterval(() => writeFrame(stream, ': ping\n\n'), 15_000);
+    // pojmenovaná událost, ne komentář: klient podle ní pozná potichu mrtvé spojení (hooks/useLive.ts)
+    const ping = setInterval(() => writeFrame(stream, 'event: ping\ndata: {}\n\n'), 15_000);
     connections.add(stream);
     streams.add(stream);
     stream.once('close', () => {
