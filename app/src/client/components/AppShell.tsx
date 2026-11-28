@@ -47,7 +47,7 @@ function Menu({ vodorovne }: { vodorovne?: boolean }) {
           className={({ isActive }) =>
             cn(
               'inline-flex min-h-9 items-center gap-2.5 whitespace-nowrap rounded px-3 font-medium transition-colors duration-150 coarse:min-h-11',
-              !vodorovne && 'max-[899px]:min-h-11 max-[899px]:min-w-11 max-[899px]:justify-center max-[899px]:px-0',
+              !vodorovne && 'max-[899px]:min-h-[44px] max-[899px]:min-w-[44px] max-[899px]:justify-center max-[899px]:px-0',
               isActive ? 'bg-accent-soft text-accent-ink' : 'text-text-muted hover:bg-surface-2 hover:text-text',
             )
           }
@@ -67,11 +67,11 @@ function RoleTlacitko({ kompaktni }: { kompaktni?: boolean }) {
   return (
     <>
       {technik ? (
-        <Button variant="ghost" icon={<LogOut className="h-4 w-4" />} onClick={() => relace.set(null)} title={jmeno ? `Přihlášen: ${jmeno}` : 'Odhlásit technika'} className={kompaktni ? 'max-[899px]:px-0' : undefined}>
+        <Button variant="ghost" icon={<LogOut className="h-4 w-4" />} onClick={() => relace.set(null)} title={jmeno ? `Přihlášen: ${jmeno}` : 'Odhlásit technika'} className={kompaktni ? 'max-[899px]:min-h-[44px] max-[899px]:min-w-[44px] max-[899px]:px-0' : undefined}>
           <span className={kompaktni ? 'max-[899px]:sr-only' : undefined}>Odhlásit technika</span>
         </Button>
       ) : (
-        <Button variant="ghost" icon={<LockKeyhole className="h-4 w-4" />} onClick={() => setDialog(true)} title="Přihlásit technika" className={kompaktni ? 'max-[899px]:px-0' : undefined}>
+        <Button variant="ghost" icon={<LockKeyhole className="h-4 w-4" />} onClick={() => setDialog(true)} title="Přihlásit technika" className={kompaktni ? 'max-[899px]:min-h-[44px] max-[899px]:min-w-[44px] max-[899px]:px-0' : undefined}>
           <span className={kompaktni ? 'max-[899px]:sr-only' : undefined}>Technik</span>
         </Button>
       )}
@@ -101,7 +101,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-dvh">
       <aside className="sticky top-0 hidden h-dvh w-52 shrink-0 flex-col gap-4 border-r border-border bg-surface-1 px-3 py-4 md:flex max-[899px]:w-16 max-[899px]:px-2" aria-label="Postranní lišta">
-        <NavLink to="/" className="flex min-h-9 items-center gap-2.5 rounded px-2 coarse:min-h-11 max-[899px]:justify-center max-[899px]:px-0" aria-label="HUGO Centrum, přejít na přehled" title="HUGO Centrum">
+        <NavLink to="/" className="flex min-h-9 items-center gap-2.5 rounded px-2 coarse:min-h-11 max-[899px]:min-h-[44px] max-[899px]:min-w-[44px] max-[899px]:justify-center max-[899px]:px-0" aria-label="HUGO Centrum, přejít na přehled" title="HUGO Centrum">
           <Logo />
           <span className="text-base font-medium tracking-tight max-[899px]:hidden">HUGO Centrum</span>
         </NavLink>
