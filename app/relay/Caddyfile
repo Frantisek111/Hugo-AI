@@ -1,0 +1,16 @@
+{
+	log {
+		format filter {
+			wrap json
+			fields {
+				request delete
+			}
+		}
+	}
+}
+
+centrum.hugo-ai.cz {
+	reverse_proxy 127.0.0.1:3010 {
+		header_up X-Forwarded-For {http.request.remote.host}
+	}
+}
