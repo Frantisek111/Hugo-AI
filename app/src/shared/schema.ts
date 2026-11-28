@@ -224,8 +224,10 @@ export interface Snapshot {
   spojeni?: Record<string, SpojeniZarizeni>;
   /** FÁZE 3: medvídci připojení přes WebSocket, kteří čekají na spárování technikem */
   cekajiciNaParovani?: CekajiciMedvidek[];
-  /** FÁZE 3: true když je v .env TECH_PIN */
+  /** FÁZE 3: true když je v .env TECH_PIN (FÁZE 4: nepoužívá se, účty mají vlastní PINy) */
   techPinNastaven?: boolean;
+  /** FÁZE 4: snapshot pro zamčenou relaci – zarizeni bez údajů o dítěti, upozornění jen volat:true bez citace a popisu */
+  zamceno?: boolean;
 }
 
 /* ----------------------------------------------------------- pomocníci */

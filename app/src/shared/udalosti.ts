@@ -141,9 +141,27 @@ export const Upozorneni = z.object({
   zdroj: z.enum(['medvidek', 'klasifikator', 'oba']),
   /** zdůvodnění klasifikátoru */
   duvod: z.string().optional(),
-  stav: z.enum(['nove', 'prevzato']),
+  /**
+   * nove → (jen volat) jde → vyreseno. 'prevzato' je stará hodnota z fáze 2 (čte se jako 'jde').
+   */
+  stav: z.enum(['nove', 'prevzato', 'jde', 'vyreseno']),
   prevzal: z.string().optional(),
   prevzato_cas: z.string().optional(),
+  /** FÁZE 4: medvídek dítěti řekl, že přijde sestřička → někdo MUSÍ jít (celoobrazovkové přivolání, zvuk do „Jdu tam“).
+   *  false = jen poznámka do seznamu, bez zvuku a banneru. Chybí-li ve zprávě medvídka: true u nalehave, jinak false.
+   *  Upozornění jen od klasifikátoru (medvídek nic neřekl): true u nalehave, jinak false. */
+  volat: z.boolean().optional(),
+  /** oddělení zařízení v okamžiku vzniku (pro filtrování sester) */
+  oddeleni: z.string().optional(),
+  /** „Jdu tam“ */
+  jde_kdo: z.string().optional(),
+  jde_cas: z.string().optional(),
+  /** „Vyřešeno“ (+ volitelná poznámka) */
+  vyreseno_kdo: z.string().optional(),
+  vyreseno_cas: z.string().optional(),
+  poznamka: z.string().max(300).optional(),
+  /** FÁZE 4 eskalace přivolání: bez „Jdu tam“ do 60 s (dulezite) / 20 s (nalehave) → vidí ho správce i všechna oddělení, banner zčervená, zvuk zesílí */
+  eskalovano_cas: z.string().optional(),
   /** naléhavé bez převzetí déle než nastaveni.upozorneni.eskalace_s */
   eskalovano: z.boolean(),
   /** „Ponechat pro hlášení" – retence ho nesmaže */

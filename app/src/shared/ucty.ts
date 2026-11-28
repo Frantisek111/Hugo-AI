@@ -1,0 +1,123 @@
+/**
+ * KONTRAKT: účty (Správce / Sestra), přihlášení na sdíleném počítači, zámek obrazovky, záznam činností.
+ * Vlastník: orchestrátor. Nahrazuje relace „sestra/technik“ s PINy z .env (STAFF_PIN/TECH_PIN se už nepoužívají).
+ *
+ * ÚLOŽIŠTĚ (vše v data/, gitignore):
+ *   data/uzivatele.json   – Uzivatel[] vč. heslo_hash (bcrypt, cost 12) a pin_hash; nikdy se neposílá klientovi
+ *   data/audit.jsonl      – ZaznamCinnosti po řádcích (jen append)
+ *
+ * RELACE: httpOnly cookie `hugo_relace` (SameSite=Strict, Path=/, bez Max-Age = do zavření prohlížeče + serverový limit 12 h).
+ *   Server drží mapu token → { uzivatelId, posledniAktivita, zamceno }. Hlavička X-Hugo-Relace se ruší.
+ *   ZÁMEK: když od poslední aktivity uběhlo 15 min, relace je zamčená. Aktivitu hlásí klient (POST /api/ucet/aktivita,
+ *   max 1× za minutu při pohybu myši/klávesnici/dotyku) a každé API volání kromě /api/udalosti a /api/ucet/aktivita.
+ *   Zamčená relace: REST s daty vrací 423 { chyba:'Obrazovka je zamčená.' }; SSE posílá dál, ale snapshot je „zamčený“
+ *   (viz Snapshot.zamceno) – žádná jména dětí ani citace, jen přivolání: medvídek, místnost, úroveň, čas, kdo jde.
+ *   DEAKTIVACE uživatele okamžitě smaže všechny jeho relace a zavře jeho SSE spojení.
+ *
+ * OPRÁVNĚNÍ (vždy na serveru):
+ *   bez relace: jen GET /api/ucet/stav, POST /api/ucet/prvni-spravce (jen když nejsou uživatelé), POST /api/ucet/prihlasit
+ *   sestra: data jen zařízení, jejichž `oddeleni` je v jejích odděleních (snapshot, SSE, REST); upozornění svých oddělení
+ *           + všechna eskalovaná přivolání; vydat/vrátit/najít/hlasitost/zacit/ukoncit; Jdu tam/Vyřešeno; Dnes/Rozhovory/Historie svých oddělení
+ *   spravce: vše – všechna oddělení, párování, OTA, restart, model AI a technická pole, nastavení, oddělení, uživatelé, záznam činností
+ *   Jiné → 403 { chyba:'Na tuto akci nemáte oprávnění.' }. WebSocket medvídků /ws/zarizeni se NEMĚNÍ (token medvídka).
+ *
+ * API:
+ *   GET    /api/ucet/stav                       -> UcetStav                (vždy 200)
+ *   POST   /api/ucet/prvni-spravce              body PrvniSpravce -> UcetStav  (jen když 0 uživatelů, jinak 409); rovnou přihlásí
+ *   POST   /api/ucet/prihlasit                  body { osobni_cislo, heslo } -> UcetStav
+ *                                               5 špatných pokusů na osobní číslo → 5 min 429 { chyba:'Příliš mnoho pokusů. Zkuste to za 5 minut.' }
+ *   POST   /api/ucet/odemknout                  body { pin?: string, heslo?: string } -> UcetStav  (PIN nebo heslo PŘIHLÁŠENÉHO; stejný limit pokusů)
+ *   POST   /api/ucet/aktivita                   -> 204
+ *   POST   /api/ucet/odhlasit                   -> 204
+ *   POST   /api/ucet/zmenit-heslo               body { stare, nove } -> UcetStav   (nove min. 8 znaků; po dočasném heslu povinné)
+ *   POST   /api/ucet/pin                        body { pin: string | null, heslo } -> UcetStav (4 číslice; null = zrušit)
+ *   GET    /api/uzivatele                       -> UzivatelVerejny[]        (spravce)
+ *   POST   /api/uzivatele                       body NovyUzivatel -> { uzivatel: UzivatelVerejny, docasne_heslo: string }  (spravce)
+ *   PUT    /api/uzivatele/:id                   body UpravaUzivatele -> UzivatelVerejny   (spravce)
+ *   POST   /api/uzivatele/:id/reset-hesla       -> { docasne_heslo: string }              (spravce)
+ *   POST   /api/uzivatele/:id/deaktivovat       -> UzivatelVerejny                        (spravce; nesmí odstranit posledního aktivního správce)
+ *   POST   /api/uzivatele/:id/aktivovat         -> UzivatelVerejny                        (spravce)
+ *   GET    /api/zaznam-cinnosti?od=&do=&uzivatel=&format=csv -> ZaznamCinnosti[] | text/csv (spravce; CSV UTF-8 s BOM, středník)
+ *   POST   /api/upozorneni/:id/jdu              -> Upozorneni    (sestra svého oddělení nebo kdokoli u eskalovaného; jen volat:true)
+ *   POST   /api/upozorneni/:id/vyreseno         body { poznamka?: string } -> Upozorneni
+ *   Dočasné heslo: 12 znaků bez zaměnitelných (0/O, 1/l/I), zobrazí se jen v odpovědi, nikde se neloguje.
+ *   Pokud musi_zmenit_heslo: všechna API kromě /api/ucet/* vrací 403 { chyba:'Nejdřív si změňte heslo.' }.
+ */
+import { z } from 'zod';
+
+export const ROLE = ['spravce', 'sestra'] as const;
+export const RoleUctu = z.enum(ROLE);
+export type RoleUctu = z.infer<typeof RoleUctu>;
+export const ROLE_POPIS: Record<RoleUctu, string> = { spravce: 'Správce', sestra: 'Sestra' };
+
+/** Co server o uživateli smí poslat prohlížeči (nikdy hash hesla ani PINu). */
+export interface UzivatelVerejny {
+  id: string;
+  jmeno: string;
+  /** login */
+  osobni_cislo: string;
+  role: RoleUctu;
+  /** u sestry aspoň jedno; u správce prázdné = všechna */
+  oddeleni: string[];
+  aktivni: boolean;
+  ma_pin: boolean;
+  musi_zmenit_heslo: boolean;
+  vytvoreno: string;
+  posledni_prihlaseni: string | null;
+}
+
+export interface UcetStav {
+  /** true = v databázi není žádný uživatel → průvodce „Vytvořit prvního správce“ */
+  prvniSpusteni: boolean;
+  uzivatel: UzivatelVerejny | null;
+  /** relace je zamčená (15 min nečinnosti) → zámek obrazovky */
+  zamceno: boolean;
+}
+
+const jmeno = z.string().trim().min(2, 'Zadejte jméno a příjmení').max(80);
+export const OsobniCislo = z.string().trim().regex(/^[A-Za-z0-9._-]{2,30}$/, 'Osobní číslo: 2–30 znaků, písmena, číslice, tečka, pomlčka');
+export const Heslo = z.string().min(8, 'Heslo musí mít aspoň 8 znaků').max(200);
+export const Pin = z.string().regex(/^\d{4}$/, 'PIN jsou 4 číslice');
+
+export const PrvniSpravce = z.object({ jmeno, osobni_cislo: OsobniCislo, heslo: Heslo, heslo2: z.string() })
+  .refine((v) => v.heslo === v.heslo2, { path: ['heslo2'], message: 'Hesla se neshodují' });
+export type PrvniSpravce = z.infer<typeof PrvniSpravce>;
+
+export const NovyUzivatel = z.object({
+  jmeno,
+  osobni_cislo: OsobniCislo,
+  role: RoleUctu.default('sestra'),
+  oddeleni: z.array(z.string().min(1)).default([]),
+  pin: Pin.optional(),
+}).refine((v) => v.role === 'spravce' || v.oddeleni.length > 0, { path: ['oddeleni'], message: 'Sestra musí mít aspoň jedno oddělení' });
+export type NovyUzivatel = z.infer<typeof NovyUzivatel>;
+
+export const UpravaUzivatele = z.object({
+  jmeno: jmeno.optional(),
+  role: RoleUctu.optional(),
+  oddeleni: z.array(z.string().min(1)).optional(),
+});
+export type UpravaUzivatele = z.infer<typeof UpravaUzivatele>;
+
+/* ---------------------------------------------------------- záznam činností */
+
+export const AKCE = [
+  'prihlaseni', 'prihlaseni_neuspesne', 'odhlaseni', 'zamceni', 'odemceni',
+  'vydat', 'vratit',
+  'jdu_tam', 'vyreseno',
+  'uzivatel_vytvoren', 'uzivatel_upraven', 'heslo_reset', 'heslo_zmeneno', 'pin_zmenen', 'uzivatel_deaktivovan', 'uzivatel_aktivovan',
+  'nastaveni_zmeneno', 'parovani', 'odparovani', 'ota', 'zobrazeni_prepisu',
+] as const;
+export type AkceCinnosti = (typeof AKCE)[number];
+
+export interface ZaznamCinnosti {
+  cas: string;
+  /** id + jméno v okamžiku akce (jméno se uloží, aby historie přežila přejmenování) */
+  uzivatel: { id: string; jmeno: string } | null;
+  akce: AkceCinnosti;
+  /** česky, lidsky, např. „Medvídek Bruno → Ema, 6 let, odběr“ nebo „Jdu tam za 18 s“ */
+  popis: string;
+  zarizeni?: string;
+  /** u přivolání: sekundy od vzniku do „Jdu tam“ / do „Vyřešeno“ */
+  reakce_s?: number;
+}

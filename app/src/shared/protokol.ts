@@ -108,6 +108,9 @@ export const MsgUpozorneni = z.object({
   uroven: UrovenWire,
   popis: z.string().max(300).default(''),
   citace: z.string().max(2000).default(''),
+  /** FÁZE 4: true = Hugo dítěti řekl „Dám vědět sestřičce, za chvilku přijde“ → někdo musí jít.
+   *  Chybí (starší firmware) → server použije true u nalehave, jinak false. */
+  volat: z.boolean().optional(),
   ts: int.optional(),
 }).passthrough();
 
