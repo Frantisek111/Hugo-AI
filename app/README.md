@@ -21,6 +21,7 @@ Aplikace nikdy neukazuje vymyšlená data: co medvídek nenahlásil, je „—�
 2. [Obrazovky a role](#2-obrazovky-a-role)
 3. [První medvídek: nahrání firmwaru a spárování](#3-první-medvídek-nahrání-firmwaru-a-spárování)
 4. [Každodenní práce: vydat, vrátit, najít](#4-každodenní-práce-vydat-vrátit-najít)
+   - [Vyšetření s medvídkem, strach před a po, předání, jazyk](#vyšetření-s-medvídkem-strach-před-a-po-předání-jazyk)
 5. [Aktualizace firmwaru přes Wi-Fi (OTA)](#5-aktualizace-firmwaru-přes-wi-fi-ota)
 6. [Upozornění pro personál](#6-upozornění-pro-personál)
 7. [PIN, soukromí a uchovávání dat](#7-pin-soukromí-a-uchovávání-dat)
@@ -78,13 +79,17 @@ Vlevo je navigace, nahoře výběr oddělení (platí pro všechny obrazovky), s
 | **Upozornění** | všechna upozornění od nejnaléhavějších, převzetí, „Ponechat pro hlášení“. Vyžaduje PIN personálu. |
 | **Dnes** | souhrn dne pro každé dítě (nálada, co pomohlo, důležité okamžiky s citací, doporučení) a nahoře pás za oddělení. Vyžaduje PIN personálu. |
 | **Historie** | kdo, kdy a co změnil; filtr podle medvídka. |
-| **Nastavení** | část pro tento počítač (zvuk a oznámení) a část **Technik** za PINem: párování, firmware, klíče, Wi-Fi, PINy, uchovávání dat, ntfy, výchozí hodnoty. |
+| **Výsledky** | strach dětí před a po vyšetření s medvídkem: průměry za den, týden, měsíc nebo vše, snížení v bodech a procentech, graf před a po u každého dítěte, filtr oddělení a vyšetření, předání pro sestru, **Stáhnout CSV**. |
+| **Prezentace** | celá obrazovka s jedním medvídkem pro projektor (čitelné z 4 m): živý rozhovor s překladem, kroky vyšetření, dýchací kruh, strach před a po a přivolání sestry. Mezerník = další krok, Esc = konec. |
+| **Nastavení** | tento počítač (zvuk a oznámení), **Uživatelé** a **Záznam činností** (jen správce), párování, firmware, klíče, Wi-Fi, uchovávání dat, ntfy, výchozí hodnoty. |
 
-**Role:**
+**Účty a role** (sdílený počítač na sesterně: přihlášení osobním číslem, po 15 minutách nečinnosti se obrazovka zamkne,
+přivolání sestry je ale vidět i na zamčené obrazovce):
 
-- **Sestra** (výchozí, bez přihlášení): vydat a vrátit medvídka, najít ho, hlasitost, údaje o dítěti; s PINem personálu i přepisy, Dnes a Upozornění.
-- **Technik** (tlačítko **Technik** vlevo dole, `TECH_PIN`): navíc párování, aktualizace firmwaru, Wi-Fi, klíče, ladění zvuku a chování rozhovoru, export `config.h`.
-  Technická nastavení sestru neruší, jsou schovaná.
+- **Sestra**: jen svá oddělení. Vydat a vrátit medvídka, vyšetření, zprávy dítěti, přepisy, Dnes, Upozornění a Výsledky.
+- **Správce**: všechna oddělení, navíc uživatelé, Záznam činností, párování, aktualizace firmwaru, Wi-Fi, klíče a ladění chování.
+
+Každá důležitá akce (přihlášení, vydání, kroky vyšetření, zobrazení přepisu, zpráva dítěti bez jejího textu, export) se zapíše do **Záznamu činností**.
 
 **Klávesové zkratky:** `/` hledání, `N` vydat medvídka dítěti, `Esc` zavře panel. Na tabletu jsou všechny ovládací prvky alespoň 44 px.
 Světlý i tmavý vzhled (noční služby): přepínač vpravo nahoře.
@@ -115,6 +120,22 @@ a znovu čeká na spárování. Nespárovaná nebo neplatně přihlášená spoj
 - Je-li medvídek zrovna offline, aplikace změnu uloží a pošle mu ji, až se připojí („Uloženo, medvídek to dostane po připojení.“).
   Smazání dat při Vrátit se tak provede vždy.
 - Vratné úpravy jdou do 10 sekund vzít zpět tlačítkem **Vrátit zpět** v oznámení.
+
+### Vyšetření s medvídkem, strach před a po, předání, jazyk
+
+- **Zahájit vyšetření** (řádek medvídka nebo karta **Vyšetření** v panelu) ukáže velké kroky podle vyšetření:
+  odběr *Příprava → Gumička → Dezinfekce → Vpich → Hotovo*, EKG *Příprava → Nálepky → Ležet bez hnutí → Hotovo*,
+  ultrazvuk *Příprava → Gel → Vyšetření → Hotovo*, jiné *Příprava → Zákrok → Hotovo*. Klik nebo **mezerník** = další krok.
+  Krok posune i tlačítko K2 na medvídkovi a aplikace se srovná sama. Časy kroků se uloží k dítěti.
+- Při **vpichu nebo zákroku** vede Hugo dýchání: v aplikaci se zvětšuje a zmenšuje kruh (4 s nádech, 4 s výdech).
+- **Strach před a po**: medvídek se dítěte zeptá, ať ukáže na prstech 0–5. V detailu je velké „Strach před 4 → po 1“, na kartě štítek „Strach 4 → 1“.
+- **Předání**: po konci vyšetření pošle medvídek tři řádky pro další sestru (karta nahoře v detailu, **Kopírovat**, **Vytisknout**, **Aktualizovat souhrn**).
+  Souhrn je i ve Výsledcích.
+- **Jazyk dítěte** (Vydat dítěti nebo karta Vyšetření): čeština, ukrajinština, angličtina, slovenština nebo „Poznat automaticky“.
+  Hugo pak s dítětem mluví jeho jazykem a v přepisu je pod každou větou šedě „Česky: …“. **Zpráva pro dítě** se píše česky
+  a medvídek ji dítěti řekne v jeho jazyce (hlasem sestry nebo Huga).
+- Po uplynutí doby uchovávání se jméno, věk a souhrn z vyšetření smažou; čísla (strach, kroky) zůstanou pro Výsledky.
+- Jak to celé předvést za 3 minuty: [docs/DEMO-POROTA.md](docs/DEMO-POROTA.md).
 
 ## 5. Aktualizace firmwaru přes Wi-Fi (OTA)
 
