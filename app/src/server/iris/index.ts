@@ -152,7 +152,8 @@ export function vytvoritIris(v: VolbyIris) {
     });
 
     app.get('/api/iris/ucinek', async (): Promise<UcinekHuga> => {
-      vypnuto();
+      // bez IRIS prázdná odpověď (ne 409): Výsledky sekci jen skryjí, bez chyby v konzoli
+      if (!zapnuto()) return { zdroj: 'fhir', deti: 0, vyresene_prosby: 0, podle_vysetreni: [] };
       const vse = await klient.hledat('Observation', {
         code: `${HUGO_CS}|fear-before,${HUGO_CS}|fear-after`, _count: '1000', _include: 'Observation:encounter',
       });

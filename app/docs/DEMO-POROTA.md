@@ -9,7 +9,8 @@ Cíl: ukázat, že medvídek je **pomocník sestry u vyšetření s měřitelný
    - **skutečný medvídek:** zapněte ho ve stejné Wi-Fi. V Nastavení → Párování klikněte **Spárovat** a vyplňte název, oddělení a pokoj;
    - **bez medvídka:** v druhém okně spusťte `npm run sim -- --pocet 1`. Do tohoto okna se pak píše „k2“ a Enter, což je jako stisk tlačítka K2 na medvídkovi.
 3. Ve Výsledcích už má být aspoň jedno dokončené vyšetření. Jinak předem jednou projděte celý odběr (kroky 2–5 níže), aby graf nebyl prázdný.
-4. Druhý monitor nebo projektor: otevřete **Prezentace**, vyberte medvídka a klikněte **Spustit prezentaci**. Notebook nechte na Přehledu.
+4. Klikněte jednou kamkoli do aplikace (na počítači i na projektoru): prohlížeč pustí zvuk upozornění až po prvním kliknutí.
+5. Druhý monitor nebo projektor: otevřete **Prezentace**, vyberte medvídka a klikněte **Spustit prezentaci**. Notebook nechte na Přehledu.
 
 ## Scénář (3 minuty)
 
