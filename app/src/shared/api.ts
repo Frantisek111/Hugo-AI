@@ -5,7 +5,7 @@
  * GET    /api/stav                         -> Snapshot
  * GET    /api/udalosti                     -> SSE; událost "snapshot" (data = Snapshot JSON) hned po připojení
  *                                             a po každé změně (soubor, uložení z UI, událost z medvídka).
- *                                             Keep-alive komentář ": ping" každých 15 s.
+ *                                             Každých 15 s událost "ping" (data {}); po 35 s ticha se klient připojí znovu.
  * POST   /api/zarizeni                     body NewDeviceRequest -> Device (201)
  * PUT    /api/zarizeni/:id                 body DevicePatch (jen změněná pole) -> Device
  * DELETE /api/zarizeni/:id                 -> { ok: true }
