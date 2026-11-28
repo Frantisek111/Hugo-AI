@@ -1,0 +1,196 @@
+/** Já: účet, PIN pro rychlé odemknutí, vzhled, oznámení, zvuk, centrum a odhlášení. */
+import { useEffect, useId, useState } from 'react';
+import { Bell, ChevronRight, KeyRound, Lock, LogOut, Monitor, Moon, Server, Sun, Volume2 } from 'lucide-react';
+import { ROLE_POPIS } from '@shared/ucty';
+import { pipnout, stavZvuku } from '@client/alerts/zvuk';
+import { textChyby, ucet, useUcet } from '@client/ucty/ucet';
+import { nativni, type StavOznameni } from '../lib/native';
+import { nastavitTema, useTema, type VolbaTematu } from '../lib/stav';
+import { List, Pole, Tlacitko, useOznam } from '../ui/prvky';
+
+const TEMATA: { value: VolbaTematu; label: string; ikona: JSX.Element }[] = [
+  { value: 'system', label: 'Podle telefonu', ikona: <Monitor aria-hidden /> },
+  { value: 'light', label: 'Světlý', ikona: <Sun aria-hidden /> },
+  { value: 'dark', label: 'Tmavý, na noční službu', ikona: <Moon aria-hidden /> },
+];
+
+const OZNAMENI_TEXT: Record<StavOznameni, string> = {
+  povoleno: 'Zapnutá. Přivolání přijde i se zamčeným telefonem.',
+  zakazano: 'Vypnutá. Přivolání na pozadí nepřijdou, zapněte je.',
+  'kanal-vypnut': 'Přivolání sestry má v Androidu vypnutý kanál. Zapněte ho.',
+  neznamo: '',
+};
+
+function PinList({ otevreno, onZavrit }: { otevreno: boolean; onZavrit: () => void }) {
+  const { uzivatel } = useUcet();
+  const oznam = useOznam();
+  const idP = useId();
+  const idH = useId();
+  const [pin, setPin] = useState('');
+  const [heslo, setHeslo] = useState('');
+  const [chyba, setChyba] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { if (otevreno) { setPin(''); setHeslo(''); setChyba(undefined); } }, [otevreno]);
+
+  async function ulozit(novy: string | null) {
+    if (novy !== null && !/^\d{4}$/.test(novy)) return setChyba('PIN jsou 4 číslice.');
+    if (!heslo) return setChyba('Pro změnu PINu zadejte své heslo.');
+    setBusy(true);
+    setChyba(undefined);
+    try {
+      await ucet.nastavitPin(novy, heslo);
+      oznam({ ton: 'ok', text: novy ? 'PIN je nastavený. Zamčenou aplikaci odemknete čtyřmi číslicemi.' : 'PIN je zrušený.' });
+      onZavrit();
+    } catch (e) {
+      setChyba(textChyby(e, 'PIN se nepodařilo uložit.'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <List
+      otevreno={otevreno}
+      onZavrit={onZavrit}
+      nadpis="PIN pro odemknutí"
+      popis="Po 15 minutách se aplikace zamkne. S PINem ji odemknete rychleji než heslem a stejně potvrdíte i „Jdu tam“."
+      pata={
+        <>
+          {uzivatel?.ma_pin ? <Tlacitko varianta="nebezpecne" nacita={busy} onClick={() => void ulozit(null)}>Zrušit PIN</Tlacitko> : <Tlacitko onClick={onZavrit}>Zavřít</Tlacitko>}
+          <Tlacitko varianta="primarni" nacita={busy} onClick={() => void ulozit(pin)}>Uložit PIN</Tlacitko>
+        </>
+      }
+    >
+      <Pole nazev="Nový PIN" htmlFor={idP} napoveda="Čtyři číslice.">
+        <input id={idP} className="vstup" type="password" inputMode="numeric" autoComplete="off" maxLength={4} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))} style={{ letterSpacing: '0.5em' }} />
+      </Pole>
+      <Pole nazev="Vaše heslo" htmlFor={idH} chyba={chyba}>
+        <input id={idH} className="vstup" type="password" autoComplete="current-password" value={heslo} onChange={(e) => setHeslo(e.target.value)} />
+      </Pole>
+    </List>
+  );
+}
+
+export default function JaScreen() {
+  const { uzivatel } = useUcet();
+  const tema = useTema();
+  const oznam = useOznam();
+  const [vzhled, setVzhled] = useState(false);
+  const [pin, setPin] = useState(false);
+  const [oznameni, setOznameni] = useState<StavOznameni>(nativni.oznameni());
+  const android = nativni.dostupne();
+
+  // po návratu z nastavení Androidu stav oznámení obnovit
+  useEffect(() => {
+    const obnovit = () => { if (document.visibilityState === 'visible') setOznameni(nativni.oznameni()); };
+    document.addEventListener('visibilitychange', obnovit);
+    return () => document.removeEventListener('visibilitychange', obnovit);
+  }, []);
+
+  if (!uzivatel) return null;
+  const inicialy = uzivatel.jmeno.split(/\s+/).map((s) => s[0]).join('').slice(0, 2).toUpperCase();
+  const verze = nativni.verze();
+
+  return (
+    <>
+      <header className="top"><span className="top-title">Já</span></header>
+      <main className="screen" id="obsah">
+        <div className="ja-hlava">
+          <span className="inicialy" aria-hidden>{inicialy}</span>
+          <div>
+            <b>{uzivatel.jmeno}</b>
+            <span className="muted">{ROLE_POPIS[uzivatel.role]}{uzivatel.oddeleni.length ? `, ${uzivatel.oddeleni.join(', ')}` : ', všechna oddělení'}</span>
+          </div>
+        </div>
+
+        <section className="sekce" aria-label="Zabezpečení">
+          <h2>Zabezpečení</h2>
+          <div className="seznam">
+            <button type="button" className="radek-nastaveni" onClick={() => setPin(true)}>
+              <KeyRound aria-hidden />
+              <span>PIN pro odemknutí<small>{uzivatel.ma_pin ? 'Nastavený' : 'Nenastavený, odemyká se heslem'}</small></span>
+              <ChevronRight className="chevron" aria-hidden />
+            </button>
+            <button type="button" className="radek-nastaveni" style={{ borderTop: '1px solid var(--rule)' }} onClick={() => void ucet.zamknout().catch(() => undefined)}>
+              <Lock aria-hidden />
+              <span>Zamknout teď<small>Když telefon odkládáte. Přivolání přijdou dál.</small></span>
+            </button>
+          </div>
+        </section>
+
+        <section className="sekce" aria-label="Přivolání">
+          <h2>Přivolání</h2>
+          <div className="seznam">
+            {android ? (
+              <button type="button" className="radek-nastaveni" onClick={() => nativni.nastaveniOznameni()}>
+                <Bell aria-hidden />
+                <span>Oznámení Androidu<small style={oznameni !== 'povoleno' ? { color: 'var(--err-ink)', fontWeight: 600 } : undefined}>{OZNAMENI_TEXT[oznameni] || 'Otevřít nastavení'}</small></span>
+                <ChevronRight className="chevron" aria-hidden />
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="radek-nastaveni"
+              style={android ? { borderTop: '1px solid var(--rule)' } : undefined}
+              onClick={() => {
+                // klepnutí zvuk odemkne; krátké pípnutí ukáže, že funguje
+                window.setTimeout(() => {
+                  pipnout();
+                  oznam({ ton: stavZvuku() === 'pripraven' ? 'ok' : 'danger', text: stavZvuku() === 'pripraven' ? 'Zvuk přivolání funguje.' : 'Zvuk se nepodařilo zapnout. Zkontrolujte hlasitost médií.' });
+                }, 150);
+              }}
+            >
+              <Volume2 aria-hidden />
+              <span>Vyzkoušet zvuk<small>Hraje přes hlasitost médií. Přivolání nejde ztlumit.</small></span>
+            </button>
+          </div>
+        </section>
+
+        <section className="sekce" aria-label="Vzhled">
+          <h2>Vzhled</h2>
+          <div className="seznam">
+            <button type="button" className="radek-nastaveni" onClick={() => setVzhled(true)}>
+              {TEMATA.find((t) => t.value === tema)?.ikona}
+              <span>Vzhled<small>{TEMATA.find((t) => t.value === tema)?.label}</small></span>
+              <ChevronRight className="chevron" aria-hidden />
+            </button>
+          </div>
+        </section>
+
+        {android ? (
+          <section className="sekce" aria-label="Centrum">
+            <h2>Centrum</h2>
+            <div className="seznam">
+              <button type="button" className="radek-nastaveni" onClick={() => nativni.zmenitCentrum()}>
+                <Server aria-hidden />
+                <span>Změnit centrum<small>{nativni.adresa()}</small></span>
+                <ChevronRight className="chevron" aria-hidden />
+              </button>
+            </div>
+          </section>
+        ) : null}
+
+        <div className="seznam">
+          <button type="button" className="radek-nastaveni cervene" onClick={() => void ucet.odhlasit()}>
+            <LogOut aria-hidden />
+            <span>Odhlásit<small>Přivolání pak do telefonu přestanou chodit.</small></span>
+          </button>
+        </div>
+
+        <p className="verze">max{verze ? ` ${verze}` : ''}. Správa medvídků, uživatelů a nastavení je jen na počítači MAX Centra.</p>
+      </main>
+
+      <List otevreno={vzhled} onZavrit={() => setVzhled(false)} nadpis="Vzhled">
+        <div className="moznosti">
+          {TEMATA.map((t) => (
+            <button key={t.value} type="button" aria-pressed={t.value === tema} onClick={() => { nastavitTema(t.value); setVzhled(false); }}>
+              {t.ikona}
+              <span>{t.label}</span>
+            </button>
+          ))}
+        </div>
+      </List>
+      <PinList otevreno={pin} onZavrit={() => setPin(false)} />
+    </>
+  );
+}

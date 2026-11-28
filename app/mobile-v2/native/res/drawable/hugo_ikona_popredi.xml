@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Logo max: pixelové srdce 7 × 6 bodů, levandulové s růžovým bodem. Celé v bezpečné zóně adaptivní ikony (66 dp). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <group android:translateX="29.5" android:translateY="33" android:scaleX="7" android:scaleY="7">
+        <path android:fillColor="@color/hugo_logo" android:fillType="evenOdd"
+            android:pathData="M1,0H3V1H4V0H6V1H7V3H6V4H5V5H4V6H3V5H2V4H1V3H0V1H1Z M3,2H4V3H3Z" />
+        <path android:fillColor="@color/hugo_logo_bod" android:pathData="M3,2H4V3H3Z" />
+    </group>
+</vector>

@@ -1,0 +1,301 @@
+/**
+ * Přivolání sestry přes celou obrazovku. Zůstane, dokud na každé přivolání někdo neklepne „Jdu tam“.
+ * Tlačítko je dole pod palcem a první 0,8 s se „nabíjí“: přivolání se objeví samo a nesmí nikoho poslat omylem.
+ * Na zamčené obrazovce se „Jdu tam“ potvrdí PINem, ať je vidět, kdo jde. Údaje o dítěti se pak neukazují.
+ */
+import { useEffect, useRef, useState } from 'react';
+import { BellRing, Check, DoorOpen, HandHelping, VolumeX } from 'lucide-react';
+import { UROVEN_POPIS, type Upozorneni } from '@shared/udalosti';
+import type { Device } from '@shared/schema';
+import { ApiChyba } from '@client/api';
+import { jakDlouho } from '@client/alerts/privolani';
+import { useLive } from '@client/hooks/useLive';
+import { ucet, useUcet } from '@client/ucty/ucet';
+import { nativni } from '../lib/native';
+import { hhmm, let_, useTed, useZpet } from '../lib/stav';
+import { popisNebo, useUpozorneni } from '../lib/upozorneni';
+import { Kruh, List, PinKlavesnice, Tlacitko } from '../ui/prvky';
+
+const POJISTKA_MS = 800;
+
+const nazevMedvidka = (n: string) => n.trim().replace(/^medv[ií]dek\s+/i, '');
+
+function dite(d: Pick<Device, 'CHILD_NAME' | 'CHILD_AGE'> | null | undefined): string {
+  if (!d) return '';
+  const j = d.CHILD_NAME?.trim();
+  const v = d.CHILD_AGE?.trim();
+  return [j, v ? let_(v) : ''].filter(Boolean).join(', ');
+}
+
+export function Volani() {
+  const { privolani, zvuk, jduTam } = useUpozorneni();
+  const { snapshot } = useLive();
+  const { zamceno, uzivatel } = useUcet();
+  const ted = useTed();
+  const [vybrane, setVybrane] = useState<string | null>(null);
+  const [overuji, setOveruji] = useState(false);
+  const [chyba, setChyba] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const zobrazeno = useRef(0);
+
+  const u = privolani.find((p) => p.id === vybrane) ?? privolani[0];
+  const otevreno = Boolean(u);
+
+  // pojistka se nabíjí znovu pro každé nově zobrazené přivolání
+  useEffect(() => {
+    zobrazeno.current = Date.now();
+    setOveruji(false);
+    setChyba(undefined);
+  }, [u?.id]);
+
+  // zpět nesmí přivolání zavřít: jen ukončí zadávání PINu
+  useZpet(otevreno, () => setOveruji(false));
+
+  useEffect(() => {
+    if (!otevreno) return;
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = ''; };
+  }, [otevreno]);
+
+  if (!u) return null;
+
+  const zarizeni = zamceno ? null : snapshot?.zarizeni.find((d) => d.id === u.zarizeni);
+  const naleh = u.uroven === 'nalehave' || u.eskalovano;
+  const eskalace = privolani.some((p) => p.eskalovano);
+  const ostatni = privolani.filter((p) => p.id !== u.id);
+  const jePin = uzivatel?.ma_pin ?? false;
+  const kdoDite = dite(zarizeni);
+
+  async function jit() {
+    if (!u || Date.now() - zobrazeno.current < POJISTKA_MS || busy) return;
+    if (zamceno) {
+      setOveruji(true);
+      return;
+    }
+    setBusy(true);
+    await jduTam(u);
+    setBusy(false);
+  }
+
+  async function overitAJit(kod: string) {
+    if (!u) return;
+    setBusy(true);
+    setChyba(undefined);
+    try {
+      await ucet.odemknout(jePin ? { pin: kod } : { heslo: kod });
+    } catch (e) {
+      setChyba(e instanceof ApiChyba && e.status === 429 ? e.message : jePin ? 'PIN nesedí.' : 'Heslo nesedí.');
+      setBusy(false);
+      return;
+    }
+    await jduTam(u);
+    setBusy(false);
+  }
+
+  return (
+    <div className="volani" role="alertdialog" aria-modal="true" aria-labelledby="volani-kdo" aria-describedby="volani-popis" data-nalehave={naleh ? '' : undefined} data-eskalace={eskalace ? '' : undefined}>
+      <div className="volani-hlava">
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}>
+          <BellRing aria-hidden size={20} />
+          {UROVEN_POPIS[u.uroven]} přivolání
+        </span>
+        <span>od {hhmm(u.cas)}</span>
+      </div>
+
+      <div className="volani-hlavni">
+        <div className="volani-kdo">
+          <Kruh nazev={nazevMedvidka(u.nazev_zarizeni)} stav="online" mluvi velky />
+          <div>
+            <h1 id="volani-kdo">{nazevMedvidka(u.nazev_zarizeni)}</h1>
+            <p className="volani-misto">{u.umisteni || 'Místnost neznámá'}</p>
+          </div>
+        </div>
+        {kdoDite ? <p className="volani-misto">{kdoDite} volá sestru</p> : <p className="volani-misto">Volá sestru</p>}
+        <p className="volani-cas" aria-hidden>čeká {jakDlouho(u.cas, ted)}</p>
+        {zamceno ? (
+          <p id="volani-popis" className="volani-popis">Co dítě řeklo, uvidíte po potvrzení.</p>
+        ) : (
+          <>
+            <p id="volani-popis" className="volani-popis">{popisNebo(u)}</p>
+            {u.citace ? <blockquote>„{u.citace}“</blockquote> : null}
+          </>
+        )}
+        {u.eskalovano ? <p style={{ fontWeight: 800 }}>Nikdo zatím nejde. Přivolání teď vidí i správce a ostatní oddělení.</p> : null}
+        {zvuk === 'zablokovano' ? (
+          <p style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', fontWeight: 600 }}>
+            <VolumeX aria-hidden size={20} /> Klepnutím kamkoli zapnete zvuk.
+          </p>
+        ) : null}
+      </div>
+
+      {ostatni.length > 0 ? (
+        <div className="volani-dalsi">
+          <p style={{ fontWeight: 600 }}>Volají také</p>
+          {ostatni.map((p) => (
+            <button key={p.id} type="button" onClick={() => { nativni.hmat('tap'); setVybrane(p.id); }}>
+              <span>{nazevMedvidka(p.nazev_zarizeni)}{p.umisteni ? `, ${p.umisteni}` : ''}</span>
+              <span className="num">{jakDlouho(p.cas, ted)}</span>
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      <div className="volani-akce">
+        {overuji ? (
+          jePin ? (
+            <>
+              <p style={{ fontWeight: 600, textAlign: 'center' }}>Potvrďte PINem, že jdete ({uzivatel?.jmeno})</p>
+              <PinKlavesnice onHotovo={(pin) => void overitAJit(pin)} chyba={chyba} zaneprazdneno={busy} />
+            </>
+          ) : (
+            <HesloPotvrzeni jmeno={uzivatel?.jmeno ?? ''} chyba={chyba} busy={busy} onPotvrdit={(h) => void overitAJit(h)} />
+          )
+        ) : (
+          <button key={u.id} type="button" className="jdu" onClick={() => void jit()} disabled={busy}>
+            {busy ? <span className="tocitko" aria-hidden /> : <DoorOpen aria-hidden size={28} />}
+            Jdu tam
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function HesloPotvrzeni({ jmeno, chyba, busy, onPotvrdit }: { jmeno: string; chyba?: string; busy: boolean; onPotvrdit: (h: string) => void }) {
+  const [h, setH] = useState('');
+  return (
+    <form className="volani-pin" onSubmit={(e) => { e.preventDefault(); if (h) onPotvrdit(h); }}>
+      <label htmlFor="volani-heslo" style={{ fontWeight: 600 }}>Heslo: {jmeno}</label>
+      <input id="volani-heslo" className="vstup" type="password" value={h} onChange={(e) => setH(e.target.value)} autoComplete="current-password" autoFocus style={{ color: 'var(--ink)' }} />
+      {chyba ? <p role="alert" style={{ fontWeight: 600 }}>{chyba}</p> : null}
+      <button type="submit" className="jdu" disabled={busy}>Potvrdit a jít</button>
+    </form>
+  );
+}
+
+/* ------------------------------------------------------------------ pruhy nahoře */
+
+function VyreseniList({ u, onZavrit }: { u: Upozorneni | null; onZavrit: () => void }) {
+  const { vyresit } = useUpozorneni();
+  const [poznamka, setPoznamka] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => setPoznamka(''), [u?.id]);
+  async function potvrdit() {
+    if (!u) return;
+    setBusy(true);
+    const ok = await vyresit(u, poznamka);
+    setBusy(false);
+    if (ok) onZavrit();
+  }
+  return (
+    <List
+      otevreno={u != null}
+      onZavrit={onZavrit}
+      nadpis="Vyřešeno"
+      popis={u ? `${nazevMedvidka(u.nazev_zarizeni)}${u.umisteni ? `, ${u.umisteni}` : ''}. Poznámka je nepovinná a uloží se do záznamu činností.` : undefined}
+      pata={
+        <>
+          <Tlacitko onClick={onZavrit}>Zrušit</Tlacitko>
+          <Tlacitko varianta="primarni" nacita={busy} ikona={<Check aria-hidden />} onClick={() => void potvrdit()}>Vyřešeno</Tlacitko>
+        </>
+      }
+    >
+      <div className="pole">
+        <label htmlFor="poznamka-vyreseni">Poznámka</label>
+        <textarea id="poznamka-vyreseni" className="vstup" rows={3} maxLength={300} value={poznamka} onChange={(e) => setPoznamka(e.target.value)} />
+      </div>
+    </List>
+  );
+}
+
+function ProsbaPruh({ u, zarizeni, onVyresit }: { u: Upozorneni; zarizeni?: Device; onVyresit: () => void }) {
+  const { jduTam } = useUpozorneni();
+  const ted = useTed();
+  const zobrazeno = useRef(Date.now());
+  const [busy, setBusy] = useState(false);
+  const vzkaz = u.vzkaz?.trim() || popisNebo(u);
+  const kde = [nazevMedvidka(u.nazev_zarizeni), u.umisteni, dite(zarizeni)].filter(Boolean).join(', ');
+
+  if (u.stav !== 'nove') {
+    return (
+      <section className="pruh vyrizuje" aria-label={`Dítě prosí: ${vzkaz}`}>
+        <div className="pruh-radek">
+          <HandHelping aria-hidden />
+          <div>
+            <p><b style={{ color: 'var(--ink)' }}>{vzkaz}</b></p>
+            <p style={{ fontSize: 'var(--t-s)' }}>{kde}. Vyřizuje {u.jde_kdo ?? 'někdo ze sester'}{u.jde_cas ? ` od ${hhmm(u.jde_cas)}` : ''}.</p>
+          </div>
+        </div>
+        <Tlacitko male ikona={<Check aria-hidden size={18} />} onClick={onVyresit}>Vyřešeno</Tlacitko>
+      </section>
+    );
+  }
+  return (
+    <section className="pruh prosba" role="alert" aria-label={`Dítě prosí: ${vzkaz}`}>
+      <div>
+        <small>Dítě prosí, {kde}, <span aria-hidden>před {jakDlouho(u.cas, ted)}</span></small>
+        <strong>{vzkaz}</strong>
+        {u.citace?.trim() ? <q>{u.citace.trim()}</q> : null}
+      </div>
+      <Tlacitko
+        varianta="primarni"
+        cele
+        nacita={busy}
+        ikona={<HandHelping aria-hidden />}
+        onClick={async () => {
+          if (busy || Date.now() - zobrazeno.current < POJISTKA_MS) return;
+          setBusy(true);
+          await jduTam(u);
+          setBusy(false);
+        }}
+      >
+        Vyřizuji
+      </Tlacitko>
+    </section>
+  );
+}
+
+/** Prosby dětí, přivolání „na cestě“, výpadek spojení a zablokovaný zvuk. Nahoře na každé hlavní obrazovce. */
+export function Pruhy() {
+  const { probihajici, prosby, zvuk, privolani } = useUpozorneni();
+  const { snapshot, spojeni } = useLive();
+  const { zamceno } = useUcet();
+  const [vyresit, setVyresit] = useState<Upozorneni | null>(null);
+  const zarizeni = (id: string) => (zamceno ? undefined : snapshot?.zarizeni.find((d) => d.id === id));
+  const nic = probihajici.length === 0 && prosby.length === 0 && spojeni === 'pripojeno' && zvuk !== 'zablokovano';
+  if (nic) return <VyreseniList u={vyresit} onZavrit={() => setVyresit(null)} />;
+
+  return (
+    <div className="pruhy">
+      {spojeni === 'odpojeno' ? (
+        <div className="pruh spojeni" role="alert">
+          <span>Centrum je nedostupné. Přivolání teď nepřijdou, dokud se spojení neobnoví.</span>
+        </div>
+      ) : null}
+      {zvuk === 'zablokovano' && privolani.length === 0 ? (
+        <div className="pruh zvuk">
+          <VolumeX aria-hidden />
+          <p>Zvuk přivolání je zatím vypnutý. Zapne se prvním klepnutím.</p>
+          <Tlacitko male onClick={() => undefined}>Zapnout</Tlacitko>
+        </div>
+      ) : null}
+      {prosby.map((u) => <ProsbaPruh key={u.id} u={u} zarizeni={zarizeni(u.zarizeni)} onVyresit={() => setVyresit(u)} />)}
+      {probihajici.map((u) => {
+        const d = zarizeni(u.zarizeni);
+        return (
+          <section key={u.id} className="pruh jde" aria-label="Přivolání, na které se jde">
+            <div className="pruh-radek">
+              <DoorOpen aria-hidden />
+              <div>
+                <p><b>Jde {u.jde_kdo ?? 'někdo ze sester'}</b>{u.jde_cas ? ` od ${hhmm(u.jde_cas)}` : ''}</p>
+                <p style={{ fontSize: 'var(--t-s)' }}>{[nazevMedvidka(u.nazev_zarizeni), u.umisteni, dite(d)].filter(Boolean).join(', ')}</p>
+              </div>
+            </div>
+            {zamceno ? null : <Tlacitko male ikona={<Check aria-hidden size={18} />} onClick={() => setVyresit(u)}>Vyřešeno</Tlacitko>}
+          </section>
+        );
+      })}
+      <VyreseniList u={vyresit} onZavrit={() => setVyresit(null)} />
+    </div>
+  );
+}

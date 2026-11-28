@@ -1,0 +1,10 @@
+// A Java bridge and local Android notifications do not need Google Services.
+// Keep all generated Capacitor modules on the same Android Gradle Plugin.
+gradle.beforeProject { project ->
+    project.buildscript.configurations.configureEach {
+        resolutionStrategy.force('com.android.tools.build:gradle:9.2.1')
+        withDependencies { dependencies ->
+            dependencies.removeAll { it.group == 'com.google.gms' && it.name == 'google-services' }
+        }
+    }
+}

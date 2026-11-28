@@ -1,0 +1,270 @@
+/**
+ * Brána: nic z aplikace se neukáže bez přihlášení.
+ *   načítání / centrum neodpovídá → přihlášení → povinná změna hesla → aplikace (+ zámek po 15 min nečinnosti).
+ * Přivolání sestry leží nad zámkem (viz Volani.tsx), takže zvoní i na zamčené obrazovce.
+ */
+import { useEffect, useId, useState, type ReactNode } from 'react';
+import { Eye, EyeOff, LockKeyhole, Server } from 'lucide-react';
+import { OsobniCislo } from '@shared/ucty';
+import { ApiChyba } from '@client/api';
+import { useLive } from '@client/hooks/useLive';
+import { obnovitUcet, snapshotRekl, textChyby, ucet, ulozeneCislo, useUcet } from '@client/ucty/ucet';
+import { nativni } from '../lib/native';
+import { UpozorneniProvider } from '../lib/upozorneni';
+import { Pole, PinKlavesnice, Tlacitko } from '../ui/prvky';
+import { Logo } from '../ui/Logo';
+
+function Znak() {
+  return <Logo />;
+}
+
+function Stranka({ nadpis, uvod, children }: { nadpis: string; uvod?: ReactNode; children?: ReactNode }) {
+  return (
+    <div className="brana">
+      <Znak />
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+        <h1>{nadpis}</h1>
+        {uvod ? <p className="uvod">{uvod}</p> : null}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function HesloVstup({ id, hodnota, onZmena, autoComplete, autoFocus }: { id: string; hodnota: string; onZmena: (v: string) => void; autoComplete: string; autoFocus?: boolean }) {
+  const [videt, setVidet] = useState(false);
+  return (
+    <div style={{ position: 'relative' }}>
+      <input
+        id={id}
+        className="vstup"
+        type={videt ? 'text' : 'password'}
+        value={hodnota}
+        onChange={(e) => onZmena(e.target.value)}
+        autoComplete={autoComplete}
+        autoFocus={autoFocus}
+        style={{ paddingRight: '3.25rem' }}
+      />
+      <button
+        type="button"
+        className="back"
+        style={{ position: 'absolute', right: '0.25rem', top: '0.25rem', margin: 0 }}
+        aria-label={videt ? 'Skrýt heslo' : 'Ukázat heslo'}
+        aria-pressed={videt}
+        onClick={() => setVidet((v) => !v)}
+      >
+        {videt ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
+      </button>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ přihlášení */
+
+function PrihlaseniForm({ tlacitko = 'Přihlásit' }: { tlacitko?: string }) {
+  const { oznameni } = useUcet();
+  const idC = useId();
+  const idH = useId();
+  const [cislo, setCislo] = useState(ulozeneCislo);
+  const [heslo, setHeslo] = useState('');
+  const [chyba, setChyba] = useState<string>();
+  const [busy, setBusy] = useState(false);
+
+  async function odeslat() {
+    if (!OsobniCislo.safeParse(cislo).success || !heslo) {
+      setChyba('Zadejte osobní číslo a heslo.');
+      return;
+    }
+    setChyba(undefined);
+    setBusy(true);
+    try {
+      await ucet.prihlasit(cislo, heslo);
+    } catch (e) {
+      setHeslo('');
+      setChyba(textChyby(e, 'Přihlášení se nepodařilo. Zkuste to znovu.'));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); void odeslat(); }}>
+      {oznameni ? <p className="pruh prosba" role="status">{oznameni}</p> : null}
+      <Pole nazev="Osobní číslo" htmlFor={idC}>
+        <input id={idC} className="vstup" value={cislo} onChange={(e) => setCislo(e.target.value)} autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={30} autoFocus={!cislo} />
+      </Pole>
+      <Pole nazev="Heslo" htmlFor={idH} chyba={chyba}>
+        <HesloVstup id={idH} hodnota={heslo} onZmena={setHeslo} autoComplete="current-password" autoFocus={Boolean(cislo)} />
+      </Pole>
+      <Tlacitko type="submit" varianta="primarni" velke cele nacita={busy}>{tlacitko}</Tlacitko>
+    </form>
+  );
+}
+
+/** Centrum, ke kterému se přihlašuje: vidět hned nad formulářem a jde změnit jedním klepnutím (jako v původní aplikaci). */
+function CentrumRadek() {
+  if (!nativni.dostupne()) return null;
+  return (
+    <div className="seznam">
+      <button type="button" className="radek-nastaveni" onClick={() => nativni.zmenitCentrum()}>
+        <Server aria-hidden />
+        <span>
+          Centrum
+          <small>{nativni.adresa().replace(/^https?:\/\//, '')}</small>
+        </span>
+        <span className="btn tiche male" aria-hidden>Změnit</span>
+      </button>
+    </div>
+  );
+}
+
+function Prihlaseni() {
+  return (
+    <Stranka nadpis="Přihlášení" uvod="Stejné osobní číslo a heslo jako na počítači na sesterně.">
+      <CentrumRadek />
+      <PrihlaseniForm />
+    </Stranka>
+  );
+}
+
+/* ------------------------------------------------------------------ povinná změna hesla */
+
+function ZmenaHesla() {
+  const { uzivatel } = useUcet();
+  const [stare, setStare] = useState('');
+  const [nove, setNove] = useState('');
+  const [nove2, setNove2] = useState('');
+  const [chyba, setChyba] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const ids = [useId(), useId(), useId()];
+
+  async function odeslat() {
+    if (nove.length < 8) return setChyba('Nové heslo musí mít aspoň 8 znaků.');
+    if (nove !== nove2) return setChyba('Nová hesla se neshodují.');
+    setChyba(undefined);
+    setBusy(true);
+    try {
+      await ucet.zmenitHeslo(stare, nove);
+    } catch (e) {
+      setChyba(textChyby(e, 'Heslo se nepodařilo změnit.'));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Stranka nadpis="Nastavte si vlastní heslo" uvod={`${uzivatel?.jmeno ?? ''}, dočasné heslo platí jen pro první přihlášení.`}>
+      <form onSubmit={(e) => { e.preventDefault(); void odeslat(); }}>
+        <Pole nazev="Dočasné heslo" htmlFor={ids[0]}>
+          <HesloVstup id={ids[0]} hodnota={stare} onZmena={setStare} autoComplete="current-password" autoFocus />
+        </Pole>
+        <Pole nazev="Nové heslo" htmlFor={ids[1]} napoveda="Aspoň 8 znaků.">
+          <HesloVstup id={ids[1]} hodnota={nove} onZmena={setNove} autoComplete="new-password" />
+        </Pole>
+        <Pole nazev="Nové heslo znovu" htmlFor={ids[2]} chyba={chyba}>
+          <HesloVstup id={ids[2]} hodnota={nove2} onZmena={setNove2} autoComplete="new-password" />
+        </Pole>
+        <Tlacitko type="submit" varianta="primarni" velke cele nacita={busy}>Uložit heslo</Tlacitko>
+        <Tlacitko varianta="tiche" onClick={() => void ucet.odhlasit()}>Odhlásit</Tlacitko>
+      </form>
+    </Stranka>
+  );
+}
+
+/* ------------------------------------------------------------------ zámek obrazovky */
+
+function Zamek() {
+  const { uzivatel } = useUcet();
+  const maPin = uzivatel?.ma_pin ?? false;
+  const [rezim, setRezim] = useState<'pin' | 'heslo' | 'prepnout'>(maPin ? 'pin' : 'heslo');
+  const [heslo, setHeslo] = useState('');
+  const [chyba, setChyba] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const idH = useId();
+
+  async function odemknout(b: { pin?: string; heslo?: string }) {
+    setBusy(true);
+    setChyba(undefined);
+    try {
+      await ucet.odemknout(b);
+    } catch (e) {
+      setHeslo('');
+      setChyba(e instanceof ApiChyba && (e.status === 429 || e.status === 0) ? e.message : b.pin ? 'PIN nesedí.' : 'Heslo nesedí.');
+      setBusy(false);
+    }
+  }
+
+  const krestni = uzivatel?.jmeno.split(' ')[0] ?? '';
+  return (
+    <div className="zamek" role="dialog" aria-modal="true" aria-label="Obrazovka je zamčená">
+      <Stranka
+        nadpis={rezim === 'prepnout' ? 'Jiný uživatel' : `Zamčeno, ${krestni}`}
+        uvod={rezim === 'prepnout' ? 'Předchozí uživatel bude odhlášen.' : 'Po 15 minutách bez používání se aplikace zamkne, ať údaje o dětech nevidí nikdo cizí.'}
+      >
+        {rezim === 'pin' ? (
+          <PinKlavesnice onHotovo={(pin) => void odemknout({ pin })} chyba={chyba} zaneprazdneno={busy} />
+        ) : rezim === 'heslo' ? (
+          <form onSubmit={(e) => { e.preventDefault(); if (heslo) void odemknout({ heslo }); }}>
+            <Pole nazev="Heslo" htmlFor={idH} chyba={chyba}>
+              <HesloVstup id={idH} hodnota={heslo} onZmena={setHeslo} autoComplete="current-password" autoFocus />
+            </Pole>
+            <Tlacitko type="submit" varianta="primarni" velke cele nacita={busy} ikona={<LockKeyhole aria-hidden />}>Odemknout</Tlacitko>
+          </form>
+        ) : (
+          <PrihlaseniForm />
+        )}
+        <div className="radky-akci vzhuru">
+          {rezim !== 'pin' && maPin ? <Tlacitko varianta="tiche" onClick={() => { setRezim('pin'); setChyba(undefined); }}>Odemknout PINem</Tlacitko> : null}
+          {rezim !== 'heslo' ? <Tlacitko varianta="tiche" onClick={() => { setRezim('heslo'); setChyba(undefined); }}>Odemknout heslem</Tlacitko> : null}
+          {rezim !== 'prepnout' ? <Tlacitko varianta="tiche" onClick={() => setRezim('prepnout')}>Jiný uživatel</Tlacitko> : null}
+        </div>
+      </Stranka>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ načítání a výpadek */
+
+function Nacitani({ nedostupny }: { nedostupny: boolean }) {
+  useEffect(() => {
+    if (!nedostupny) return;
+    const t = window.setInterval(() => void obnovitUcet(), 4000);
+    return () => window.clearInterval(t);
+  }, [nedostupny]);
+  if (!nedostupny) return <div className="brana" aria-busy="true"><Znak /></div>;
+  return (
+    <Stranka nadpis="Centrum neodpovídá" uvod="Zkontrolujte, že je telefon ve Wi-Fi oddělení a že počítač s MAX Centrem běží. Aplikace to zkouší znovu každé 4 sekundy.">
+      <CentrumRadek />
+    </Stranka>
+  );
+}
+
+function HlidacZamku() {
+  const { snapshot } = useLive();
+  const zamceno = snapshot?.zamceno;
+  useEffect(() => snapshotRekl(zamceno), [zamceno]);
+  return null;
+}
+
+export function Brana({ children, nadZamkem }: { children: ReactNode; nadZamkem: ReactNode }) {
+  const u = useUcet();
+  const prihlasen = Boolean(u.uzivatel) && !u.prvniSpusteni;
+  // Nativní hlídání přivolání se zapne hned po přihlášení, ne až při další kontrole cookie.
+  useEffect(() => {
+    if (u.nacteno && !u.nedostupny) nativni.relace(prihlasen);
+  }, [prihlasen, u.nacteno, u.nedostupny]);
+
+  if (!u.nacteno || u.nedostupny) return <Nacitani nedostupny={u.nedostupny} />;
+  if (u.prvniSpusteni) {
+    return <Stranka nadpis="Centrum zatím nemá účty" uvod="Prvního správce vytvořte na počítači MAX Centra. Pak se tady přihlásíte svým osobním číslem." />;
+  }
+  if (!u.uzivatel) return <Prihlaseni />;
+  if (u.uzivatel.musi_zmenit_heslo) return <ZmenaHesla />;
+  // Živé spojení a přivolání až po přihlášení: bez relace by server spojení jen odmítal.
+  return (
+    <UpozorneniProvider>
+      <HlidacZamku />
+      {children}
+      {u.zamceno ? <Zamek /> : null}
+      {nadZamkem}
+    </UpozorneniProvider>
+  );
+}

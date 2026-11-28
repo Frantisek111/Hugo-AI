@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="HugoTema" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/hugo_znacka</item>
+        <item name="colorPrimaryDark">@color/hugo_pozadi</item>
+        <item name="colorAccent">@color/hugo_znacka</item>
+        <item name="android:windowBackground">@color/hugo_pozadi</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">@bool/hugo_svetle_listy</item>
+        <item name="android:windowLightNavigationBar">@bool/hugo_svetle_listy</item>
+        <!-- úvodní obrazovka Androidu 12+: srdce max na krémovém kruhu -->
+        <item name="android:windowSplashScreenBackground">@color/hugo_pozadi</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/hugo_ikona_popredi</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/hugo_dlazdice</item>
+    </style>
+</resources>

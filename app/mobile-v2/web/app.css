@@ -1,0 +1,1731 @@
+/*
+ * MAX Centrum pro Android – vzhled mobilní aplikace.
+ * Jediný výrazný prvek je kruh medvídka (barva jeho LED). Všechno ostatní je tiché: plochy, linky, písmo.
+ * Barvy nesou jen význam: živý / offline / chyba, přivolání (červená), prosba (jantarová), „jdu tam“ (zelená).
+ */
+
+@font-face {
+  font-family: 'Atkinson Next';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url('./fonts/atkinson-hyperlegible-next-latin-ext-400-normal.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1E00-1E9F, U+20A0-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Atkinson Next';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url('./fonts/atkinson-hyperlegible-next-latin-400-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Atkinson Next';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 600;
+  src: url('./fonts/atkinson-hyperlegible-next-latin-ext-600-normal.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1E00-1E9F, U+20A0-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Atkinson Next';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 600;
+  src: url('./fonts/atkinson-hyperlegible-next-latin-600-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Atkinson Next';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 800;
+  src: url('./fonts/atkinson-hyperlegible-next-latin-ext-800-normal.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1E00-1E9F, U+20A0-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Atkinson Next';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 800;
+  src: url('./fonts/atkinson-hyperlegible-next-latin-800-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* ------------------------------------------------------------------ tokeny */
+
+:root {
+  color-scheme: light;
+  --linen: #f8f1e8;
+  --card: #fffcf8;
+  --sunk: #efe5da;
+  --ink: #2a1a3b;
+  --ink-2: #5e4e6b;
+  --ink-3: #6e5f7a;
+  --rule: #e6dacd;
+  --rule-2: #cdbfb3;
+
+  /* značka max: levandulové srdce; na tlačítka sytější odstín, ať má bílý text kontrast 5:1 */
+  --brand: #6548c7;
+  --brand-press: #5238a8;
+  --brand-ink: #4e35a6;
+  --brand-soft: #ebe4fb;
+  --on-brand: #ffffff;
+  --logo: #8b6fd9;
+  --logo-pixel: #ee8e9e;
+
+  --live: #1f8a57;
+  --off: #8b989c;
+  --err: #c2303a;
+  --err-ink: #9c1f2a;
+  --err-soft: #f8dfe1;
+
+  --call: #b81f35;
+  --call-deep: #8d1427;
+  --on-call: #ffffff;
+  --ask: #e09422;
+  --ask-soft: #fbedd3;
+  --ask-ink: #6b4100;
+  --go: #1f7a4d;
+  --go-soft: #dcefe3;
+  --go-ink: #145236;
+
+  --shadow-sheet: 0 -8px 32px rgb(42 26 59 / 0.18);
+  --font: 'Atkinson Next', 'Segoe UI', Roboto, system-ui, sans-serif;
+
+  /* stupnice písma (16 px základ, poměr ~1.2) */
+  --t-xs: 0.8125rem;
+  --t-s: 0.9375rem;
+  --t-m: 1rem;
+  --t-l: 1.1875rem;
+  --t-xl: 1.5rem;
+  --t-2xl: 2rem;
+  --t-3xl: 2.75rem;
+
+  --tabbar-h: 4rem;
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-t: env(safe-area-inset-top, 0px);
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+  --linen: #1b1225;
+  --card: #261a33;
+  --sunk: #20152b;
+  --ink: #f6eee4;
+  --ink-2: #c9bccf;
+  --ink-3: #ad9fb5;
+  --rule: #362947;
+  --rule-2: #4c3d5e;
+
+  --brand: #b7a3f3;
+  --brand-press: #a28be8;
+  --brand-ink: #cbbcf8;
+  --brand-soft: #362a55;
+  --on-brand: #21123a;
+  --logo: #a58ef0;
+  --logo-pixel: #f2a0ad;
+
+  --live: #4cc487;
+  --off: #6f8083;
+  --err: #f0707a;
+  --err-ink: #ff9aa2;
+  --err-soft: #3a1a1e;
+
+  --call: #a3192e;
+  --call-deep: #6c0e1d;
+  --on-call: #ffffff;
+  --ask: #e8a33a;
+  --ask-soft: #33260f;
+  --ask-ink: #f6cf8e;
+  --go: #4cc487;
+  --go-soft: #15332a;
+  --go-ink: #9ee3be;
+
+  --shadow-sheet: 0 -8px 32px rgb(0 0 0 / 0.5);
+}
+
+/* ------------------------------------------------------------------ základ */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+html {
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+body {
+  margin: 0;
+  background: var(--linen);
+  color: var(--ink);
+  font: 400 var(--t-m) / 1.45 var(--font);
+  font-variant-numeric: tabular-nums;
+  overscroll-behavior-y: none;
+}
+h1,
+h2,
+h3,
+p,
+ol,
+ul,
+dl,
+dd,
+blockquote {
+  margin: 0;
+}
+ol,
+ul {
+  padding: 0;
+  list-style: none;
+}
+button,
+input,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+}
+button {
+  cursor: pointer;
+}
+:focus-visible {
+  outline: 3px solid var(--brand);
+  outline-offset: 2px;
+}
+[hidden] {
+  display: none !important;
+}
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.muted {
+  color: var(--ink-2);
+}
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ------------------------------------------------------------------ rám */
+
+.app {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+.top {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: var(--linen);
+  padding: calc(0.5rem + var(--safe-t)) 1rem 0.5rem;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 3.5rem;
+}
+.top-ward {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  flex: 1;
+  border: 0;
+  background: none;
+  padding: 0.25rem 0;
+  text-align: left;
+}
+.top-ward strong {
+  font-size: var(--t-l);
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  max-width: 100%;
+}
+.top-ward strong span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.top-ward small {
+  font-size: var(--t-xs);
+  color: var(--ink-2);
+}
+.top-title {
+  flex: 1;
+  font-size: var(--t-l);
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.live {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: var(--t-xs);
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.live i {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--live);
+}
+.live[data-stav='pripojuji'] i {
+  background: var(--ask);
+}
+.live[data-stav='odpojeno'] i {
+  background: var(--err);
+}
+.back {
+  width: 2.75rem;
+  height: 2.75rem;
+  margin-left: -0.5rem;
+  border: 0;
+  background: none;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+}
+.back:active {
+  background: var(--sunk);
+}
+
+main.screen {
+  flex: 1;
+  padding: 0.25rem 1rem calc(var(--tabbar-h) + var(--safe-b) + 1.5rem);
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+main.screen.bez-tabu {
+  padding-bottom: calc(6.5rem + var(--safe-b));
+}
+
+.tabbar {
+  position: fixed;
+  inset: auto 0 0 0;
+  z-index: 30;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  background: var(--card);
+  border-top: 1px solid var(--rule);
+  padding-bottom: var(--safe-b);
+}
+.tabbar a {
+  height: var(--tabbar-h);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.2rem;
+  color: var(--ink-2);
+  text-decoration: none;
+  font-size: var(--t-xs);
+  font-weight: 600;
+  position: relative;
+}
+.tabbar a[aria-current='page'] {
+  color: var(--brand-ink);
+}
+.tabbar a[aria-current='page']::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 30%;
+  right: 30%;
+  height: 3px;
+  border-radius: 0 0 3px 3px;
+  background: var(--brand);
+}
+.tabbar .pocet {
+  position: absolute;
+  top: 0.5rem;
+  left: calc(50% + 0.5rem);
+  min-width: 1.25rem;
+  height: 1.25rem;
+  padding: 0 0.3rem;
+  border-radius: 0.625rem;
+  background: var(--ask);
+  color: #2b1a00;
+  font-size: 0.75rem;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+}
+.tabbar .pocet[data-volani] {
+  background: var(--call);
+  color: var(--on-call);
+}
+
+/* ------------------------------------------------------------------ sekce a seznamy */
+
+.sekce {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.sekce > h2 {
+  font-size: var(--t-s);
+  font-weight: 600;
+  color: var(--ink-2);
+  padding: 0 0.25rem;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+.seznam {
+  background: var(--card);
+  border-radius: 16px;
+  overflow: hidden;
+}
+.seznam > li + li {
+  border-top: 1px solid var(--rule);
+}
+
+.medvidek {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  padding: 0.875rem 1rem;
+  min-height: 4.5rem;
+  color: inherit;
+  text-decoration: none;
+  width: 100%;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+.medvidek:active {
+  background: var(--sunk);
+}
+.medvidek-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+.medvidek-text b {
+  font-size: var(--t-l);
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+}
+.medvidek-text span {
+  color: var(--ink-2);
+  font-size: var(--t-s);
+}
+.stitky {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  margin-top: 0.375rem;
+}
+.stitek {
+  font-size: var(--t-xs);
+  font-weight: 600;
+  padding: 0.125rem 0.5rem;
+  border-radius: 6px;
+  background: var(--sunk);
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.stitek[data-ton='brand'] {
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+}
+.stitek[data-ton='ask'] {
+  background: var(--ask-soft);
+  color: var(--ask-ink);
+}
+.stitek[data-ton='err'] {
+  background: var(--err-soft);
+  color: var(--err-ink);
+}
+.stitek[data-ton='go'] {
+  background: var(--go-soft);
+  color: var(--go-ink);
+}
+.chevron {
+  color: var(--ink-3);
+  flex: none;
+}
+
+.prazdno {
+  background: var(--card);
+  border-radius: 16px;
+  padding: 1.5rem 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  align-items: flex-start;
+}
+.prazdno h3 {
+  font-size: var(--t-l);
+  font-weight: 800;
+}
+.prazdno p {
+  color: var(--ink-2);
+  max-width: 34ch;
+}
+
+/* ------------------------------------------------------------------ kruh medvídka (podpis aplikace) */
+
+.ring {
+  --c: var(--live);
+  position: relative;
+  flex: none;
+  width: 3rem;
+  height: 3rem;
+  display: grid;
+  place-items: center;
+}
+.ring svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.ring .ring-zaklad {
+  fill: none;
+  stroke: var(--c);
+  stroke-width: 4;
+}
+.ring .ring-oblouk {
+  fill: none;
+  stroke: var(--c);
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-dasharray: 18 120;
+  opacity: 0;
+  transform-origin: 24px 24px;
+}
+.ring[data-stav='offline'] {
+  --c: var(--off);
+}
+.ring[data-stav='offline'] .ring-zaklad {
+  stroke-dasharray: 3 5;
+}
+.ring[data-stav='chyba'] {
+  --c: var(--err);
+}
+.ring[data-mluvi] .ring-zaklad {
+  opacity: 0.35;
+}
+.ring[data-mluvi] .ring-oblouk {
+  opacity: 1;
+  animation: oblouk 1.6s linear infinite;
+}
+.ring-pismeno {
+  font-weight: 800;
+  font-size: 1.125rem;
+  color: var(--ink);
+  line-height: 1;
+}
+.ring.velky {
+  width: 5.5rem;
+  height: 5.5rem;
+}
+.ring.velky .ring-pismeno {
+  font-size: 2rem;
+}
+@keyframes oblouk {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* dýchání: kruh medvídka se zvětšuje a zmenšuje 4 s nádech, 4 s výdech */
+.dech {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 1.25rem 0 0.5rem;
+}
+.dech-kruh {
+  width: 9rem;
+  height: 9rem;
+  border-radius: 50%;
+  border: 6px solid var(--brand);
+  background: var(--brand-soft);
+  animation: dech 8s ease-in-out infinite;
+  display: grid;
+  place-items: center;
+}
+.dech-kruh span {
+  font-weight: 800;
+  font-size: var(--t-l);
+  color: var(--brand-ink);
+}
+@keyframes dech {
+  0%,
+  100% {
+    transform: scale(0.62);
+  }
+  50% {
+    transform: scale(1);
+  }
+}
+
+/* ------------------------------------------------------------------ tlačítka */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 3rem;
+  padding: 0 1.125rem;
+  border-radius: 12px;
+  border: 1px solid var(--rule-2);
+  background: var(--card);
+  color: var(--ink);
+  font-weight: 600;
+  font-size: var(--t-m);
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color 120ms, transform 120ms;
+  user-select: none;
+}
+.btn:active:not(:disabled) {
+  transform: scale(0.98);
+  background: var(--sunk);
+}
+.btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.btn.primarni {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: var(--on-brand);
+}
+.btn.primarni:active:not(:disabled) {
+  background: var(--brand-press);
+}
+.btn.nebezpecne {
+  background: var(--card);
+  border-color: var(--err);
+  color: var(--err-ink);
+}
+.btn.nebezpecne.plne {
+  background: var(--err);
+  color: #fff;
+}
+.btn.tiche {
+  border-color: transparent;
+  background: transparent;
+  color: var(--brand-ink);
+}
+.btn.velke {
+  min-height: 3.75rem;
+  font-size: var(--t-l);
+  border-radius: 14px;
+}
+.btn.cele {
+  width: 100%;
+}
+.btn.male {
+  min-height: 2.5rem;
+  padding: 0 0.875rem;
+  font-size: var(--t-s);
+}
+.btn .tocitko {
+  width: 1.1em;
+  height: 1.1em;
+  border-radius: 50%;
+  border: 2.5px solid currentColor;
+  border-right-color: transparent;
+  animation: oblouk 0.8s linear infinite;
+}
+
+/* lišta akcí přilepená nad spodním okrajem (palec) */
+.dole {
+  position: fixed;
+  inset: auto 0 0 0;
+  z-index: 25;
+  padding: 0.75rem 1rem calc(0.75rem + var(--safe-b));
+  background: linear-gradient(to top, var(--linen) 70%, transparent);
+  display: flex;
+  gap: 0.5rem;
+}
+.dole > * {
+  flex: 1;
+}
+
+/* ------------------------------------------------------------------ pruhy nahoře: prosba, „jde“, spojení */
+
+.pruhy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.pruh {
+  border-radius: 14px;
+  padding: 0.875rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+}
+.pruh-radek {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+.pruh-radek > div {
+  flex: 1;
+  min-width: 0;
+}
+.pruh.prosba {
+  background: var(--ask-soft);
+  border-left: 6px solid var(--ask);
+}
+.pruh.prosba small {
+  color: var(--ask-ink);
+  font-weight: 600;
+  font-size: var(--t-xs);
+}
+.pruh.prosba strong {
+  display: block;
+  font-size: var(--t-xl);
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  margin-top: 0.125rem;
+}
+.pruh.prosba q {
+  display: block;
+  color: var(--ink-2);
+  margin-top: 0.25rem;
+  quotes: '„' '“';
+}
+.pruh.vyrizuje,
+.pruh.jde {
+  flex-direction: row;
+  align-items: center;
+  padding: 0.625rem 0.625rem 0.625rem 0.875rem;
+  font-size: var(--t-s);
+  line-height: 1.3;
+}
+.pruh.vyrizuje .pruh-radek,
+.pruh.jde .pruh-radek {
+  flex: 1;
+  min-width: 0;
+}
+.pruh.vyrizuje .pruh-radek > svg,
+.pruh.jde .pruh-radek > svg {
+  flex: none;
+}
+.pruh.vyrizuje {
+  background: var(--card);
+  border-left: 6px solid var(--rule-2);
+  color: var(--ink-2);
+}
+.pruh.jde {
+  background: var(--go-soft);
+  color: var(--go-ink);
+  border-left: 6px solid var(--go);
+}
+.pruh.jde b {
+  color: var(--ink);
+}
+.pruh.spojeni {
+  background: var(--err-soft);
+  color: var(--err-ink);
+  font-weight: 600;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.625rem;
+}
+.pruh.zvuk {
+  background: var(--card);
+  border: 1px dashed var(--rule-2);
+  flex-direction: row;
+  align-items: center;
+  padding: 0.5rem 0.5rem 0.5rem 0.875rem;
+}
+.pruh.zvuk p {
+  flex: 1;
+  font-size: var(--t-s);
+}
+
+/* ------------------------------------------------------------------ přivolání přes celou obrazovku */
+
+.volani {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: var(--ink);
+  color: var(--linen);
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  padding: calc(1rem + var(--safe-t)) 1.25rem 0;
+}
+[data-theme='dark'] .volani {
+  background: #33244a;
+  color: var(--ink);
+}
+.volani[data-nalehave] {
+  background: var(--call);
+  color: var(--on-call);
+}
+.volani[data-eskalace] {
+  animation: eskalace 1.2s steps(1) infinite;
+}
+@keyframes eskalace {
+  50% {
+    background: var(--call-deep);
+  }
+}
+.volani-hlava {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-weight: 600;
+  font-size: var(--t-s);
+  opacity: 0.92;
+}
+.volani-hlavni {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1rem;
+  padding: 1.5rem 0;
+}
+.volani-kdo {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+.volani .ring {
+  --c: currentColor;
+}
+.volani .ring-pismeno {
+  color: inherit;
+}
+.volani h1 {
+  font-size: var(--t-3xl);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+.volani-misto {
+  font-size: var(--t-xl);
+  font-weight: 600;
+  line-height: 1.2;
+}
+.volani-popis {
+  font-size: var(--t-l);
+}
+.volani blockquote {
+  font-size: var(--t-xl);
+  line-height: 1.3;
+  border-left: 4px solid currentColor;
+  padding-left: 0.875rem;
+  opacity: 0.95;
+}
+.volani-cas {
+  font-size: var(--t-2xl);
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+.volani-dalsi {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding-bottom: 1rem;
+}
+.volani-dalsi button {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  min-height: 3.25rem;
+  padding: 0 1rem;
+  border-radius: 12px;
+  border: 1px solid currentColor;
+  background: transparent;
+  font-weight: 600;
+}
+.volani-akce {
+  position: sticky;
+  bottom: 0;
+  padding: 0.75rem 0 calc(1rem + var(--safe-b));
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  background: inherit;
+}
+.jdu {
+  position: relative;
+  overflow: hidden;
+  min-height: 4.5rem;
+  border-radius: 18px;
+  border: 0;
+  background: #fff;
+  color: var(--call);
+  font-size: var(--t-xl);
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.625rem;
+}
+.volani:not([data-nalehave]) .jdu {
+  background: var(--brand);
+  color: var(--on-brand);
+}
+/* krátká pojistka proti omylnému klepnutí: tlačítko se „nabije“ za 0,8 s */
+.jdu::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: currentColor;
+  opacity: 0.12;
+  transform-origin: left;
+  animation: nabiti 0.8s linear both;
+}
+@keyframes nabiti {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+.volani-pin {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  align-items: stretch;
+}
+
+/* ------------------------------------------------------------------ detail medvídka */
+
+.hlava-medvidka {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  padding: 0.25rem 0.25rem 0;
+}
+.hlava-medvidka h1 {
+  font-size: var(--t-2xl);
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+}
+.hlava-medvidka p {
+  color: var(--ink-2);
+}
+.hugo-rika {
+  background: var(--card);
+  border-radius: 16px;
+  padding: 0.875rem 1rem;
+  font-size: var(--t-s);
+}
+.hugo-rika b {
+  display: block;
+  color: var(--brand-ink);
+  font-size: var(--t-xs);
+  margin-bottom: 0.125rem;
+}
+
+.karta {
+  background: var(--card);
+  border-radius: 16px;
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
+}
+.karta > h2 {
+  font-size: var(--t-l);
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+.karta > h2 small {
+  font-size: var(--t-xs);
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+/* kroky vyšetření: skutečné pořadí, proto čísla */
+.kroky {
+  display: flex;
+  flex-direction: column;
+  counter-reset: krok;
+}
+.krok {
+  display: grid;
+  grid-template-columns: 2.25rem 1fr auto;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 3.25rem;
+  position: relative;
+  border: 0;
+  background: none;
+  text-align: left;
+  padding: 0;
+  width: 100%;
+}
+.krok::before {
+  counter-increment: krok;
+  content: counter(krok);
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 50%;
+  border: 2px solid var(--rule-2);
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  font-size: var(--t-s);
+  color: var(--ink-2);
+  background: var(--card);
+  z-index: 1;
+}
+.krok + .krok::after {
+  content: '';
+  position: absolute;
+  left: calc(1.125rem - 1px);
+  top: -1rem;
+  height: 1.5rem;
+  width: 2px;
+  background: var(--rule);
+}
+.krok-nazev {
+  font-weight: 600;
+}
+.krok-cas {
+  font-size: var(--t-xs);
+  color: var(--ink-2);
+}
+.krok[data-stav='hotovo']::before {
+  content: '✓';
+  background: var(--brand-soft);
+  border-color: var(--brand-soft);
+  color: var(--brand-ink);
+}
+.krok[data-stav='hotovo'] .krok-nazev {
+  color: var(--ink-2);
+}
+.krok[data-stav='aktualni']::before {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: var(--on-brand);
+}
+.krok[data-stav='aktualni'] .krok-nazev {
+  font-size: var(--t-l);
+  font-weight: 800;
+}
+.krok[data-stav='odesilam']::before {
+  border-color: var(--brand);
+  border-style: dashed;
+  color: var(--brand-ink);
+}
+
+/* strach před a po */
+.strach {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+.strach-hodnota {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 4.5rem;
+}
+.strach-hodnota b {
+  font-size: var(--t-3xl);
+  font-weight: 800;
+  line-height: 1;
+}
+.strach-hodnota span {
+  font-size: var(--t-xs);
+  color: var(--ink-2);
+}
+.strach-tecky {
+  display: flex;
+  gap: 3px;
+}
+.strach-tecky i {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 2px;
+  background: var(--rule);
+}
+.strach-tecky[data-ton='ok'] i.plna {
+  background: var(--live);
+}
+.strach-tecky[data-ton='warn'] i.plna {
+  background: var(--ask);
+}
+.strach-tecky[data-ton='danger'] i.plna {
+  background: var(--err);
+}
+.strach-sipka {
+  flex: 1;
+  text-align: center;
+  color: var(--ink-2);
+  font-size: var(--t-s);
+}
+.strach-sipka b {
+  display: block;
+  color: var(--ink);
+  font-size: var(--t-l);
+}
+
+.predani p {
+  max-width: 60ch;
+}
+.predani p + p {
+  margin-top: 0.5rem;
+}
+
+.radky-akci {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.hlasitost {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+.hlasitost output {
+  font-size: var(--t-xl);
+  font-weight: 800;
+  min-width: 4.5rem;
+  text-align: center;
+}
+.hlasitost .btn {
+  width: 3.25rem;
+  padding: 0;
+}
+
+.odkaz-radek {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  padding: 1rem;
+  color: inherit;
+  text-decoration: none;
+  background: var(--card);
+  border-radius: 16px;
+  min-height: 3.75rem;
+  border: 0;
+  width: 100%;
+  text-align: left;
+}
+.odkaz-radek:active {
+  background: var(--sunk);
+}
+.odkaz-radek > div {
+  flex: 1;
+}
+.odkaz-radek small {
+  display: block;
+  color: var(--ink-2);
+  font-size: var(--t-xs);
+}
+
+/* ------------------------------------------------------------------ formuláře */
+
+.pole {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+.pole > label,
+.pole > .pole-nazev {
+  font-weight: 600;
+  font-size: var(--t-s);
+}
+.pole small {
+  color: var(--ink-2);
+  font-size: var(--t-xs);
+}
+.pole .chyba {
+  color: var(--err-ink);
+  font-weight: 600;
+  font-size: var(--t-s);
+}
+.vstup {
+  width: 100%;
+  min-height: 3.25rem;
+  border-radius: 12px;
+  border: 1.5px solid var(--rule-2);
+  background: var(--card);
+  padding: 0.625rem 0.875rem;
+  font-size: var(--t-l);
+}
+textarea.vstup {
+  font-size: var(--t-m);
+  resize: vertical;
+  min-height: 6rem;
+}
+.vstup:focus {
+  border-color: var(--brand);
+  outline: none;
+  box-shadow: 0 0 0 3px var(--brand-soft);
+}
+.vstup[aria-invalid='true'] {
+  border-color: var(--err);
+}
+.dvojice {
+  display: grid;
+  grid-template-columns: 1fr 6.5rem;
+  gap: 0.75rem;
+}
+
+/* výběr z několika možností: řada tlačítek */
+.volby {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.volby button {
+  min-height: 2.75rem;
+  padding: 0 0.875rem;
+  border-radius: 10px;
+  border: 1.5px solid var(--rule-2);
+  background: var(--card);
+  font-weight: 600;
+  font-size: var(--t-s);
+}
+.volby button[aria-pressed='true'] {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+}
+
+.prepinac {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  min-height: 3rem;
+  width: 100%;
+  border: 0;
+  background: none;
+  padding: 0;
+  text-align: left;
+}
+.prepinac > span:first-child {
+  flex: 1;
+}
+.prepinac small {
+  display: block;
+  color: var(--ink-2);
+  font-size: var(--t-xs);
+}
+.prepinac-palec {
+  width: 3.25rem;
+  height: 2rem;
+  border-radius: 1rem;
+  background: var(--rule-2);
+  position: relative;
+  flex: none;
+  transition: background-color 150ms;
+}
+.prepinac-palec::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 1.625rem;
+  height: 1.625rem;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 150ms;
+}
+.prepinac[aria-checked='true'] .prepinac-palec {
+  background: var(--brand);
+}
+.prepinac[aria-checked='true'] .prepinac-palec::after {
+  transform: translateX(1.25rem);
+}
+
+/* ------------------------------------------------------------------ spodní list (sheet) */
+
+.list-pozadi {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgb(27 18 37 / 0.5);
+  animation: pozadi 160ms ease-out both;
+}
+.list {
+  position: fixed;
+  inset: auto 0 0 0;
+  z-index: 61;
+  max-height: calc(100dvh - 2.5rem - var(--safe-t));
+  background: var(--linen);
+  border-radius: 22px 22px 0 0;
+  box-shadow: var(--shadow-sheet);
+  display: flex;
+  flex-direction: column;
+  animation: vyjet 200ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.list-hlava {
+  padding: 0.5rem 1rem 0.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+.list-hlava::before {
+  content: '';
+  align-self: center;
+  width: 2.5rem;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--rule-2);
+  margin-bottom: 0.5rem;
+}
+.list-hlava h2 {
+  font-size: var(--t-xl);
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+.list-hlava p {
+  color: var(--ink-2);
+  font-size: var(--t-s);
+}
+.list-telo {
+  overflow-y: auto;
+  padding: 0.75rem 1rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.125rem;
+}
+.list-pata {
+  padding: 0.75rem 1rem calc(0.75rem + var(--safe-b));
+  display: flex;
+  gap: 0.5rem;
+  border-top: 1px solid var(--rule);
+}
+.list-pata > * {
+  flex: 1;
+}
+@keyframes vyjet {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes pozadi {
+  from {
+    opacity: 0;
+  }
+}
+
+.moznosti {
+  background: var(--card);
+  border-radius: 16px;
+  overflow: hidden;
+}
+.moznosti button {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  min-height: 3.5rem;
+  padding: 0 1rem;
+  border: 0;
+  background: none;
+  text-align: left;
+  font-weight: 600;
+}
+.moznosti button + button {
+  border-top: 1px solid var(--rule);
+}
+.moznosti button[aria-pressed='true'] {
+  color: var(--brand-ink);
+}
+.moznosti button > span {
+  flex: 1;
+}
+
+/* ------------------------------------------------------------------ upozornění */
+
+.upozorneni {
+  background: var(--card);
+  border-radius: 16px;
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+  border-left: 6px solid var(--brand);
+}
+.upozorneni[data-uroven='dulezite'] {
+  border-left-color: var(--ask);
+}
+.upozorneni[data-uroven='nalehave'] {
+  border-left-color: var(--call);
+}
+.upozorneni[data-stav='vyreseno'] {
+  border-left-color: var(--rule-2);
+}
+.upozorneni-hlava {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  align-items: baseline;
+}
+.upozorneni-hlava b {
+  font-size: var(--t-l);
+  font-weight: 800;
+}
+.upozorneni-hlava time {
+  font-size: var(--t-xs);
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.upozorneni blockquote {
+  border-left: 3px solid var(--rule-2);
+  padding-left: 0.75rem;
+  font-size: var(--t-l);
+}
+.upozorneni .kdo {
+  color: var(--go-ink);
+  font-weight: 600;
+  font-size: var(--t-s);
+}
+
+/* ------------------------------------------------------------------ přepis */
+
+.citlive {
+  font-size: var(--t-xs);
+  color: var(--ink-2);
+  padding: 0 0.25rem;
+}
+.prepis {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+}
+.bublina {
+  max-width: 86%;
+  padding: 0.625rem 0.875rem;
+  border-radius: 16px;
+  background: var(--card);
+  align-self: flex-start;
+  border-bottom-left-radius: 4px;
+  overflow-wrap: anywhere;
+}
+.bublina[data-kdo='hugo'] {
+  align-self: flex-end;
+  background: var(--brand-soft);
+  border-radius: 16px;
+  border-bottom-right-radius: 4px;
+}
+.bublina[data-kdo='sestra'] {
+  align-self: flex-end;
+  background: var(--card);
+  border: 1.5px solid var(--brand);
+  border-radius: 16px;
+  border-bottom-right-radius: 4px;
+}
+.bublina[data-uroven='dulezite'] {
+  box-shadow: inset 4px 0 0 var(--ask);
+}
+.bublina[data-uroven='nalehave'] {
+  box-shadow: inset 4px 0 0 var(--call);
+}
+.bublina header {
+  display: flex;
+  gap: 0.5rem;
+  align-items: baseline;
+  font-size: var(--t-xs);
+  color: var(--ink-2);
+  margin-bottom: 0.125rem;
+}
+.bublina header b {
+  color: var(--ink);
+}
+.bublina .cesky {
+  margin-top: 0.25rem;
+  font-size: var(--t-s);
+  color: var(--ink-2);
+}
+.bublina.prosba {
+  background: var(--ask-soft);
+}
+.predel {
+  align-self: center;
+  font-size: var(--t-xs);
+  color: var(--ink-2);
+  padding: 0.25rem 0;
+}
+
+/* ------------------------------------------------------------------ přihlášení, zámek */
+
+.brana {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  padding: calc(2.5rem + var(--safe-t)) 1.25rem calc(1.5rem + var(--safe-b));
+  gap: 1.75rem;
+  max-width: 30rem;
+  margin: 0 auto;
+}
+.znak {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  font-weight: 800;
+  font-size: var(--t-l);
+}
+.brana h1 {
+  font-size: var(--t-2xl);
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+.brana > p,
+.brana .uvod {
+  color: var(--ink-2);
+}
+.brana form {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+.brana .vzhuru {
+  margin-top: auto;
+}
+.zamek {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  background: var(--linen);
+  overflow-y: auto;
+}
+.pin-tecky {
+  display: flex;
+  justify-content: center;
+  gap: 1rem;
+  padding: 0.5rem 0;
+}
+.pin-tecky i {
+  width: 1rem;
+  height: 1rem;
+  border-radius: 50%;
+  border: 2px solid var(--ink-2);
+}
+.pin-tecky i.plna {
+  background: var(--ink);
+  border-color: var(--ink);
+}
+.pin-tecky[data-chyba] {
+  animation: zatres 300ms;
+}
+@keyframes zatres {
+  25% {
+    transform: translateX(-8px);
+  }
+  75% {
+    transform: translateX(8px);
+  }
+}
+.klavesnice {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.625rem;
+}
+.klavesnice button {
+  min-height: 4rem;
+  border-radius: 16px;
+  border: 0;
+  background: var(--card);
+  font-size: var(--t-xl);
+  font-weight: 600;
+}
+.klavesnice button:active {
+  background: var(--sunk);
+}
+.klavesnice .prazdna {
+  visibility: hidden;
+}
+.klavesnice .smazat {
+  background: transparent;
+  font-size: var(--t-s);
+}
+.volani .klavesnice button {
+  background: rgb(255 255 255 / 0.14);
+  color: inherit;
+}
+.volani .pin-tecky i {
+  border-color: currentColor;
+}
+.volani .pin-tecky i.plna {
+  background: currentColor;
+}
+
+/* ------------------------------------------------------------------ oznámení (toast) */
+
+.toasty {
+  position: fixed;
+  left: 0.75rem;
+  right: 0.75rem;
+  bottom: calc(var(--tabbar-h) + var(--safe-b) + 0.75rem);
+  z-index: 95;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  pointer-events: none;
+}
+.toast {
+  pointer-events: auto;
+  background: var(--ink);
+  color: var(--linen);
+  border-radius: 14px;
+  padding: 0.875rem 1rem;
+  font-weight: 600;
+  font-size: var(--t-s);
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  animation: vyjet-toast 180ms ease-out both;
+}
+.toast[data-ton='danger'] {
+  background: var(--err);
+  color: #fff;
+}
+.toast > span {
+  flex: 1;
+}
+@keyframes vyjet-toast {
+  from {
+    transform: translateY(12px);
+    opacity: 0;
+  }
+}
+
+/* ------------------------------------------------------------------ Já */
+
+.ja-hlava {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.5rem 0.25rem;
+}
+.ja-hlava .inicialy {
+  width: 3.5rem;
+  height: 3.5rem;
+  border-radius: 50%;
+  background: var(--brand);
+  color: var(--on-brand);
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  font-size: var(--t-l);
+  flex: none;
+}
+.ja-hlava b {
+  font-size: var(--t-xl);
+  font-weight: 800;
+  display: block;
+  line-height: 1.15;
+}
+.radek-nastaveni {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  padding: 0.875rem 1rem;
+  min-height: 3.5rem;
+  width: 100%;
+  border: 0;
+  background: none;
+  text-align: left;
+  color: inherit;
+}
+.radek-nastaveni:active {
+  background: var(--sunk);
+}
+.radek-nastaveni > span {
+  flex: 1;
+  min-width: 0;
+}
+.radek-nastaveni small {
+  display: block;
+  color: var(--ink-2);
+  font-size: var(--t-xs);
+  overflow-wrap: anywhere;
+}
+.radek-nastaveni.cervene {
+  color: var(--err-ink);
+  font-weight: 600;
+}
+.verze {
+  text-align: center;
+  font-size: var(--t-xs);
+  color: var(--ink-3);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+  .ring[data-mluvi] .ring-zaklad {
+    opacity: 1;
+    stroke-width: 6;
+  }
+  .ring[data-mluvi] .ring-oblouk {
+    opacity: 0;
+  }
+  .dech-kruh {
+    animation: none;
+  }
+}
+
+@media (min-width: 40rem) {
+  main.screen,
+  .top {
+    max-width: 40rem;
+    margin-inline: auto;
+    width: 100%;
+  }
+}
+
+/* ------------------------------------------------------------------ logo max */
+
+.logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--ink);
+  font-weight: 800;
+  font-size: 1.75rem;
+  line-height: 1;
+  letter-spacing: -0.045em;
+}
+.logo svg {
+  margin-top: 0.1em;
+}

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="cs">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="color-scheme" content="light dark">
+    <title>max</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="setup.js" defer></script>
+  </head>
+  <body>
+    <main aria-labelledby="title">
+      <div class="znak" role="img" aria-label="max">
+        <svg width="34" height="29" viewBox="0 0 7 6" shape-rendering="crispEdges" aria-hidden="true">
+          <path fill="var(--logo)" fill-rule="evenodd" d="M1,0H3V1H4V0H6V1H7V3H6V4H5V5H4V6H3V5H2V4H1V3H0V1H1Z M3,2H4V3H3Z" />
+          <path fill="var(--logo-pixel)" d="M3,2H4V3H3Z" />
+        </svg>
+        <span aria-hidden="true">max</span>
+      </div>
+      <h1 id="title">Připojit k centru oddělení</h1>
+      <p class="uvod">Telefon bude ukazovat medvídky vašeho oddělení a zazvoní, když dítě volá sestru.</p>
+
+      <section id="hledani" class="blok" aria-labelledby="h-hledani">
+        <h2 id="h-hledani" class="sr">Najít centrum</h2>
+        <button type="button" id="najit" class="primarni">Najít centrum v síti</button>
+        <p id="hledani-stav" class="pomoc" role="status">Telefon musí být ve stejné Wi-Fi jako počítač s MAX Centrem.</p>
+        <ul id="nalezene" class="seznam" hidden></ul>
+      </section>
+
+      <section id="nedavne-blok" class="blok" aria-labelledby="h-nedavne" hidden>
+        <h2 id="h-nedavne">Naposledy použité</h2>
+        <ul id="nedavne" class="seznam"></ul>
+      </section>
+
+      <form class="blok" novalidate>
+        <h2>Nebo zadejte adresu</h2>
+        <label for="server">Adresa centra</label>
+        <input id="server" name="server" inputmode="url" autocomplete="off" spellcheck="false"
+          autocapitalize="none" placeholder="192.168.1.50" aria-describedby="address-help">
+        <p id="address-help" class="pomoc">Adresu vám dá správce. Stačí IP adresa, port 5173 doplníme.</p>
+        <p id="error" role="alert" hidden></p>
+        <button type="submit" id="pripojit">Ověřit a připojit</button>
+      </form>
+    </main>
+  </body>
+</html>

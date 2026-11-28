@@ -1,0 +1,124 @@
+@font-face {
+  font-family: 'Atkinson Next';
+  font-weight: 400;
+  font-display: swap;
+  src: url('fonts/atkinson-hyperlegible-next-latin-400-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+2000-206F;
+}
+@font-face {
+  font-family: 'Atkinson Next';
+  font-weight: 400;
+  font-display: swap;
+  src: url('fonts/atkinson-hyperlegible-next-latin-ext-400-normal.woff2') format('woff2');
+  unicode-range: U+0100-02FF;
+}
+@font-face {
+  font-family: 'Atkinson Next';
+  font-weight: 800;
+  font-display: swap;
+  src: url('fonts/atkinson-hyperlegible-next-latin-800-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+2000-206F;
+}
+@font-face {
+  font-family: 'Atkinson Next';
+  font-weight: 800;
+  font-display: swap;
+  src: url('fonts/atkinson-hyperlegible-next-latin-ext-800-normal.woff2') format('woff2');
+  unicode-range: U+0100-02FF;
+}
+
+:root {
+  color-scheme: light;
+  --linen: #f8f1e8;
+  --card: #fffcf8;
+  --ink: #2a1a3b;
+  --ink-2: #5e4e6b;
+  --rule: #e6dacd;
+  --rule-2: #cdbfb3;
+  --brand: #6548c7;
+  --brand-soft: #ebe4fb;
+  --on-brand: #fff;
+  --logo: #8b6fd9;
+  --logo-pixel: #ee8e9e;
+  --err: #9c1f2a;
+  --err-soft: #f8dfe1;
+  font: 16px/1.45 'Atkinson Next', 'Segoe UI', Roboto, system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --linen: #1b1225;
+    --card: #261a33;
+    --ink: #f6eee4;
+    --ink-2: #c9bccf;
+    --rule: #362947;
+    --rule-2: #4c3d5e;
+    --brand: #b7a3f3;
+    --brand-soft: #362a55;
+    --on-brand: #21123a;
+    --logo: #a58ef0;
+    --logo-pixel: #f2a0ad;
+    --err: #ff9aa2;
+    --err-soft: #3a1a1e;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--linen); color: var(--ink); -webkit-tap-highlight-color: transparent; }
+main {
+  max-width: 30rem;
+  margin-inline: auto;
+  padding: max(2.5rem, env(safe-area-inset-top)) 1.25rem max(1.5rem, env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+h1 { margin: 0.5rem 0 0; font-size: 2rem; font-weight: 800; line-height: 1.1; letter-spacing: -0.02em; }
+h2 { margin: 0; font-size: 0.9375rem; font-weight: 400; color: var(--ink-2); }
+p { margin: 0; }
+.uvod { color: var(--ink-2); max-width: 34ch; }
+.blok { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.75rem; }
+form.blok { padding-top: 1.25rem; border-top: 1px solid var(--rule); }
+label { font-weight: 800; font-size: 0.9375rem; margin-top: 0.25rem; }
+.pomoc { color: var(--ink-2); font-size: 0.875rem; }
+input, button { font: inherit; color: inherit; }
+input {
+  min-height: 3.25rem;
+  border-radius: 12px;
+  border: 1.5px solid var(--rule-2);
+  background: var(--card);
+  padding: 0.625rem 0.875rem;
+  font-size: 1.1875rem;
+}
+input:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-soft); }
+button {
+  min-height: 3.25rem;
+  border-radius: 14px;
+  border: 1px solid var(--rule-2);
+  background: var(--card);
+  font-weight: 800;
+  font-size: 1.0625rem;
+  padding: 0 1rem;
+}
+button.primarni { background: var(--brand); border-color: var(--brand); color: var(--on-brand); min-height: 3.75rem; font-size: 1.1875rem; }
+button:active:not(:disabled) { transform: scale(0.98); }
+button:disabled { opacity: 0.6; }
+:focus-visible { outline: 3px solid var(--brand); outline-offset: 2px; }
+.seznam { list-style: none; margin: 0; padding: 0; background: var(--card); border-radius: 16px; overflow: hidden; }
+.seznam li + li { border-top: 1px solid var(--rule); }
+.seznam button {
+  width: 100%;
+  border: 0;
+  border-radius: 0;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-height: 3.5rem;
+  font-weight: 800;
+}
+.seznam button span { color: var(--brand); font-size: 0.9375rem; }
+#error { color: var(--err); background: var(--err-soft); padding: 0.75rem 0.875rem; border-radius: 12px; font-weight: 800; font-size: 0.9375rem; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.znak { display: inline-flex; align-items: center; gap: 0.5rem; font-weight: 800; font-size: 1.75rem; letter-spacing: -0.045em; line-height: 1; }

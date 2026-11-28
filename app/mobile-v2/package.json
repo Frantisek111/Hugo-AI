@@ -1,0 +1,16 @@
+{
+  "name": "hugo-android",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "android:sync": "node scripts/android.mjs",
+    "apk": "node scripts/android.mjs --build"
+  },
+  "engines": { "node": ">=22" },
+  "dependencies": {
+    "@capacitor/android": "8.6.3",
+    "@capacitor/core": "8.6.3"
+  },
+  "devDependencies": { "@capacitor/cli": "8.6.3" }
+}

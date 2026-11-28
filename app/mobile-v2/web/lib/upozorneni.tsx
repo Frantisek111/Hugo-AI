@@ -1,0 +1,112 @@
+/**
+ * Přivolání, prosby a poznámky v telefonu. Logika (kdo volá, co zvoní) je stejná jako na počítači:
+ * bere ji z @client/alerts/privolani a zvuk z @client/alerts/zvuk, jen bez komponent počítačového rozhraní.
+ */
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { UROVEN_PORADI, type Upozorneni } from '@shared/udalosti';
+import { api, ApiChyba } from '@client/api';
+import { useLive } from '@client/hooks/useLive';
+import { useUcet } from '@client/ucty/ucet';
+import { aktivniProsby, cekajiciPrivolani, hladinaZvuku, jePrivolani, probihajiciPrivolani, tichePoznamky } from '@client/alerts/privolani';
+import { odemknoutZvukPriInterakci, spustitAlarm, stavZvuku, zastavitAlarm, type StavZvuku } from '@client/alerts/zvuk';
+import { useOznam } from '../ui/prvky';
+import { nativni } from './native';
+
+export { jePrivolani };
+
+interface Ctx {
+  vsechna: Upozorneni[];
+  privolani: Upozorneni[];
+  probihajici: Upozorneni[];
+  prosby: Upozorneni[];
+  poznamky: Upozorneni[];
+  /** čeká na reakci: přivolání, čekající prosby, nepřečtené poznámky */
+  cekaPocet: number;
+  zvuk: StavZvuku;
+  jduTam: (u: Upozorneni) => Promise<boolean>;
+  vyresit: (u: Upozorneni, poznamka?: string) => Promise<boolean>;
+}
+
+const UpozorneniCtx = createContext<Ctx | null>(null);
+
+export function useUpozorneni(): Ctx {
+  const c = useContext(UpozorneniCtx);
+  if (!c) throw new Error('useUpozorneni: chybí <UpozorneniProvider>');
+  return c;
+}
+
+export function seradit(l: Upozorneni[]): Upozorneni[] {
+  const poradi = (u: Upozorneni) => (u.stav === 'nove' ? 0 : u.stav === 'jde' || u.stav === 'prevzato' ? 1 : 2);
+  return [...l].sort((a, b) => poradi(a) - poradi(b) || UROVEN_PORADI[b.uroven] - UROVEN_PORADI[a.uroven] || b.cas.localeCompare(a.cas));
+}
+
+/** Popis může kvůli soukromí chybět (zamčená relace). */
+export const popisNebo = (u: Pick<Upozorneni, 'popis'>) => (u.popis?.trim() ? u.popis : 'Podrobnosti uvidíte po odemknutí.');
+
+export function UpozorneniProvider({ children }: { children: ReactNode }) {
+  const { snapshot } = useLive();
+  const { zamceno } = useUcet();
+  const oznam = useOznam();
+  const [zvuk, setZvuk] = useState<StavZvuku>(stavZvuku());
+
+  useEffect(() => {
+    odemknoutZvukPriInterakci();
+    const t = window.setInterval(() => setZvuk(stavZvuku()), 2000);
+    return () => window.clearInterval(t);
+  }, []);
+
+  const zdroj = snapshot?.upozorneni;
+  const vsechna = useMemo(() => seradit(zdroj ?? []), [zdroj]);
+  const privolani = useMemo(() => cekajiciPrivolani(vsechna, zamceno), [vsechna, zamceno]);
+  const probihajici = useMemo(() => probihajiciPrivolani(vsechna, zamceno), [vsechna, zamceno]);
+  const prosby = useMemo(() => aktivniProsby(vsechna, zamceno), [vsechna, zamceno]);
+  const poznamky = useMemo(() => tichePoznamky(vsechna), [vsechna]);
+  const cekajiciProsby = prosby.filter((u) => u.stav === 'nove').length;
+
+  // Zvuk nejde ztlumit: hraje, dokud někdo nejde (stejné pravidlo jako na počítači).
+  const hladina = hladinaZvuku(privolani, cekajiciProsby);
+  useEffect(() => {
+    if (hladina) spustitAlarm(hladina);
+    else zastavitAlarm();
+    return zastavitAlarm;
+  }, [hladina]);
+
+  // Nová prosba v popředí: jemné zavibrování (přivolání vibruje nativní služba).
+  useEffect(() => {
+    if (cekajiciProsby > 0) nativni.hmat('potvrzeni');
+  }, [cekajiciProsby]);
+
+  const jduTam = useCallback(
+    async (u: Upozorneni) => {
+      try {
+        await api.jduTam(u.id);
+        nativni.hmat('potvrzeni');
+        return true;
+      } catch (e) {
+        oznam({ ton: 'danger', text: e instanceof ApiChyba ? e.message : 'Potvrzení se nepodařilo odeslat. Zkuste to znovu.' });
+        return false;
+      }
+    },
+    [oznam],
+  );
+
+  const vyresit = useCallback(
+    async (u: Upozorneni, poznamka?: string) => {
+      try {
+        await api.vyreseno(u.id, poznamka);
+        nativni.hmat('potvrzeni');
+        return true;
+      } catch (e) {
+        oznam({ ton: 'danger', text: e instanceof ApiChyba ? e.message : '„Vyřešeno“ se nepodařilo uložit. Zkuste to znovu.' });
+        return false;
+      }
+    },
+    [oznam],
+  );
+
+  const hodnota = useMemo<Ctx>(
+    () => ({ vsechna, privolani, probihajici, prosby, poznamky, cekaPocet: privolani.length + cekajiciProsby + poznamky.length, zvuk, jduTam, vyresit }),
+    [vsechna, privolani, probihajici, prosby, poznamky, cekajiciProsby, zvuk, jduTam, vyresit],
+  );
+  return <UpozorneniCtx.Provider value={hodnota}>{children}</UpozorneniCtx.Provider>;
+}
