@@ -18,3 +18,5 @@ data/*.tmp
 data/parovani.json
 data/firmware/
 .sim-tokeny.json
+data/uzivatele.json
+data/audit.jsonl
