@@ -12,7 +12,9 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "start": "npm run dev",
-    "sim": "tsx scripts/sim.ts"
+    "sim": "tsx scripts/sim.ts",
+    "iris:up": "docker compose -f iris/docker-compose.yml up -d",
+    "iris:fhir": "node iris/nastavit-fhir.mjs"
   },
   "engines": {
     "node": ">=20"
