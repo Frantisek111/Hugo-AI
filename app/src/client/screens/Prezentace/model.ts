@@ -1,0 +1,105 @@
+/**
+ * Režim prezentace: čistá logika bez Reactu (přepis s překlady, nové přivolání, výběr upozornění).
+ * Kroky vyšetření a strach počítají sdílené části z client/vysetreni/.
+ */
+import type { UlozenaUdalost, Upozorneni } from '@shared/udalosti';
+import { jePrivolani, jeVCesta } from '../../alerts/privolani';
+
+export const POCET_VET = 8;
+/** bez vydaného dítěte se ukazuje jen nedávný rozhovor, ať na plátně nezůstane včerejší dítě */
+export const NEDAVNE_MS = 2 * 60 * 60_000;
+
+export interface Veta {
+  id: string;
+  kdo: 'dite' | 'hugo' | 'sestra';
+  text: string;
+  /** český překlad (dítě nemluví česky) */
+  preklad?: string;
+  cas: string;
+}
+
+/** Jen to, co z návštěvy potřebujeme k výběru vět. */
+export interface OknoPrepisu {
+  /** ISO začátek aktivní návštěvy */
+  zacatek: string;
+  dite_jmeno: string;
+}
+
+/**
+ * Posledních několik vět rozhovoru. Hugova replika může nést `preklad` (své věty) a `preklad_dite`
+ * (poslední věty dítěte před ní), ten se doplní k té dětské větě.
+ * U vydaného dítěte se berou jen věty od začátku jeho návštěvy: na plátno nesmí rozhovor předchozího dítěte.
+ */
+export function vetyPrepisu(udalosti: UlozenaUdalost[], navsteva: OknoPrepisu | null, ted: number, pocet = POCET_VET): Veta[] {
+  const od = navsteva && navsteva.dite_jmeno ? Date.parse(navsteva.zacatek) : ted - NEDAVNE_MS;
+  const vety: Veta[] = [];
+  let posledniDite = -1;
+  for (const u of udalosti) {
+    if (u.typ !== 'replika' || u.kdo === 'system') continue;
+    if (Date.parse(u.cas) < od) continue;
+    if (u.kdo === 'hugo' && u.preklad_dite && posledniDite >= 0) {
+      vety[posledniDite] = { ...vety[posledniDite], preklad: u.preklad_dite };
+      posledniDite = -1;
+    }
+    if (u.kdo === 'dite') posledniDite = vety.length;
+    vety.push({ id: u.id, kdo: u.kdo, text: u.text, preklad: u.kdo === 'hugo' ? u.preklad : undefined, cas: u.cas });
+  }
+  return vety.slice(-pocet);
+}
+
+/**
+ * Která přivolání jsou od posledního pohledu nová (kvůli červenému bliknutí).
+ * `videne === null` = první pohled po otevření: nic nebliká, jen se zapamatuje.
+ */
+export function novaPrivolani(upozorneni: Upozorneni[], videne: Set<string> | null): { nova: Upozorneni[]; videne: Set<string> } {
+  const cekajici = upozorneni.filter((u) => u.stav === 'nove' && jePrivolani(u));
+  const dalsi = new Set(videne ?? []);
+  const nova = videne ? cekajici.filter((u) => !videne.has(u.id)) : [];
+  for (const u of cekajici) dalsi.add(u.id);
+  return { nova, videne: dalsi };
+}
+
+export type KartaUpozorneni =
+  | { typ: 'vola'; u: Upozorneni; dalsich: number }
+  | { typ: 'jde'; u: Upozorneni }
+  | { typ: 'posledni'; u: Upozorneni }
+  | { typ: 'nic' };
+
+/**
+ * Co ukázat vpravo dole. Čekající přivolání má přednost, i když je od jiného medvídka (nesmí zapadnout);
+ * `cekajici` už je seřazené podle naléhavosti. Potom „někdo jde“ a poslední upozornění vybraného medvídka
+ * (od začátku jeho návštěvy).
+ */
+export function kartaUpozorneni(
+  upozorneni: Upozorneni[],
+  cekajici: Upozorneni[],
+  zarizeni: string,
+  od: string | null,
+): KartaUpozorneni {
+  const vybrany = cekajici.find((u) => u.zarizeni === zarizeni) ?? cekajici[0];
+  if (vybrany) return { typ: 'vola', u: vybrany, dalsich: cekajici.length - 1 };
+  const meze = od ? Date.parse(od) : -Infinity;
+  const moje = upozorneni
+    .filter((u) => u.zarizeni === zarizeni && Date.parse(u.cas) >= meze)
+    .sort((a, b) => b.cas.localeCompare(a.cas));
+  const jde = moje.find((u) => jePrivolani(u) && jeVCesta(u));
+  if (jde) return { typ: 'jde', u: jde };
+  return moje[0] ? { typ: 'posledni', u: moje[0] } : { typ: 'nic' };
+}
+
+const STAV_MEDVIDKA: Record<string, string> = {
+  klid: 'V klidu',
+  'poslouchá': 'Poslouchá',
+  'přemýšlí': 'Přemýšlí',
+  'mluví': 'Mluví',
+  chyba: 'Chyba',
+  wifi: 'Připojuje se k Wi-Fi',
+  start: 'Startuje',
+};
+
+/** Slovo o stavu medvídka pro dolní lištu; neznámý stav z firmwaru se čte jako klid. */
+export function stavMedvidka(spojeni: { pripojeno: boolean; stav: string | null } | null | undefined): { text: string; tone: 'ok' | 'offline' | 'danger' } {
+  if (!spojeni?.pripojeno) return { text: 'Offline', tone: 'offline' };
+  if (spojeni.stav === 'chyba') return { text: 'Chyba', tone: 'danger' };
+  return { text: STAV_MEDVIDKA[spojeni.stav ?? 'klid'] ?? STAV_MEDVIDKA.klid, tone: 'ok' };
+}

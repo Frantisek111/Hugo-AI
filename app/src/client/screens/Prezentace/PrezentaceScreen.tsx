@@ -1,0 +1,224 @@
+/**
+ * Režim prezentace pro porotu: celá obrazovka bez menu, jeden medvídek, písmo čitelné ze 4 metrů.
+ * Adresa /prezentace?medvidek=<id>. Esc nebo „Ukončit prezentaci“ vrátí do aplikace.
+ * Route běží bez AppShell i bez celoobrazovkového přivolání (to kreslí tato obrazovka sama, viz Volani.tsx).
+ */
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Cpu, MonitorPlay } from 'lucide-react';
+import type { Snapshot } from '@shared/schema';
+import { useAlerts } from '../../alerts/AlertsProvider';
+import { PrivolaniOverlay } from '../../alerts/PrivolaniOverlay';
+import { popisMedvidka } from '../../alerts/privolani';
+import { useLive } from '../../hooks/useLive';
+import { useRole } from '../../hooks/useRole';
+import { detiText, pohledZarizeni } from '../../lib/zarizeni';
+import { useUcet } from '../../ucty/ucet';
+import { Button, EmptyState, Select, SkeletonRows } from '../../ui';
+import { slozitVysetreni } from '../../vysetreni/useVysetreni';
+import { kartaUpozorneni, novaPrivolani } from './model';
+import { Plocha } from './Plocha';
+import { KartaDole, Zablesk } from './Volani';
+
+const PARAM = 'medvidek';
+/**
+ * Celá prezentace je v rem: 1 rem = 20 px na 1920×1080 a mění se s oknem, takže na jiném projektoru
+ * vypadá stejně velká vůči plátnu (základní text 1,4 rem = 28 px, číslo strachu 7 rem = 140 px).
+ */
+const MERITKO = 'max(11px, min(1.0417vw, 1.8519vh))';
+
+/** Sestra vidí jen medvídky svých oddělení (server jiné ani nepošle). */
+function useZarizeni(snapshot: Snapshot | null) {
+  const { spravce, oddeleni } = useRole();
+  return (snapshot?.zarizeni ?? []).filter((d) => spravce || oddeleni.includes(d.oddeleni));
+}
+
+/** Nejlepší kandidát na ukázku: vydaný a připojený, pak vydaný, pak připojený, pak první. */
+function vychozi(snapshot: Snapshot, idcka: string[]): string {
+  const body = (id: string) => {
+    const dite = snapshot.navstevy?.[id]?.dite_jmeno || snapshot.zarizeni.find((d) => d.id === id)?.CHILD_NAME;
+    return (dite ? 2 : 0) + (snapshot.spojeni?.[id]?.pripojeno ? 1 : 0);
+  };
+  return [...idcka].sort((a, b) => body(b) - body(a))[0] ?? '';
+}
+
+export default function PrezentaceScreen() {
+  const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const { snapshot } = useLive();
+  const { vsechna, privolani } = useAlerts();
+  const { zamceno } = useUcet();
+  const zarizeni = useZarizeni(snapshot);
+  const zvolene = params.get(PARAM) ?? '';
+  const pohled = zvolene && zarizeni.some((d) => d.id === zvolene) ? slozitVysetreni(snapshot, zvolene) : null;
+
+  useLayoutEffect(() => {
+    const html = document.documentElement;
+    const puvodni = html.style.fontSize;
+    const titulek = document.title;
+    html.style.fontSize = MERITKO;
+    document.title = 'Prezentace, HUGO Centrum';
+    return () => {
+      html.style.fontSize = puvodni;
+      document.title = titulek;
+    };
+  }, []);
+
+  /* ---------- červené bliknutí při novém přivolání ---------- */
+  const [zablesk, setZablesk] = useState<{ id: string; kdo: string } | null>(null);
+  const videne = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    if (!snapshot) return;
+    const r = novaPrivolani(snapshot.upozorneni, videne.current);
+    videne.current = r.videne;
+    const u = r.nova[0];
+    if (u) {
+      // jen medvídek a místnost: dítě na červené ploše být nemusí a na zamčené obrazovce nesmí
+      setZablesk({ id: u.id, kdo: popisMedvidka(u) });
+    }
+  }, [snapshot]);
+
+  /* ---------- celá obrazovka a ukončení ---------- */
+  const [cela, setCela] = useState(() => Boolean(document.fullscreenElement));
+  const bylaCela = useRef(Boolean(document.fullscreenElement));
+  const konci = useRef(false);
+  const zamcenoRef = useRef(zamceno);
+  zamcenoRef.current = zamceno;
+
+  const celaObrazovka = useCallback(() => {
+    // prohlížeč ji povolí jen po kliknutí; když odmítne, prezentace běží v okně
+    void document.documentElement.requestFullscreen?.().catch(() => undefined);
+  }, []);
+
+  const ukoncit = useCallback(() => {
+    if (konci.current) return;
+    konci.current = true;
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+    // zpět tam, odkud se prezentace otevřela; po přímém otevření adresy na Přehled
+    if ((window.history.state as { idx?: number } | null)?.idx) navigate(-1);
+    else navigate('/');
+  }, [navigate]);
+
+  useEffect(() => {
+    konci.current = false;
+    const zmena = () => {
+      const ted = Boolean(document.fullscreenElement);
+      setCela(ted);
+      // v celé obrazovce prohlížeč klávesu Esc spotřebuje sám: opuštění celé obrazovky proto ukončí prezentaci
+      if (!ted && bylaCela.current && !zamcenoRef.current && !document.querySelector('[role="dialog"], [role="alertdialog"]')) ukoncit();
+      bylaCela.current = ted;
+    };
+    const klavesa = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || zamcenoRef.current) return;
+      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+      ukoncit();
+    };
+    document.addEventListener('fullscreenchange', zmena);
+    window.addEventListener('keydown', klavesa);
+    return () => {
+      document.removeEventListener('fullscreenchange', zmena);
+      window.removeEventListener('keydown', klavesa);
+    };
+  }, [ukoncit]);
+
+  // Odchod z prezentace jinou cestou (tlačítko Zpět v prohlížeči): celá obrazovka v aplikaci nezůstane
+  useEffect(
+    () => () => {
+      konci.current = true;
+      if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+    },
+    [],
+  );
+
+  const vybrat = (id: string) => {
+    const next = new URLSearchParams(params);
+    if (id) next.set(PARAM, id);
+    else next.delete(PARAM);
+    setParams(next, { replace: true, state: window.history.state?.usr });
+  };
+
+  return (
+    <>
+      {/* id „aplikace“: okna, zámek i přivolání tuto vrstvu zablokují (inert), stejně jako zbytek aplikace */}
+      <div id="aplikace">
+        {pohled ? (
+          <Plocha pohled={pohled} celaObrazovka={cela} onCelaObrazovka={celaObrazovka} onZmenit={() => vybrat('')} onUkoncit={ukoncit} />
+        ) : (
+          <Vyber
+            snapshot={snapshot}
+            idcka={zarizeni.map((d) => d.id)}
+            onSpustit={(id) => {
+              celaObrazovka();
+              vybrat(id);
+            }}
+            onZpet={ukoncit}
+          >
+            {privolani.length > 0 ? <KartaDole karta={kartaUpozorneni(vsechna, privolani, '', null)} zarizeni={snapshot?.zarizeni ?? []} /> : null}
+          </Vyber>
+        )}
+      </div>
+      {zablesk ? <Zablesk key={zablesk.id} kdo={zablesk.kdo} onKonec={() => setZablesk(null)} /> : null}
+      {/* Zámek obrazovky zakryje prezentaci: přivolání musí být vidět a zvonit i nad ním (bez údajů o dítěti, „Jdu tam“ přes PIN) */}
+      {zamceno ? <PrivolaniOverlay /> : null}
+    </>
+  );
+}
+
+interface VyberProps {
+  snapshot: Snapshot | null;
+  idcka: string[];
+  onSpustit: (id: string) => void;
+  onZpet: () => void;
+  /** karta čekajícího přivolání: nesmí zapadnout ani před spuštěním */
+  children: React.ReactNode;
+}
+
+/** Úvod: vybere se jeden medvídek a prezentace se otevře přes celou obrazovku. */
+function Vyber({ snapshot, idcka, onSpustit, onZpet, children }: VyberProps) {
+  const [volba, setVolba] = useState('');
+  const platna = idcka.includes(volba) ? volba : snapshot ? vychozi(snapshot, idcka) : '';
+  const moznosti = idcka.map((id) => {
+    const d = snapshot!.zarizeni.find((x) => x.id === id)!;
+    const p = pohledZarizeni(d, snapshot!);
+    const popis = [d.umisteni, p.vydan ? detiText(d) : '', p.stav === 'offline' ? 'offline' : p.stav === 'neznamy' ? 'nespárovaný' : 'online'].filter(Boolean).join(', ');
+    return { value: id, label: `${d.nazev} (${popis})` };
+  });
+
+  return (
+    <main className="flex min-h-dvh flex-col items-center justify-center gap-[1.5rem] bg-bg p-[2rem] text-[1.4rem] text-text">
+      <div className="flex w-full max-w-[52rem] flex-col gap-[1.2rem]">
+        <h1 className="text-[3rem] leading-tight">Prezentace</h1>
+        <p className="text-text-muted">Celá obrazovka s jedním medvídkem: živý rozhovor, kroky vyšetření, strach před a po a přivolání sestry.</p>
+        {!snapshot ? (
+          <SkeletonRows rows={3} columns={1} />
+        ) : idcka.length === 0 ? (
+          <EmptyState icon={<Cpu className="h-6 w-6" />} title="Žádný medvídek" text="Na vašich odděleních zatím není žádný medvídek. Spárování provede správce v Nastavení." />
+        ) : (
+          <form
+            className="flex flex-col gap-[1.2rem]"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (platna) onSpustit(platna);
+            }}
+          >
+            <label className="flex flex-col gap-[0.5rem] font-semibold">
+              Medvídek
+              <Select ariaLabel="Medvídek" value={platna} onChange={setVolba} options={moznosti} className="[&_select]:min-h-[3.8rem] [&_select]:text-[1.4rem] [&_select]:font-normal" />
+            </label>
+            <div className="flex flex-wrap gap-[1rem]">
+              <Button type="submit" variant="primary" icon={<MonitorPlay className="h-[1.6rem] w-[1.6rem]" />} className="min-h-[3.8rem] px-[1.5rem] text-[1.6rem]">
+                Spustit prezentaci
+              </Button>
+              <Button className="min-h-[3.8rem] px-[1.5rem]" onClick={onZpet}>Zpět do aplikace</Button>
+            </div>
+          </form>
+        )}
+        {!snapshot || idcka.length === 0 ? (
+          <div><Button className="min-h-[3.8rem] px-[1.5rem]" onClick={onZpet}>Zpět do aplikace</Button></div>
+        ) : null}
+        <p className="text-text-muted">Mezerník posune vyšetření na další krok, klávesa Esc prezentaci ukončí.</p>
+        {children}
+      </div>
+    </main>
+  );
+}
