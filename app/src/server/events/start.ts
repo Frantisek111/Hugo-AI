@@ -1,4 +1,5 @@
 /** Spuštění fáze 2 a spojení s medvídky nad skutečným jádrem: háčky, místní cesty, brána, hledání a časovače. */
+import { spustitRelayKlient } from '../rodic/relay-klient.js';
 import { adresyTohotoPocitace } from '../mobil.js';
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
@@ -65,6 +66,12 @@ export async function spustitFazi2(app: FastifyInstance): Promise<void> {
     verejnaUrl: () => getSecret('RODIC_URL').trim() || `http://${[...adresyTohotoPocitace()][0] ?? 'localhost'}:${getSettings().brana.port}`,
   });
   onChange(() => rodice.sluzba.zmeneno());
+  // relay pro rodiče z internetu: odchozí tunel na VPS, žádné otevřené porty v nemocnici (RELAY_URL + RELAY_TOKEN v .env)
+  for (const klic of ['RELAY_URL', 'RELAY_TOKEN'] as const) if (!process.env[klic] && getSecret(klic)) process.env[klic] = getSecret(klic);
+  const zastavitRelay = spustitRelayKlient({
+    http: (r) => rodice.handler.http(r),
+    wsOtevrit: (_id, token, ip, posli, zavri) => ({ ...rodice.handler.wsOtevrit(token, ip, posli, zavri), zprava: () => { /* rodič nic neposílá */ } }),
+  });
   await app.register(async (mistni) => {
     mistni.addHook('onRequest', async (request) => requireLocalRequest(request));
     await mistni.register(rodice.sestraRoutes);
@@ -84,7 +91,7 @@ export async function spustitFazi2(app: FastifyInstance): Promise<void> {
     adresaProMedvidka: async (id) => spravce.adresaServeru(id) ?? lokalniIpPro(spravce.spojeni(id)?.ip ?? ''),
   });
 
-  const zavirani: (() => unknown)[] = [() => spravce.zastavit(), () => iris.zastavit(), () => rodice.zastavit()];
+  const zavirani: (() => unknown)[] = [() => spravce.zastavit(), () => iris.zastavit(), () => rodice.zastavit(), zastavitRelay];
   const brana = vytvorBranu({
     naSpojeni: (ws, ip, mistni) => spravce.prijmout(ws, ip, mistni),
     naRodice: (ws, token, ip) => rodice.naWebSocket(ws, token, ip),
