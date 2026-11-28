@@ -6,6 +6,7 @@ const ODKAZY = [
   { to: '/nastaveni', label: 'Obecné', end: true },
   { to: '/nastaveni/uzivatele', label: 'Uživatelé', end: false },
   { to: '/nastaveni/zaznam', label: 'Záznam činností', end: false },
+  { to: '/nastaveni/integrace', label: 'Integrace', end: false },
 ];
 
 /** Rám Nastavení. Správce má navíc Uživatele a Záznam činností; sestra vidí jen Obecné, takže navigaci nepotřebuje. */

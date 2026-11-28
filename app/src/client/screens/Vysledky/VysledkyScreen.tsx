@@ -2,6 +2,7 @@
  * Výsledky: o kolik klesl strach dětí při vyšetření s medvídkem. Jeden řádek filtrů platí pro čísla, graf,
  * tabulku i export. Adresa: /vysledky?obdobi=tyden&vysetreni=odber (+ ?oddeleni= z horní lišty).
  */
+import { UcinekHuga } from './UcinekHuga';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { BarChart3, Download } from 'lucide-react';
@@ -232,6 +233,8 @@ export default function VysledkyScreen() {
                 )}
                 <p className="mt-3 text-xs text-text-muted">Strach hlásí dítě samo na prstech 0–5, ptá se ho medvídek.</p>
               </Card>
+
+              <UcinekHuga />
 
               <section aria-labelledby="tabulka-nadpis" className="flex flex-col gap-2">
                 <h2 id="tabulka-nadpis" className="text-lg">Vyšetření a předání pro sestru</h2>

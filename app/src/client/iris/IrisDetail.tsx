@@ -1,0 +1,80 @@
+import { useEffect, useState } from 'react';
+import { Send } from 'lucide-react';
+import type { FhirStav, NavstevaFhir } from '@shared/iris';
+import { api, ApiChyba } from '../api';
+import { Badge, Button, Card, type Tone, useToast } from '../ui';
+import { ProfilEditor } from './ProfilHugo';
+
+const STAV: Record<Exclude<FhirStav, 'vypnuto'>, { text: string; tone: Tone }> = {
+  synchronizovano: { text: 'IRIS FHIR: uloženo', tone: 'ok' },
+  ceka: { text: 'IRIS FHIR: čeká na zápis', tone: 'warn' },
+  chyba: { text: 'IRIS FHIR: chyba zápisu', tone: 'danger' },
+};
+const VYSETRENI: Record<string, string> = { odber: 'Odběr krve', ekg: 'EKG', uzv: 'Ultrazvuk', jine: 'Jiné vyšetření' };
+const datum = new Intl.DateTimeFormat('cs-CZ', { day: 'numeric', month: 'numeric', year: 'numeric' });
+
+/** Štítek stavu zápisu návštěvy do FHIR; bez IRIS nic. */
+export function FhirStitek({ stav }: { stav: FhirStav | undefined }) {
+  if (!stav || stav === 'vypnuto') return null;
+  return <Badge tone={STAV[stav].tone}>{STAV[stav].text}</Badge>;
+}
+
+function PredchoziNavstevy({ patient }: { patient: string }) {
+  const [navstevy, setNavstevy] = useState<NavstevaFhir[] | null>(null);
+  useEffect(() => {
+    let ziva = true;
+    api.iris.historie(patient).then((l) => { if (ziva) setNavstevy(l); }, () => { if (ziva) setNavstevy([]); });
+    return () => { ziva = false; };
+  }, [patient]);
+  if (navstevy === null) return <p className="text-sm text-text-muted">Načítám předchozí návštěvy…</p>;
+  if (navstevy.length === 0) return <p className="text-sm text-text-muted">S medvídkem tu dítě zatím nebylo.</p>;
+  return (
+    <ul className="flex flex-col gap-3">
+      {navstevy.map((n) => (
+        <li key={n.encounter} className="border-l-4 border-border pl-3">
+          <p className="font-medium">
+            {n.datum ? datum.format(new Date(n.datum)) : 'Dříve'} · {VYSETRENI[n.vysetreni] ?? n.vysetreni}
+            {n.strach_pred != null ? <span className="num ml-2 font-normal text-text-muted">strach {n.strach_pred} → {n.strach_po ?? '?'}</span> : null}
+          </p>
+          {n.souhrn ? <p className="mt-1 whitespace-pre-line text-sm text-text-muted">{n.souhrn}</p> : null}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** V detailu dítěte z nemocničního systému: Profil pro HUGO (upravit, poslat medvídkovi) a předchozí návštěvy z FHIR. */
+export function IrisDetail({ zarizeni, patient, vysetreni, dostupny }: { zarizeni: string; patient: string; vysetreni: string; dostupny: boolean }) {
+  const toast = useToast();
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function odeslat() {
+    setBusy(true);
+    try {
+      await api.kontext(zarizeni, text.trim());
+      toast.show({ tone: 'ok', text: 'Profil pro HUGO je u medvídka.' });
+    } catch (e) {
+      toast.show({ tone: 'danger', text: e instanceof ApiChyba ? e.message : 'Profil se nepodařilo poslat.' });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card as="section" aria-label="Z nemocničního systému" className="flex flex-col gap-4">
+      <h3 className="text-lg font-semibold">Z nemocničního systému</h3>
+      <ProfilEditor patient={patient} zarizeni={zarizeni} vysetreni={vysetreni} text={text} onText={setText} />
+      <div className="flex flex-wrap items-center gap-3">
+        <Button variant="primary" icon={<Send className="h-4 w-4" />} loading={busy} disabled={!dostupny || !text.trim()} onClick={() => void odeslat()}>
+          Odeslat medvídkovi
+        </Button>
+        {!dostupny ? <span className="text-sm text-text-muted">Medvídek je offline.</span> : null}
+      </div>
+      <div className="flex flex-col gap-2">
+        <h4 className="font-semibold">Předchozí návštěvy</h4>
+        <PredchoziNavstevy patient={patient} />
+      </div>
+    </Card>
+  );
+}

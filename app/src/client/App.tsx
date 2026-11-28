@@ -13,6 +13,7 @@ import NastaveniLayout from './screens/Nastaveni/NastaveniLayout';
 import NastaveniObecne from './screens/Nastaveni/NastaveniScreen';
 import UzivateleScreen from './screens/Nastaveni/UzivateleScreen';
 import ZaznamScreen from './screens/Nastaveni/ZaznamScreen';
+import IntegraceScreen from './screens/Nastaveni/IntegraceScreen';
 import UpozorneniScreen from './screens/Upozorneni/UpozorneniScreen';
 import NenalezenaStranka from './pages/NenalezenaStranka';
 import DnesScreen from './screens/Dnes/DnesScreen';
@@ -92,6 +93,7 @@ export const routes: RouteObject[] = [
           { index: true, element: <NastaveniObecne /> },
           { path: 'uzivatele', element: <UzivateleScreen /> },
           { path: 'zaznam', element: <ZaznamScreen /> },
+          { path: 'integrace', element: <IntegraceScreen /> },
         ],
       },
       { path: '/dnes', element: <DnesScreen /> },

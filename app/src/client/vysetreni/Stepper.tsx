@@ -92,7 +92,7 @@ export function Stepper({ kroky, aktualni, osa, odesilam = null, onKrok, zakazan
   }, [mezernik]);
 
   return (
-    <div className={cn('flex flex-col', xl ? 'gap-5' : 'gap-3')}>
+    <div data-hugo-vysetreni={!xl && aktualni !== kroky.at(-1) ? '' : undefined} className={cn('flex flex-col', xl ? 'gap-5' : 'gap-3')}>
     <ol ref={koren} aria-label={ariaLabel} className={cn('m-0 flex list-none flex-wrap p-0', xl ? 'gap-4' : 'gap-2')}>
       {kroky.map((krok, i) => {
         const s = stavKroku(kroky, krok, zobrazeny);
@@ -100,7 +100,7 @@ export function Stepper({ kroky, aktualni, osa, odesilam = null, onKrok, zakazan
         const cas = casSekundy(casKroku(osa, krok));
         const jeAktualni = s === 'aktualni' || (s === 'hotovo' && zobrazeny === krok);
         return (
-          <li key={krok} className={cn('min-w-0 flex-1', xl ? 'basis-56' : 'basis-36')}>
+          <li key={krok} className={cn('min-w-0 flex-1', xl ? 'basis-56' : 'basis-full min-[400px]:basis-36')}>
             <button
               type="button"
               ref={(el) => {
@@ -116,7 +116,7 @@ export function Stepper({ kroky, aktualni, osa, odesilam = null, onKrok, zakazan
               className={cn(
                 'flex w-full flex-col items-start justify-between gap-2 rounded border-2 text-left font-semibold transition-colors duration-150',
                 'disabled:cursor-not-allowed disabled:opacity-60',
-                xl ? 'min-h-40 p-6 text-4xl' : 'min-h-20 p-3 text-lg coarse:min-h-24',
+                xl ? 'min-h-40 p-6 text-4xl' : 'min-h-12 p-3 text-base min-[400px]:min-h-20 min-[400px]:text-lg coarse:min-[400px]:min-h-24',
                 STAV_TRIDY[s],
               )}
             >

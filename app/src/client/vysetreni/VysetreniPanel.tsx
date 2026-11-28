@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { FhirStitek, IrisDetail } from '../iris/IrisDetail';
 import { Play, Send, UserPlus } from 'lucide-react';
 import { JAZYKY, JAZYK_DO, JAZYK_POPIS } from '@shared/protokol';
 import { api, ApiChyba } from '../api';
@@ -167,6 +168,7 @@ export function VysetreniPanel({ id }: { id: string }) {
         <Badge>{detiText(pohled.device)}</Badge>
         <JazykStitek jazyk={pohled.jazyk} />
         <StrachStitek pred={pohled.pred} po={pohled.po} />
+        <FhirStitek stav={pohled.navsteva?.fhir_stav} />
       </div>
 
       {/* Hotový souhrn je to první, co sestra při předání potřebuje: jde nahoru. Dokud není, karta zůstává dole. */}
@@ -213,6 +215,10 @@ export function VysetreniPanel({ id }: { id: string }) {
       </Card>
 
       {pohled.souhrn ? null : predani}
+
+      {pohled.navsteva?.fhir_patient ? (
+        <IrisDetail zarizeni={id} patient={pohled.navsteva.fhir_patient} vysetreni={pohled.vysetreni} dostupny={pohled.dostupny} />
+      ) : null}
 
       <Card as="section" aria-label="Jazyk a zpráva dítěti" className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <JazykDitete pohled={pohled} />
