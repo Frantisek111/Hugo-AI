@@ -29,7 +29,10 @@ const wrapper = path.join(android, 'gradle', 'wrapper', 'gradle-wrapper.properti
 const wrapperConfig = readFileSync(wrapper, 'utf8');
 writeFileSync(wrapper, wrapperConfig.replace(/gradle-[\d.]+-(?:all|bin)\.zip/, 'gradle-9.4.1-bin.zip'));
 const appGradle = path.join(android, 'app', 'build.gradle');
-writeFileSync(appGradle, readFileSync(appGradle, 'utf8').replace('proguard-android.txt', 'proguard-android-optimize.txt'));
+writeFileSync(appGradle, readFileSync(appGradle, 'utf8')
+  .replace('proguard-android.txt', 'proguard-android-optimize.txt')
+  .replace(/^([ \t]*versionCode) \d+/m, '$1 2')
+  .replace(/^([ \t]*versionName) "[^"]*"/m, '$1 "1.1"'));
 copyFileSync(path.join(mobile, 'native', 'gradle.init'), path.join(android, 'hugo.init.gradle'));
 
 if (process.argv.includes('--build')) {

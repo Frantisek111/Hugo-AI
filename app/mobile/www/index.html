@@ -9,17 +9,24 @@
   </head>
   <body>
     <main aria-labelledby="title">
-      <p class="brand">HUGO Centrum</p>
-      <h1 id="title">Připojit k centru</h1>
-      <p>Zadejte adresu centra, kterou vám poskytlo vaše oddělení.</p>
-      <form>
+      <header>
+        <p class="brand">HUGO Centrum</p>
+        <h1 id="title">Připojení k oddělení</h1>
+        <p>Zadejte adresu HUGO Centra. Potom se přihlásíte svým účtem.</p>
+      </header>
+      <form class="panel">
         <label for="server">Adresa serveru</label>
-        <input id="server" name="server" type="url" inputmode="url" autocomplete="off" spellcheck="false"
-          autocapitalize="none" placeholder="http://192.168.1.50:5173" aria-describedby="address-help" required>
-        <small id="address-help">Telefon musí být připojený k síti oddělení.</small>
+        <input id="server" name="server" type="text" inputmode="url" autocomplete="off" spellcheck="false"
+          autocapitalize="none" enterkeyhint="go" placeholder="Např. 192.168.1.50" aria-describedby="address-help" required>
+        <small id="address-help">Stačí zadat místní IP adresu nebo vložit celý odkaz.</small>
         <p id="error" role="alert" hidden></p>
         <button type="submit">Ověřit a připojit</button>
+        <p id="progress" class="sr-only" role="status"></p>
       </form>
+      <details class="panel help">
+        <summary>Kde najdu adresu?</summary>
+        <p>Vyžádejte si adresu od správce oddělení. Je to adresa počítače, na kterém běží HUGO Centrum. Telefon a počítač musí být ve stejné síti.</p>
+      </details>
     </main>
   </body>
 </html>
