@@ -324,6 +324,10 @@ export interface VydatRequest {
   zacit: boolean;
   /** FÁZE 5: jazyk dítěte (výchozí 'cs') */
   jazyk?: 'cs' | 'uk' | 'en' | 'sk' | 'auto';
+  /** FÁZE 7: dítě z nemocničního systému (FHIR Patient id) */
+  fhir_patient?: string;
+  /** FÁZE 7: Profil pro HUGO schválený sestrou (≤ 2500 znaků), jde medvídkovi jako kontext */
+  kontext?: string;
 }
 
 /** POST /api/zarizeni/:id/prikaz – jednoduché příkazy */

@@ -220,13 +220,15 @@ export interface ConfigZprava {
   preruseni?: boolean;
   /** FÁZE 5: jazyk dítěte */
   jazyk?: Jazyk;
+  /** FÁZE 7 (FW 28.11. 15:35): co o dítěti ví nemocnice, ≤ 2500 znaků; '' = smazat */
+  kontext?: string;
 }
 
 export const PRIKAZY = ['vydat', 'vratit', 'najit', 'zacit', 'ukoncit', 'hlasitost', 'restart', 'odparovat', 'ota', 'faze', 'souhrn', 'rict'] as const;
 export type PrikazNazev = (typeof PRIKAZY)[number];
 
 export type PrikazZprava = { typ: 'prikaz'; id: number } & (
-  | { prikaz: 'vydat'; jmeno: string; vek: string; vysetreni: 'odber' | 'ekg' | 'uzv' | 'jine' | ''; zacit: boolean; jazyk?: Jazyk }
+  | { prikaz: 'vydat'; jmeno: string; vek: string; vysetreni: 'odber' | 'ekg' | 'uzv' | 'jine' | ''; zacit: boolean; jazyk?: Jazyk; kontext?: string }
   | { prikaz: 'faze'; faze: Krok }
   | { prikaz: 'souhrn' }
   | { prikaz: 'rict'; text: string; hlas: 'sestra' | 'hugo' }

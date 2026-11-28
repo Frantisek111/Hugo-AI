@@ -34,6 +34,10 @@ const AKCE_POPIS: Record<AkceCinnosti, { text: string; tone: Tone }> = {
   zprava_diteti: { text: 'Zpráva dítěti', tone: 'neutral' },
   jazyk: { text: 'Jazyk dítěte', tone: 'neutral' },
   export_vysledku: { text: 'Export výsledků', tone: 'neutral' },
+  iris_test: { text: 'Test spojení s IRIS', tone: 'neutral' },
+  iris_seed: { text: 'Demo data do IRIS', tone: 'warn' },
+  fhir_znovu: { text: 'Znovu odesláno do FHIR', tone: 'neutral' },
+  profil_odeslan: { text: 'Profil pro HUGO odeslán', tone: 'neutral' },
 };
 
 const NA_STRANU = 100;
