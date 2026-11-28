@@ -52,16 +52,13 @@ function RadekNalehave({ skupina }: { skupina: Skupina }) {
       <div className="mx-auto flex max-w-page flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2 sm:px-6">
         <BellRing className="hidden h-5 w-5 shrink-0 sm:block" aria-hidden />
         <div className="min-w-0 flex-1 basis-72">
-          <p className="truncate font-medium">
+          <p className="break-words font-medium">
             {eskalovano ? 'Naléhavé, čeká příliš dlouho: ' : 'Naléhavé: '}
             {nejnovejsi.nazev_zarizeni}
             {nejnovejsi.umisteni ? `, ${nejnovejsi.umisteni}` : ''}
             <span className="num ml-2 font-normal">
               {jenCas(nejnovejsi.cas)} ({relativniCas(nejnovejsi.cas)})
             </span>
-          </p>
-          <p className="line-clamp-1 text-[0.95em]">
-            {nejnovejsi.citace ? `„${nejnovejsi.citace}“` : popisNeboNahrada(nejnovejsi)}
             {dalsi.length > 0 ? (
               <>
                 {' '}
@@ -70,6 +67,9 @@ function RadekNalehave({ skupina }: { skupina: Skupina }) {
                 </Link>
               </>
             ) : null}
+          </p>
+          <p className="line-clamp-1 text-[0.95em]">
+            {nejnovejsi.citace ? `„${nejnovejsi.citace}“` : popisNeboNahrada(nejnovejsi)}
           </p>
         </div>
         <form

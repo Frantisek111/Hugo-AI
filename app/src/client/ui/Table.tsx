@@ -16,12 +16,12 @@ export interface Column<T> {
   sort?: (a: T, b: T) => number;
   align?: 'left' | 'right';
   /** skryje sloupec pod danou šířkou obrazovky (aby se tabulka vešla na tablet) */
-  hideBelow?: 'md' | 'lg' | 'xl';
+  hideBelow?: 'md' | 'lg' | 'xl' | '2xl';
   /** třídy pro šířku, např. w-48 */
   className?: string;
 }
 
-const HIDE = { md: 'max-md:hidden', lg: 'max-lg:hidden', xl: 'max-xl:hidden' } as const;
+const HIDE = { md: 'max-md:hidden', lg: 'max-lg:hidden', xl: 'max-xl:hidden', '2xl': 'max-2xl:hidden' } as const;
 
 /** Seřadí řádky podle zvoleného sloupce; bez řazení vrátí původní pořadí. */
 export function seraditRadky<T>(rows: T[], columns: Column<T>[], sort: SortState | null): T[] {
