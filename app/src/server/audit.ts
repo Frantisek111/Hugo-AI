@@ -39,7 +39,9 @@ export function nacistCinnosti(filtr: FiltrCinnosti = {}, limit = 5000, soubor =
 /** CSV pro Excel: UTF-8 s BOM, středník, CRLF. */
 export function cinnostiCsv(zaznamy: ZaznamCinnosti[]): string {
   const q = (v: unknown) => {
-    const s = v == null ? '' : String(v);
+    let s = v == null ? '' : String(v);
+    // ochrana proti vložení vzorce v Excelu (=, +, -, @, tabulátor, CR na začátku buňky)
+    if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
     return /[;"\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const hlavicka = ['Čas', 'Uživatel', 'Akce', 'Popis', 'Medvídek', 'Reakce (s)'];
