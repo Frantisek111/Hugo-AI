@@ -28,6 +28,7 @@
  *                                               5 špatných pokusů na osobní číslo → 5 min 429 { chyba:'Příliš mnoho pokusů. Zkuste to za 5 minut.' }
  *   POST   /api/ucet/odemknout                  body { pin?: string, heslo?: string } -> UcetStav  (PIN nebo heslo PŘIHLÁŠENÉHO; stejný limit pokusů)
  *   POST   /api/ucet/aktivita                   -> 204
+ *   POST   /api/ucet/zamknout                   -> UcetStav  (zamkne relaci hned, menu „Zamknout obrazovku“; audit 'zamceni')
  *   POST   /api/ucet/odhlasit                   -> 204
  *   POST   /api/ucet/zmenit-heslo               body { stare, nove } -> UcetStav   (nove min. 8 znaků; po dočasném heslu povinné)
  *   POST   /api/ucet/pin                        body { pin: string | null, heslo } -> UcetStav (4 číslice; null = zrušit)
@@ -39,6 +40,7 @@
  *   POST   /api/uzivatele/:id/aktivovat         -> UzivatelVerejny                        (spravce)
  *   GET    /api/zaznam-cinnosti?od=&do=&uzivatel=&format=csv -> ZaznamCinnosti[] | text/csv (spravce; CSV UTF-8 s BOM, středník)
  *   POST   /api/upozorneni/:id/jdu              -> Upozorneni    (sestra svého oddělení nebo kdokoli u eskalovaného; jen volat:true)
+ *                                               Zamčená relace: klient nejdřív odemkne (PIN/heslo), pak /jdu – „Jdu tam“ musí mít jméno.
  *   POST   /api/upozorneni/:id/vyreseno         body { poznamka?: string } -> Upozorneni
  *   Dočasné heslo: 12 znaků bez zaměnitelných (0/O, 1/l/I), zobrazí se jen v odpovědi, nikde se neloguje.
  *   Pokud musi_zmenit_heslo: všechna API kromě /api/ucet/* vrací 403 { chyba:'Nejdřív si změňte heslo.' }.

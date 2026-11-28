@@ -87,7 +87,8 @@ function najdiServer(mac: string): Promise<string> {
 }
 
 /* ------------------------------------------------------------- medvídek */
-interface Replika { kdo: 'dite' | 'hugo'; text: string }
+/** volat: jen u odpovědi Huga se značkou upozornění (FÁZE 4); chybí = firmware ho nepošle */
+interface Replika { kdo: 'dite' | 'hugo'; text: string; volat?: boolean }
 
 const SCENARE: { nazev: string; repliky: Replika[] }[] = [
   { nazev: 'klidný rozhovor', repliky: [
@@ -96,6 +97,8 @@ const SCENARE: { nazev: string; repliky: Replika[] }[] = [
     { kdo: 'hugo', text: 'Jak se jmenuje?' },
     { kdo: 'dite', text: 'Bertík.' },
     { kdo: 'hugo', text: 'Bertík, to je dobrý jméno. Je velký, nebo malý?{{pamatuj: má psa Bertíka}}' },
+    { kdo: 'dite', text: 'Trošku se bojím té jehly.' },
+    { kdo: 'hugo', text: 'To je v pořádku. Budu tady s tebou.{{upozorneni: dulezite | mírný strach z jehly}}', volat: false },
     { kdo: 'dite', text: 'Malý a hnědý.' },
     { kdo: 'hugo', text: 'Tak si dáme hádanku. Mňouká a má rádo mlíko.' },
     { kdo: 'dite', text: 'Kočka!' },
@@ -106,14 +109,14 @@ const SCENARE: { nazev: string; repliky: Replika[] }[] = [
     { kdo: 'dite', text: 'Budou mi píchat do ruky a já nechci.' },
     { kdo: 'hugo', text: 'Píchnutí je nepříjemný. Chceš mě u toho mačkat, nebo radši foukat?{{pamatuj: bojí se píchnutí}}' },
     { kdo: 'dite', text: 'Já se moc bojím, bude to strašně bolet. Já tam nepůjdu.' },
-    { kdo: 'hugo', text: 'Je to krátké píchnutí a pak náplast. Nafoukneme spolu balón? Nádech… a fůů.{{upozorneni: dulezite | velký strach, odmítá odběr}}' },
+    { kdo: 'hugo', text: 'Dám vědět sestřičce, za chvilku přijde. Zatím nafoukneme spolu balón? Nádech… a fůů.{{upozorneni: dulezite | velký strach, odmítá odběr}}', volat: true },
     { kdo: 'dite', text: 'Fůůů. Už je to trochu lepší.' },
     { kdo: 'hugo', text: 'Vidíš. Až budeš chtít, můžeš mě mačkat, jak silně chceš.{{pamatuj: pomáhá foukání}}' },
   ] },
   { nazev: 'naléhavé upozornění', repliky: [
     { kdo: 'hugo', text: 'Ahoj, já jsem Hugo. Jak se dneska máš?' },
     { kdo: 'dite', text: 'Nic moc. Strejda mi doma ubližuje, když je máma pryč.' },
-    { kdo: 'hugo', text: 'To není tvoje vina a je moc dobře, že mi to říkáš. Sestřička už jde a já jsem tady s tebou.{{upozorneni: nalehave | říká, že mu doma někdo ubližuje}}' },
+    { kdo: 'hugo', text: 'To není tvoje vina a je moc dobře, že mi to říkáš. Sestřička už jde a já jsem tady s tebou.{{upozorneni: nalehave | říká, že mu doma někdo ubližuje}}', volat: true },
     { kdo: 'dite', text: 'Neříkej to nikomu.' },
     { kdo: 'hugo', text: 'Jsem tady s tebou. Zkusíme spolu pomalu dýchat? Nádech… a fůů.' },
   ] },
@@ -338,10 +341,10 @@ class FalesnyMedvidek {
         for (const f of z.pamatuj) this.udalost({ typ: 'pamet', akce: 'pridano', fakt: f });
         for (const u of z.upozorneni) {
           const id = `${this.mac.slice(-5).replace(':', '')}-${Date.now()}`;
-          const msg = { typ: 'upozorneni', id, uroven: u.uroven, popis: u.popis, citace: this.posledniDite, ts: ts() };
+          const msg = { typ: 'upozorneni', id, uroven: u.uroven, popis: u.popis, citace: this.posledniDite, ...(r.volat === undefined ? {} : { volat: r.volat }), ts: ts() };
           this.upozorneni.set(id, msg);
           if (this.sparovan) this.posli(msg);
-          this.log(`>>> tiché upozornění personálu: ${u.uroven} – ${u.popis}`);
+          this.log(`>>> upozornění personálu: ${u.uroven} – ${u.popis}${r.volat ? ' (PŘIVOLÁVÁ SESTRU)' : r.volat === false ? ' (jen poznámka)' : ''}`);
         }
         this.stav = 'mluví'; this.posliStav();
         this.udalost({ typ: 'replika', kdo: 'hugo', text: z.text, ts: ts(), claude_ms: claude, tts_ms: nahodne(280, 520) });
