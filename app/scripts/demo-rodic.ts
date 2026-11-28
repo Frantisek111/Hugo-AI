@@ -2,7 +2,8 @@ import { WebSocket } from 'ws';
 
 const apiUrl = (process.env.HUGO_API_URL || 'http://127.0.0.1:8787').replace(/\/$/, '');
 const gatewayUrl = new URL(process.env.HUGO_BRANA_URL || 'http://127.0.0.1:3001');
-const mac = process.env.HUGO_DEMO_MAC || '02:48:55:47:46:48';
+const mac = '02:48:55:47:46:48';
+const deviceName = 'Demo medvídek';
 const ward = process.env.HUGO_DEMO_ODDELENI || 'Dětské oddělení';
 const child = 'Ema';
 
@@ -96,9 +97,14 @@ async function vyriditProsbu(cookie: string, zarizeni: string): Promise<void> {
 
 async function main() {
   const cookie = await prihlasit();
-  const device = await request<{ id: string }>('/api/zarizeni', {
-    method: 'POST', body: JSON.stringify({ nazev: `Demo medvídek ${new Date().toLocaleTimeString('cs-CZ')}`, oddeleni: ward }),
-  }, cookie);
+  const snapshot = await request<{ zarizeni: Array<{ id: string; nazev: string; mac: string }> }>('/api/stav', {}, cookie);
+  let device = snapshot.zarizeni.find((item) => item.nazev === deviceName);
+  if (device?.mac && device.mac !== mac) throw new Error('Demo medvídek má spárovanou jinou adresu. Zkontrolujte zařízení se stejným názvem.');
+  if (!device) {
+    device = await request<{ id: string; nazev: string; mac: string }>('/api/zarizeni', {
+      method: 'POST', body: JSON.stringify({ nazev: deviceName, oddeleni: ward }),
+    }, cookie);
+  }
   const id = device.id;
   const navsteva = await request<{ id: string }>('/api/navstevy', {
     method: 'POST', body: JSON.stringify({ jmeno: child, vek: '6', vysetreni: 'odber', oddeleni: ward }),
@@ -108,16 +114,19 @@ async function main() {
   console.log(`Kód rodiče: ${invite.kod.slice(0, 3)}-${invite.kod.slice(3)} (platí do ${new Date(invite.vyprsi).toLocaleString('cs-CZ')})`);
   console.log(`Rodič zadá tento kód v aplikaci na adrese ${invite.qr.url}.`);
 
-  const ws = new WebSocket(new URL('/ws/zarizeni', gatewayUrl));
   let koncim = false;
+  let vydano = false;
+  let ws: WebSocket | undefined;
   const uklid = () => {
     if (koncim) return;
     koncim = true;
-    if (ws.readyState === WebSocket.OPEN) ws.close();
-    else if (ws.readyState === WebSocket.CONNECTING) ws.terminate();
+    if (ws?.readyState === WebSocket.OPEN) ws.close();
+    else if (ws?.readyState === WebSocket.CONNECTING) ws.terminate();
   };
   process.once('SIGINT', uklid);
   process.once('SIGTERM', uklid);
+  ws = new WebSocket(new URL('/ws/zarizeni', gatewayUrl));
+  const spojeniZavreno = new Promise<void>((resolve) => ws!.once('close', resolve));
   try {
     await cekatNaOtevreni(ws);
     const cekani = prijmoutZpravu(ws, 'sparovani_ceka');
@@ -125,12 +134,13 @@ async function main() {
     await cekani;
     const sparovanoCekam = prijmoutZpravu(ws, 'sparovano');
     const configCekam = prijmoutZpravu(ws, 'config');
-    await request('/api/parovani', { method: 'POST', body: JSON.stringify({ mac, id, nazev: `Demo medvídek ${id}`, oddeleni: ward, umisteni: 'Ukázková místnost' }) }, cookie);
+    await request('/api/parovani', { method: 'POST', body: JSON.stringify({ mac, id, nazev: deviceName, oddeleni: ward, umisteni: 'Ukázková místnost' }) }, cookie);
     const [sparovano] = await Promise.all([sparovanoCekam, configCekam]);
     const zarizeni = String(sparovano.id);
     await request(`/api/zarizeni/${encodeURIComponent(zarizeni)}/vydat`, {
       method: 'POST', body: JSON.stringify({ jmeno: child, vek: '6', vysetreni: 'odber', zacit: false, jazyk: 'cs', navsteva: navsteva.id }),
     }, cookie);
+    vydano = true;
     await cekatNaVydani(cookie, navsteva.id);
     console.log(`Simulovaný medvídek ${zarizeni} se připojil a spustí ukázku. Ukončení Ctrl+C.`);
 
@@ -152,13 +162,29 @@ async function main() {
       typ: 'upozorneni', id: upozorneniId, uroven: 'info', popis: 'Ema prosí o pití', citace: 'chce pít',
       zdroj: 'medvidek', volat: false, prosba: true, vzkaz: 'chce pít',
     }, 'Ema prosí o pití.');
+    if (koncim) return;
     await vyriditProsbu(cookie, zarizeni);
-    console.log('Ukázka skončila. Medvídek zůstává připojen do Ctrl+C.');
-    await new Promise<void>((resolve) => ws.once('close', resolve));
+    console.log('Ukázka skončila. Úklízím návštěvu a medvídka.');
+    return;
   } finally {
     uklid();
     process.off('SIGINT', uklid);
     process.off('SIGTERM', uklid);
+    await spojeniZavreno;
+    try {
+      await request(`/api/navstevy/${encodeURIComponent(navsteva.id)}/uzavrit`, { method: 'POST', body: '{}' }, cookie);
+      console.log('Demo návštěva uzavřena a kód rodiče zneplatněn.');
+    } catch (error) {
+      console.error(`Demo návštěvu se nepodařilo uzavřít: ${error instanceof Error ? error.message : error}`);
+    }
+    if (vydano) {
+      try {
+        await request(`/api/zarizeni/${encodeURIComponent(id)}/vratit`, { method: 'POST', body: '{}' }, cookie);
+        console.log('Demo medvídek vrácen.');
+      } catch (error) {
+        console.error(`Demo medvídka se nepodařilo vrátit: ${error instanceof Error ? error.message : error}`);
+      }
+    }
   }
 }
 

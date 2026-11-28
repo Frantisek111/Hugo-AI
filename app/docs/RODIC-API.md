@@ -49,4 +49,4 @@ WebSocket po připojení pošle zprávu `{ "typ": "snapshot", ... }`, potom pouz
 
 Server rodiči nikdy neposkytuje přepis rozhovoru, souhrn, běžná upozornění ani identifikační údaje zdravotníků. Token je náhodný, svázaný s jednou návštěvou a na disku je uložen jen jeho hash. Návštěvu může sestra zavřít nebo pozvánku zneplatnit. Uzavřením se zruší kód, tokeny i rodičovské události.
 
-Lokální ukázku bez skutečného medvídka spustíte příkazem `npm run demo-rodic`. Viz [[PROTOKOL.md#9-rodič]].
+Lokální ukázku bez skutečného medvídka spustíte příkazem `npm run demo-rodic`. Používá jedno zařízení „Demo medvídek“, které vytvoří jen při prvním spuštění. Po dokončení nebo přerušení uzavře návštěvu a vrátí zařízení. Viz [[PROTOKOL.md#9-rodič]].
