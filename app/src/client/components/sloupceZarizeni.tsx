@@ -88,7 +88,8 @@ export function sloupceZarizeni({ now, sloupce, onVydat, akce, skladat = false }
       id: 'baterie',
       header: 'Baterie',
       align: 'right',
-      hideBelow: 'xl',
+      // pod 1536 px se nevejde vedle akcí; baterii a firmware vidí sestra i technik v bočním panelu
+      hideBelow: '2xl',
       sort: (a, b) => (a.device.baterie ?? -1) - (b.device.baterie ?? -1),
       // firmware zatím baterii nehlásí (null) → „—“
       cell: (p) => (p.device.baterie === null ? <span className="text-text-muted">{CHYBI}</span> : <span className="num">{p.device.baterie} %</span>),
@@ -103,7 +104,7 @@ export function sloupceZarizeni({ now, sloupce, onVydat, akce, skladat = false }
     firmware: {
       id: 'firmware',
       header: 'Firmware',
-      hideBelow: 'xl',
+      hideBelow: '2xl',
       sort: (a, b) => porovnat(firmware(a), firmware(b)),
       cell: (p) => (
         <span className="num block max-w-[7.5rem] truncate" title={firmware(p)}>
