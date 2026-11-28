@@ -1,6 +1,6 @@
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import { NavLink } from 'react-router-dom';
-import { BarChart3, Bell, CalendarDays, Cpu, History, LayoutDashboard, MonitorPlay, Moon, Settings, Sun } from 'lucide-react';
+import { BarChart3, Bell, CalendarDays, Cpu, Ellipsis, History, LayoutDashboard, MonitorPlay, Moon, Settings, Sun } from 'lucide-react';
 import { useAlerts } from '../alerts/AlertsProvider';
 import { useLive } from '../hooks/useLive';
 import { useOddeleni } from '../hooks/useOddeleni';
@@ -34,11 +34,11 @@ const SPOJENI = {
   odpojeno: { text: 'Server nedostupný', tone: 'danger' as const },
 };
 
-function Menu({ vodorovne }: { vodorovne?: boolean }) {
+function Menu() {
   const { oddeleni } = useOddeleni();
   const hledani = oddeleni ? `?oddeleni=${encodeURIComponent(oddeleni)}` : '';
   return (
-    <nav aria-label="Hlavní navigace" className={cn(vodorovne ? 'flex gap-1 overflow-x-auto' : 'flex flex-col gap-0.5')}>
+    <nav aria-label="Hlavní navigace" className="flex flex-col gap-0.5">
       {MENU.map((p) => (
         <NavLink
           key={p.to}
@@ -48,15 +48,54 @@ function Menu({ vodorovne }: { vodorovne?: boolean }) {
           className={({ isActive }) =>
             cn(
               'inline-flex min-h-9 items-center gap-2.5 whitespace-nowrap rounded px-3 font-medium transition-colors duration-150 coarse:min-h-11',
-              !vodorovne && 'max-[899px]:min-h-[44px] max-[899px]:min-w-[44px] max-[899px]:justify-center max-[899px]:px-0',
+              'max-[899px]:min-h-[44px] max-[899px]:min-w-[44px] max-[899px]:justify-center max-[899px]:px-0',
               isActive ? 'bg-accent-soft text-accent-ink' : 'text-text-muted hover:bg-surface-2 hover:text-text',
             )
           }
         >
           {p.icon}
-          <span className={vodorovne ? undefined : 'max-[899px]:sr-only'}>{p.label}</span>
+          <span className="max-[899px]:sr-only">{p.label}</span>
         </NavLink>
       ))}
+    </nav>
+  );
+}
+
+function MobilniMenu({ hledani }: { hledani: string }) {
+  const dalsi = useRef<HTMLDetailsElement>(null);
+  const android = navigator.userAgent.includes('HugoCentrumAndroid/');
+  const vedlejsiMenu = MENU.slice(3).filter((p) => !android || p.to !== '/nastaveni');
+  const polozka = 'flex min-h-12 min-w-0 flex-col items-center justify-center gap-1 rounded px-1 text-xs font-medium';
+  return (
+    <nav aria-label="Hlavní navigace" className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 gap-1 border-t border-border bg-surface-1 px-1 pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] md:hidden">
+      {MENU.slice(0, 3).map((p) => (
+        <NavLink key={p.to} to={{ pathname: p.to, search: hledani }} end={p.end}
+          onClick={() => { if (dalsi.current) dalsi.current.open = false; }}
+          className={({ isActive }) => cn(polozka, isActive ? 'bg-accent-soft text-accent-ink' : 'text-text-muted')}>
+          {p.icon}
+          {p.label}
+        </NavLink>
+      ))}
+      <details ref={dalsi} className="group" onKeyDown={(event) => {
+        if (event.key === 'Escape' && dalsi.current?.open) {
+          dalsi.current.open = false;
+          dalsi.current.querySelector('summary')?.focus();
+        }
+      }}>
+        <summary className={cn(polozka, 'cursor-pointer list-none text-text-muted group-open:bg-accent-soft group-open:text-accent-ink [&::-webkit-details-marker]:hidden')}>
+          <Ellipsis className="h-4 w-4" aria-hidden />
+          Další
+        </summary>
+        <div className="absolute bottom-full right-2 mb-2 grid w-48 gap-1 rounded-lg border border-border bg-surface-1 p-2 shadow-float">
+          {vedlejsiMenu.map((p) => (
+            <NavLink key={p.to} to={{ pathname: p.to, search: hledani }} onClick={() => { if (dalsi.current) dalsi.current.open = false; }}
+              className={({ isActive }) => cn('flex min-h-11 items-center gap-3 rounded px-3 font-medium', isActive ? 'bg-accent-soft text-accent-ink' : 'text-text-muted')}>
+              {p.icon}
+              {p.label}
+            </NavLink>
+          ))}
+        </div>
+      </details>
     </nav>
   );
 }
@@ -74,6 +113,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const povolena = spravce ? vsechnaOddeleni : vsechnaOddeleni.filter((o) => svojeOddeleni.includes(o));
   const oddeleniMoznosti = povolena.map((o) => ({ value: o, label: o }));
   const jedine = !spravce && povolena.length === 1;
+  const hledani = oddeleni ? `?oddeleni=${encodeURIComponent(oddeleni)}` : '';
 
   return (
     <div className="flex min-h-dvh">
@@ -122,13 +162,11 @@ export function AppShell({ children }: { children: ReactNode }) {
               <UzivatelskeMenu />
             </div>
           </div>
-          <div className="border-t border-border px-3 py-1 md:hidden">
-            <Menu vodorovne />
-          </div>
         </header>
-        <main id="obsah" tabIndex={-1} className="mx-auto flex w-full max-w-page flex-col gap-5 px-4 pb-20 pt-6 outline-none sm:px-6">
+        <main id="obsah" tabIndex={-1} className="mx-auto flex w-full max-w-page flex-col gap-5 px-4 pb-[calc(5rem+env(safe-area-inset-bottom))] pt-6 outline-none sm:px-6 md:pb-20">
           {children}
         </main>
+        <MobilniMenu hledani={hledani} />
       </div>
     </div>
   );
