@@ -30,6 +30,7 @@ export type Procedura = z.infer<typeof Procedura>;
 
 export const TTS_MODELY = ['eleven_flash_v2_5', 'eleven_multilingual_v2'] as const;
 export const LLM_MODELY = ['claude-haiku-5-5', 'claude-sonnet-5-5'] as const;
+const HlasIdZeSouboru = z.string().max(256).catch((ctx) => typeof ctx.input === 'string' ? ctx.input.slice(0, 256) : '');
 
 /* --------------------------------------------------------------- pomocné */
 
@@ -52,7 +53,8 @@ export const FirmwareConfig = z.object({
   PROCEDURE: Procedura,
 
   // Hlas a osobnost
-  VOICE_ID: z.string().min(1, 'Vyber hlas').max(64),
+  /** Čtení starších YAML zachová neplatné ID kvůli varování; změny validuje úložiště. */
+  VOICE_ID: HlasIdZeSouboru,
   TTS_MODEL: z.enum(TTS_MODELY),
   VOICE_SPEED: num(0.7, 1.2),
   LLM_MODEL: z.enum(LLM_MODELY),
@@ -142,7 +144,7 @@ export const Settings = z.object({
   wifi_profily: z.array(WifiProfil),
   hlasy: z.array(Hlas),
   /** FÁZE 10: výchozí hlas oddělení (shared/hlas.ts); klíč = název oddělení */
-  hlas_oddeleni: z.record(z.string(), z.object({ voice_id: z.string().max(64), rychlost: z.number().min(0.7).max(1.2) })).default({}),
+  hlas_oddeleni: z.record(z.string(), z.object({ voice_id: HlasIdZeSouboru, rychlost: z.number().min(0.7).max(1.2) })).default({}),
   /** výchozí hodnoty pro nová zařízení a pro tlačítko „Výchozí" */
   vychozi: FirmwareConfig,
   /** složka sketche, relativně ke složce app (nebo absolutní). Přebíjí ji FIRMWARE_DIR v .env */

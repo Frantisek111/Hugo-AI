@@ -439,6 +439,20 @@ describe('config a příkazy', () => {
     expect(await m.nic('config')).toBe(true);
   });
 
+  it('při legacy neplatném ID zachová varování v datech a do medvídka pošle bezpečný výchozí hlas', async () => {
+    const t = await testovaciSpojeni();
+    t.nastaveni.vychozi.VOICE_ID = 'GlobalVoice123456';
+    const vychoziHlas = t.nastaveni.vychozi.VOICE_ID;
+    t.nastaveni.hlas_oddeleni['Odběry'] = { voice_id: 'legacy-invalid-id', rychlost: 0.8 };
+    const { m } = await t.sparovany();
+    expect(t.nastaveni.hlas_oddeleni['Odběry']?.voice_id).toBe('legacy-invalid-id');
+    expect(m.vse.filter((z) => z.typ === 'config').at(-1)).toMatchObject({ hlas: vychoziHlas, rychlost_hlasu: t.nastaveni.vychozi.VOICE_SPEED });
+
+    t.nastaveni.vychozi.VOICE_ID = 'also-invalid';
+    t.jadro.notifyChange();
+    expect(await m.cekej('config')).toMatchObject({ hlas: 'OAAjJsQDvpg3sVjiLgyl' });
+  });
+
   it('změna živého pole v yaml pošle jen rozdíl; jiná pole nic', async () => {
     const t = await testovaciSpojeni();
     const { m } = await t.sparovany();

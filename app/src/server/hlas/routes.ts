@@ -66,6 +66,7 @@ export const hlasRoutes: FastifyPluginAsync<Partial<HlasRoutesVolby>> = async (a
   });
 
   app.get<{ Params: { id: string } }>('/api/zarizeni/:id/hlas-stav', { onRequest: requireUzivatel }, async (request, reply) => {
+    hlas.kontrolovatStav(request.ip);
     store.reload();
     const zarizeni = store.getDevice(request.params.id);
     if (!zarizeni) throw new StorageError(404, 'Zařízení nebylo nalezeno.');
@@ -100,6 +101,7 @@ export const hlasRoutes: FastifyPluginAsync<Partial<HlasRoutesVolby>> = async (a
     if (!zarizeni) throw new StorageError(404, 'Zařízení nebylo nalezeno.');
     if (!vidiOddeleni(request.uzivatel!, zarizeni.oddeleni)) throw new StorageError(403, BEZ_OPRAVNENI);
     if (!link.pripojeno(zarizeni.id)) throw new StorageError(409, 'Medvídek je offline.');
+    hlas.kontrolovatZkousku(zarizeni.id);
     const vysledek = await link.prikaz(zarizeni.id, { prikaz: 'rict', text: ZKOUSKA_NA_MEDVIDKOVI, hlas: 'hugo' });
     zaznamenatCinnost(request, {
       akce: 'hlas_zkouska',

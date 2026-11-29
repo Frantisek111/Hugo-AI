@@ -8,6 +8,7 @@ import {
   Device, DevicePatch, Settings, SettingsPatch, nextDeviceId, type FileError, type Snapshot,
 } from '../../shared/schema.js';
 import type { ApiError } from '../../shared/api.js';
+import { VOICE_ID_NAHRADNI, VOICE_ID_VZOR } from '../../shared/hlas.js';
 import { faze2 } from '../events/hooks.js';
 import { appendHistory } from '../history.js';
 import { NASTAVENI_VZOR, NASTAVENI_YAML, ZARIZENI_VZOR, ZARIZENI_YAML } from '../paths.js';
@@ -61,7 +62,7 @@ const coldSettings = Settings.parse({
   oddeleni: [], wifi_profily: [], hlasy: [],
   firmware_slozka: '../firmware-arduino/hugo_arduino',
   vychozi: {
-    CHILD_NAME: '', CHILD_AGE: '', PROCEDURE: 'odber', VOICE_ID: 'OAAjJsQDvpg3sVjiLgyl',
+    CHILD_NAME: '', CHILD_AGE: '', PROCEDURE: 'odber', VOICE_ID: VOICE_ID_NAHRADNI,
     TTS_MODEL: 'eleven_flash_v2_5', VOICE_SPEED: 0.95, LLM_MODEL: 'claude-haiku-5-5', STT_MODEL: 'scribe_v2',
     DEFAULT_VOLUME: 75, MIC_GAIN_DB: 30, PA_ACTIVE_LEVEL: 1, MIC_USE_3_4: 0, LED_BRIGHTNESS: 70,
     AUTO_START: 1, NUDGE_AFTER_MS: 7000, MAX_NUDGES: 5, NO_SPEECH_TIMEOUT_MS: 8000, SILENCE_END_MS: 1600,
@@ -285,6 +286,9 @@ export class YamlStorage {
     this.editable(this.settings);
     const before = this.requireDevice(id);
     const patch = validBody(DevicePatch.strict(), typeof change === 'function' ? change(before) : change);
+    if (patch.VOICE_ID !== undefined && patch.VOICE_ID !== before.VOICE_ID && !VOICE_ID_VZOR.test(patch.VOICE_ID)) {
+      throw new StorageError(400, 'ID hlasu musí mít 15–40 písmen nebo číslic.', { VOICE_ID: 'ID hlasu musí mít 15–40 písmen nebo číslic.' });
+    }
     const after = { ...before, ...patch };
     const changes: Parameters<Audit>[0] = [];
     copyChanges(doc, ['zarizeni', this.devices.value.indexOf(before)], before, after, changes, id);
@@ -304,7 +308,18 @@ export class YamlStorage {
     this.reload();
     const doc = this.editable(this.settings);
     const before = this.settings.value;
-    const after = { ...before, ...validBody(SettingsPatch.strict(), input) };
+    const patch = validBody(SettingsPatch.strict(), input);
+    const voiceIdDefault = patch.vychozi?.VOICE_ID;
+    if (voiceIdDefault !== undefined && voiceIdDefault !== before.vychozi.VOICE_ID && !VOICE_ID_VZOR.test(voiceIdDefault)) {
+      throw new StorageError(400, 'ID hlasu musí mít 15–40 písmen nebo číslic.', { 'vychozi.VOICE_ID': 'ID hlasu musí mít 15–40 písmen nebo číslic.' });
+    }
+    for (const [oddeleni, nastaveni] of Object.entries(patch.hlas_oddeleni ?? {})) {
+      const puvodniId = before.hlas_oddeleni[oddeleni]?.voice_id;
+      if (nastaveni.voice_id !== puvodniId && !VOICE_ID_VZOR.test(nastaveni.voice_id)) {
+        throw new StorageError(400, 'ID hlasu musí mít 15–40 písmen nebo číslic.', { [`hlas_oddeleni.${oddeleni}.voice_id`]: 'ID hlasu musí mít 15–40 písmen nebo číslic.' });
+      }
+    }
+    const after = { ...before, ...patch };
     const changes: Parameters<Audit>[0] = [];
     copyChanges(doc, [], before, after, changes, 'nastaveni');
     this.commit(this.paths.settings, this.settings, doc, changes);

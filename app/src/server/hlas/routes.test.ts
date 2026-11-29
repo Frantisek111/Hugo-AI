@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import Fastify from 'fastify';
+import YAML from 'yaml';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NASTAVENI_VZOR, ZARIZENI_VZOR } from '../paths.js';
 import type { Link } from '../link/index.js';
@@ -27,7 +28,7 @@ function fakeUser(role: Uzivatel['role'], id: string, oddeleni: string[]): Uziva
   };
 }
 
-async function server(fetch: typeof globalThis.fetch) {
+async function server(fetch: typeof globalThis.fetch, now: () => number = Date.now) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hugo-hlas-api-'));
   const paths = { settings: path.join(dir, 'nastaveni.yaml'), devices: path.join(dir, 'zarizeni.yaml') };
   const zaznamy: Omit<ZaznamCinnosti, 'cas'>[] = [];
@@ -60,10 +61,10 @@ async function server(fetch: typeof globalThis.fetch) {
   };
 
   const app = Fastify();
-  await app.register(hlasRoutes, { store, link, dataDir: dir, apiKey: () => 'server-only-test-key', fetch });
+  await app.register(hlasRoutes, { store, link, dataDir: dir, apiKey: () => 'server-only-test-key', fetch, now });
   aplikace.push({ app, dir });
   return {
-    app, store, link, online, prikazy, zaznamy,
+    app, dir, store, link, online, prikazy, zaznamy,
     spravce: { cookie: 'hugo_relace=admin-token' }, sestra: { cookie: 'hugo_relace=nurse-token' },
   };
 }
@@ -80,7 +81,7 @@ afterEach(async () => {
 function fetchHlasy() {
   return vi.fn<typeof globalThis.fetch>().mockImplementation(async (input) => {
     if (String(input).endsWith('/voices')) {
-      return new Response(JSON.stringify({ voices: [{ voice_id: id1, name: 'Sára', labels: { gender: 'female', age: 'young', accent: 'czech' }, preview_url: 'https://cdn.example/sara.mp3' }] }), {
+      return new Response(JSON.stringify({ voices: [{ voice_id: id1, name: 'Sára', labels: { gender: 'female', age: 'young', accent: 'czech' }, preview_url: 'https://storage.googleapis.com/eleven-public-prod/premade/voices/test/sara.mp3' }] }), {
         headers: { 'content-type': 'application/json' },
       });
     }
@@ -96,7 +97,7 @@ describe('hlasové API', () => {
     const seznam = await s.app.inject({ method: 'GET', url: '/api/hlasy', headers: s.spravce });
     expect(seznam.statusCode).toBe(200);
     expect(seznam.json()).toEqual({ klic: true, hlasy: [{
-      voice_id: id1, jmeno: 'Sára', pohlavi: 'female', vek: 'young', prizvuk: 'czech', popis: null, preview_url: 'https://cdn.example/sara.mp3',
+      voice_id: id1, jmeno: 'Sára', pohlavi: 'female', vek: 'young', prizvuk: 'czech', popis: null, preview_url: 'https://storage.googleapis.com/eleven-public-prod/premade/voices/test/sara.mp3',
     }] });
     expect(seznam.body).not.toContain('server-only-test-key');
     expect((await s.app.inject({ method: 'GET', url: '/api/hlasy', headers: s.sestra })).statusCode).toBe(403);
@@ -142,6 +143,45 @@ describe('hlasové API', () => {
     expect(s.prikazy.at(-1)).toEqual(['hugo-01', { prikaz: 'rict', text: 'Ahoj, tohle je můj nový hlas.', hlas: 'hugo' }]);
     expect(s.zaznamy.at(-1)).toMatchObject({ akce: 'hlas_zkouska', zarizeni: 'hugo-01' });
     expect((await s.app.inject({ method: 'POST', url: '/api/zarizeni/hugo-02/zkusit-hlas', headers: s.sestra })).statusCode).toBe(409);
+  });
+
+  it('dává zkoušce na konkrétním medvídkovi pětisekundový cooldown a hlas-stav omezuje podle IP', async () => {
+    let ted = 1_000;
+    const s = await server(fetchHlasy(), () => ted);
+    s.online.add('hugo-01');
+    const url = '/api/zarizeni/hugo-01/zkusit-hlas';
+    expect((await s.app.inject({ method: 'POST', url, headers: s.sestra })).statusCode).toBe(200);
+    const omezeno = await s.app.inject({ method: 'POST', url, headers: s.sestra });
+    expect(omezeno.statusCode).toBe(429);
+    expect(omezeno.headers['retry-after']).toBe('5');
+    ted += 5_000;
+    expect((await s.app.inject({ method: 'POST', url, headers: s.sestra })).statusCode).toBe(200);
+
+    const stavUrl = '/api/zarizeni/hugo-01/hlas-stav';
+    for (let i = 0; i < 60; i++) expect((await s.app.inject({ method: 'GET', url: stavUrl, headers: s.sestra })).statusCode).toBe(200);
+    const stavOmezen = await s.app.inject({ method: 'GET', url: stavUrl, headers: s.sestra });
+    expect(stavOmezen.statusCode).toBe(429);
+    expect(stavOmezen.headers['retry-after']).toBe('60');
+  });
+
+  it('u legacy neplatného oddělení ukáže varování, i když je medvídek nakonfigurovaný na globální výchozí hlas', async () => {
+    const s = await server(fetchHlasy());
+    const settingsPath = path.join(s.dir, 'nastaveni.yaml');
+    const settings = YAML.parse(fs.readFileSync(settingsPath, 'utf8')) as Record<string, any>;
+    settings.hlas_oddeleni['Odběry'].voice_id = 'legacy-invalid-id';
+    fs.writeFileSync(settingsPath, YAML.stringify(settings));
+    s.store.reload();
+
+    const status = await s.app.inject({ method: 'GET', url: '/api/zarizeni/hugo-01/hlas-stav', headers: s.sestra });
+    expect(status.statusCode).toBe(200);
+    expect(status.json()).toEqual({ hlasChybi: true, hlasNazev: null });
+    expect(status.body).not.toContain('legacy-invalid-id');
+
+    settings.hlas_oddeleni['Odběry'].voice_id = '';
+    fs.writeFileSync(settingsPath, YAML.stringify(settings));
+    s.store.reload();
+    const chybiId = await s.app.inject({ method: 'GET', url: '/api/zarizeni/hugo-01/hlas-stav', headers: s.sestra });
+    expect(chybiId.json()).toEqual({ hlasChybi: true, hlasNazev: null });
   });
 
   it('nevrací upstream chybu ani klíč v JSON odpovědi', async () => {
