@@ -36,7 +36,7 @@ async function pripojitK(adresa, tlacitko) {
   if (zaneprazdneno) return;
   chyba.hidden = true;
   if (!nativni()) {
-    ukazChybu('Připojení se nastavuje v aplikaci MAX Centrum pro Android.');
+    ukazChybu('Připojení se nastavuje v aplikaci HUGO Centrum pro Android.');
     return;
   }
   zaneprazdneno = true;
@@ -74,7 +74,7 @@ function seznamAdres(ul, adresy) {
 
 najit.addEventListener('click', async () => {
   if (!nativni()) {
-    stavHledani.textContent = 'Hledání v síti funguje jen v aplikaci MAX Centrum pro Android.';
+    stavHledani.textContent = 'Hledání v síti funguje jen v aplikaci HUGO Centrum pro Android.';
     return;
   }
   najit.disabled = true;

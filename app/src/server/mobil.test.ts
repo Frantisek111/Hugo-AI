@@ -1,6 +1,12 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { jeMobilniHost } from './mobil.js';
 import { requireLocalRequest } from './routes/stav.js';
+
+// hermeticky: app/.env (třeba HUGO_MOBIL=1 na počítači oddělení) test neovlivní, platí jen process.env z testu
+vi.mock('./secrets.js', async (puvodniModul) => ({
+  ...(await puvodniModul<typeof import('./secrets.js')>()),
+  getSecret: (klic: string) => process.env[klic] ?? '',
+}));
 
 const ADRESY = new Set(['192.168.1.50']);
 const puvodni = process.env.HUGO_MOBIL;

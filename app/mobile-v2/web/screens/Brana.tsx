@@ -231,7 +231,7 @@ function Nacitani({ nedostupny }: { nedostupny: boolean }) {
   }, [nedostupny]);
   if (!nedostupny) return <div className="brana" aria-busy="true"><Znak /></div>;
   return (
-    <Stranka nadpis="Centrum neodpovídá" uvod="Zkontrolujte, že je telefon ve Wi-Fi oddělení a že počítač s MAX Centrem běží. Aplikace to zkouší znovu každé 4 sekundy.">
+    <Stranka nadpis="Centrum neodpovídá" uvod="Zkontrolujte, že je telefon ve Wi-Fi oddělení a že počítač s HUGO Centrem běží. Aplikace to zkouší znovu každé 4 sekundy.">
       <CentrumRadek />
     </Stranka>
   );
@@ -254,7 +254,7 @@ export function Brana({ children, nadZamkem }: { children: ReactNode; nadZamkem:
 
   if (!u.nacteno || u.nedostupny) return <Nacitani nedostupny={u.nedostupny} />;
   if (u.prvniSpusteni) {
-    return <Stranka nadpis="Centrum zatím nemá účty" uvod="Prvního správce vytvořte na počítači MAX Centra. Pak se tady přihlásíte svým osobním číslem." />;
+    return <Stranka nadpis="Centrum zatím nemá účty" uvod="Prvního správce vytvořte na počítači HUGO Centra. Pak se tady přihlásíte svým osobním číslem." />;
   }
   if (!u.uzivatel) return <Prihlaseni />;
   if (u.uzivatel.musi_zmenit_heslo) return <ZmenaHesla />;

@@ -36,11 +36,11 @@ const wrapper = path.join(android, 'gradle', 'wrapper', 'gradle-wrapper.properti
 const wrapperConfig = readFileSync(wrapper, 'utf8');
 writeFileSync(wrapper, wrapperConfig.replace(/gradle-[\d.]+-(?:all|bin)\.zip/, 'gradle-9.4.1-bin.zip'));
 const appGradle = path.join(android, 'app', 'build.gradle');
-// MAX Centrum pro Android 2.0 (kód 4: vyšší než 1.2 s kódem 3) (mobilní rozhraní, hledání centra v síti, adaptivní ikona)
+// HUGO Centrum pro Android 2.1 (kód 5: vyšší než dřívější verze 2.0 s kódem 4) (mobilní rozhraní, hledání centra v síti, adaptivní ikona)
 writeFileSync(appGradle, readFileSync(appGradle, 'utf8')
   .replace('proguard-android.txt', 'proguard-android-optimize.txt')
-  .replace(/versionCode \d+/, 'versionCode 4')
-  .replace(/versionName "[^"]*"/, 'versionName "2.0"'));
+  .replace(/versionCode \d+/, 'versionCode 5')
+  .replace(/versionName "[^"]*"/, 'versionName "2.1"'));
 copyFileSync(path.join(mobile, 'native', 'gradle.init'), path.join(android, 'hugo.init.gradle'));
 
 if (process.argv.includes('--build')) {
@@ -58,7 +58,7 @@ if (process.argv.includes('--build')) {
   if (windows) run(process.env.ComSpec || 'cmd.exe', ['/d', '/c', '.\\gradlew.bat', ...gradleArgs], android);
   else run('./gradlew', gradleArgs, android);
   const apk = path.join(android, 'app', 'build', 'outputs', 'apk', 'debug', 'app-debug.apk');
-  const vydani = path.join(mobile, 'release', 'MAX-Centrum-2.0.apk');
+  const vydani = path.join(mobile, 'release', 'HUGO-Centrum-2.1.apk');
   mkdirSync(path.dirname(vydani), { recursive: true });
   copyFileSync(apk, vydani);
   console.log(vydani);

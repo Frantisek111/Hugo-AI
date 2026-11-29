@@ -162,7 +162,7 @@ export default function OddeleniScreen() {
         ) : skupiny.vsech === 0 ? (
           <div className="prazdno">
             <h3>Tady zatím není žádný medvídek</h3>
-            <p>Nové medvídky páruje správce na počítači MAX Centra. Pak se tu objeví sami.</p>
+            <p>Nové medvídky páruje správce na počítači HUGO Centra. Pak se tu objeví sami.</p>
           </div>
         ) : (
           <>

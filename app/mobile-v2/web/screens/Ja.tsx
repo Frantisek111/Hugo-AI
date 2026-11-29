@@ -177,7 +177,7 @@ export default function JaScreen() {
           </button>
         </div>
 
-        <p className="verze">max{verze ? ` ${verze}` : ''}. Správa medvídků, uživatelů a nastavení je jen na počítači MAX Centra.</p>
+        <p className="verze">HUGO Centrum{verze ? ` ${verze}` : ''}. Správa medvídků, uživatelů a nastavení je jen na počítači HUGO Centra.</p>
       </main>
 
       <List otevreno={vzhled} onZavrit={() => setVzhled(false)} nadpis="Vzhled">

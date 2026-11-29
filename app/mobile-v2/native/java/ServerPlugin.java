@@ -21,7 +21,7 @@ public final class ServerPlugin extends Plugin {
         }
         bridge.execute(() -> {
             if (!HledaniCentra.odpovida(origin)) {
-                call.reject("Na adrese " + origin.replaceFirst("^https?://", "") + " MAX Centrum neodpovědělo. Zkontrolujte, že je telefon ve Wi-Fi oddělení, že na počítači s centrem je v app/.env HUGO_MOBIL=1 (a centrum po změně restartované) a že firewall pouští port 5173.");
+                call.reject("Na adrese " + origin.replaceFirst("^https?://", "") + " HUGO Centrum neodpovědělo. Zkontrolujte, že je telefon ve Wi-Fi oddělení, že na počítači s centrem je v app/.env HUGO_MOBIL=1 (a centrum po změně restartované) a že firewall pouští port 5173.");
                 return;
             }
             ServerAddress.save(getContext(), origin);

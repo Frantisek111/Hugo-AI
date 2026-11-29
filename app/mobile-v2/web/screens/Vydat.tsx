@@ -143,7 +143,7 @@ export function VydatList({ otevreno, zarizeniId, onZavrit }: { otevreno: boolea
                 </button>
               ))}
             </div>
-            <small>Profil pro MAX z nemocničního systému schvalte na počítači. Tady se vydá jen se jménem, věkem a jazykem.</small>
+            <small>Profil pro Huga z nemocničního systému schvalte na počítači. Tady se vydá jen se jménem, věkem a jazykem.</small>
           </div>
         ) : null}
 

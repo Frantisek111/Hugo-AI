@@ -45,7 +45,7 @@ final class AlertStream {
             }
             listener.changed(new HashMap<>(pending));
         } catch (JSONException malformed) {
-            throw new IOException("Neplatná událost MAX Centra");
+            throw new IOException("Neplatná událost HUGO Centra");
         }
     }
 

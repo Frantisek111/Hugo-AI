@@ -1,4 +1,4 @@
-# MAX Centrum pro Android (verze 2)
+# HUGO Centrum pro Android (verze 2.1)
 
 Kopie aplikace z `app/mobile` předělaná pro telefon. Sestra má v kapse pager a ovladač medvídků: přivolání přes celou
 obrazovku, medvídky oddělení, vyšetření krok za krokem, předání a přepis. Původní `app/mobile` zůstává beze změny.
@@ -7,7 +7,7 @@ Verze 2 má dvě části:
 
 | Složka | Co to je |
 |---|---|
-| `web/` | **mobilní rozhraní** (React). Servíruje ho stejné MAX Centrum na adrese `/mobile-v2/web/`, takže API, přihlášení a živá data jsou totožná s počítačem. Logiku nepřepisuje: bere `@client/api`, `@client/hooks/useLive`, `@client/ucty/ucet`, `@client/alerts/privolani`, `@client/vysetreni/*`. |
+| `web/` | **mobilní rozhraní** (React). Servíruje ho stejné HUGO Centrum na adrese `/mobile-v2/web/`, takže API, přihlášení a živá data jsou totožná s počítačem. Logiku nepřepisuje: bere `@client/api`, `@client/hooks/useLive`, `@client/ucty/ucet`, `@client/alerts/privolani`, `@client/vysetreni/*`. |
 | `native/`, `www/`, `scripts/` | **aplikace pro Android** (Capacitor + vlastní Java). Úvodní obrazovka, okno s centrem, hlídání přivolání na pozadí. |
 
 ## Vyzkoušet bez telefonu
@@ -53,12 +53,12 @@ akce byly useknuté a texty radily klávesové zkratky. Teď:
 
 ## Když telefon centrum nevidí
 
-Nejčastější příčina: centrum poslouchá jen na tomto počítači. Na počítači s MAX Centrem:
+Nejčastější příčina: centrum poslouchá jen na tomto počítači. Na počítači s HUGO Centrem:
 
 1. Do `app/.env` přidejte řádek `HUGO_MOBIL=1` a centrum restartujte (zavřít okno `npm run dev` / `start.bat` a spustit znovu).
    Poznáte to v `netstat -ano | findstr :5173`: musí tam být `0.0.0.0:5173`, ne `127.0.0.1:5173`.
 2. Ve firewallu povolte port pro telefony (příkazový řádek jako správce):
-   `netsh advfirewall firewall add rule name="MAX Centrum telefony" dir=in action=allow protocol=TCP localport=5173`
+   `netsh advfirewall firewall add rule name="HUGO Centrum telefony" dir=in action=allow protocol=TCP localport=5173`
    (hledání v síti používá UDP 47800, stejně jako medvídci, viz hlavní README).
 3. Telefon musí být ve stejné Wi-Fi jako počítač, ne na mobilních datech.
 
@@ -75,14 +75,14 @@ npm ci
 npm run apk
 ```
 
-APK se zkopíruje do `release/MAX-Centrum-2.0.apk` (verze 2.0, kód 4, tedy novější než MAX Centrum 1.2). Je podepsané ladicím klíčem tohoto počítače, takže
+APK se zkopíruje do `release/HUGO-Centrum-2.1.apk` (verze 2.1, kód 5, tedy novější než dřívější verze 2.0). Je podepsané ladicím klíčem tohoto počítače, takže
 verzi 1 nepřepíše: verzi 1 nejdřív odinstalujte. Do provozu patří podepsané vydání (release) s klíčem nemocnice.
 
 ## Nasazení
 
-1. Na počítač s MAX Centrem zkopírujte složku `app/mobile-v2` (stačí `web/`). Centrum ji servíruje samo, restart není nutný.
+1. Na počítač s HUGO Centrem zkopírujte složku `app/mobile-v2` (stačí `web/`). Centrum ji servíruje samo, restart není nutný.
 2. `HUGO_MOBIL=1` v `app/.env` jako ve verzi 1 (centrum je pak dostupné v síti oddělení), restart centra.
 3. Na telefonu: nainstalovat APK, **Najít centrum v síti**, přihlásit se, povolit oznámení.
    Na Androidu 14+ v nastavení aplikace povolte **Celoobrazovková oznámení**, ať naléhavé přivolání rozsvítí displej.
 
-Správa (uživatelé, párování, firmware, IRIS, Profil pro MAX) zůstává záměrně jen na počítači.
+Správa (uživatelé, párování, firmware, IRIS, Profil pro Huga) zůstává záměrně jen na počítači.

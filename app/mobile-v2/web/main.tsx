@@ -1,5 +1,5 @@
 /**
- * MAX Centrum pro Android: mobilní rozhraní pro sestry. Servíruje ho stejné MAX Centrum (Vite) na adrese /mobile-v2/web/,
+ * HUGO Centrum pro Android: mobilní rozhraní pro sestry. Servíruje ho stejné HUGO Centrum (Vite) na adrese /mobile-v2/web/,
  * takže API, přihlášení (cookie) a živá data jsou stejná jako na počítači. Aplikace pro Android ho otevírá
  * místo počítačového rozhraní; v prohlížeči telefonu funguje také.
  */

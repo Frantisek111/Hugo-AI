@@ -32,7 +32,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 
 /**
- * Okno s MAX Centrem. Načte mobilní rozhraní (/mobile-v2/web/), a když ho centrum ještě nemá, počítačové rozhraní.
+ * Okno s HUGO Centrem. Načte mobilní rozhraní (/mobile-v2/web/), a když ho centrum ještě nemá, počítačové rozhraní.
  * Stránce dává most window.HugoAndroid (displej, relace, barvy lišt, odezva, oznámení) a řeší systémové Zpět.
  */
 public final class CentrumActivity extends Activity {
@@ -200,7 +200,7 @@ public final class CentrumActivity extends Activity {
     private void chybaSpojeni() {
         if (isFinishing() || web == null) return;
         mistniStranka("Centrum není dostupné",
-            "Telefon se nespojil s " + origin.replaceFirst("^https?://", "") + ". Zkontrolujte, že je ve Wi-Fi oddělení a že počítač s MAX Centrem běží.", true);
+            "Telefon se nespojil s " + origin.replaceFirst("^https?://", "") + ". Zkontrolujte, že je ve Wi-Fi oddělení a že počítač s HUGO Centrem běží.", true);
     }
 
     /** Vlastní stránka místo systémového dialogu: stejný vzhled jako aplikace, tlačítka přes most. */

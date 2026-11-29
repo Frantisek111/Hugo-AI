@@ -19,7 +19,7 @@ import java.util.Set;
 import org.json.JSONObject;
 
 /**
- * Najde MAX Centrum v síti oddělení stejně, jako ho hledají medvídci: UDP broadcast „HUGO_DISCOVER“ na port 47800.
+ * Najde HUGO Centrum v síti oddělení stejně, jako ho hledají medvídci: UDP broadcast „HUGO_DISCOVER“ na port 47800.
  * Centrum odpoví adresou brány pro medvídky (ws://IP:3001/…); z ní vezmeme IP a ověříme rozhraní na portu 5173.
  * Centrum si jen zapíše řádek do konzole, nic dalšího se nestane (telefon se nepáruje jako medvídek).
  */
