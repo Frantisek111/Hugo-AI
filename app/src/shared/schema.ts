@@ -109,6 +109,8 @@ export const DeviceMeta = z.object({
   pamet: z.array(text(300)),
   /** FÁZE 5: jazyk dítěte (cs výchozí); jde do medvídka v config i ve „vydat“ */
   jazyk: z.enum(['cs', 'uk', 'en', 'sk', 'auto']).default('cs'),
+  /** FÁZE 10: true = hlas přepsaný u tohoto medvídka (VOICE_ID/VOICE_SPEED), false = výchozí hlas oddělení (shared/hlas.ts) */
+  hlas_vlastni: z.boolean().default(false),
 });
 export type DeviceMeta = z.infer<typeof DeviceMeta>;
 
@@ -139,6 +141,8 @@ export const Settings = z.object({
   oddeleni: z.array(text(80)),
   wifi_profily: z.array(WifiProfil),
   hlasy: z.array(Hlas),
+  /** FÁZE 10: výchozí hlas oddělení (shared/hlas.ts); klíč = název oddělení */
+  hlas_oddeleni: z.record(z.string(), z.object({ voice_id: z.string().max(64), rychlost: z.number().min(0.7).max(1.2) })).default({}),
   /** výchozí hodnoty pro nová zařízení a pro tlačítko „Výchozí" */
   vychozi: FirmwareConfig,
   /** složka sketche, relativně ke složce app (nebo absolutní). Přebíjí ji FIRMWARE_DIR v .env */

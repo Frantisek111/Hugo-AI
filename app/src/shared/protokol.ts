@@ -235,6 +235,10 @@ export interface ConfigZprava {
   /** FÁZE 9 (PROTOCOL 8b): statečný plán z aplikace rodiče (≤ 200) a připravené kroky „priprava,gumicka“ */
   plan?: string;
   pripraveno?: string;
+  /** FÁZE 10 (PROTOCOL 9a): ElevenLabs voice_id (efektivní hlas, shared/hlas.ts); rychlost je rychlost_hlasu */
+  hlas?: string;
+  /** FÁZE 10 (PROTOCOL 9b): schválené lekce z minulých rozhovorů (≤ 1800, shared/uceni.ts) */
+  lekce?: string;
 }
 
 export const PRIKAZY = ['vydat', 'vratit', 'najit', 'zacit', 'ukoncit', 'hlasitost', 'restart', 'odparovat', 'ota', 'faze', 'souhrn', 'rict'] as const;
