@@ -187,7 +187,7 @@ export const zarizeniRoutes: FastifyPluginAsync<Partial<ZavislostiZarizeni>> = a
   function odebratDite(request: FastifyRequest, id: string): Device {
     const pred = store.requireDevice(id);
     const po = store.patch(id, BEZ_DITETE);
-    zaznamenatCinnost(request, { akce: 'vratit', popis: `${pred.nazev} vrácen (${popisDitete(pred)})`, zarizeni: id });
+    zaznamenatCinnost(request, { akce: 'vratit', popis: `Pacient odepnut od medvídka ${pred.nazev} (${popisDitete(pred)})`, zarizeni: id });
     return po;
   }
 

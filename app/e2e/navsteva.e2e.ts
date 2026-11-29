@@ -35,7 +35,7 @@ test('správce: ⚙ vpravo nahoře s Dnes, Historie, Zařízení, Prezentace, Na
   await expect(page.getByRole('link', { name: 'Prezentace', exact: true })).toBeHidden();
 });
 
-test('sestra: Vydat → kroky odběru od přípravy po hotovo → Vrátit, pořád na obrazovce Medvídci', async ({ page }) => {
+test('sestra: Vydat → kroky odběru od přípravy po hotovo → Odepnout pacienta, pořád na obrazovce Medvídci', async ({ page }) => {
   await prihlasit(page, SESTRA);
   const naMedvidcich = () => expect(page).toHaveURL(/127\.0\.0\.1:5193\/(\?.*)?$/);
 
@@ -59,7 +59,7 @@ test('sestra: Vydat → kroky odběru od přípravy po hotovo → Vrátit, poř�
   await expect(prosba).toBeVisible({ timeout: 60_000 });
   await expect(karta).not.toContainText('což je');
 
-  // velké tlačítko: Začít: Příprava → Další krok: … → Hotovo → Vrátit medvídka
+  // velké tlačítko: Začít: Příprava → Další krok: … → Hotovo → Odepnout pacienta
   const hlavni = karta.getByRole('button', { name: /^(Začít|Další krok|Hotovo)/ });
   const videno: string[] = [];
   for (let i = 0; i < 10; i++) {
@@ -69,15 +69,19 @@ test('sestra: Vydat → kroky odběru od přípravy po hotovo → Vrátit, poř�
     const box = await hlavni.boundingBox();
     expect(box?.height ?? 0, `„${text}“ musí mít aspoň 56 px`).toBeGreaterThanOrEqual(56);
     await hlavni.click();
-    await expect(hlavni.or(karta.getByRole('button', { name: 'Vrátit medvídka' }))).not.toHaveText(text);
+    // počkat přes „Posílám…“, až je velké tlačítko na dalším kroku, nebo z něj po Hotovo bylo „Odepnout pacienta“ (pak jsou na kartě dvě)
+    await expect.poll(async () => {
+      if (await hlavni.count()) { const t = (await hlavni.innerText()).trim(); return t !== text ? 'dalsi' : ''; }
+      return (await karta.getByRole('button', { name: 'Odepnout pacienta' }).count()) >= 2 ? 'konec' : '';
+    }, { timeout: 20_000 }).not.toBe('');
     await naMedvidcich();
   }
   expect(videno[0]).toMatch(/^Začít/);
   expect(videno.some((t) => t.startsWith('Další krok'))).toBe(true);
   expect(videno.at(-1)).toMatch(/^Hotovo/);
 
-  // Vrátit medvídka → potvrzení → zase volný
-  await karta.getByRole('button', { name: 'Vrátit medvídka' }).click();
+  // Odepnout pacienta → potvrzení → medvídek zase volný
+  await karta.getByRole('button', { name: 'Odepnout pacienta' }).first().click();
   await page.getByRole('dialog').getByRole('button', { name: /smazat údaje/ }).click();
   await expect(page.getByText('Ema, 6 let', { exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: `Vydat: ${MEDVIDEK.nazev}` })).toBeVisible();

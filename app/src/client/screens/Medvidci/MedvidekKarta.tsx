@@ -101,7 +101,7 @@ export function MedvidekKarta({ pohled, upozorneni, onVyresit, onPrepis, onRict,
           Na projektor
           <span className="sr-only"> (otevře se v novém okně)</span>
         </a>
-        <Button variant="secondary" className={cn(MALE, 'sm:ms-auto')} icon={<Undo2 className="h-4 w-4" />} onClick={onVratit}>Vrátit</Button>
+        <Button variant="secondary" className={cn(MALE, 'sm:ms-auto')} icon={<Undo2 className="h-4 w-4" />} onClick={onVratit}>Odepnout pacienta</Button>
       </div>
     </Card>
   );

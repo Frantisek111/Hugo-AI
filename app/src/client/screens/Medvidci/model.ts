@@ -75,12 +75,12 @@ export type HlavniAkce =
 
 /**
  * Jediné velké tlačítko karty. Před začátkem „Začít: Příprava“, pak „Další krok: Vpich“,
- * před posledním krokem „Hotovo“ (ukončí vyšetření), po něm „Vrátit medvídka“.
+ * před posledním krokem „Hotovo“ (ukončí vyšetření), po něm „Odepnout pacienta“.
  */
 export function hlavniAkce(kroky: readonly Krok[], aktualni: Krok | null): HlavniAkce {
   const posledni = kroky[kroky.length - 1];
   const dalsi = aktualni === posledni ? null : dalsiKrok(kroky, aktualni);
-  if (!dalsi) return { druh: 'vratit', text: 'Vrátit medvídka' };
+  if (!dalsi) return { druh: 'vratit', text: 'Odepnout pacienta' };
   if (dalsi === posledni) return { druh: 'krok', krok: dalsi, text: KROK_POPIS[dalsi], posledni: true };
   if (aktualni == null) return { druh: 'krok', krok: dalsi, text: `Začít: ${KROK_POPIS[dalsi]}`, posledni: false };
   return { druh: 'krok', krok: dalsi, text: `Další krok: ${KROK_POPIS[dalsi]}`, posledni: false };

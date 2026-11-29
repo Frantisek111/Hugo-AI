@@ -14,7 +14,7 @@ const AKCE_POPIS: Record<AkceCinnosti, { text: string; tone: Tone }> = {
   zamceni: { text: 'Zamčení obrazovky', tone: 'neutral' },
   odemceni: { text: 'Odemčení obrazovky', tone: 'neutral' },
   vydat: { text: 'Vydání medvídka', tone: 'accent' },
-  vratit: { text: 'Vrácení medvídka', tone: 'accent' },
+  vratit: { text: 'Odepnutí pacienta', tone: 'accent' },
   jdu_tam: { text: 'Jdu tam', tone: 'info' },
   vyreseno: { text: 'Vyřešeno', tone: 'ok' },
   uzivatel_vytvoren: { text: 'Uživatel vytvořen', tone: 'neutral' },

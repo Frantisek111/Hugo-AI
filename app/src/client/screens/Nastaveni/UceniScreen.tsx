@@ -432,7 +432,7 @@ export default function UceniScreen() {
         <EmptyState
           icon={<GraduationCap className="h-5 w-5" />}
           title="Hugo se zatím nic nenaučil"
-          text="Hugo se učí po každém „Vrátit“: rozhovor se bez jmen vyhodnotí a z opakujících se zkušeností vzniknou lekce."
+          text="Hugo se učí po každém „Odepnout pacienta“: rozhovor se bez jmen vyhodnotí a z opakujících se zkušeností vzniknou lekce."
           action={
             spravce ? (
               <Button variant="primary" icon={<Database className="h-4 w-4" />} loading={akce === 'demo'} onClick={() => void naplnitDemo()}>

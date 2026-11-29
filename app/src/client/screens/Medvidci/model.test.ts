@@ -73,7 +73,7 @@ describe('Medvídci: kroky', () => {
     expect(hlavniAkce(ODBER, null)).toMatchObject({ druh: 'krok', krok: 'priprava', text: 'Začít: Příprava' });
     expect(hlavniAkce(ODBER, 'gumicka')).toMatchObject({ druh: 'krok', krok: 'dezinfekce', text: 'Další krok: Dezinfekce', posledni: false });
     expect(hlavniAkce(ODBER, 'vpich')).toMatchObject({ druh: 'krok', krok: 'hotovo', text: 'Hotovo', posledni: true });
-    expect(hlavniAkce(ODBER, 'hotovo')).toEqual({ druh: 'vratit', text: 'Vrátit medvídka' });
+    expect(hlavniAkce(ODBER, 'hotovo')).toEqual({ druh: 'vratit', text: 'Odepnout pacienta' });
     expect(hlavniAkce([], null).druh).toBe('vratit');
   });
 
