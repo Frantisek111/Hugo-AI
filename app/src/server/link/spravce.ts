@@ -383,7 +383,7 @@ export class SpravceSpojeni implements Link {
       const zarizeni = this.d.jadro.getDevice(spoj.id);
       if (!zarizeni) continue;
       const dosud = spoj.poslanyConfig;
-      const novy = deviceToConfig(zarizeni);
+      const novy = deviceToConfig(zarizeni, this.d.jadro.getSettings());
       const jine = (k: keyof ConfigZprava) => (k === 'jmeno' ? (dosud.jmeno ?? '') !== novy.jmeno : dosud[k] !== novy[k]);
       const klice = (Object.keys(novy) as (keyof ConfigZprava)[]).filter((k) => k !== 'typ' && jine(k));
       if (!klice.length) continue;
@@ -406,7 +406,7 @@ export class SpravceSpojeni implements Link {
     }
     const zarizeni = this.d.jadro.getDevice(id);
     if (!zarizeni) return false;
-    spoj.poslanyConfig = deviceToConfig(zarizeni);
+    spoj.poslanyConfig = deviceToConfig(zarizeni, this.d.jadro.getSettings());
     // celá konfigurace (po připojení): prázdné jméno neposílat, medvídek by smazal jméno, které mu dal příkaz vydat
     this.poslat(spoj, bezPrazdnehoJmena(spoj.poslanyConfig));
     return true;
