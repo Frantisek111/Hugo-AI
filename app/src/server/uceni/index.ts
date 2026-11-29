@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
-import { LEKCE_MAX, type Lekce, type StavUceni, type UlozeneHodnoceni, type VerzeLekci } from '../../shared/uceni.js';
+import { LEKCE_MAX, MAX_ODRAZEK, type Lekce, type StavUceni, type UlozeneHodnoceni, type VerzeLekci } from '../../shared/uceni.js';
 import type { SpojeniZarizeni, UlozenaUdalost, Upozorneni } from '../../shared/udalosti.js';
 import type { Navsteva } from '../../shared/vysetreni.js';
 import { nactiRadky, nactiText, pridejRadek, zapisAtomicky } from '../events/soubory.js';
@@ -199,7 +199,10 @@ export class Uceni {
         zaznamenatCinnost(request, { akce: 'lekce_upraveny', popis: 'Lekce Huga upravena' });
         return r;
       });
-      const Schvaleni = z.object({ text: z.string().trim().min(1, 'Text je prázdný.').max(LEKCE_MAX, `Nejvýše ${LEKCE_MAX} znaků.`) }).strict();
+      const Schvaleni = z.object({
+        text: z.string().trim().min(1, 'Text je prázdný.').max(LEKCE_MAX, `Nejvýše ${LEKCE_MAX} znaků.`)
+          .refine((t) => t.split('\n').filter((r) => r.trim()).length <= MAX_ODRAZEK, `Nejvýše ${MAX_ODRAZEK} odrážek.`),
+      }).strict();
       app.post('/api/uceni/schvalit', { onRequest: requireSpravce }, async (request) => {
         const { text } = validBody(Schvaleni, request.body);
         const r = this.schvalit(text, request.uzivatel!.jmeno);

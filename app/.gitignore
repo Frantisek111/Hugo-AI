@@ -24,6 +24,12 @@ data/navstevy.jsonl
 data/modely/
 data/fhir-fronta.json*
 data/fhir-mapa.json*
+# fáze 10: hodnocení rozhovorů, lekce, hlasová cache; a jistota: v data/ je v gitu jen to, co je vzor
+data/hodnoceni.jsonl*
+data/lekce.json*
+data/hlasy/
+data/*
+!data/*.example.yaml
 __pycache__/
 
 # Playwright E2E výstupy
