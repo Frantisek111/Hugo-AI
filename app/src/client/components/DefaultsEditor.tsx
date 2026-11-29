@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { fieldsFor, type FieldMeta } from '@shared/fields';
+import { FIELDS, fieldsFor, type FieldMeta } from '@shared/fields';
 import { FirmwareConfig, type Device, type FirmwareKey, type Settings } from '@shared/schema';
 import { api, ApiChyba } from '../api';
 import { useToast, TabPanel, Tabs } from '../ui';
@@ -9,7 +9,12 @@ import { FieldControl } from './FieldControl';
 type Value = Device[FirmwareKey];
 type Entries = Partial<Record<FirmwareKey, Value>>;
 
+/** nejčastější výchozí hodnoty pohromadě; jazyk se nastavuje při vydání dítěti, proto tu není */
+const HLAVNI_KLICE = ['DEFAULT_VOLUME', 'LED_BRIGHTNESS', 'VOICE_ID', 'VOICE_SPEED'] as const;
+const hlavniPole = HLAVNI_KLICE.map((k) => FIELDS.find((f) => f.klic === k)!);
+
 const CASTI = [
+  { id: 'hlavni', label: 'Hlavní' },
   { id: 'dite', label: 'Dítě a vyšetření' },
   { id: 'hlas', label: 'Hlas a osobnost' },
   { id: 'zvuk', label: 'Zvuk a mikrofon' },
@@ -31,19 +36,21 @@ function zpravaChyby(issue: { code: string; message: string } | undefined): stri
   return issue.message;
 }
 
+const polePro = (id: (typeof CASTI)[number]['id']): FieldMeta[] => (id === 'hlavni' ? hlavniPole : fieldsFor(id));
+
 /**
  * Výchozí hodnoty pro nové medvídky a pro tlačítko „Výchozí“ v detailu.
  * Kontrolu rozsahů dělá stejné schéma jako server (FirmwareConfig).
  */
 export function DefaultsEditor({ settings }: { settings: Settings }) {
   const toast = useToast();
-  const [cast, setCast] = useState<string>('dite');
+  const [cast, setCast] = useState<string>('hlavni');
   const [zmeny, setZmeny] = useState<Entries>({});
   const [saving, setSaving] = useState(false);
   const [serverChyba, setServerChyba] = useState<string | null>(null);
   const [poleChyby, setPoleChyby] = useState<Record<string, string>>({});
 
-  const ukladane: FieldMeta[] = CASTI.flatMap((c) => fieldsFor(c.id));
+  const ukladane: FieldMeta[] = CASTI.flatMap((c) => (c.id === 'hlavni' ? [] : fieldsFor(c.id)));
 
   const dirtyKeys = (Object.keys(zmeny) as FirmwareKey[]).filter((k) => zmeny[k] !== undefined && String(zmeny[k]) !== String(settings.vychozi[k]));
 
@@ -80,7 +87,7 @@ export function DefaultsEditor({ settings }: { settings: Settings }) {
   return (
     <SettingsSection
       id="s-vychozi"
-      title="Výchozí hodnoty"
+      title="Výchozí nastavení medvídků"
       description="Tyto hodnoty dostane každý nový medvídek. Slouží také jako cíl tlačítka „Výchozí“ u každého nastavení v detailu."
       dirty={dirtyKeys.length > 0}
       saving={saving}
@@ -92,10 +99,10 @@ export function DefaultsEditor({ settings }: { settings: Settings }) {
       }}
       onSave={() => void ulozit()}
     >
-      <Tabs tabs={CASTI.map((c) => ({ id: c.id, label: c.label, badge: dirtyKeys.filter((k) => fieldsFor(c.id).some((f) => f.klic === k)).length || undefined }))} value={cast} onChange={setCast} ariaLabel="Části výchozích hodnot" />
+      <Tabs tabs={CASTI.map((c) => ({ id: c.id, label: c.label, badge: dirtyKeys.filter((k) => polePro(c.id).some((f) => f.klic === k)).length || undefined }))} value={cast} onChange={setCast} ariaLabel="Části výchozích hodnot" />
       {CASTI.map((c) => (
         <TabPanel key={c.id} id={c.id} value={cast} className="pt-2">
-          {fieldsFor(c.id).map((meta) => (
+          {polePro(c.id).map((meta) => (
             <FieldControl
               key={meta.klic}
               meta={meta}

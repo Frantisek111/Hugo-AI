@@ -1,0 +1,311 @@
+import { useId, useRef, useState, type ReactNode } from 'react';
+import { Eraser, LocateFixed, Play, RotateCcw } from 'lucide-react';
+import type { Device, DevicePatch, Settings } from '@shared/schema';
+import { JAZYK_POPIS, type Jazyk } from '@shared/protokol';
+import { api, ApiChyba } from '../../../api';
+import type { useDeviceDraft } from '../../../hooks/useDeviceDraft';
+import { videnoText, type PohledZarizeni } from '../../../lib/zarizeni';
+import { Button, Card, ConfirmDialog, Field, Select, Slider, Switch, cn, useToast } from '../../../ui';
+import { vyhodnotit } from '../model';
+import { HlasZalozka } from './HlasZalozka';
+import { PoleZalozka } from './PoleZalozka';
+import { CHYBI, Radek } from './StavZalozka';
+import {
+  ZKUSEBNI_VETA, duvodBezZkousky, jasDoMedvidka, jasProPosuvnik, signalText, stavZmeny,
+  type Odeslani, type StavZmeny, type ZivyKlic,
+} from './NastaveniMedvidka.model';
+
+type Draft = ReturnType<typeof useDeviceDraft>;
+
+export interface NastaveniMedvidkaProps {
+  pohled: PohledZarizeni;
+  now: number;
+  settings: Settings;
+  /** sdílený rozpracovaný stav panelu (Chování rozhovoru se ukládá spodní lištou) */
+  draft: Draft;
+  technik: boolean;
+  onUlozit: () => void;
+  /** otevře potvrzení odpárování, které má panel */
+  onOdparovat: () => void;
+}
+
+const textChyby = (e: unknown, nahrada: string) => (e instanceof ApiChyba ? e.message : nahrada);
+const JAZYKY_DITETE: Jazyk[] = ['cs', 'en', 'sk', 'uk'];
+
+type ZivePole = 'DEFAULT_VOLUME' | 'LED_BRIGHTNESS' | 'jazyk' | 'BARGE_IN';
+
+/**
+ * Hodnota, která jde do medvídka hned (PUT /api/zarizeni/:id → config). Odeslaná hodnota je vidět,
+ * dokud ji nepřinese snímek; při chybě se ovládací prvek vrátí na uloženou.
+ */
+function useZivePole<K extends ZivePole>(device: Device, pole: K) {
+  const ulozena = device[pole];
+  const [odeslani, setOdeslani] = useState<{ hodnota: Device[K]; pred: Device[K]; put: Odeslani['put']; chyba?: string } | null>(null);
+  const poradi = useRef(0);
+  const ceka = odeslani != null && odeslani.put !== 'chyba' && ulozena === odeslani.pred;
+  const hodnota = ceka ? odeslani.hodnota : ulozena;
+
+  async function poslat(nova: Device[K]) {
+    if (nova === hodnota) return;
+    const cislo = ++poradi.current;
+    setOdeslani({ hodnota: nova, pred: ulozena, put: 'probiha' });
+    try {
+      await api.ulozit(device.id, { [pole]: nova } as DevicePatch);
+      if (cislo === poradi.current) setOdeslani((o) => (o ? { ...o, put: 'ok' } : o));
+    } catch (e) {
+      if (cislo === poradi.current) setOdeslani({ hodnota: nova, pred: ulozena, put: 'chyba', chyba: textChyby(e, 'Změnu se nepodařilo uložit.') });
+    }
+  }
+
+  return { hodnota, odeslani: odeslani as Odeslani | null, poslat };
+}
+
+function StavPole({ stav }: { stav: StavZmeny | null }) {
+  return (
+    <p
+      role="status"
+      className={cn('min-h-5 text-sm', stav?.tone === 'ok' ? 'font-medium text-ok-ink' : stav?.tone === 'danger' ? 'font-medium text-danger-ink' : 'text-text-muted')}
+    >
+      {stav?.text ?? ''}
+    </p>
+  );
+}
+
+function Sekce({ id, nadpis, popis, children }: { id: string; nadpis: string; popis?: string; children: ReactNode }) {
+  return (
+    <section aria-labelledby={id} className="flex flex-col gap-3">
+      <div>
+        <h4 id={id} className="text-base font-semibold">{nadpis}</h4>
+        {popis ? <p className="mt-0.5 text-text-muted">{popis}</p> : null}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/**
+ * Nastavení medvídka pro správce na jednom místě. Zvuk, světlo, jazyk a přerušení jdou do medvídka hned
+ * (po puštění posuvníku, přepnutí, výběru); Chování rozhovoru se ukládá spodní lištou panelu.
+ */
+export function NastaveniMedvidka({ pohled, now, settings, draft, technik, onUlozit, onOdparovat }: NastaveniMedvidkaProps) {
+  const { device, spojeni } = pohled;
+  const toast = useToast();
+  const uid = useId();
+  const pripojeny = pohled.stav === 'online' || pohled.stav === 'chyba';
+
+  const hlasitost = useZivePole(device, 'DEFAULT_VOLUME');
+  const jas = useZivePole(device, 'LED_BRIGHTNESS');
+  const jazyk = useZivePole(device, 'jazyk');
+  const preruseni = useZivePole(device, 'BARGE_IN');
+  // palec posuvníku během tažení; odešle se až po puštění
+  const [tahHlasitosti, setTahHlasitosti] = useState<number | null>(null);
+  const [tahJasu, setTahJasu] = useState<number | null>(null);
+
+  const [zkousim, setZkousim] = useState(false);
+  const [hledam, setHledam] = useState(false);
+  const [restart, setRestart] = useState(false);
+  const [restartuji, setRestartuji] = useState(false);
+
+  const stav = (klic: ZivyKlic, o: Odeslani | null) => stavZmeny(klic, o, spojeni);
+  const hlasitostNyni = tahHlasitosti ?? hlasitost.hodnota;
+  const jasNyni = tahJasu ?? jasProPosuvnik(jas.hodnota);
+  const duvodZkousky = duvodBezZkousky(spojeni);
+
+  async function zkusit() {
+    setZkousim(true);
+    try {
+      toast.show(vyhodnotit(await api.rict(device.id, ZKUSEBNI_VETA, 'hugo'), 'Medvídek řekl zkušební větu.'));
+    } catch (e) {
+      toast.show({ tone: 'danger', text: textChyby(e, 'Zkušební větu se nepodařilo poslat.') });
+    } finally {
+      setZkousim(false);
+    }
+  }
+
+  async function najit() {
+    setHledam(true);
+    try {
+      toast.show(vyhodnotit(await api.prikaz(device.id, { prikaz: 'najit' }), 'Medvídek bliká a pípá.'));
+    } catch (e) {
+      toast.show({ tone: 'danger', text: textChyby(e, 'Medvídka se nepodařilo vyhledat.') });
+    } finally {
+      setHledam(false);
+    }
+  }
+
+  async function restartovat() {
+    setRestartuji(true);
+    try {
+      const r = await api.prikaz(device.id, { prikaz: 'restart' });
+      // při restartu se spojení často přeruší dřív, než medvídek stihne odpovědět
+      toast.show(r.ok
+        ? { tone: 'ok', text: `${device.nazev} se restartuje.` }
+        : { tone: 'warn', text: 'Příkaz k restartu odešel, medvídek ho nepotvrdil. Ověřte, že se znovu připojí.' });
+      setRestart(false);
+    } catch (e) {
+      toast.show({ tone: 'danger', text: textChyby(e, 'Medvídka se nepodařilo restartovat.') });
+    } finally {
+      setRestartuji(false);
+    }
+  }
+
+  const moznostiJazyka = JAZYKY_DITETE.map((j) => ({ value: j, label: JAZYK_POPIS[j] }));
+  if (!JAZYKY_DITETE.includes(jazyk.hodnota)) moznostiJazyka.push({ value: jazyk.hodnota, label: JAZYK_POPIS[jazyk.hodnota] });
+
+  const duvodZkouskyId = `${uid}-zkouska`;
+  const duvodRestartuId = `${uid}-restart`;
+
+  return (
+    <div className="flex max-w-3xl flex-col gap-8">
+      {!pripojeny ? (
+        <p className="rounded border border-border bg-surface-2 px-3 py-2 text-text-muted">
+          Medvídek je offline. Změny se uloží a použijí, až se připojí.
+        </p>
+      ) : null}
+
+      <Sekce id={`${uid}-zvuk`} nadpis="Zvuk a světlo">
+        <Card padding="lg" className="flex flex-col gap-5">
+          <div className="flex flex-col gap-1">
+            <Field label="Hlasitost" action={<output className="num font-medium">{hlasitostNyni} %</output>}>
+              <Slider
+                value={hlasitostNyni}
+                min={0}
+                max={100}
+                step={1}
+                valueText={`${hlasitostNyni} %`}
+                onChange={setTahHlasitosti}
+                onCommit={(v) => {
+                  setTahHlasitosti(null);
+                  void hlasitost.poslat(v);
+                }}
+              />
+            </Field>
+            <StavPole stav={stav('hlasitost', hlasitost.odeslani)} />
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <Button
+                icon={<Play className="h-4 w-4" />}
+                loading={zkousim}
+                disabled={duvodZkousky != null || hlasitost.odeslani?.put === 'probiha'}
+                aria-describedby={duvodZkousky ? duvodZkouskyId : undefined}
+                onClick={() => void zkusit()}
+              >
+                Vyzkoušet
+              </Button>
+              {duvodZkousky ? <span id={duvodZkouskyId} className="text-sm text-text-muted">{duvodZkousky}</span> : null}
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-1 border-t border-border pt-4">
+            <Field label="Jas LED" help="Jak silně svítí srdíčko. Ve tmavé ordinaci stačí méně." action={<output className="num font-medium">{jasNyni} %</output>}>
+              <Slider
+                value={jasNyni}
+                min={0}
+                max={100}
+                step={1}
+                valueText={`${jasNyni} %`}
+                onChange={setTahJasu}
+                onCommit={(p) => {
+                  setTahJasu(null);
+                  if (p !== jasProPosuvnik(jas.hodnota)) void jas.poslat(jasDoMedvidka(p));
+                }}
+              />
+            </Field>
+            <StavPole stav={stav('jas', jas.odeslani)} />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border pt-4">
+            <Button
+              icon={<LocateFixed className="h-4 w-4" />}
+              loading={hledam}
+              disabled={!pripojeny}
+              title={pripojeny ? 'Medvídek zabliká a zapípá' : 'Medvídek je offline'}
+              onClick={() => void najit()}
+            >
+              Najít medvídka
+            </Button>
+            <span className="text-sm text-text-muted">{pripojeny ? 'Zabliká a zapípá.' : 'Medvídek je offline.'}</span>
+          </div>
+        </Card>
+      </Sekce>
+
+      <Sekce id={`${uid}-hlas`} nadpis="Hlas a řeč">
+        <HlasZalozka device={device} settings={settings} />
+        <Card padding="lg" className="flex flex-col gap-5">
+          <div className="flex flex-col gap-1">
+            <Field label="Jazyk" help="Při vydání dítěti se jazyk nastaví podle dítěte.">
+              <Select value={jazyk.hodnota} options={moznostiJazyka} onChange={(v) => void jazyk.poslat(v as Jazyk)} />
+            </Field>
+            <StavPole stav={stav('jazyk', jazyk.odeslani)} />
+          </div>
+          <div className="flex flex-col gap-1 border-t border-border pt-4">
+            <Field label="Přerušení hlasem" help="Dítě může Huga přerušit tím, že začne mluvit.">
+              <Switch checked={preruseni.hodnota === 1} onChange={(zap) => void preruseni.poslat(zap ? 1 : 0)} />
+            </Field>
+            <StavPole stav={stav('preruseni', preruseni.odeslani)} />
+          </div>
+        </Card>
+      </Sekce>
+
+      <Sekce id={`${uid}-rozhovor`} nadpis="Chování rozhovoru" popis="Změny uložíte tlačítkem dole.">
+        <PoleZalozka zalozka="rozhovor" nazev="Chování rozhovoru" draft={draft} settings={settings} technik={technik} onUlozit={onUlozit} skryt={['BARGE_IN']} />
+      </Sekce>
+
+      <Sekce id={`${uid}-o`} nadpis="O medvídkovi">
+        <Card padding="md">
+          <dl>
+            <Radek label="Firmware"><span className="num">{spojeni?.fw || CHYBI}</span></Radek>
+            <Radek label="Wi-Fi">
+              {device.wifi_profil ? device.wifi_profil : spojeni?.rssi == null ? CHYBI : null}
+              {spojeni?.rssi != null ? (
+                <span className={device.wifi_profil ? 'text-text-muted' : undefined}>
+                  {device.wifi_profil ? ', signál ' : 'Signál '}{signalText(spojeni.rssi)}
+                </span>
+              ) : null}
+            </Radek>
+            <Radek label="IP"><span className="num">{spojeni?.ip || CHYBI}</span></Radek>
+            <Radek label="Baterie">
+              {device.baterie === null ? <span className="text-text-muted">medvídek ji nehlásí</span> : <span className="num">{device.baterie} %</span>}
+            </Radek>
+            <Radek label="Naposledy viděn"><span className="num">{videnoText(pohled, now)}</span></Radek>
+            <Radek label="MAC"><span className="num">{device.mac || CHYBI}</span></Radek>
+          </dl>
+        </Card>
+      </Sekce>
+
+      <section aria-labelledby={`${uid}-nebezpecne`} className="flex flex-col gap-4 rounded-lg border border-danger p-4 sm:p-5">
+        <h4 id={`${uid}-nebezpecne`} className="text-base font-semibold text-danger-ink">Nebezpečné</h4>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0 flex-1 basis-60">
+            <p className="font-medium">Restartovat</p>
+            <p id={duvodRestartuId} className="text-sm text-text-muted">
+              {pripojeny ? 'Medvídek se vypne a znovu zapne.' : 'Medvídek je offline, restart teď nejde poslat.'}
+            </p>
+          </div>
+          <Button icon={<RotateCcw className="h-4 w-4" />} disabled={!pripojeny} aria-describedby={duvodRestartuId} onClick={() => setRestart(true)}>
+            Restartovat
+          </Button>
+        </div>
+        {device.mac ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
+            <div className="min-w-0 flex-1 basis-60">
+              <p className="font-medium">Odpárovat</p>
+              <p className="text-sm text-text-muted">Medvídek zapomene token. Znovu se připojí až po spárování.</p>
+            </div>
+            <Button icon={<Eraser className="h-4 w-4" />} onClick={onOdparovat}>Odpárovat</Button>
+          </div>
+        ) : null}
+      </section>
+
+      <ConfirmDialog
+        open={restart}
+        title="Restartovat medvídka?"
+        text="Medvídek se restartuje a za chvíli se znovu připojí. Běžící rozhovor skončí."
+        confirmLabel="Restartovat"
+        danger
+        busy={restartuji}
+        onCancel={() => setRestart(false)}
+        onConfirm={() => void restartovat()}
+      />
+    </div>
+  );
+}

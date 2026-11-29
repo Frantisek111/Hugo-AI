@@ -14,6 +14,8 @@ export interface PoleZalozkaProps {
   settings: Settings;
   technik: boolean;
   onUlozit: () => void;
+  /** pole, která už jsou jinde na stejné obrazovce (Nastavení medvídka je posílá živě) */
+  skryt?: readonly string[];
 }
 
 /** Pole, která v panelu nejsou: stav počítá server ze spojení. Wi-Fi síť a oddělení mění jen správce (server to u sestry odmítne). */
@@ -26,8 +28,8 @@ function viditelna(pole: FieldMeta, technik: boolean): boolean {
 const zivaPole: readonly string[] = ZIVA_POLE;
 
 /** Formulář jedné záložky se sdíleným rozpracovaným stavem; ukládá se spodní lištou panelu. */
-export function PoleZalozka({ zalozka, nazev, draft, settings, technik, onUlozit }: PoleZalozkaProps) {
-  const pole = fieldsFor(zalozka).filter((p) => viditelna(p, technik));
+export function PoleZalozka({ zalozka, nazev, draft, settings, technik, onUlozit, skryt = [] }: PoleZalozkaProps) {
+  const pole = fieldsFor(zalozka).filter((p) => viditelna(p, technik) && !skryt.includes(p.klic));
   const pokrocila = pole.filter((p) => p.pokrocile);
   // u technických záložek řekni popravdě, co se do běžícího medvídka pošle hned a co ne
   const jenPresConfig = pole.filter((p) => p.firmware && !zivaPole.includes(p.klic));

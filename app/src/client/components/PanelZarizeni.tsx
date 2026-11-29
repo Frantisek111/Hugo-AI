@@ -15,6 +15,7 @@ import { FirmwareDialog } from '../screens/Zarizeni/FirmwareDialog';
 import { ODLOZENO, jdeDoMedvidka, zpetnyPatch } from '../screens/Zarizeni/model';
 import { PoleZalozka } from '../screens/Zarizeni/panel/PoleZalozka';
 import { HlasZalozka } from '../screens/Zarizeni/panel/HlasZalozka';
+import { NastaveniMedvidka } from '../screens/Zarizeni/panel/NastaveniMedvidka';
 import { StavZalozka } from '../screens/Zarizeni/panel/StavZalozka';
 import { RadkoveAkce } from '../screens/Zarizeni/RadkoveAkce';
 import { VratitDialog } from '../screens/Zarizeni/VratitDialog';
@@ -42,8 +43,11 @@ const ZAKLADNI = [
   { id: 'pamet', label: 'Paměť' },
   { id: 'zarizeni', label: 'Údaje' },
 ];
+/** Hlas vidí i sestra (zkusit na medvídkovi); ostatní technické záložky jen správce. */
+const HLAS = { id: 'hlas', label: 'Hlas' };
 const TECHNICKE = [
-  { id: 'hlas', label: 'Hlas' },
+  { id: 'nastaveni', label: 'Nastavení medvídka' },
+  HLAS,
   { id: 'zvuk', label: 'Zvuk' },
   { id: 'rozhovor', label: 'Chování rozhovoru' },
   { id: 'diagnostika', label: 'Diagnostika' },
@@ -51,8 +55,8 @@ const TECHNICKE = [
 ];
 const PRO_TECHNIKY = { id: 'technik', label: 'Pro správce' };
 const ZALOZKY_SPRAVCE = [...ZAKLADNI, ...TECHNICKE];
-const ZALOZKY_SESTRY = [...ZAKLADNI, TECHNICKE[0], PRO_TECHNIKY];
-const TECHNICKE_PRO_SPRAVCE = TECHNICKE.filter((z) => z.id !== 'hlas');
+const ZALOZKY_SESTRY = [...ZAKLADNI, HLAS, PRO_TECHNIKY];
+const TECHNICKE_PRO_SPRAVCE = TECHNICKE.filter((z) => z.id !== HLAS.id);
 
 const jeFormular = (id: string): id is Zalozka => ZALOZKY.some((z) => z.id === id);
 const desktopQuery = '(min-width: 1024px)';
@@ -233,6 +237,17 @@ function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { poh
                   <PoleZalozka key={aktivni} zalozka={aktivni} nazev={nazevZalozky} draft={draft} settings={snapshot.nastaveni} technik={technik} onUlozit={() => void ulozit()} />
                 ) : null}
                 {aktivni === 'hlas' && snapshot ? <HlasZalozka device={device} settings={snapshot.nastaveni} /> : null}
+                {aktivni === 'nastaveni' && snapshot ? (
+                  <NastaveniMedvidka
+                    pohled={pohled}
+                    now={now}
+                    settings={snapshot.nastaveni}
+                    draft={draft}
+                    technik={technik}
+                    onUlozit={() => void ulozit()}
+                    onOdparovat={() => setOdparovat(true)}
+                  />
+                ) : null}
                 {aktivni === 'vysetreni' ? <VysetreniPanel id={device.id} /> : null}
                 {aktivni === 'rozhovory' ? <ConversationPanel id={device.id} /> : null}
                 {aktivni === 'pamet' ? <MemoryPanel device={device} /> : null}

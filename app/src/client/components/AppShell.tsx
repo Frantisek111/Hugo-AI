@@ -16,6 +16,8 @@ interface PolozkaMenu {
   label: string;
   icon: ReactNode;
   end?: boolean;
+  /** jen pro správce (sestra položku nevidí) */
+  jenSpravce?: boolean;
 }
 
 /** FÁZE 11: sestra má jen 4 položky; všechno ostatní je pod ⚙ a jen pro správce (nic se nemaže, jen schovává). */
@@ -24,7 +26,14 @@ const MENU: PolozkaMenu[] = [
   { to: '/navstevy', label: 'Návštěvy', icon: <CalendarClock className="h-4 w-4" /> },
   { to: '/upozorneni', label: 'Upozornění', icon: <Bell className="h-4 w-4" /> },
   { to: '/vysledky', label: 'Výsledky', icon: <BarChart3 className="h-4 w-4" /> },
+  // nastavení medvídků rychle po ruce; zůstává i pod ⚙
+  { to: '/zarizeni', label: 'Zařízení', icon: <Cpu className="h-4 w-4" />, jenSpravce: true },
 ];
+
+/** položky hlavního menu podle role: sestra 4, správce navíc Zařízení */
+export function polozkyMenu(spravce: boolean): PolozkaMenu[] {
+  return MENU.filter((p) => spravce || !p.jenSpravce);
+}
 
 const SPRAVA: PolozkaMenu[] = [
   { to: '/prehled', label: 'Přehled (tabulka)', icon: <LayoutDashboard className="h-4 w-4" /> },
@@ -55,12 +64,12 @@ function odznak(to: string, pocty: PoctyMenu): { pocet: number; popis: string; t
 
 const pocetText = (n: number) => (n > 99 ? '99+' : n);
 
-function Menu({ pocty }: { pocty: PoctyMenu }) {
+function Menu({ pocty, spravce }: { pocty: PoctyMenu; spravce: boolean }) {
   const { oddeleni } = useOddeleni();
   const hledani = oddeleni ? `?oddeleni=${encodeURIComponent(oddeleni)}` : '';
   return (
     <nav aria-label="Hlavní navigace" className="flex flex-col gap-0.5">
-      {MENU.map((p) => {
+      {polozkyMenu(spravce).map((p) => {
         const o = odznak(p.to, pocty);
         return (
           <NavLink
@@ -96,11 +105,13 @@ function Menu({ pocty }: { pocty: PoctyMenu }) {
   );
 }
 
-function MobilniMenu({ hledani, pocty }: { hledani: string; pocty: PoctyMenu }) {
+function MobilniMenu({ hledani, pocty, spravce }: { hledani: string; pocty: PoctyMenu; spravce: boolean }) {
+  const polozky = polozkyMenu(spravce);
   const polozka = 'relative flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 rounded px-0.5 text-xs font-medium';
   return (
-    <nav aria-label="Hlavní navigace" className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 gap-0.5 border-t border-border bg-surface-1 px-1 pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] md:hidden">
-      {MENU.map((p) => {
+    <nav aria-label="Hlavní navigace" className={cn('fixed inset-x-0 bottom-0 z-30 grid gap-0.5', polozky.length > 4 ? 'grid-cols-5' : 'grid-cols-4',
+      'border-t border-border bg-surface-1 px-1 pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] md:hidden')}>
+      {polozky.map((p) => {
         const o = odznak(p.to, pocty);
         return (
           <NavLink key={p.to} to={{ pathname: p.to, search: hledani }} end={p.end}
@@ -190,7 +201,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <NavLink to="/" className="flex min-h-9 items-center gap-2.5 rounded px-2 coarse:min-h-11 max-[899px]:min-h-[44px] max-[899px]:min-w-[44px] max-[899px]:justify-center max-[899px]:px-0" aria-label="HUGO Centrum, přejít na medvídky" title="HUGO Centrum">
           <Znacka bezTextu="max-[899px]:hidden" />
         </NavLink>
-        <Menu pocty={pocty} />
+        <Menu pocty={pocty} spravce={spravce} />
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
@@ -233,7 +244,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <main id="obsah" tabIndex={-1} className="mx-auto flex w-full max-w-page flex-col gap-5 px-4 pb-[calc(5rem+env(safe-area-inset-bottom))] pt-6 outline-none sm:px-6 md:pb-20">
           {children}
         </main>
-        <MobilniMenu hledani={hledani} pocty={pocty} />
+        <MobilniMenu hledani={hledani} pocty={pocty} spravce={spravce} />
       </div>
     </div>
   );

@@ -135,6 +135,20 @@ describe('jednoduché příkazy', () => {
     expect((await post(s, '/api/zarizeni/hugo-09/prikaz', { prikaz: 'najit' })).statusCode).toBe(404);
   });
 
+  it('restart a hlasitost jdou do záznamu činností, najít ne; offline se nezapíše nic', async () => {
+    const s = await server();
+    await post(s, '/api/zarizeni/hugo-01/prikaz', { prikaz: 'hlasitost', hodnota: 40 });
+    expect(s.ucty.zaznamy).toEqual([]);
+    s.link.pripojene.add('hugo-01');
+    await post(s, '/api/zarizeni/hugo-01/prikaz', { prikaz: 'najit' });
+    await post(s, '/api/zarizeni/hugo-01/prikaz', { prikaz: 'hlasitost', hodnota: 40 });
+    await post(s, '/api/zarizeni/hugo-01/prikaz', { prikaz: 'restart' }, s.spravce);
+    expect(s.ucty.zaznamy.map((z) => [z.akce, z.popis])).toEqual([
+      ['nastaveni_zmeneno', expect.stringMatching(/hlasitost 40 %$/)],
+      ['nastaveni_zmeneno', expect.stringMatching(/restart$/)],
+    ]);
+  });
+
   it('cizí webová stránka příkazy poslat nemůže', async () => {
     const s = await server();
     s.link.pripojene.add('hugo-01');

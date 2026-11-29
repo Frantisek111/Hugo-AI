@@ -3,6 +3,7 @@ import { ChevronDown, UserRoundPlus } from 'lucide-react';
 import { videnoText, type PohledZarizeni } from '../../lib/zarizeni';
 import { Button, cn, StatusDot } from '../../ui';
 import { souhrnOstatnich, stavSlovem } from './model';
+import { NastaveniOdkaz } from './NastaveniOdkaz';
 
 /** Malá dlaždice volného medvídka (online, bez dítěte) s tlačítkem „Vydat“. */
 export function VolnyMedvidek({ pohled, onVydat }: { pohled: PohledZarizeni; onVydat: () => void }) {
@@ -17,9 +18,12 @@ export function VolnyMedvidek({ pohled, onVydat }: { pohled: PohledZarizeni; onV
           {device.umisteni ? <span className="truncate">{device.umisteni}</span> : null}
         </p>
       </div>
-      <Button className="min-h-11 shrink-0" icon={<UserRoundPlus className="h-4 w-4" />} onClick={onVydat} aria-label={`Vydat: ${device.nazev}`}>
-        Vydat
-      </Button>
+      <div className="flex shrink-0 items-center gap-1">
+        <NastaveniOdkaz id={device.id} nazev={device.nazev} />
+        <Button className="min-h-11 shrink-0" icon={<UserRoundPlus className="h-4 w-4" />} onClick={onVydat} aria-label={`Vydat: ${device.nazev}`}>
+          Vydat
+        </Button>
+      </div>
     </li>
   );
 }

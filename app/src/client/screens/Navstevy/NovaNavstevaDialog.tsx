@@ -19,9 +19,17 @@ export function popisPacienta(p: Pick<PacientFhir, 'vek' | 'narozeni'>): string 
 
 type Rezim = { typ: 'hledat' } | { typ: 'pacient'; pacient: PacientFhir } | { typ: 'nove' };
 
-/** Seznam dětí z nemocničního systému (IRIS FHIR), hledání na serveru po 250 ms. null = ještě se načítá. */
+/**
+ * Seznam dětí z nemocničního systému (IRIS FHIR), hledání na serveru po 250 ms. null = ještě se načítá.
+ * Výsledky platí jen pro dotaz, ke kterému patří: po změně textu se staré řádky schovají, aby sestra
+ * nevybrala dítě, které hledání neodpovídá.
+ */
+export function vysledkyProDotaz<T>(posledni: { dotaz: string; pacienti: T[] } | null, hledat: string): T[] | null {
+  return posledni && posledni.dotaz === hledat ? posledni.pacienti : null;
+}
+
 function usePacienti(hledat: string): { pacienti: PacientFhir[] | null; nedostupny: boolean } {
-  const [pacienti, setPacienti] = useState<PacientFhir[] | null>(null);
+  const [posledni, setPosledni] = useState<{ dotaz: string; pacienti: PacientFhir[] } | null>(null);
   const [nedostupny, setNedostupny] = useState(false);
   const prvni = useRef(true);
   useEffect(() => {
@@ -29,18 +37,18 @@ function usePacienti(hledat: string): { pacienti: PacientFhir[] | null; nedostup
     const casovac = window.setTimeout(() => {
       api.iris.pacienti(hledat).then((l) => {
         if (!ziva) return;
-        setPacienti(l);
+        setPosledni({ dotaz: hledat, pacienti: l });
         // bez IRIS (vypnutý / nedostupný) vrátí server prázdný seznam: bez hledání to znamená „nic k výběru“
         if (prvni.current) { setNedostupny(l.length === 0); prvni.current = false; }
       }, () => {
         if (!ziva) return;
-        setPacienti([]);
+        setPosledni({ dotaz: hledat, pacienti: [] });
         if (prvni.current) { setNedostupny(true); prvni.current = false; }
       });
     }, prvni.current ? 0 : 250);
     return () => { ziva = false; window.clearTimeout(casovac); };
   }, [hledat]);
-  return { pacienti, nedostupny };
+  return { pacienti: vysledkyProDotaz(posledni, hledat), nedostupny };
 }
 
 export function NovaNavstevaDialog({ oddeleni, vychoziOddeleni, onClose, onHotovo }: {

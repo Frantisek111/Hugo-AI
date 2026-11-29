@@ -27,9 +27,13 @@ test('sestra: 4 položky v menu, žádné ⚙, s jedním oddělením žádný v�
 
 test('správce: ⚙ vpravo nahoře s Dnes, Historie, Zařízení, Prezentace, Nastavení', async ({ page }) => {
   await prihlasit(page, SPRAVCE);
+  // správce má v hlavním menu navíc Zařízení (poslední), sestra ne
+  const menu = page.getByRole('navigation', { name: 'Hlavní navigace' }).first();
+  await expect(menu.getByRole('link')).toHaveText([/Medvídci/, /Návštěvy/, /Upozornění/, /Výsledky/, /Zařízení/]);
   await page.locator('summary[title="Správa"]').click();
+  const sprava = page.locator('details:has(> summary[title="Správa"])');
   for (const nazev of ['Dnes', 'Historie', 'Zařízení', 'Prezentace', 'Nastavení']) {
-    await expect(page.getByRole('link', { name: nazev, exact: true })).toBeVisible();
+    await expect(sprava.getByRole('link', { name: nazev, exact: true })).toBeVisible();
   }
   await page.keyboard.press('Escape');
   await expect(page.getByRole('link', { name: 'Prezentace', exact: true })).toBeHidden();

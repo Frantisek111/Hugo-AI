@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 import { cz, type FieldMeta, type Moznost } from '@shared/fields';
 import type { Device, Settings } from '@shared/schema';
+import { jasNaProcenta, procentaNaJas } from '@shared/jas';
 import { Button, Field, Select, Slider, Switch, TextInput, useFieldCtx } from '../ui';
 import { CONTROL_BASE, controlBorder } from '../ui/Field';
 
@@ -33,6 +34,26 @@ function Control({ meta: field, value, settings, onChange, onBlur, customVoice, 
 }) {
   const context = useFieldCtx();
   const extraId = useId();
+
+  // jas LED: v aplikaci 0–100 %, medvídek (LED_BRIGHTNESS, config jas) má 0–255
+  if (field.klic === 'LED_BRIGHTNESS') {
+    const numeric = Number(String(value).replace(',', '.'));
+    const procenta = Number.isFinite(numeric) ? jasNaProcenta(numeric) : 0;
+    const describedBy = [context?.describedBy, extraId].filter(Boolean).join(' ');
+    const zText = (text: string) => {
+      const t = text.trim();
+      onChange(/^\d{1,3}$/.test(t) ? procentaNaJas(Number(t)) : text);
+    };
+    return (
+      <>
+        <div className="grid min-w-0 items-center gap-3 sm:grid-cols-[minmax(0,1fr)_7rem]">
+          <Slider id={`${extraId}-slider`} value={procenta} min={0} max={100} step={1} ariaLabel={`${field.stitek}, posuvník`} valueText={`${procenta} %`} onChange={(p) => onChange(procentaNaJas(Number(p)))} />
+          <TextInput aria-describedby={describedBy} className="tabular-nums" value={Number.isFinite(numeric) ? String(procenta) : String(value)} suffix="%" inputMode="numeric" onChange={(event) => zText(event.target.value)} onBlur={onBlur} />
+        </div>
+        <p id={extraId} className="text-sm text-text-muted">Rozsah 0 až 100 %</p>
+      </>
+    );
+  }
 
   switch (field.typ) {
     case 'textarea':

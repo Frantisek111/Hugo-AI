@@ -228,6 +228,9 @@ export const zarizeniRoutes: FastifyPluginAsync<Partial<ZavislostiZarizeni>> = a
     if (!link.pripojeno(id)) throw new StorageError(409, OFFLINE);
     const { ok, zprava } = await link.prikaz(id, prikaz as PrikazBezId);
     if (!ok && zprava === OFFLINE) throw new StorageError(409, OFFLINE);
+    // změny nastavení do záznamu činností (najít / začít / ukončit jsou jen úkony)
+    const zmena = prikaz.prikaz === 'restart' ? 'restart' : prikaz.prikaz === 'hlasitost' ? `hlasitost ${prikaz.hodnota} %` : null;
+    if (ok && zmena) zaznamenatCinnost(request, { akce: 'nastaveni_zmeneno', zarizeni: id, popis: `${store.requireDevice(id).nazev}: ${zmena}` });
     return { ok, zprava };
   });
 

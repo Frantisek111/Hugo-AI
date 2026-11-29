@@ -8,6 +8,7 @@ import { useKroky } from '../../vysetreni/useKroky';
 import { useVysetreni } from '../../vysetreni/useVysetreni';
 import { PozvatRodice } from '../Navstevy/PozvankaDialog';
 import { KrokyRada } from './KrokyRada';
+import { NastaveniOdkaz } from './NastaveniOdkaz';
 import { planKarty, stavSlovem, type UpozorneniKarty } from './model';
 import { Rozhovor } from './Rozhovor';
 import { Strach } from './Strach';
@@ -49,12 +50,13 @@ export function MedvidekKarta({ pohled, upozorneni, onVyresit, onPrepis, onRict,
             {misto ? `, ${misto}` : ''}
           </p>
         </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 pt-1">
+        <div className="-me-2 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1">
           <InfoTecka pocet={upozorneni.info.length} />
           <span className="text-sm">
             <span className="sr-only">Medvídek: </span>
             <StatusDot tone={stav.tone} size={10} text={stav.slovo} />
           </span>
+          <NastaveniOdkaz id={device.id} nazev={device.nazev} />
         </div>
       </header>
 
