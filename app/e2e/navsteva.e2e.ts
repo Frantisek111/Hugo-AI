@@ -1,0 +1,80 @@
+/**
+ * FÁZE 11, „Hotovo, když“: nový člověk vydá medvídka, proklikne odběr od přípravy po hotovo a vrátí ho,
+ * aniž by opustil obrazovku Medvídci. Plus: menu sestry má 3 položky, správce vidí ⚙.
+ */
+import { expect, test, type Page } from '@playwright/test';
+import { MEDVIDEK, SESTRA, SPRAVCE, pripravit } from './pomocnici';
+
+test.beforeAll(async () => {
+  await pripravit();
+});
+
+async function prihlasit(page: Page, kdo: { osobni_cislo: string; heslo: string }) {
+  await page.goto('/');
+  await page.getByLabel('Osobní číslo').fill(kdo.osobni_cislo);
+  await page.getByLabel('Heslo', { exact: true }).fill(kdo.heslo);
+  await page.getByRole('button', { name: 'Přihlásit' }).click();
+  await expect(page.getByRole('heading', { name: 'Medvídci', level: 1 })).toBeVisible();
+}
+
+test('sestra: 3 položky v menu, žádné ⚙, s jedním oddělením žádný výběr oddělení', async ({ page }) => {
+  await prihlasit(page, SESTRA);
+  const menu = page.getByRole('navigation', { name: 'Hlavní navigace' }).first();
+  await expect(menu.getByRole('link')).toHaveText([/Medvídci/, /Upozornění/, /Výsledky/]);
+  await expect(page.locator('summary[title="Správa"]')).toHaveCount(0);
+  await expect(page.getByRole('combobox', { name: 'Oddělení' })).toHaveCount(0);
+});
+
+test('správce: ⚙ vpravo nahoře s Dnes, Historie, Zařízení, Prezentace, Nastavení', async ({ page }) => {
+  await prihlasit(page, SPRAVCE);
+  await page.locator('summary[title="Správa"]').click();
+  for (const nazev of ['Dnes', 'Historie', 'Zařízení', 'Prezentace', 'Nastavení']) {
+    await expect(page.getByRole('link', { name: nazev, exact: true })).toBeVisible();
+  }
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('link', { name: 'Prezentace', exact: true })).toBeHidden();
+});
+
+test('sestra: Vydat → kroky odběru od přípravy po hotovo → Vrátit, pořád na obrazovce Medvídci', async ({ page }) => {
+  await prihlasit(page, SESTRA);
+  const naMedvidcich = () => expect(page).toHaveURL(/127\.0\.0\.1:5193\/(\?.*)?$/);
+
+  // Vydat z dlaždice volného medvídka
+  await page.getByRole('button', { name: `Vydat: ${MEDVIDEK.nazev}` }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel('Křestní jméno dítěte').fill('Ema');
+  await dialog.getByLabel('Věk').fill('6');
+  await dialog.getByRole('button', { name: /^Vydat/ }).last().click();
+  await expect(dialog).toBeHidden();
+  await naMedvidcich();
+
+  const karta = page.locator('article, section, li').filter({ has: page.getByText('Ema, 6 let', { exact: true }) }).first();
+  await expect(karta).toBeVisible();
+  await expect(karta.getByText('Odběr krve')).toBeVisible();
+  await expect(karta).not.toContainText('?');
+
+  // velké tlačítko: Začít: Příprava → Další krok: … → Hotovo → Vrátit medvídka
+  const hlavni = karta.getByRole('button', { name: /^(Začít|Další krok|Hotovo)/ });
+  const videno: string[] = [];
+  for (let i = 0; i < 10; i++) {
+    if ((await hlavni.count()) === 0) break;
+    const text = (await hlavni.innerText()).trim();
+    videno.push(text);
+    const box = await hlavni.boundingBox();
+    expect(box?.height ?? 0, `„${text}“ musí mít aspoň 56 px`).toBeGreaterThanOrEqual(56);
+    await hlavni.click();
+    await expect(hlavni.or(karta.getByRole('button', { name: 'Vrátit medvídka' }))).not.toHaveText(text);
+    await naMedvidcich();
+  }
+  expect(videno[0]).toMatch(/^Začít/);
+  expect(videno.some((t) => t.startsWith('Další krok'))).toBe(true);
+  expect(videno.at(-1)).toMatch(/^Hotovo/);
+
+  // Vrátit medvídka → potvrzení → zase volný
+  await karta.getByRole('button', { name: 'Vrátit medvídka' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /smazat údaje/ }).click();
+  await expect(page.getByText('Ema, 6 let', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: `Vydat: ${MEDVIDEK.nazev}` })).toBeVisible();
+  await naMedvidcich();
+});
