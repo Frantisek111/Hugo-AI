@@ -109,7 +109,7 @@ function VysetreniTlacitko({ pohled, onVysetreni }: { pohled: PohledZarizeni; on
   );
 }
 
-/** Akce na jedno kliknutí v řádku tabulky i na dlaždici: Vydat / Vrátit, Najít, hlasitost, firmware (technik). */
+/** Akce na jedno kliknutí v řádku tabulky i na dlaždici: Vydat / Odepnout pacienta, Najít, hlasitost, firmware (technik). */
 export function RadkoveAkce({ pohled, technik, onVydat, onVratit, onFirmware, onVysetreni, className }: RadkoveAkceProps) {
   const { device, vydan } = pohled;
   const duvod = duvodBezAktualizace(pohled);
@@ -118,8 +118,8 @@ export function RadkoveAkce({ pohled, technik, onVydat, onVratit, onFirmware, on
   return (
     <div className={cn('flex cursor-default flex-wrap items-center gap-1.5', className)} onClick={nesiritKlik} onKeyDown={nesiritKlavesy}>
       {vydan ? (
-        <Button className="min-w-[7.5rem]" icon={<RotateCcw className="h-4 w-4" />} onClick={() => onVratit(pohled)} aria-label={`Vrátit medvídka ${device.nazev}`}>
-          Vrátit
+        <Button className="min-w-[7.5rem]" icon={<RotateCcw className="h-4 w-4" />} onClick={() => onVratit(pohled)} aria-label={`Odepnout pacienta od medvídka ${device.nazev}`}>
+          Odepnout pacienta
         </Button>
       ) : (
         <Button className="min-w-[7.5rem]" variant="primary" icon={<UserPlus className="h-4 w-4" />} onClick={() => onVydat(pohled)} aria-label={`Vydat dítěti: ${device.nazev}`}>
