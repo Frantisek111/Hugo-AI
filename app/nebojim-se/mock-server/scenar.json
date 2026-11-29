@@ -1,0 +1,26 @@
+{
+  "kod": "DEMO42",
+  "navsteva": { "jmeno": "Ema", "vek": 6, "vysetreni": "odber", "cas": "09:30", "stav": "probiha" },
+  "krokSekund": 3,
+  "udalosti": [
+    { "typ": "max", "online": true, "cinnost": "ceka" },
+    { "typ": "pruvodce", "krok": "priprava", "jak": "vysvetleno" },
+    { "typ": "pruvodce", "krok": "gumicka", "jak": "zkouska" },
+    { "typ": "plan", "text": "kouká jinam, dýchá s Hugem, maminka drží ruku" },
+    { "typ": "krok", "krok": "priprava" },
+    { "typ": "max", "online": true, "cinnost": "povida" },
+    { "typ": "strach", "hodnota": 4, "kdy": "pred" },
+    { "typ": "krok", "krok": "gumicka" },
+    { "typ": "prosba", "text": "chce deku", "vyrizeno": false },
+    { "typ": "prosba", "text": "chce deku", "vyrizeno": true },
+    { "typ": "krok", "krok": "dezinfekce" },
+    { "typ": "krok", "krok": "vpich" },
+    { "typ": "max", "online": true, "cinnost": "dycha" },
+    { "typ": "max", "online": true, "cinnost": "povida" },
+    { "typ": "krok", "krok": "hotovo" },
+    { "typ": "strach", "hodnota": 1, "kdy": "po" },
+    { "typ": "hotovo", "text": "Ema krásně dýchala s Hugem a držela ruku v klidu. Strach klesl ze 4 na 1." },
+    { "typ": "max", "online": true, "cinnost": "ceka" }
+  ],
+  "pauzaNaKonciSekund": 12
+}
