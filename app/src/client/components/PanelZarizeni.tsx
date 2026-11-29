@@ -14,6 +14,7 @@ import { ConversationPanel } from '../screens/Detail/Rozhovory/ConversationPanel
 import { FirmwareDialog } from '../screens/Zarizeni/FirmwareDialog';
 import { ODLOZENO, jdeDoMedvidka, zpetnyPatch } from '../screens/Zarizeni/model';
 import { PoleZalozka } from '../screens/Zarizeni/panel/PoleZalozka';
+import { HlasZalozka } from '../screens/Zarizeni/panel/HlasZalozka';
 import { StavZalozka } from '../screens/Zarizeni/panel/StavZalozka';
 import { RadkoveAkce } from '../screens/Zarizeni/RadkoveAkce';
 import { VratitDialog } from '../screens/Zarizeni/VratitDialog';
@@ -50,7 +51,8 @@ const TECHNICKE = [
 ];
 const PRO_TECHNIKY = { id: 'technik', label: 'Pro správce' };
 const ZALOZKY_SPRAVCE = [...ZAKLADNI, ...TECHNICKE];
-const ZALOZKY_SESTRY = [...ZAKLADNI, PRO_TECHNIKY];
+const ZALOZKY_SESTRY = [...ZAKLADNI, TECHNICKE[0], PRO_TECHNIKY];
+const TECHNICKE_PRO_SPRAVCE = TECHNICKE.filter((z) => z.id !== 'hlas');
 
 const jeFormular = (id: string): id is Zalozka => ZALOZKY.some((z) => z.id === id);
 const desktopQuery = '(min-width: 1024px)';
@@ -125,7 +127,7 @@ function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { poh
   const zAdresy = params.get('tab') ?? (pohled.vydan ? 'vysetreni' : 'stav');
   let aktivni = zalozky.some((z) => z.id === zAdresy) ? zAdresy : 'stav';
   // odkaz na technickou záložku: sestra uvidí odemčení, po přihlášení se otevře ta chtěná
-  if (!technik && TECHNICKE.some((z) => z.id === zAdresy)) aktivni = PRO_TECHNIKY.id;
+  if (!technik && TECHNICKE_PRO_SPRAVCE.some((z) => z.id === zAdresy)) aktivni = PRO_TECHNIKY.id;
   if (technik && zAdresy === PRO_TECHNIKY.id) aktivni = TECHNICKE[0].id;
   const nazevZalozky = zalozky.find((z) => z.id === aktivni)?.label ?? '';
   const chybnePole = FIELDS.find((f) => draft.errors[f.klic]);
@@ -227,9 +229,10 @@ function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { poh
                 <h3 className="mb-4 text-lg font-semibold">{nazevZalozky}</h3>
                 {aktivni === 'stav' && snapshot?.navstevy?.[device.id] && <div className="mb-4"><PripravaDitete navsteva={snapshot.navstevy[device.id]} /></div>}
                 {aktivni === 'stav' ? <StavZalozka pohled={pohled} now={now} /> : null}
-                {jeFormular(aktivni) && snapshot ? (
+                {jeFormular(aktivni) && aktivni !== 'hlas' && snapshot ? (
                   <PoleZalozka key={aktivni} zalozka={aktivni} nazev={nazevZalozky} draft={draft} settings={snapshot.nastaveni} technik={technik} onUlozit={() => void ulozit()} />
                 ) : null}
+                {aktivni === 'hlas' && snapshot ? <HlasZalozka device={device} settings={snapshot.nastaveni} /> : null}
                 {aktivni === 'vysetreni' ? <VysetreniPanel id={device.id} /> : null}
                 {aktivni === 'rozhovory' ? <ConversationPanel id={device.id} /> : null}
                 {aktivni === 'pamet' ? <MemoryPanel device={device} /> : null}

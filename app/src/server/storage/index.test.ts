@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import YAML from 'yaml';
 import { appendHistory, readHistory } from '../history.js';
 import { NASTAVENI_VZOR, ZARIZENI_VZOR } from '../paths.js';
 import { describeSecret, readSecrets, writeSecret } from '../secrets.js';
@@ -28,18 +29,19 @@ zarizeni:
 
 describe('YAML úložiště', () => {
   let folder: string;
+  let settingsFile: string;
   let devices: string;
   let history: string;
   let storage: YamlStorage;
 
   beforeEach(() => {
     folder = mkdtempSync(path.join(tmpdir(), 'hugo-test-'));
-    const settings = path.join(folder, 'nastaveni.yaml');
+    settingsFile = path.join(folder, 'nastaveni.yaml');
     devices = path.join(folder, 'zarizeni.yaml');
     history = path.join(folder, 'historie.log');
-    writeFileSync(settings, readFileSync(NASTAVENI_VZOR));
+    writeFileSync(settingsFile, readFileSync(NASTAVENI_VZOR));
     writeFileSync(devices, seed);
-    storage = new YamlStorage({ settings, devices }, (changes) => appendHistory(changes, history));
+    storage = new YamlStorage({ settings: settingsFile, devices }, (changes) => appendHistory(changes, history));
   });
 
   afterEach(() => rmSync(folder, { recursive: true, force: true }));
@@ -51,6 +53,39 @@ describe('YAML úložiště', () => {
     expect(readHistory('hugo-01', history)).toEqual([
       expect.objectContaining({ pole: 'DEFAULT_VOLUME', stara: '75', nova: '80' }),
     ]);
+  });
+
+  it('při čtení zachová stará neplatná ID, dovolí je beze změny a odmítne nová neplatná ID', () => {
+    const neplatneZarizeni = seed.replace('    DEFAULT_VOLUME: 75', '    VOICE_ID: legacy-device-id\n    DEFAULT_VOLUME: 75');
+    writeFileSync(devices, neplatneZarizeni);
+    const legacySettings = YAML.parse(readFileSync(settingsFile, 'utf8')) as Record<string, any>;
+    legacySettings.hlas_oddeleni = {
+      Odběry: { voice_id: 'legacy-ward-id', rychlost: 1 },
+      EKG: { voice_id: 'legacy-ekg-id', rychlost: 0.9 },
+    };
+    legacySettings.vychozi.VOICE_ID = 'legacy-global-id';
+    writeFileSync(settingsFile, YAML.stringify(legacySettings));
+    storage.reload();
+
+    expect(storage.getDevice('hugo-01')?.VOICE_ID).toBe('legacy-device-id');
+    expect(storage.getSettings().hlas_oddeleni['Odběry']?.voice_id).toBe('legacy-ward-id');
+    expect(storage.getSettings().vychozi.VOICE_ID).toBe('legacy-global-id');
+    expect(() => storage.patch('hugo-01', { VOICE_ID: 'different-invalid-id' })).toThrow('ID hlasu musí mít');
+    expect(storage.patch('hugo-01', { VOICE_SPEED: 1, VOICE_ID: 'legacy-device-id' }).VOICE_ID).toBe('legacy-device-id');
+    expect(() => storage.patch('hugo-01', { VOICE_ID: 'ValidVoiceId12345' })).not.toThrow();
+
+    const staraOddeleni = storage.getSettings().hlas_oddeleni;
+    expect(() => storage.patchSettings({
+      hlas_oddeleni: { ...staraOddeleni, Odběry: { voice_id: 'different-invalid-id', rychlost: 1 } },
+    })).toThrow('ID hlasu musí mít');
+    expect(storage.patchSettings({
+      hlas_oddeleni: { ...staraOddeleni, Odběry: { voice_id: 'ValidVoiceId12345', rychlost: 1 } },
+    }).hlas_oddeleni.EKG?.voice_id).toBe('legacy-ekg-id');
+
+    const stareVychozi = storage.getSettings().vychozi;
+    expect(() => storage.patchSettings({ vychozi: { ...stareVychozi, VOICE_ID: 'different-invalid-id' } })).toThrow('ID hlasu musí mít');
+    expect(storage.patchSettings({ vychozi: { ...stareVychozi, VOICE_SPEED: 1.05 } }).vychozi.VOICE_ID).toBe('legacy-global-id');
+    expect(storage.patchSettings({ vychozi: { ...stareVychozi, VOICE_ID: 'ValidVoiceId12345' } }).vychozi.VOICE_ID).toBe('ValidVoiceId12345');
   });
 
   it('zachová poslední platná data a neplatný soubor nelze přepsat', () => {

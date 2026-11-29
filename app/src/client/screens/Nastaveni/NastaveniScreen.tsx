@@ -125,8 +125,8 @@ function NastaveniSpravce() {
 
       <SettingsSection
         id="s-hlasy"
-        title="Hlasy"
-        description="Hlasy z ElevenLabs, které jde vybrat u medvídka v části Hlas a osobnost."
+        title="Hlasy pro globální výchozí hodnoty"
+        description="Seznam popisuje starší globální nastavení. Výchozí hlasy oddělení a ukázky spravujete v části Hlas Huga."
         dirty={hlasy.dirty}
         saving={sHlasy.saving}
         error={sHlasy.error}

@@ -8,7 +8,7 @@ import { az, FalesnyMedvidek, MAC, MAC2, testovaciSpojeni, zavritVse, type Testo
 afterEach(async () => { await zavritVse(); vi.restoreAllMocks(); });
 
 const TS = Math.floor(START / 1000);
-const CONFIG_KLICE = ['hlasitost', 'jas', 'jazyk', 'jmeno', 'model', 'nazev', 'preruseni', 'rychlost_hlasu', 'typ', 'vek', 'vysetreni'];
+const CONFIG_KLICE = ['hlas', 'hlasitost', 'jas', 'jazyk', 'jmeno', 'model', 'nazev', 'preruseni', 'rychlost_hlasu', 'typ', 'vek', 'vysetreni'];
 const snimek = (t: TestovaciSpojeni) => t.hacky.snapshot();
 const zarizeni = (t: TestovaciSpojeni, id = 'hugo-01') => t.hacky.overlay([...t.zarizeni.values()]).find((d) => d.id === id)!;
 
@@ -417,6 +417,42 @@ describe('události', () => {
 });
 
 describe('config a příkazy', () => {
+  it('posílá účinný hlas oddělení, přepis medvídka a zachovává částečné config zprávy', async () => {
+    const t = await testovaciSpojeni();
+    const hlasOddeleni = 'hlasOddeleni12345';
+    const hlasMedvidka = 'hlasMedvidek1234';
+    t.nastaveni.hlas_oddeleni['Odběry'] = { voice_id: hlasOddeleni, rychlost: 0.8 };
+    const { m } = await t.sparovany();
+    expect(m.vse.filter((z) => z.typ === 'config').at(-1)).toMatchObject({ hlas: hlasOddeleni, rychlost_hlasu: 0.8 });
+
+    expect(t.spravce.posliConfig('hugo-01', { lekce: 'Dýchej pomalu.' })).toBe(true);
+    expect(await m.cekej('config')).toEqual({ typ: 'config', lekce: 'Dýchej pomalu.' });
+
+    t.nastaveni.hlas_oddeleni['Odběry'] = { voice_id: 'hlasOddeleni23456', rychlost: 1.1 };
+    t.jadro.notifyChange();
+    expect(await m.cekej('config')).toMatchObject({ hlas: 'hlasOddeleni23456', rychlost_hlasu: 1.1 });
+
+    t.jadro.upravZarizeni('hugo-01', { hlas_vlastni: true, VOICE_ID: hlasMedvidka, VOICE_SPEED: 0.85 });
+    expect(await m.cekej('config')).toMatchObject({ hlas: hlasMedvidka, rychlost_hlasu: 0.85 });
+    t.nastaveni.hlas_oddeleni['Odběry'] = { voice_id: 'hlasOddeleni34567', rychlost: 0.9 };
+    t.jadro.notifyChange();
+    expect(await m.nic('config')).toBe(true);
+  });
+
+  it('při legacy neplatném ID zachová varování v datech a do medvídka pošle bezpečný výchozí hlas', async () => {
+    const t = await testovaciSpojeni();
+    t.nastaveni.vychozi.VOICE_ID = 'GlobalVoice123456';
+    const vychoziHlas = t.nastaveni.vychozi.VOICE_ID;
+    t.nastaveni.hlas_oddeleni['Odběry'] = { voice_id: 'legacy-invalid-id', rychlost: 0.8 };
+    const { m } = await t.sparovany();
+    expect(t.nastaveni.hlas_oddeleni['Odběry']?.voice_id).toBe('legacy-invalid-id');
+    expect(m.vse.filter((z) => z.typ === 'config').at(-1)).toMatchObject({ hlas: vychoziHlas, rychlost_hlasu: t.nastaveni.vychozi.VOICE_SPEED });
+
+    t.nastaveni.vychozi.VOICE_ID = 'also-invalid';
+    t.jadro.notifyChange();
+    expect(await m.cekej('config')).toMatchObject({ hlas: 'OAAjJsQDvpg3sVjiLgyl' });
+  });
+
   it('změna živého pole v yaml pošle jen rozdíl; jiná pole nic', async () => {
     const t = await testovaciSpojeni();
     const { m } = await t.sparovany();

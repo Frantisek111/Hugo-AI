@@ -17,6 +17,8 @@
  * Čas `ts` je Unix v SEKUNDÁCH. Párování potvrzuje technik v aplikaci (žádné automatické párování).
  */
 import { z } from 'zod';
+import { VOICE_ID_NAHRADNI, VOICE_ID_VZOR } from './hlas.js';
+import type { Device, Settings } from './schema.js';
 
 export const UDP_PORT = 47800;
 export const WS_PATH = '/ws/zarizeni';
@@ -256,15 +258,41 @@ export type PrikazZprava = { typ: 'prikaz'; id: number } & (
 
 export interface UpozorneniAck { typ: 'upozorneni_ack'; id: string }
 
+export interface EfektivniHlas {
+  hlas: string;
+  rychlost_hlasu: number;
+  zdroj: 'vlastni' | 'oddeleni' | 'vychozi';
+}
+
+/** Jeden výpočet hlasu pro UI, přístupová pravidla ukázek i config medvídka. */
+export function efektivniHlas(d: Pick<Device, 'hlas_vlastni' | 'oddeleni' | 'VOICE_ID' | 'VOICE_SPEED'>, settings?: Pick<Settings, 'hlas_oddeleni' | 'vychozi'>): EfektivniHlas {
+  if (d.hlas_vlastni) return { hlas: d.VOICE_ID, rychlost_hlasu: d.VOICE_SPEED, zdroj: 'vlastni' };
+  const oddeleni = settings?.hlas_oddeleni[d.oddeleni];
+  if (oddeleni) return { hlas: oddeleni.voice_id, rychlost_hlasu: oddeleni.rychlost, zdroj: 'oddeleni' };
+  return {
+    hlas: settings?.vychozi.VOICE_ID ?? d.VOICE_ID,
+    rychlost_hlasu: settings?.vychozi.VOICE_SPEED ?? d.VOICE_SPEED,
+    zdroj: 'vychozi',
+  };
+}
+
 /** Mapování pole zařízení (zarizeni.yaml) → klíče config zprávy. Jiná pole firmware za běhu neumí (jen config.h). */
 export function deviceToConfig(d: {
   nazev: string; CHILD_NAME: string; CHILD_AGE: string; PROCEDURE: ConfigZprava['vysetreni'];
-  DEFAULT_VOLUME: number; LED_BRIGHTNESS: number; LLM_MODEL: string; VOICE_SPEED: number; BARGE_IN: 0 | 1;
+  DEFAULT_VOLUME: number; LED_BRIGHTNESS: number; LLM_MODEL: string; VOICE_ID: string; VOICE_SPEED: number; BARGE_IN: 0 | 1;
+  hlas_vlastni: boolean; oddeleni: string;
   jazyk?: Jazyk;
-}): ConfigZprava {
+}, settings?: Pick<Settings, 'hlas_oddeleni' | 'vychozi'>): ConfigZprava {
+  const hlas = efektivniHlas(d, settings);
+  const hlasProMedvidka = VOICE_ID_VZOR.test(hlas.hlas)
+    ? hlas.hlas
+    : settings?.vychozi.VOICE_ID && VOICE_ID_VZOR.test(settings.vychozi.VOICE_ID)
+      ? settings.vychozi.VOICE_ID
+      : VOICE_ID_NAHRADNI;
   return {
     typ: 'config', nazev: d.nazev, jmeno: d.CHILD_NAME, vek: d.CHILD_AGE, vysetreni: d.PROCEDURE,
-    hlasitost: d.DEFAULT_VOLUME, jas: d.LED_BRIGHTNESS, model: d.LLM_MODEL, rychlost_hlasu: d.VOICE_SPEED,
+    hlasitost: d.DEFAULT_VOLUME, jas: d.LED_BRIGHTNESS, model: d.LLM_MODEL, hlas: hlasProMedvidka,
+    rychlost_hlasu: VOICE_ID_VZOR.test(hlas.hlas) ? hlas.rychlost_hlasu : settings?.vychozi.VOICE_SPEED ?? d.VOICE_SPEED,
     preruseni: d.BARGE_IN === 1,
     jazyk: d.jazyk ?? 'cs',
   };
