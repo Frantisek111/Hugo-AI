@@ -1,6 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import { PROFIL_MAX } from '../../shared/iris.js';
-import { frazeZTextu, profilSablonou, urcitRod, type Podklady } from './profil.js';
+import { filtrDeti, frazeZTextu, profilSablonou, urcitRod, vekZ, VEK_DITE_MAX, type Podklady } from './profil.js';
+
+describe('seznam dětí z IRIS', () => {
+  it('filtrDeti: FHIR birthdate jen pro děti do 18 let včetně, dospělí ne', () => {
+    const dnes = new Date('2026-11-29T10:00:00Z');
+    expect(filtrDeti(dnes)).toBe('gt2007-11-29');
+    const hranice = filtrDeti(dnes).slice(2);
+    const projde = (narozeni: string) => narozeni > hranice;
+    expect(projde('2007-11-30')).toBe(true);
+    expect(vekZ('2007-11-30', dnes)).toBe(VEK_DITE_MAX);
+    expect(projde('2007-11-29')).toBe(false);
+    expect(vekZ('2007-11-29', dnes)).toBe(VEK_DITE_MAX + 1);
+    expect(projde('1954-06-13')).toBe(false);
+    expect(projde('2021-08-29')).toBe(true);
+  });
+});
 
 const zaklad = (z: Partial<Podklady> = {}): Podklady => ({
   pacient: { id: 'P1', jmeno: 'Tomáš', vek: 6, narozeni: null, jazyk: 'cs', vracejici: true },

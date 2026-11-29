@@ -13,7 +13,7 @@ import { BEZ_OPRAVNENI, requireSpravce, requireUzivatel, vidiOddeleni, zaznamena
 import type { KnihaNavstev } from '../vysetreni/kniha.js';
 import { bezpecnaUrl, nactiIrisConfig } from './config.js';
 import { FhirKlient, type Zdroj } from './fhir.js';
-import { historieZFhir, nactiPodklady, pacientZFhir, sestavitProfil } from './profil.js';
+import { filtrDeti, historieZFhir, nactiPodklady, pacientZFhir, sestavitProfil } from './profil.js';
 import { naplnitDemoData } from './seed.js';
 import { IrisSql } from './sidecar.js';
 import { FhirSync } from './sync.js';
@@ -125,7 +125,8 @@ export function vytvoritIris(v: VolbyIris) {
       const hledat = String(request.query.hledat ?? '').trim().slice(0, 40);
       try {
         const [pacienti, zadosti, souhrny, doprovody] = await Promise.all([
-          klient.hledat('Patient', { ...(hledat ? { name: hledat } : {}), _count: '30', _sort: 'given' }),
+          // jen děti: dospělí pacienti nemocnice (např. testovací data Synthea) do „Vydat“ nepatří
+          klient.hledat('Patient', { ...(hledat ? { name: hledat } : {}), birthdate: filtrDeti(), _count: '30', _sort: 'given' }),
           klient.hledat('ServiceRequest', { status: 'active', _count: '200' }),
           klient.hledat('DocumentReference', { type: `${HUGO_CS}|predavaci-souhrn`, _count: '500' }),
           klient.hledat('RelatedPerson', { _count: '200' }),

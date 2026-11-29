@@ -29,6 +29,18 @@ export function vekZ(narozeni: string | undefined, dnes = new Date()): number | 
   return Math.max(0, v);
 }
 
+/** nejvyšší věk dítěte v seznamu „Vydat“ (do 18 let včetně); dospělí pacienti nemocnice se nenabízejí */
+export const VEK_DITE_MAX = 18;
+
+/**
+ * FHIR hledání `birthdate`: jen děti (narozené po dni, kdy by jim bylo VEK_DITE_MAX + 1).
+ * Pacient bez data narození se tím skryje; nemocniční záznamy ho mají vždy a aplikace pacienty v IRIS nezakládá.
+ */
+export function filtrDeti(dnes = new Date()): string {
+  const d = new Date(Date.UTC(dnes.getUTCFullYear() - (VEK_DITE_MAX + 1), dnes.getUTCMonth(), dnes.getUTCDate()));
+  return `gt${d.toISOString().slice(0, 10)}`;
+}
+
 export function pacientZFhir(p: Zdroj, extra: { vysetreni?: string; doprovod?: string; vracejici?: boolean } = {}): PacientFhir {
   const jmeno = (p.name as { text?: string; given?: string[] }[] | undefined)?.[0];
   const jazyk = (p.communication as { language?: { coding?: { code?: string }[] } }[] | undefined)?.[0]?.language?.coding?.[0]?.code ?? 'cs';
