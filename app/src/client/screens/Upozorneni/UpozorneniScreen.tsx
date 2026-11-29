@@ -1,16 +1,31 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BellOff, Check, DoorOpen, MessageSquareText, Pin } from 'lucide-react';
+import { BellOff, Check, CircleAlert, DoorOpen, Info, MessageSquareText, OctagonAlert, Pin, type LucideIcon } from 'lucide-react';
 import { UROVEN_POPIS, type Uroven, type Upozorneni } from '@shared/udalosti';
 import { api, ApiChyba } from '../../api';
 import { VyreseniDialog } from '../../alerts/PrivolaniOverlay';
 import { seraditUpozorneni, useAlerts } from '../../alerts/AlertsProvider';
-import { jeVCesta, jePrivolani, jenVSeznamu } from '../../alerts/privolani';
+import { cekaNaPrevzeti, jeMekkaProsba, jeVCesta, jePrivolani, jenVSeznamu } from '../../alerts/privolani';
+import { ikonaKomponenta, textUpozorneni } from '../../alerts/text';
 import { jenCas, relativniCas } from '../../lib/format';
-import { Badge, Banner, Button, Card, EmptyState, PageHeader, Switch, cn, useToast, type Tone } from '../../ui';
+import { Badge, Banner, Button, EmptyState, PageHeader, Switch, cn, useToast, type Tone } from '../../ui';
 
 const TON: Record<Uroven, Tone> = { nalehave: 'danger', dulezite: 'warn', info: 'info' };
-const PRUH: Record<Uroven, string> = { nalehave: 'border-l-danger', dulezite: 'border-l-warn', info: 'border-l-info' };
+const UROVEN_IKONA: Record<Uroven, LucideIcon> = { nalehave: OctagonAlert, dulezite: CircleAlert, info: Info };
+
+/**
+ * FÁZE 11: vzhled položky. Čekající prosba = žlutá s ikonou, důležité = výraznější jantarová, naléhavé = červený pruh
+ * (celoobrazovkové přivolání zůstává). Vyřízené a tiché informace šedě. Jen tokeny, žádné vlastní barvy.
+ */
+function vzhled(u: Upozorneni): string {
+  if (jenVSeznamu(u)) return 'border-border border-l-border bg-surface-2 text-text-muted';
+  const ceka = u.stav === 'nove' || jeVCesta(u);
+  if (ceka && jeMekkaProsba(u)) return 'border-warn/50 border-l-warn bg-warn/10';
+  if (ceka && u.uroven === 'dulezite') return 'border-warn/40 border-l-warn bg-warn/20';
+  if (u.uroven === 'nalehave') return 'border-border border-l-danger bg-surface-1';
+  if (u.uroven === 'dulezite') return 'border-border border-l-warn bg-surface-1';
+  return 'border-border border-l-info bg-surface-1';
+}
 
 const ZDROJ = { medvidek: 'Zachytil medvídek', klasifikator: 'Zachytila kontrola na serveru', oba: 'Zachytil medvídek i kontrola na serveru' } as const;
 
@@ -23,6 +38,11 @@ function Polozka({ u, onZmena, onVyresit }: { u: Upozorneni; onZmena: () => void
   const privolani = jePrivolani(u);
   const jde = jeVCesta(u);
   const jdeCas = u.jde_cas ?? u.prevzato_cas;
+  // krátký text velkým, plné znění (popis, vzkaz, citace) pod ním: nic se nemaže
+  const text = textUpozorneni(u);
+  const Ikona = ikonaKomponenta(u) ?? UROVEN_IKONA[u.uroven];
+  const popis = u.popis?.trim() && u.popis.trim() !== text ? u.popis.trim() : '';
+  const vzkaz = u.vzkaz?.trim() && u.vzkaz.trim() !== text && u.vzkaz.trim() !== popis ? u.vzkaz.trim() : '';
 
   async function jit() {
     setBusy(true);
@@ -48,12 +68,13 @@ function Polozka({ u, onZmena, onVyresit }: { u: Upozorneni; onZmena: () => void
   }
 
   return (
-    <Card as="li" padding="none" className={cn('border-l-4 p-5', jenVSeznamu(u) ? 'border-l-border bg-surface-2 text-text-muted' : PRUH[u.uroven])}>
+    <li className={cn('rounded-lg border border-l-4 p-5', vzhled(u))}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <Badge tone={jenVSeznamu(u) ? 'neutral' : TON[u.uroven]}>{UROVEN_POPIS[u.uroven]}</Badge>
         {(u.opakovani ?? 0) > 1 && <Badge tone="neutral" aria-label={`Počet opakování ${u.opakovani}`} className="num">×{u.opakovani}</Badge>}
         {/* FÁZE 8: tiché položky – bez zvuku a okna, jen pro přehled */}
         {jenVSeznamu(u) ? <Badge tone="neutral">{u.potlaceno ? 'Opakování, bez notifikace' : 'Tichá informace'}</Badge> : null}
+        {u.prosba ? <Badge tone="warn">Dítě prosí</Badge> : null}
         <Badge tone={privolani ? 'neutral' : 'ok'}>{privolani ? 'Přivolání sestry' : 'Poznámka bez přivolání'}</Badge>
         {u.eskalovano && u.stav === 'nove' ? <Badge tone="danger">Čeká příliš dlouho</Badge> : null}
         <h3 className="text-lg">
@@ -65,7 +86,12 @@ function Polozka({ u, onZmena, onVyresit }: { u: Upozorneni; onZmena: () => void
         </time>
       </div>
 
-      <p className="mt-3">{u.popis}</p>
+      <p className="mt-3 flex items-start gap-2 text-xl font-semibold leading-snug text-text">
+        <Ikona aria-hidden className={cn('mt-0.5 h-6 w-6 shrink-0', jenVSeznamu(u) ? 'text-text-muted' : u.uroven === 'nalehave' ? 'text-danger-ink' : u.prosba || u.uroven === 'dulezite' ? 'text-warn-ink' : 'text-info-ink')} />
+        <span className="min-w-0 break-words">{text}</span>
+      </p>
+      {popis ? <p className="mt-2">{popis}</p> : null}
+      {vzkaz ? <p className="mt-2">Vzkaz: {vzkaz}</p> : null}
       {u.citace ? <blockquote className="mt-3 border-l-4 border-border-strong pl-3 text-lg">„{u.citace}“</blockquote> : null}
       <p className="mt-3 text-sm text-text-muted">
         {ZDROJ[u.zdroj]}.{u.duvod ? ` ${u.duvod}` : ''}
@@ -106,7 +132,7 @@ function Polozka({ u, onZmena, onVyresit }: { u: Upozorneni; onZmena: () => void
           </Link>
         </div>
       </div>
-    </Card>
+    </li>
   );
 }
 
@@ -117,7 +143,8 @@ function Seznam() {
   const [vyresit, setVyresit] = useState<Upozorneni | null>(null);
 
   // Změní se, kdykoli přibude nebo se změní nějaké upozornění ve snapshotu: seznam se pak načte znovu.
-  const podpis = vsechna.map((u) => `${u.id}:${u.stav}:${u.ponechat}:${u.eskalovano}:${u.opakovani}`).join('|');
+  // FÁZE 11: i kratce – lepší krátký text od Clauda přijde až po vzniku jako změna
+  const podpis = vsechna.map((u) => `${u.id}:${u.stav}:${u.ponechat}:${u.eskalovano}:${u.opakovani}:${u.kratce ?? ''}`).join('|');
 
   const nacist = useCallback(async () => {
     try {
@@ -145,7 +172,9 @@ function Seznam() {
       />
     );
   }
-  const cekaji = seznam.filter((u) => u.stav === 'nove');
+  // FÁZE 11: informace (úroveň info bez přivolání a prosby) nečekají na převzetí: vlastní sekce, nepočítají se
+  const cekaji = seznam.filter((u) => cekaNaPrevzeti(u));
+  const informace = seznam.filter((u) => u.stav === 'nove' && !cekaNaPrevzeti(u));
   const bezi = seznam.filter((u) => jeVCesta(u));
   const hotova = seznam.filter((u) => u.stav === 'vyreseno');
   const sekce = (id: string, nadpis: string, l: Upozorneni[]) =>
@@ -160,6 +189,7 @@ function Seznam() {
       {cekaji.length === 0 ? <Banner tone="ok" title="Nic nečeká na reakci" /> : null}
       {sekce('u-cekaji', 'Čekají na reakci', cekaji)}
       {sekce('u-bezi', 'Někdo už jde', bezi)}
+      {sekce('u-info', 'Informace bez převzetí', informace)}
       {sekce('u-hotova', 'Vyřešená a přečtená', hotova)}
       <VyreseniDialog
         u={vyresit}

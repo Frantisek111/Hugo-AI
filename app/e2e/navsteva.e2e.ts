@@ -54,6 +54,11 @@ test('sestra: Vydat → kroky odběru od přípravy po hotovo → Vrátit, poř�
   await expect(karta.getByText('Odběr krve')).toBeVisible();
   await expect(karta).not.toContainText('?');
 
+  // „zima na nohy“ od medvídka → krátká prosba na kartě, ne odstavec (simulátor ji pošle v rozhovoru)
+  const prosba = karta.getByText('Chce deku, je mu zima', { exact: true });
+  await expect(prosba).toBeVisible({ timeout: 60_000 });
+  await expect(karta).not.toContainText('což je');
+
   // velké tlačítko: Začít: Příprava → Další krok: … → Hotovo → Vrátit medvídka
   const hlavni = karta.getByRole('button', { name: /^(Začít|Další krok|Hotovo)/ });
   const videno: string[] = [];

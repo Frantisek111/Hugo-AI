@@ -5,13 +5,17 @@ import { useLive, useSseEvent } from '../hooks/useLive';
 import { useToast } from '../ui';
 import { ukazOznameni } from './oznameni';
 import { useUcet } from '../ucty/ucet';
-import { aktivniProsby, cekajiciPrivolani, hladinaZvuku, jePrivolani, maNotifikovat, popisMedvidka, probihajiciPrivolani, tichePoznamky } from './privolani';
+import {
+  aktivniProsby, cekajiciNaPrevzeti, cekajiciPrivolani, hladinaZvuku, jePrivolani, maNotifikovat, popisMedvidka, probihajiciPrivolani, tichePoznamky,
+} from './privolani';
+import { textUpozorneni } from './text';
 import { odemknoutZvukPriInterakci, pipnout, spustitAlarm, stavZvuku, zastavitAlarm, type StavZvuku } from './zvuk';
 
 interface AlertsCtx {
   /** všechna upozornění ze snapshotu (u zamčené obrazovky jen přivolání), od nejzávažnějších */
   vsechna: Upozorneni[];
-  /** čekají na reakci: přivolání, na které nikdo nejde, a nepřečtené tiché poznámky */
+  /** čekají na převzetí (odznak v menu, „Nepřevzatá upozornění“): přivolání, prosby a důležité/naléhavé poznámky.
+   *  FÁZE 11: informace (úroveň info) bez přivolání a prosby sem nikdy nepatří, jen do historie. */
   nova: Upozorneni[];
   /** přivolání, na které ještě nikdo nejde (zvoní, celá obrazovka) */
   privolani: Upozorneni[];
@@ -40,7 +44,9 @@ export function useAlerts(): AlertsCtx {
 
 /** Popis může být z důvodu soukromí vynechaný (prázdný); text pak řekne, kde si podrobnosti přečíst. */
 export const POPIS_NAHRADA = 'Podrobnosti uvidíte po odemknutí v Upozornění.';
-export const popisNeboNahrada = (u: Pick<Upozorneni, 'popis'>) => (u.popis?.trim() ? u.popis : POPIS_NAHRADA);
+/** FÁZE 11: krátký text upozornění (kratce ?? vzkaz ?? popis, nejvýš 60 znaků), bez textu (zamčeno) náhrada */
+export const popisNeboNahrada = (u: Pick<Upozorneni, 'popis'> & Partial<Pick<Upozorneni, 'kratce' | 'vzkaz'>>) =>
+  (u.kratce?.trim() || u.vzkaz?.trim() || u.popis?.trim() ? textUpozorneni(u) : POPIS_NAHRADA);
 
 export function seraditUpozorneni(l: Upozorneni[]): Upozorneni[] {
   const poradi = (u: Upozorneni) => (u.stav === 'nove' ? 0 : u.stav === 'jde' || u.stav === 'prevzato' ? 1 : 2);
@@ -70,7 +76,7 @@ export function AlertsProvider({ children }: { children: ReactNode }) {
   const prosby = useMemo(() => aktivniProsby(vsechna, zamceno), [vsechna, zamceno]);
   const poznamky = useMemo(() => tichePoznamky(vsechna), [vsechna]);
   const cekajiciProsby = useMemo(() => prosby.filter((u) => u.stav === 'nove'), [prosby]);
-  const nova = useMemo(() => [...privolani, ...cekajiciProsby, ...poznamky], [privolani, cekajiciProsby, poznamky]);
+  const nova = useMemo(() => cekajiciNaPrevzeti([...privolani, ...cekajiciProsby, ...poznamky]), [privolani, cekajiciProsby, poznamky]);
   const nalehave = useMemo(() => privolani.filter((u) => u.uroven === 'nalehave'), [privolani]);
 
   // Zvuk přivolání se NEDÁ ztlumit ani vypnout v nastavení: jde o bezpečí dítěte. Hraje, dokud někdo neklikne „Jdu tam“.

@@ -151,7 +151,10 @@ export class Prijem {
   }
 
   private nahlasit(zarizeni: Device, h: Omit<Hlaseni, 'zarizeni' | 'nazev_zarizeni' | 'umisteni'>): void {
-    const u = this.d.kniha.nahlasit({ ...h, zarizeni: zarizeni.id, nazev_zarizeni: zarizeni.nazev, umisteni: zarizeni.umisteni, oddeleni: zarizeni.oddeleni });
+    const u = this.d.kniha.nahlasit({
+      ...h, zarizeni: zarizeni.id, nazev_zarizeni: zarizeni.nazev, umisteni: zarizeni.umisteni, oddeleni: zarizeni.oddeleni,
+      jmeno_ditete: zarizeni.CHILD_NAME, // jen aby se jméno nedostalo do krátkého textu; neukládá se
+    });
     // každá replika dostane úroveň své věty; replika z upozornění jeho úroveň, jen když jde o tutéž větu
     const oznaceni = new Map<string, Hlaseni['uroven']>();
     if (h.replika_id) oznaceni.set(h.replika_id, h.uroven);

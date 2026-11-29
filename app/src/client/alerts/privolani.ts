@@ -57,6 +57,17 @@ export const tichePoznamky = (l: Upozorneni[]): Upozorneni[] => l.filter((u) => 
 /** Jen tiše v seznamu (šedě, bez zvuku): informace a tiché duplikáty. Nepočítají se mezi „čeká“. */
 export const jenVSeznamu = (u: Pick<Upozorneni, 'volat' | 'uroven' | 'prosba' | 'potlaceno'>): boolean => !maNotifikovat(u);
 
+/**
+ * FÁZE 11: čeká na převzetí = počítá se do odznaku „Upozornění“ v menu a do „Nepřevzatá upozornění“.
+ * Informace (úroveň info) ne: jen v historii upozornění. Výjimka je přivolání (medvídek dítěti řekl, že sestra přijde)
+ * a prosba dítěte – tam někdo jít musí, i když je úroveň info. Tichý duplikát (potlaceno) taky ne.
+ */
+export const cekaNaPrevzeti = (u: Pick<Upozorneni, 'stav' | 'volat' | 'uroven' | 'prosba' | 'potlaceno'>): boolean =>
+  u.stav === 'nove' && (jePrivolani(u) || u.prosba === true || (u.uroven !== 'info' && maNotifikovat(u)));
+
+/** Všechna upozornění, která čekají na převzetí (viz cekaNaPrevzeti); pořadí se zachová. */
+export const cekajiciNaPrevzeti = (l: Upozorneni[]): Upozorneni[] => l.filter(cekaNaPrevzeti);
+
 /** Jaký zvuk má znít; null = ticho. Nejhorší čekající přivolání rozhoduje. */
 export function hladinaZvuku(cekajici: Upozorneni[], cekajiciProsby = 0): Hladina | null {
   if (cekajici.length === 0) return cekajiciProsby > 0 ? 'prosba' : null;

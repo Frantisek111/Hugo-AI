@@ -4,10 +4,11 @@
  */
 import { randomBytes } from 'node:crypto';
 import {
-  Upozorneni, UROVEN_PORADI, vyssiUroven, type UpozorneniZaznam, type Uroven,
+  KRATCE_MAX, Upozorneni, UROVEN_PORADI, vyssiUroven, type UpozorneniZaznam, type Uroven,
 } from '../../shared/udalosti.js';
 import { normalizujText } from '../ai/klasifikator.js';
 import { jakoRadky, nactiRadky, pridejRadek, zapisAtomicky } from '../events/soubory.js';
+import { kratceRychle, type Kratce } from './kratce.js';
 
 /** značka medvídka a klasifikátor ke stejné větě v tomhle okně dají jedno upozornění */
 export const OKNO_SPOJENI_MS = 2 * 60_000;
@@ -56,7 +57,12 @@ export interface Hlaseni {
   vzkaz?: string;
   /** oddělení zařízení (filtr sester) */
   oddeleni?: string;
+  /** FÁZE 11: křestní jméno dítěte (CHILD_NAME), jen aby se nedostalo do `kratce`; neukládá se */
+  jmeno_ditete?: string;
 }
+
+/** FÁZE 11: lepší krátký text na pozadí (Claude); null = nechat, co je. Nesmí zdržet vznik upozornění. */
+export type KratceNaPozadi = (u: Upozorneni, jmeno: string) => Promise<Kratce | null>;
 
 /** FÁZE 4: eskalace přivolání bez „Jdu tam“ */
 export const ESKALACE_VOLANI_S: Record<Uroven, number> = { info: 60, dulezite: 60, nalehave: 20 };
@@ -102,11 +108,14 @@ export class KnihaUpozorneni {
   private mapa = new Map<string, Upozorneni>();
   /** které věty už upozornění obsahuje a kdy přišla poslední (jen v paměti, po restartu stačí citace) */
   private spojene = new Map<string, { vety: Set<string>; posledni: number }>();
+  /** rozběhnuté dotazy na krátký text (testy a vypnutí na ně počkají) */
+  private naPozadi = new Set<Promise<void>>();
 
   constructor(
     private readonly soubor: string,
     private readonly now: () => number,
     private readonly naZmenu: (akce: Akce, u: Upozorneni) => void,
+    private readonly kratceNaPozadi?: KratceNaPozadi,
   ) {
     let vadne = 0;
     for (const radek of nactiRadky(soubor) as UpozorneniZaznam[]) {
@@ -146,16 +155,23 @@ export class KnihaUpozorneni {
     const stare = this.najdiKVete(h, veta, kdy, vyzadujeNevyrizene)
       ?? (h.prosba ? undefined : this.najdiVRozhovoru(h, kdy, vyzadujeNevyrizene))
       ?? this.najdiPodobny(h, kdy, vyzadujeNevyrizene);
+    const jmeno = h.jmeno_ditete ?? '';
     if (!stare) {
-      const { konverzaceOd: _od, prosba, vzkaz, ...udaje } = h;
-      const u = Upozorneni.parse({
+      const { konverzaceOd: _od, prosba, vzkaz, jmeno_ditete: _jmeno, ...udaje } = h;
+      const zaklad = {
         ...udaje, volat: vychoziVolat(h), oddeleni: h.oddeleni ?? '',
         ...(prosba ? { prosba: true, vzkaz: (vzkaz ?? '').trim().slice(0, 300) } : {}),
+      };
+      // krátký text hned (pravidla, jinak zkrácený popis): upozornění se kvůli němu nikdy nezdrží
+      const { zPravidel, ...kratce } = kratceRychle(zaklad, jmeno);
+      const u = Upozorneni.parse({
+        ...zaklad, ...kratce,
         id: `u-${randomBytes(8).toString('hex')}`, stav: 'nove', eskalovano: false, ponechat: false,
       });
       this.zapsat({ typ: 'nove', upozorneni: u });
       this.mapa.set(u.id, u);
       this.naZmenu('nove', { ...u });
+      if (!zPravidel) this.vylepsitKratce(u, jmeno);
       return { ...u };
     }
 
@@ -190,12 +206,47 @@ export class KnihaUpozorneni {
       // naléhavý pruh nesmí citovat mírnou větu, která přišla dřív
       Object.assign(zmena, { citace: h.citace, popis: h.popis, duvod: h.duvod ?? '', replika_id: h.replika_id ?? '' });
     }
+    // FÁZE 11: sloučený duplikát si nechá svoje kratce; nový text jen když se změnil popis (zvýšení), nebo chybí (stará data)
+    let vylepsit = false;
+    if (zmena.popis !== undefined || !stare.kratce) {
+      const { zPravidel, ...kratce } = kratceRychle({ ...stare, ...zmena }, jmeno);
+      if (kratce.kratce !== stare.kratce || kratce.ikona !== stare.ikona) Object.assign(zmena, kratce);
+      vylepsit = !zPravidel;
+    }
 
     const obsah = this.obsah(stare);
     obsah.vety.add(veta);
     obsah.posledni = Math.max(obsah.posledni, kdy);
     const prosbaNova = zmena.prosba === true;
-    return Object.keys(zmena).length ? this.zmenit(stare.id, zmena, zvyseni || volatNove || prosbaNova ? 'nove' : 'zmena') : { ...stare };
+    if (!Object.keys(zmena).length) return { ...stare };
+    const nove = this.zmenit(stare.id, zmena, zvyseni || volatNove || prosbaNova ? 'nove' : 'zmena');
+    if (vylepsit) this.vylepsitKratce(nove, jmeno);
+    return nove;
+  }
+
+  /**
+   * FÁZE 11: pravidla nesedí → na pozadí lepší krátký text (Claude) a běžná změna 'zmena' (klienti ji dostanou živě).
+   * Když mezitím přišel jiný text (zvýšení, smazání), odpověď se zahodí. Chyba nic nerozbije, zůstane zkrácený popis.
+   */
+  private vylepsitKratce(u: Upozorneni, jmeno: string): void {
+    if (!this.kratceNaPozadi) return;
+    const puvodni = u.kratce;
+    const prace = Promise.resolve()
+      .then(() => this.kratceNaPozadi!({ ...u }, jmeno))
+      .then((r) => {
+        const ted = this.mapa.get(u.id);
+        if (!r || !ted || ted.kratce !== puvodni || r.kratce.length > KRATCE_MAX) return;
+        if (r.kratce === ted.kratce && r.ikona === ted.ikona) return;
+        this.zmenit(u.id, { kratce: r.kratce, ikona: r.ikona });
+      })
+      .catch((e: unknown) => console.warn(`Krátký text upozornění: zůstává zkrácený popis (${e instanceof Error ? e.name : 'chyba'}).`))
+      .finally(() => { this.naPozadi.delete(prace); });
+    this.naPozadi.add(prace);
+  }
+
+  /** počká na rozběhnuté dotazy na krátký text */
+  async dokoncit(): Promise<void> {
+    while (this.naPozadi.size) await Promise.all(this.naPozadi);
   }
 
   private obsah(u: Upozorneni) {
