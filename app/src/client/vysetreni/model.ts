@@ -65,7 +65,7 @@ export function trvaniOsy(osa: readonly KrokCas[]): string | null {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
-/** Max vede dýchání: příznak z medvídka; u starší verze bez příznaku podle kroku. */
+/** Hugo vede dýchání: příznak z medvídka; u starší verze bez příznaku podle kroku. */
 export function dychaniBezi(dychani: boolean | undefined, krok: Krok | null): boolean {
   if (dychani != null) return dychani;
   return krok != null && KROKY_DYCHANI.includes(krok);
@@ -122,9 +122,9 @@ export const jeJazyk = (j: string | null | undefined): j is Jazyk => Boolean(j &
 /** Odpověď na „co teď medvídek dělá“ ze stavu spojení. */
 export function popisCinnosti(stav: string | null | undefined): string {
   switch (stav) {
-    case 'mluví': return 'Max mluví';
-    case 'poslouchá': return 'Max poslouchá';
-    case 'přemýšlí': return 'Max přemýšlí';
-    default: return 'Max je v klidu';
+    case 'mluví': return 'Hugo mluví';
+    case 'poslouchá': return 'Hugo poslouchá';
+    case 'přemýšlí': return 'Hugo přemýšlí';
+    default: return 'Hugo je v klidu';
   }
 }

@@ -9,7 +9,7 @@ const CESTY = new Map([
   ['/api/rodic/navsteva', 'GET'],
   ['/api/rodic/priprava', 'POST'],
 ]);
-const NEDOSTUPNE = 'MAX Centrum není připojené';
+const NEDOSTUPNE = 'HUGO Centrum není připojené';
 const MAX_TELO = 16 * 1024;
 const MAX_TUNEL = 1024 * 1024;
 const MAX_CEKAJICICH = 256;
@@ -104,7 +104,7 @@ export function vytvorRelay({ token, timeoutMs = 15_000 }) {
     }
     if (pozadavky.size >= MAX_CEKAJICICH) return odpovez(res, 503, { chyba: 'Relay je zaneprázdněný' });
     const id = randomUUID();
-    const casovac = setTimeout(() => dokonci(504, { chyba: 'MAX Centrum neodpovědělo včas' }), timeoutMs);
+    const casovac = setTimeout(() => dokonci(504, { chyba: 'HUGO Centrum neodpovědělo včas' }), timeoutMs);
     function uklid() {
       clearTimeout(casovac);
       pozadavky.delete(id);
@@ -207,6 +207,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       console.error('Relay se nepodařilo spustit.');
       process.exitCode = 1;
     });
-    server.listen(port, '127.0.0.1', () => console.log(`MAX Centrum relay běží na portu ${port}.`));
+    server.listen(port, '127.0.0.1', () => console.log(`HUGO Centrum relay běží na portu ${port}.`));
   }
 }

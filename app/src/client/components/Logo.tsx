@@ -10,7 +10,7 @@ const SRDCE = [
   '...P...',
 ];
 
-/** Znak Hugo AI: fialové pixelové srdce s růžovým středem. */
+/** Znak HUGO Centrum: fialové pixelové srdce s růžovým středem. */
 export function Logo({ className, jednobarevne }: { className?: string; jednobarevne?: boolean }) {
   return (
     <svg viewBox="0 0 7 6" aria-hidden className={cn('h-6 w-7 shrink-0', className)} shapeRendering="crispEdges">
@@ -32,14 +32,14 @@ export function Logo({ className, jednobarevne }: { className?: string; jednobar
   );
 }
 
-/** Název aplikace se znakem Hugo z dodaného loga a označením AI. */
+/** Název aplikace se znakem: pixelové srdce, „HUGO“ tučně a „Centrum“. */
 export function Znacka({ className, bezTextu }: { className?: string; bezTextu?: string }) {
   return (
     <span className={cn('inline-flex items-center gap-2', className)}>
       <Logo />
       <span className={cn('inline-flex items-baseline gap-1.5 leading-none', bezTextu)}>
-        <span className="text-lg font-extrabold tracking-tight text-text">hugo</span>
-        <span className="text-base font-medium text-text-muted">AI</span>
+        <span className="text-lg font-extrabold tracking-tight text-text">HUGO</span>
+        <span className="text-base font-medium text-text-muted">Centrum</span>
       </span>
     </span>
   );

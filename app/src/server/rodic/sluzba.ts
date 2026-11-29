@@ -1,7 +1,7 @@
 /**
  * FÁZE 9: rodiče („Nebojím se výkonu“, kontrakt shared/rodic.ts). Kód a tokeny jen jako hash (data/rodice.json),
- * události pro rodiče jen v paměti a přísně filtrované: krok, strach, příprava, plán, Max online/činnost, prosba, hotovo.
- * Přepis, souhrn a ostatní upozornění rodič NIKDY nedostane (dítě musí mít s Maxem bezpečné místo).
+ * události pro rodiče jen v paměti a přísně filtrované: krok, strach, příprava, plán, Hugo online/činnost, prosba, hotovo.
+ * Přepis, souhrn a ostatní upozornění rodič NIKDY nedostane (dítě musí mít s Hugem bezpečné místo).
  */
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import path from 'node:path';

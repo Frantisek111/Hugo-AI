@@ -1,10 +1,10 @@
-# MAX Centrum, návrh v2
+# HUGO Centrum, návrh v2
 
 Zdroj pravdy pro vzhled. Barvy a písma jsou jen v `src/client/styles/tokens.css`; komponenty používají třídy Tailwindu, které na tokeny odkazují (`bg-accent`, `text-text-muted`, `border-border`…). Žádná surová barva (`#fff`, `bg-red-500`, `rgb(...)`) mimo `tokens.css`.
 
 ## Charakter
 
-Klidný klinický software, ne vstupní stránka. Neutrální plochy, břidlicový text, **jeden** zdrženlivý akcent (sytá tyrkysová). Hustota jako u dobrých EHR a monitorovacích systémů: informace vedle sebe, ale s vzduchem. Žádné přechody, záře, sklo, velké hrdinské bloky, ilustrace, ikony „AI“, vykřičníky ani emoji. Korálová MAX je **jen ve znaku**.
+Klidný klinický software, ne vstupní stránka. Neutrální plochy, břidlicový text, **jeden** zdrženlivý akcent (sytá tyrkysová). Hustota jako u dobrých EHR a monitorovacích systémů: informace vedle sebe, ale s vzduchem. Žádné přechody, záře, sklo, velké hrdinské bloky, ilustrace, ikony „AI“, vykřičníky ani emoji. Korálová HUGO je **jen ve znaku**.
 
 - Barva nese jen význam: stav zařízení (online zelená, offline šedá, chyba červená) a závažnost upozornění (informace modrá, důležité jantarová, naléhavé červená). Nikdy dekorace.
 - Stav = malý čtvereček + slovo (`StatusDot`), ne pilulka. Barva sama nikdy nestačí.
@@ -30,7 +30,7 @@ Přepínač nastavuje `data-theme="dark"` na `<html>`; výchozí podle systému,
 | `border`, `border-strong` | rámečky panelů, hrany vstupů |
 | `text`, `text-muted` | 14:1 a 5,9:1 na `bg` |
 | `accent`, `accent-hover`, `accent-fg`, `accent-soft`, `accent-ink` | primární akce, odkazy, vybraný řádek, fokus; 5,9:1 s bílým textem |
-| `coral` | pouze znak MAX |
+| `coral` | pouze znak HUGO |
 | `ok`, `warn`, `danger`, `info` a `*-ink` | stav a závažnost; `*-ink` je text na světlém podkladu tónu |
 | `led-*` | barvy stavu: aktivní zelená, `led-chyba` červená, `led-offline` šedá |
 

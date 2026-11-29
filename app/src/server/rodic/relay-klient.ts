@@ -44,7 +44,7 @@ export function spustitRelayKlient(handler: RelayHandler): () => void {
     url = adresaTunelu(adresa);
     if (!/^[\x21-\x7e]+$/.test(token)) throw new Error('Neplatný token');
   } catch {
-    console.warn('MAX Centrum relay má neplatnou konfiguraci.');
+    console.warn('HUGO Centrum relay má neplatnou konfiguraci.');
     return () => {};
   }
   const headers = { 'Relay-Token': token };
@@ -92,7 +92,7 @@ export function spustitRelayKlient(handler: RelayHandler): () => void {
         const { status, telo } = await handler.http(msg);
         posli({ t: 'odpoved', id: msg.id, status, telo });
       } catch {
-        posli({ t: 'odpoved', id: msg.id, status: 500, telo: { chyba: 'MAX Centrum nedokázalo požadavek zpracovat' } });
+        posli({ t: 'odpoved', id: msg.id, status: 500, telo: { chyba: 'HUGO Centrum nedokázalo požadavek zpracovat' } });
       }
     }
 

@@ -50,7 +50,7 @@ function JazykDitete({ pohled }: { pohled: PohledVysetreni }) {
   }
 
   return (
-    <Field label="Jazyk dítěte" help="Max s dítětem mluví jeho jazykem. Přepis a zprávy zůstávají česky.">
+    <Field label="Jazyk dítěte" help="Hugo s dítětem mluví jeho jazykem. Přepis a zprávy zůstávají česky.">
       <Select value={pohled.jazyk} disabled={busy} onChange={(v) => void zmenit(v)} options={JAZYKY.map((j) => ({ value: j, label: JAZYK_POPIS[j] }))} />
     </Field>
   );
@@ -101,7 +101,7 @@ function ZpravaDiteti({ pohled }: { pohled: PohledVysetreni }) {
       </div>
       <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
         <Field label="Jak ji medvídek řekne">
-          <Select value={hlas} onChange={(v) => setHlas(v === 'hugo' ? 'hugo' : 'sestra')} options={[{ value: 'sestra', label: 'Jako vzkaz od sestřičky' }, { value: 'hugo', label: 'Max ji řekne po svém' }]} />
+          <Select value={hlas} onChange={(v) => setHlas(v === 'hugo' ? 'hugo' : 'sestra')} options={[{ value: 'sestra', label: 'Jako vzkaz od sestřičky' }, { value: 'hugo', label: 'Hugo ji řekne po svém' }]} />
         </Field>
         <Button type="submit" variant="primary" icon={<Send className="h-4 w-4" />} loading={busy} disabled={prazdny || !pohled.dostupny}>Poslat medvídkovi</Button>
       </div>

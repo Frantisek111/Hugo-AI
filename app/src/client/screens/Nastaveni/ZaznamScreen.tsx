@@ -37,7 +37,7 @@ const AKCE_POPIS: Record<AkceCinnosti, { text: string; tone: Tone }> = {
   iris_test: { text: 'Test spojení s IRIS', tone: 'neutral' },
   iris_seed: { text: 'Demo data do IRIS', tone: 'warn' },
   fhir_znovu: { text: 'Znovu odesláno do FHIR', tone: 'neutral' },
-  profil_odeslan: { text: 'Profil pro MAX odeslán', tone: 'neutral' },
+  profil_odeslan: { text: 'Profil pro HUGO odeslán', tone: 'neutral' },
 };
 
 const NA_STRANU = 100;

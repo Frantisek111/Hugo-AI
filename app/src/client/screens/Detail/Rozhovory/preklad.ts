@@ -7,7 +7,7 @@ export interface RadekPrepisu {
 }
 
 /**
- * Dítě nemluví česky: český překlad jeho poslední věty přináší až následující replika Maxe (`preklad_dite`).
+ * Dítě nemluví česky: český překlad jeho poslední věty přináší až následující replika Huga (`preklad_dite`).
  * Přiřadí se k nejbližší větě dítěte před ní, aby stál pod originálem. Klíč = id repliky dítěte.
  */
 export function prekladyDitete(rows: readonly RadekPrepisu[]): Map<string, string> {

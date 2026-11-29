@@ -83,7 +83,7 @@ describe('FÁZE 9: rodič', () => {
 
     t.hodiny.ted += 1000;
     t.kniha.pruvodce(BRUNO, { krok: 'vpich', jak: 'zkouska' }, t.hodiny.ted);
-    t.kniha.plan({ zarizeni: BRUNO }, 'dýchá s Maxem', 'max', t.hodiny.ted);
+    t.kniha.plan({ zarizeni: BRUNO }, 'dýchá s Hugem', 'max', t.hodiny.ted);
     t.kniha.faze(BRUNO, 'priprava', t.hodiny.ted);
     t.kniha.strach(BRUNO, { hodnota: 4, kdy: 'pred' }, t.hodiny.ted);
     const u = (z: Partial<Upozorneni>): Upozorneni => ({

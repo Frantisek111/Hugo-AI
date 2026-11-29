@@ -151,8 +151,8 @@ async function main() {
       await new Promise((resolve) => setTimeout(resolve, 3000));
     };
     const kroky = ['priprava', 'gumicka', 'dezinfekce', 'vpich', 'hotovo'];
-    for (const krok of kroky) await poslat({ typ: 'pruvodce', krok, jak: 'vysvetleno', vysetreni: 'odber' }, `Max vysvětluje krok ${krok}.`);
-    await poslat({ typ: 'plan', text: 'Tatínek drží za ruku. Dýcháme pomalu.' }, 'Max sdílí statečný plán.');
+    for (const krok of kroky) await poslat({ typ: 'pruvodce', krok, jak: 'vysvetleno', vysetreni: 'odber' }, `Hugo vysvětluje krok ${krok}.`);
+    await poslat({ typ: 'plan', text: 'Tatínek drží za ruku. Dýcháme pomalu.' }, 'Hugo sdílí statečný plán.');
     await poslat({ typ: 'strach', hodnota: 4, kdy: 'pred' }, 'Strach před vyšetřením: 4/5.');
     await poslat({ typ: 'faze', faze: 'priprava' }, 'Vyšetření začíná.');
     await poslat({ typ: 'strach', hodnota: 1, kdy: 'po' }, 'Strach po vyšetření: 1/5.');

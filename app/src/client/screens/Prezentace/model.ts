@@ -26,7 +26,7 @@ export interface OknoPrepisu {
 }
 
 /**
- * Posledních několik vět rozhovoru. Maxova replika může nést `preklad` (své věty) a `preklad_dite`
+ * Posledních několik vět rozhovoru. Hugova replika může nést `preklad` (své věty) a `preklad_dite`
  * (poslední věty dítěte před ní), ten se doplní k té dětské větě.
  * U vydaného dítěte se berou jen věty od začátku jeho návštěvy: na plátno nesmí rozhovor předchozího dítěte.
  */

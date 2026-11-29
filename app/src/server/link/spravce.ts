@@ -346,7 +346,7 @@ export class SpravceSpojeni implements Link {
     const { navstevy } = this.d.f2;
     if (z.typ === 'strach') navstevy.strach(zarizeni, z, cas);
     else if (z.typ === 'souhrn') navstevy.souhrn(zarizeni, z, cas);
-    // FÁZE 9 (PROTOCOL 8a): příprava na výkon a statečný plán od Maxe
+    // FÁZE 9 (PROTOCOL 8a): příprava na výkon a statečný plán od Huga
     else if (z.typ === 'pruvodce') { if (jeKrok(z.krok)) navstevy.pruvodce(zarizeni, { krok: z.krok, jak: z.jak }, cas); }
     else if (z.typ === 'plan') navstevy.plan({ zarizeni }, z.text, 'max', cas);
     else if (jeKrok(z.faze)) navstevy.faze(zarizeni, z.faze, cas);

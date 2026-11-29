@@ -11,6 +11,6 @@ if (r.error) {
   process.exit(1);
 }
 const vystup = `${r.stdout ?? ''}${r.stderr ?? ''}`;
-const hotovo = vystup.includes('MAX: FHIR endpoint');
+const hotovo = vystup.includes('HUGO: FHIR endpoint');
 console.log(hotovo ? 'Hotovo: FHIR R4 běží na http://localhost:52773/fhir/r4 (namespace FHIRSERVER).' : vystup.slice(-2000));
 process.exit(hotovo ? 0 : 1);

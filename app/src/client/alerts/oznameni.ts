@@ -26,8 +26,8 @@ export function ukazOznameni(u: Upozorneni): void {
   try {
     const co = u.prosba ? 'dítě prosí' : u.volat ? 'volá sestru' : `${UROVEN_POPIS[u.uroven].toLowerCase()} upozornění`;
     const popis = (u.prosba ? u.vzkaz?.trim() : '') || u.popis?.trim();
-    const n = new Notification(`Hugo AI: ${kde || 'medvídek'}, ${co}`, {
-      body: popis || 'Otevřete Hugo AI a zkontrolujte upozornění.',
+    const n = new Notification(`HUGO Centrum: ${kde || 'medvídek'}, ${co}`, {
+      body: popis || 'Otevřete HUGO Centrum a zkontrolujte upozornění.',
       tag: u.id,
       requireInteraction: u.uroven === 'nalehave',
     });

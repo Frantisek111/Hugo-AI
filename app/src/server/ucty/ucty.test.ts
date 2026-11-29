@@ -277,7 +277,7 @@ describe('přihlášení', () => {
     expect((await s.volat('GET', '/api/stav', prvni)).statusCode).toBe(401);
     const odhlaseni = await s.volat('POST', '/api/ucet/odhlasit', druha);
     expect(odhlaseni.statusCode).toBe(204);
-    expect(String(odhlaseni.headers['set-cookie'])).toContain('Max-Age=0');
+    expect(String(odhlaseni.headers['set-cookie'])).toContain('Hugo-Age=0');
     expect((await s.volat('GET', '/api/stav', druha)).statusCode).toBe(401);
   });
 

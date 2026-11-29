@@ -11,7 +11,7 @@ describe('příjem událostí', () => {
     const t = testovaciFaze2();
     const v = t.f2.prijmout('hugo-01', davka(
       udalost({ typ: 'rozhovor_start' }, START),
-      udalost({ typ: 'replika', kdo: 'dite', text: 'Ahoj Max' }, START + 1000),
+      udalost({ typ: 'replika', kdo: 'dite', text: 'Ahoj Hugo' }, START + 1000),
       udalost({ typ: 'replika', kdo: 'hugo', text: 'Ahoj!' }, START + 2000),
     ));
     expect(v).toEqual({ ok: true, prijato: 3 });

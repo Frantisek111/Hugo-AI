@@ -5,7 +5,7 @@ import WebSocket from 'ws';
 import { vytvorRelay } from './relay.mjs';
 
 const TOKEN = 'testovaci-tunel';
-const chybaOdpojeni = { chyba: 'MAX Centrum není připojené' };
+const chybaOdpojeni = { chyba: 'HUGO Centrum není připojené' };
 
 async function spust(t, timeoutMs) {
   const server = vytvorRelay({ token: TOKEN, timeoutMs });

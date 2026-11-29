@@ -105,7 +105,7 @@ export function odezva(ms: number | null): string {
 }
 
 export const popisDeti = (n: number) =>
-  sklonuj(n, 'dítě dnes mluvilo s Maxem', 'děti dnes mluvily s Maxem', 'dětí dnes mluvilo s Maxem');
+  sklonuj(n, 'dítě dnes mluvilo s Hugem', 'děti dnes mluvily s Hugem', 'dětí dnes mluvilo s Hugem');
 
 /** "6 let, odběr krve" – bez údajů, které chybí. */
 export function popisDitete(dite: DnesKarta['dite']): string {

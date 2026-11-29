@@ -4,7 +4,7 @@
  *
  * NÁVŠTĚVA (shared/vysetreni.ts Navsteva) se rozšiřuje: jde založit DOPŘEDU bez medvídka (zarizeni ''), má stav
  *   ceka (založená, medvídek ještě ne) → probiha (vydaný medvídek) → hotovo (krok hotovo nebo strach po) → uzavreno (Vrátit / Uzavřít).
- *   priprava: kroky, které Max (nebo aplikace doma) dítěti vysvětlil / zkusili nanečisto; plan: „statečný plán“ + zdroj.
+ *   priprava: kroky, které Hugo (nebo aplikace doma) dítěti vysvětlil / zkusili nanečisto; plan: „statečný plán“ + zdroj.
  *
  * SESTRA (cookie relace, sestra jen svá oddělení, vše do Záznamu činností):
  *   POST   /api/navstevy                     body NovaNavsteva            -> Navsteva (stav ceka)

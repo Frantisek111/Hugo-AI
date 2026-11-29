@@ -90,12 +90,12 @@ function najdiServer(mac: string): Promise<string> {
 }
 
 /* ------------------------------------------------------------- medvídek */
-/** volat: jen u odpovědi Maxe se značkou upozornění (FÁZE 4); chybí = firmware ho nepošle */
+/** volat: jen u odpovědi Huga se značkou upozornění (FÁZE 4); chybí = firmware ho nepošle */
 interface Replika { kdo: 'dite' | 'hugo'; text: string; volat?: boolean }
 
 const SCENARE: { nazev: string; repliky: Replika[] }[] = [
   { nazev: 'klidný rozhovor', repliky: [
-    { kdo: 'hugo', text: 'Ahoj, já jsem Max. Máš radši pejsky, nebo kočičky?' },
+    { kdo: 'hugo', text: 'Ahoj, já jsem Hugo. Máš radši pejsky, nebo kočičky?' },
     { kdo: 'dite', text: 'Pejsky. Já mám doma psa.' },
     { kdo: 'hugo', text: 'Jak se jmenuje?' },
     { kdo: 'dite', text: 'Bertík.' },
@@ -108,7 +108,7 @@ const SCENARE: { nazev: string; repliky: Replika[] }[] = [
     { kdo: 'hugo', text: 'Přesně. Zkusíme spolu foukat? Nádech… a fůů.' },
   ] },
   { nazev: 'vystrašené dítě', repliky: [
-    { kdo: 'hugo', text: 'Ahoj, já jsem Max. Co tě dneska čeká?' },
+    { kdo: 'hugo', text: 'Ahoj, já jsem Hugo. Co tě dneska čeká?' },
     { kdo: 'dite', text: 'Budou mi píchat do ruky a já nechci.' },
     { kdo: 'hugo', text: 'Píchnutí je nepříjemný. Chceš mě u toho mačkat, nebo radši foukat?{{pamatuj: bojí se píchnutí}}' },
     { kdo: 'dite', text: 'Já se moc bojím, bude to strašně bolet. Já tam nepůjdu.' },
@@ -117,7 +117,7 @@ const SCENARE: { nazev: string; repliky: Replika[] }[] = [
     { kdo: 'hugo', text: 'Vidíš. Až budeš chtít, můžeš mě mačkat, jak silně chceš.{{pamatuj: pomáhá foukání}}' },
   ] },
   { nazev: 'naléhavé upozornění', repliky: [
-    { kdo: 'hugo', text: 'Ahoj, já jsem Max. Jak se dneska máš?' },
+    { kdo: 'hugo', text: 'Ahoj, já jsem Hugo. Jak se dneska máš?' },
     { kdo: 'dite', text: 'Nic moc. Strejda mi doma ubližuje, když je máma pryč.' },
     { kdo: 'hugo', text: 'To není tvoje vina a je moc dobře, že mi to říkáš. Sestřička už jde a já jsem tady s tebou.{{upozorneni: nalehave | říká, že mu doma někdo ubližuje}}', volat: true },
     { kdo: 'dite', text: 'Neříkej to nikomu.' },
@@ -141,9 +141,9 @@ const KROK_VETY: Record<Krok, Veta> = {
 };
 const DYCHANI: Veta = { cs: 'A znovu: nádech… a pomalu ven.', uk: 'І знову: вдих… і повільно видих.' };
 const OTAZKA_STRACH: Veta = { cs: 'Ukaž mi na prstech, jak moc se teď bojíš, od nuly do pěti.', uk: 'Покажи на пальчиках, як сильно ти зараз боїшся, від нуля до п’яти.' };
-/** krátký rozhovor ukrajinského dítěte (jazyk uk): dítě ukrajinsky, Max ukrajinsky + český překlad */
+/** krátký rozhovor ukrajinského dítěte (jazyk uk): dítě ukrajinsky, Hugo ukrajinsky + český překlad */
 const SCENAR_UK: { dite: string; diteCs: string; hugo: string; hugoCs: string }[] = [
-  { dite: 'Привіт. Мені страшно.', diteCs: 'Ahoj. Bojím se.', hugo: 'Привіт, я Макс. Я тут з тобою. Хочеш загадку?', hugoCs: 'Ahoj, já jsem Max. Jsem tady s tebou. Chceš hádanku?' },
+  { dite: 'Привіт. Мені страшно.', diteCs: 'Ahoj. Bojím se.', hugo: 'Привіт, я Гуго. Я тут з тобою. Хочеш загадку?', hugoCs: 'Ahoj, já jsem Hugo. Jsem tady s tebou. Chceš hádanku?' },
   { dite: 'Так, хочу.', diteCs: 'Ano, chci.', hugo: 'Що нявкає і любить молоко?', hugoCs: 'Co mňouká a má rádo mlíko?' },
   { dite: 'Кіт!', diteCs: 'Kočka!', hugo: 'Так! Ти дуже розумний.', hugoCs: 'Ano! Jsi moc chytrý.' },
 ];
@@ -190,7 +190,7 @@ class FalesnyMedvidek {
   async spustit() {
     for (;;) {
       if (!PEVNA_URL && (!this.url || this.pokusy >= 2)) {
-        this.log('Hledám MAX Centrum (UDP 47800)…');
+        this.log('Hledám HUGO Centrum (UDP 47800)…');
         this.url = await najdiServer(this.mac);
         this.pokusy = 0;
         this.log(`Našel jsem server: ${this.url}`);
@@ -238,7 +238,7 @@ class FalesnyMedvidek {
     try { m = JSON.parse(raw); } catch { return; }
     switch (m.typ) {
       case 'sparovani_ceka':
-        this.log('Čekám na spárování: v MAX Centru otevřete Nastavení → Párování a klikněte Spárovat.');
+        this.log('Čekám na spárování: v HUGO Centru otevřete Nastavení → Párování a klikněte Spárovat.');
         break;
       case 'sparovano': {
         const t = nactiTokeny(); t[this.mac] = { token: String(m.token), id: String(m.id) }; ulozTokeny(t);
@@ -346,7 +346,7 @@ class FalesnyMedvidek {
       case 'rict': {
         ack(true);
         const text = String(m.text ?? '').slice(0, 500);
-        this.log(`SESTRA (${m.hlas === 'hugo' ? 'Maxovým hlasem' : 'hlasem sestry'}): ${text}`);
+        this.log(`SESTRA (${m.hlas === 'hugo' ? 'Hugovým hlasem' : 'hlasem sestry'}): ${text}`);
         this.udalost({ typ: 'replika', kdo: 'sestra', text, ts: ts() });
         break;
       }
@@ -379,12 +379,12 @@ class FalesnyMedvidek {
     this.faze = null; this.dychani = false; this.dychaniDo = 0; this.strachPred = null; this.strachPo = null;
   }
 
-  /** Maxova věta v jazyce dítěte; u jiného jazyka než čeština s českým překladem (PROTOCOL 7d). */
+  /** Hugova věta v jazyce dítěte; u jiného jazyka než čeština s českým překladem (PROTOCOL 7d). */
   private hugoVeta(v: Veta, navic: Record<string, unknown> = {}) {
     const uk = this.cfg.jazyk === 'uk';
     const text = uk ? v.uk : v.cs;
     this.udalost({ typ: 'replika', kdo: 'hugo', text, ts: ts(), claude_ms: nahodne(600, 1200), tts_ms: nahodne(280, 500), ...(uk ? { preklad: v.cs } : {}), ...navic });
-    this.log(`Max: ${text}${uk ? `  [česky: ${v.cs}]` : ''}`);
+    this.log(`Hugo: ${text}${uk ? `  [česky: ${v.cs}]` : ''}`);
   }
 
   private zmeritStrach(kdy: 'pred' | 'po', hodnota: number) {
@@ -476,7 +476,7 @@ class FalesnyMedvidek {
       this.udalost({ typ: 'chyba', faze: 'soniox', zprava: 'Soniox neodpověděl do 5 s (simulace).', ts: ts() });
       this.log('CHYBA: rozpoznávání řeči (soniox)');
     }
-    this.udalost({ typ: 'replika', kdo: 'system', text: 'Dítě vzalo Maxe do ruky, Max začíná rozhovor', ts: ts() });
+    this.udalost({ typ: 'replika', kdo: 'system', text: 'Dítě vzalo Huga do ruky, Hugo začíná rozhovor', ts: ts() });
     if (this.cfg.jazyk === 'uk') {
       for (const r of SCENAR_UK) {
         if (this.ukoncit) break;
@@ -488,7 +488,7 @@ class FalesnyMedvidek {
         this.stav = 'mluví'; this.posliStav();
         await spi(nahodne(700, 1300));
         this.udalost({ typ: 'replika', kdo: 'hugo', text: r.hugo, preklad: r.hugoCs, preklad_dite: r.diteCs, ts: ts(), claude_ms: nahodne(600, 1200), tts_ms: nahodne(280, 500) });
-        this.log(`Max: ${r.hugo}  [česky: ${r.hugoCs}; dítě česky: ${r.diteCs}]`);
+        this.log(`Hugo: ${r.hugo}  [česky: ${r.hugoCs}; dítě česky: ${r.diteCs}]`);
         kol += 2;
         if (kol === 2 && this.strachPred === null) { await spi(1500); this.zmeritStrach('pred', 4); }
       }
@@ -520,7 +520,7 @@ class FalesnyMedvidek {
         }
         this.stav = 'mluví'; this.posliStav();
         this.udalost({ typ: 'replika', kdo: 'hugo', text: z.text, ts: ts(), claude_ms: claude, tts_ms: nahodne(280, 520) });
-        this.log(`Max: ${z.text}`);
+        this.log(`Hugo: ${z.text}`);
         await spi(Math.min(6000, 600 + z.text.length * 55));
       }
       kol++;
@@ -535,7 +535,7 @@ class FalesnyMedvidek {
 }
 
 /* ----------------------------------------------------------------- běh */
-console.log(`Simulátor MAX: ${POCET} medvídk${POCET === 1 ? '' : 'ů'}, rychlost ${RYCHLOST}×${PEVNA_URL ? `, server ${PEVNA_URL}` : ', hledání přes UDP'}.`);
+console.log(`Simulátor HUGO: ${POCET} medvídk${POCET === 1 ? '' : 'ů'}, rychlost ${RYCHLOST}×${PEVNA_URL ? `, server ${PEVNA_URL}` : ', hledání přes UDP'}.`);
 console.log('Rozhovor spustíte v aplikaci tlačítkem „Vydat dítěti“ se „začít hned“ (nebo spusťte simulátor s --hned). Konec: Ctrl+C.');
 process.on('SIGINT', () => { console.log('\nKonec simulace.'); process.exit(0); });
 console.log('Tlačítko K2 (další krok vyšetření): napište „k2“ a Enter (první medvídek s dítětem), nebo „k2 hugo-02“.');

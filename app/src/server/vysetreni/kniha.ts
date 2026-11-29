@@ -71,7 +71,7 @@ export class KnihaNavstev {
     this.infoRodic = f;
   }
 
-  /** výstup ven: kopie + odvozený stav + doplňky (FHIR, rodič, poslední věta Maxe) */
+  /** výstup ven: kopie + odvozený stav + doplňky (FHIR, rodič, poslední věta Huga) */
   private vystup(z: Zaznam): Navsteva {
     const n = structuredClone(z.navsteva);
     n.stav = stavNavstevy(n);
@@ -82,7 +82,7 @@ export class KnihaNavstev {
     return n;
   }
 
-  /** id návštěvy → poslední věta Maxe; jen v paměti, do souboru se nepíše (soukromí, velikost) */
+  /** id návštěvy → poslední věta Huga; jen v paměti, do souboru se nepíše (soukromí, velikost) */
   private readonly posledniHugo = new Map<string, NonNullable<Navsteva['posledni_hugo']>>();
 
   constructor(
@@ -246,7 +246,7 @@ export class KnihaNavstev {
     if (z) this.pridatPripravu(z, [p], cas);
   }
 
-  /** statečný plán od Maxe (medvídek) nebo z domova (aplikace rodiče) */
+  /** statečný plán od Huga (medvídek) nebo z domova (aplikace rodiče) */
   plan(cilovy: { zarizeni: ZarizeniNavstevy } | { navsteva: string }, text: string, zdroj: 'max' | 'domov', cas: number): Navsteva | undefined {
     const z = 'navsteva' in cilovy ? this.zaznamy.get(cilovy.navsteva) : this.cil(cilovy.zarizeni, cas, false);
     const t = text.trim().slice(0, 200);
@@ -272,7 +272,7 @@ export class KnihaNavstev {
     }
   }
 
-  /** poslední Maxova věta u probíhající návštěvy („co Max právě dělá“); bez návštěvy se zahodí */
+  /** poslední Hugova věta u probíhající návštěvy („co Hugo právě dělá“); bez návštěvy se zahodí */
   hugo(zarizeni: string, r: { text: string; preklad?: string }, cas: number): void {
     const z = this.zaznamAktivni(zarizeni);
     const text = r.text.trim().slice(0, 500);

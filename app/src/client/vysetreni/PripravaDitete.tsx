@@ -30,7 +30,7 @@ export function PripravaDitete({ navsteva, kompaktni = false }: { navsteva: Navs
       {plan && (
         <div className={cn('break-words', !kompaktni && 'rounded border border-border bg-surface-2 px-3 py-2.5')}>
           <p className={cn('whitespace-pre-wrap font-semibold [overflow-wrap:anywhere]', kompaktni ? 'text-base' : 'text-lg')}><span>Statečný plán</span>{' – '}{plan.text}</p>
-          <p className="text-sm text-text-muted">{plan.zdroj === 'max' ? 'Od Maxe' : 'Z domova (aplikace)'}</p>
+          <p className="text-sm text-text-muted">{plan.zdroj === 'max' ? 'Od Huga' : 'Z domova (aplikace)'}</p>
         </div>
       )}
     </div>

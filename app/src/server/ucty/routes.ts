@@ -106,7 +106,7 @@ export const uctyRoutes = (sluzba: SluzbaUctu, volby: { auditSoubor?: string } =
 
   app.post('/api/ucet/odhlasit', async (request, reply) => {
     sluzba.odhlasit(tokenZCookie(request));
-    return reply.header('Set-Cookie', `${COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`).code(204).send();
+    return reply.header('Set-Cookie', `${COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Hugo-Age=0`).code(204).send();
   });
 
   app.post('/api/ucet/zmenit-heslo', async (request) => {
