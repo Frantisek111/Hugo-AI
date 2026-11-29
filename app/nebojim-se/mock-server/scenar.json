@@ -6,7 +6,7 @@
     { "typ": "max", "online": true, "cinnost": "ceka" },
     { "typ": "pruvodce", "krok": "priprava", "jak": "vysvetleno" },
     { "typ": "pruvodce", "krok": "gumicka", "jak": "zkouska" },
-    { "typ": "plan", "text": "kouká jinam, dýchá s Maxem, maminka drží ruku" },
+    { "typ": "plan", "text": "kouká jinam, dýchá s Hugem, maminka drží ruku" },
     { "typ": "krok", "krok": "priprava" },
     { "typ": "max", "online": true, "cinnost": "povida" },
     { "typ": "strach", "hodnota": 4, "kdy": "pred" },
@@ -19,7 +19,7 @@
     { "typ": "max", "online": true, "cinnost": "povida" },
     { "typ": "krok", "krok": "hotovo" },
     { "typ": "strach", "hodnota": 1, "kdy": "po" },
-    { "typ": "hotovo", "text": "Ema krásně dýchala s Maxem a držela ruku v klidu. Strach klesl ze 4 na 1." },
+    { "typ": "hotovo", "text": "Ema krásně dýchala s Hugem a držela ruku v klidu. Strach klesl ze 4 na 1." },
     { "typ": "max", "online": true, "cinnost": "ceka" }
   ],
   "pauzaNaKonciSekund": 12

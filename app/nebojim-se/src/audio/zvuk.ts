@@ -1,4 +1,4 @@
-/** Krátké zvuky a Maxův hlas. Vše přibalené v aplikaci (funguje offline), ztlumení v úložišti. */
+/** Krátké zvuky a Hugův hlas. Vše přibalené v aplikaci (funguje offline), ztlumení v úložišti. */
 import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from 'expo-audio';
 import * as Speech from 'expo-speech';
 import * as Haptics from 'expo-haptics';
@@ -51,7 +51,7 @@ export const hmat = {
   pozor: () => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {}),
 };
 
-/** Max řekne větu: nahraný hlas, když je přibalený, jinak hlas telefonu v češtině. */
+/** Hugo řekne větu: nahraný hlas, když je přibalený, jinak hlas telefonu v češtině. */
 export function rict(id: string, text: string) {
   umlcet();
   if (ziskat().ztlumeno) return;

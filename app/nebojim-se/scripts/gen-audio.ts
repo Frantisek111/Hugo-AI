@@ -1,5 +1,5 @@
 /**
- * Namluví Maxovy věty přes ElevenLabs do assets/audio/<id>.mp3 a zapíše src/audio/hlas.ts.
+ * Namluví Hugovy věty přes ElevenLabs do assets/audio/<id>.mp3 a zapíše src/audio/hlas.ts.
  * Klíče jen v .env (ELEVENLABS_API_KEY, ELEVENLABS_VOICE_ID), nikdy v aplikaci.
  *   npm run audio            jen chybějící soubory
  *   npm run audio -- --vse   přegenerovat všechno

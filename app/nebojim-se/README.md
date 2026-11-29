@@ -1,17 +1,17 @@
-# MAX – Nebojím se
+# HUGO – Nebojím se
 
 Aplikace pro Android, která dítě (4–10 let) a rodiče **předem** provede odběrem krve, EKG nebo ultrazvukem.
 Odpověď na výzvu 05 Hack jak Brno „Nebojím se výkonu“ (FN Brno, Dětská nemocnice).
 
-Patří k systému MAX: medvídek MAX provází dítě v nemocnici, MAX Centrum (`app/`) je server a aplikace sester.
+Patří k systému HUGO: medvídek HUGO provází dítě v nemocnici, HUGO Centrum (`app/`) je server a aplikace sester.
 Tahle aplikace je pro doma a pro rodiče během návštěvy.
 
 | Režim | Co umí |
 |---|---|
-| **Dítě** (výchozí, sdílený telefon) | Cesta se zastávkami pro každý krok vyšetření. Lekce: co se stane → co uvidíš/uslyšíš/ucítíš → hra nanečisto → otázka → nálepka. Na konci „Můj statečný plán“. Vše offline, texty čte Max nahlas. |
-| **Rodič** (podržet „Pro rodiče“ 2 s) | Příprava dospělými slovy a tipy „Jak pomoct“, seznam před návštěvou. Živé zprávy z návštěvy (krok, co dělá Max, strach před → po, plán, prosby). Připojení QR kódem nebo kódem ze 6 znaků. |
+| **Dítě** (výchozí, sdílený telefon) | Cesta se zastávkami pro každý krok vyšetření. Lekce: co se stane → co uvidíš/uslyšíš/ucítíš → hra nanečisto → otázka → nálepka. Na konci „Můj statečný plán“. Vše offline, texty čte Hugo nahlas. |
+| **Rodič** (podržet „Pro rodiče“ 2 s) | Příprava dospělými slovy a tipy „Jak pomoct“, seznam před návštěvou. Živé zprávy z návštěvy (krok, co dělá Hugo, strach před → po, plán, prosby). Připojení QR kódem nebo kódem ze 6 znaků. |
 
-Rodič **nikdy nevidí přepis rozhovoru** dítěte s Maxem. Žádné účty, analytika ani sledování; data zůstávají v telefonu
+Rodič **nikdy nevidí přepis rozhovoru** dítěte s Hugem. Žádné účty, analytika ani sledování; data zůstávají v telefonu
 („Smazat vše“ v Připojení → Nastavení). Do centra jde jen plán a dokončené kroky, a jen po připojení k návštěvě.
 
 Texty o vyšetřeních jsou v [`src/content/procedures.ts`](src/content/procedures.ts). **Před skutečným použitím je musí zkontrolovat
@@ -33,7 +33,7 @@ npm ci
 ## Spuštění
 
 ```powershell
-npm run mock       # zkušební MAX Centrum na portu 8790, kód DEMO42 (vypíše IP a obsah QR)
+npm run mock       # zkušební HUGO Centrum na portu 8790, kód DEMO42 (vypíše IP a obsah QR)
 npm run android    # vývojová verze na připojeném telefonu / emulátoru
 ```
 
@@ -42,7 +42,7 @@ Bez serveru: **Spustit ukázku** přehraje stejnou návštěvu přímo v telefon
 
 Kontroly: `npm run typy` a `npm run lint`.
 
-## Hlas Maxe
+## Hlas Huga
 
 Věty pro dítě jsou přibalené jako MP3 (fungují offline). Co chybí, přečte hlas telefonu v češtině.
 
@@ -66,13 +66,13 @@ npm run apk
 
 Skript udělá `expo prebuild -p android`, při prvním spuštění vytvoří podpisový klíč do `keystore\`
 (hesla v `keystore\keystore.properties`, zkopírují se do `android\keystore.properties`; obojí je v `.gitignore`),
-spustí `gradlew assembleRelease` a výsledek zkopíruje do **`release\MAX-Nebojim-se-1.0.apk`**.
+spustí `gradlew assembleRelease` a výsledek zkopíruje do **`release\HUGO-Nebojim-se-1.0.apk`**.
 
 **Klíč v `keystore\` zálohujte.** Bez něj nejde vydat aktualizaci, která přepíše nainstalovanou verzi.
 
-Instalace: `adb install -r release\MAX-Nebojim-se-1.0.apk`, nebo soubor poslat do telefonu a otevřít.
+Instalace: `adb install -r release\HUGO-Nebojim-se-1.0.apk`, nebo soubor poslat do telefonu a otevřít.
 
-## Spojení s MAX Centrem
+## Spojení s HUGO Centrem
 
 Kontrakt (PROTOCOL.md, oddíl „Rodič“), adresa z QR `{"url":"https://…","kod":"K7M4QX"}`, výchozí `https://centrum.hugo-ai.cz`:
 
@@ -90,10 +90,10 @@ Oznámení o kroku a konci návštěvy přijde, i když je aplikace na pozadí, 
 
 ```
 App.tsx                  písma, načtení stavu, navigace
-src/theme.ts             paleta webu MAX, písmo Geist, rozměry
+src/theme.ts             paleta webu HUGO, písmo Geist, rozměry
 src/content/             texty vyšetření (FN Brno je může upravit)
 src/i18n/cs.ts           texty rozhraní
-src/components/          Max (pixelové srdce), 3D tlačítka, konfety, oslava, pixelové obrázky
+src/components/          Hugo (pixelové srdce), 3D tlačítka, konfety, oslava, pixelové obrázky
 src/games/               minihry (pěst, kapky, dýchací balónek, náplast, nálepky EKG, socha, gel, ultrazvuk…)
 src/screens/             dítě: úvod, volba, cesta, lekce, plán, nálepky; rodic/: příprava, živě, připojení
 src/net/                 API, živé spojení, fronta, ukázka

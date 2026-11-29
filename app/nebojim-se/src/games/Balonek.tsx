@@ -1,5 +1,5 @@
 /**
- * Dýchací balónek: drž prst = nádech 4 s (balónek i Max rostou), pusť = výdech „fůůů“ 4 s. Tři kola.
+ * Dýchací balónek: drž prst = nádech 4 s (balónek i Hugo rostou), pusť = výdech „fůůů“ 4 s. Tři kola.
  * Puštění během nádechu nic nevrací zpět, jen počká. Stejný rytmus jako srdíčko medvídka při vpichu (4 s / 4 s).
  */
 import { useEffect, useRef, useState } from 'react';

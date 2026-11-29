@@ -1,5 +1,5 @@
 /**
- * Release APK: expo prebuild → podpis klíčem z keystore/ → gradlew assembleRelease → release/MAX-Nebojim-se-1.0.apk
+ * Release APK: expo prebuild → podpis klíčem z keystore/ → gradlew assembleRelease → release/HUGO-Nebojim-se-1.0.apk
  * Klíč se vytvoří při prvním spuštění (keystore/ je v .gitignore, hesla v keystore/keystore.properties).
  * android/keystore.properties se kopíruje z keystore/ (android/ se při prebuildu přegeneruje).
  */
@@ -19,8 +19,8 @@ if (!existsSync(props)) {
   mkdirSync(ks, { recursive: true });
   const heslo = randomBytes(18).toString('base64url');
   const keytool = process.env.JAVA_HOME ? `"${join(process.env.JAVA_HOME, 'bin', 'keytool')}"` : 'keytool';
-  sh(`${keytool} -genkeypair -v -storetype PKCS12 -keystore "${join(ks, 'max-nebojim-se.p12')}" -alias max -keyalg RSA -keysize 2048 -validity 10000 -storepass ${heslo} -keypass ${heslo} -dname "CN=MAX Nebojim se, O=Hugo AI, C=CZ"`);
-  writeFileSync(props, `storeFile=../../keystore/max-nebojim-se.p12\nstorePassword=${heslo}\nkeyAlias=max\nkeyPassword=${heslo}\n`);
+  sh(`${keytool} -genkeypair -v -storetype PKCS12 -keystore "${join(ks, 'hugo-nebojim-se.p12')}" -alias hugo -keyalg RSA -keysize 2048 -validity 10000 -storepass ${heslo} -keypass ${heslo} -dname "CN=HUGO Nebojim se, O=Hugo AI, C=CZ"`);
+  writeFileSync(props, `storeFile=../../keystore/hugo-nebojim-se.p12\nstorePassword=${heslo}\nkeyAlias=hugo\nkeyPassword=${heslo}\n`);
   console.log('Nový podpisový klíč: keystore/ (zálohujte ho, bez něj nejde vydat aktualizaci).');
 }
 
@@ -55,6 +55,6 @@ if (!g.includes('keystore.properties')) {
 // 4) sestavení
 sh(`"${join(koren, 'android', win ? 'gradlew.bat' : 'gradlew')}" assembleRelease`, join(koren, 'android'));
 mkdirSync(join(koren, 'release'), { recursive: true });
-const cil = join(koren, 'release', 'MAX-Nebojim-se-1.0.apk');
+const cil = join(koren, 'release', 'HUGO-Nebojim-se-1.0.apk');
 copyFileSync(join(koren, 'android', 'app', 'build', 'outputs', 'apk', 'release', 'app-release.apk'), cil);
 console.log(`\nAPK: ${cil}`);

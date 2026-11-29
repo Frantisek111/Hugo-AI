@@ -1,4 +1,4 @@
-/** Všechny věty, které Max dítěti čte nahlas. id = název souboru v assets/audio (bez .mp3). */
+/** Všechny věty, které Hugo dítěti čte nahlas. id = název souboru v assets/audio (bez .mp3). */
 import { planOtazky, postupy, poradiVysetreni, type Krok, type Vysetreni } from '../content/procedures';
 import { cs } from '../i18n/cs';
 

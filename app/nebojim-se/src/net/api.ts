@@ -1,8 +1,8 @@
-/** Rodičovské API MAX Centra (PROTOCOL.md, oddíl „Rodič“). Token jen v SecureStore. */
+/** Rodičovské API HUGO Centra (PROTOCOL.md, oddíl „Rodič“). Token jen v SecureStore. */
 import * as SecureStore from 'expo-secure-store';
 import type { Navsteva } from '../store/store';
 
-const KLIC_TOKEN = 'max_rodic_token';
+const KLIC_TOKEN = 'hugo_rodic_token';
 
 export class ApiChyba extends Error {
   constructor(

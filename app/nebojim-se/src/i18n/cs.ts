@@ -25,7 +25,7 @@ export function akuzativ(j: string): string {
 export const zvladl = (j: string) => (je(j) ? 'zvládla' : 'zvládl');
 
 export const cs = {
-  app: 'MAX – Nebojím se',
+  app: 'HUGO – Nebojím se',
   obecne: {
     pokracovat: 'Pokračovat',
     zpet: 'Zpět',
@@ -37,7 +37,7 @@ export const cs = {
     zvukVyp: 'Vypnout zvuk',
   },
   uvod: {
-    max: 'Ahoj, já jsem Max! Pomůžu ti připravit se do nemocnice.',
+    max: 'Ahoj, já jsem Hugo! Pomůžu ti připravit se do nemocnice.',
     otazka: 'Kdo bude appku používat?',
     spolecny: 'Dítě s rodičem',
     spolecnyPopis: 'Sdílený telefon. Otevře se cesta pro dítě, rodiče se dostanou dál podržením tlačítka.',
@@ -60,7 +60,7 @@ export const cs = {
     maxHotovo: 'Všechno máš připravené. Jsi statečný tým!',
     maxPlan: 'Teď si vymyslíme tvůj statečný plán.',
     zamceno: 'Nejdřív dokonči předchozí kolečko.',
-    zNemocnice: 'Vyzkoušeno s Maxem v nemocnici',
+    zNemocnice: 'Vyzkoušeno s Hugem v nemocnici',
   },
   lekce: {
     co: 'Co se stane',
@@ -107,9 +107,9 @@ export const cs = {
   plan: {
     nadpis: 'Můj statečný plán',
     max: 'Vymyslíme spolu, co ti pomůže. Neexistuje špatná odpověď.',
-    hotovo: 'Tohle je tvůj plán. Max si ho zapamatuje a v nemocnici ti ho připomene.',
+    hotovo: 'Tohle je tvůj plán. Hugo si ho zapamatuje a v nemocnici ti ho připomene.',
     ulozit: 'Uložit plán',
-    odeslano: 'Plán poslán Maxovi do nemocnice',
+    odeslano: 'Plán poslán Hugovi do nemocnice',
     ceka: 'Plán se pošle, až bude spojení',
     upravit: 'Změnit plán',
   },
@@ -140,8 +140,8 @@ export const cs = {
       nepripojenoPopis: 'Sestřička v nemocnici vám ukáže QR kód. Naskenujte ho v záložce Připojení.',
       kPripojeni: 'Připojit k návštěvě',
       demo: 'Spustit ukázku',
-      maxOnline: 'Max je online',
-      maxOffline: 'Max je offline',
+      maxOnline: 'Hugo je online',
+      maxOffline: 'Hugo je offline',
       spojeni: 'Spojení se obnovuje…',
       strach: 'Strach na prstech',
       pred: 'před',
@@ -153,11 +153,11 @@ export const cs = {
       udalosti: 'Co se dělo',
       cekame: 'Čekáme na začátek',
       hotovoNadpis: (j: string) => `${j} to ${zvladl(j)}!`,
-      pochvalte: (j: string) => `Pochvalte ${akuzativ(j)} konkrétně, co se povedlo a co pomohlo: „Moc hezky jsi ${je(j) ? 'dýchala' : 'dýchal'} s Maxem.“`,
+      pochvalte: (j: string) => `Pochvalte ${akuzativ(j)} konkrétně, co se povedlo a co pomohlo: „Moc hezky jsi ${je(j) ? 'dýchala' : 'dýchal'} s Hugem.“`,
     },
     pripojeni: {
       nadpis: 'Připojení k návštěvě',
-      popis: 'Kód dostanete od sestřičky (tlačítko „Pozvat rodiče“). Ukazujeme jen kroky vyšetření, strach a prosby. Rozhovor dítěte s Maxem zůstává soukromý.',
+      popis: 'Kód dostanete od sestřičky (tlačítko „Pozvat rodiče“). Ukazujeme jen kroky vyšetření, strach a prosby. Rozhovor dítěte s Hugem zůstává soukromý.',
       skenovat: 'Naskenovat QR kód',
       kod: 'Kód ze 6 znaků',
       pripojit: 'Připojit',
@@ -185,9 +185,9 @@ export const cs = {
     },
   },
   stav: {
-    povida: (j: string) => `Max si teď povídá s ${instrumental(j)}`,
-    dycha: (j: string) => `Max teď dýchá s ${instrumental(j)}`,
-    ceka: 'Max čeká',
-    offline: 'Max je offline',
+    povida: (j: string) => `Hugo si teď povídá s ${instrumental(j)}`,
+    dycha: (j: string) => `Hugo teď dýchá s ${instrumental(j)}`,
+    ceka: 'Hugo čeká',
+    offline: 'Hugo je offline',
   },
 };

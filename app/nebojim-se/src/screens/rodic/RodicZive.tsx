@@ -1,5 +1,5 @@
 /**
- * Rodič, Živě: co se právě děje u dítěte v nemocnici. Kroky, co dělá Max, strach na prstech před → po,
+ * Rodič, Živě: co se právě děje u dítěte v nemocnici. Kroky, co dělá Hugo, strach na prstech před → po,
  * plán, prosby a časová osa. Přepis rozhovoru se záměrně neukazuje. Displej během sledování nezhasne.
  */
 import { useEffect, useState } from 'react';
@@ -88,7 +88,7 @@ function popisUdalosti(u: Udalost, v: Vysetreni | null, jmeno: string): string |
     case 'strach':
       return `Strach ${u.kdy === 'po' ? 'po' : 'před'}: ${u.hodnota} z 5`;
     case 'pruvodce':
-      return `Max s ${instrumental(jmeno)} ${u.jak === 'zkouska' ? 'vyzkoušel nanečisto' : 'probral'}: ${nazevKroku(u.krok)}`;
+      return `Hugo s ${instrumental(jmeno)} ${u.jak === 'zkouska' ? 'vyzkoušel nanečisto' : 'probral'}: ${nazevKroku(u.krok)}`;
     case 'plan':
       return `Plán: ${u.text}`;
     case 'prosba':
@@ -196,7 +196,7 @@ export function RodicZive({ kPripojeni }: { kPripojeni: () => void }) {
           </Karta>
         ) : null}
 
-        {/* co dělá Max */}
+        {/* co dělá Hugo */}
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: nalada === 'dych' ? barvy.mintLight : barvy.lavPale, borderRadius: 20, padding: 12 }}>
           <Maskot nalada={nalada} velikost={64} />
           <Telo tucne velikost={18} style={{ flex: 1 }}>

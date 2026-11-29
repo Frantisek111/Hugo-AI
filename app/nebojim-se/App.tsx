@@ -1,6 +1,6 @@
 /**
- * MAX – Nebojím se: příprava dítěte a rodiče na odběr krve, EKG a ultrazvuk (Hack jak Brno, výzva 05, FN Brno).
- * Dítě: cesta s lekcemi a hrami (offline). Rodič: příprava, živé zprávy z návštěvy, připojení k MAX Centru.
+ * HUGO – Nebojím se: příprava dítěte a rodiče na odběr krve, EKG a ultrazvuk (Hack jak Brno, výzva 05, FN Brno).
+ * Dítě: cesta s lekcemi a hrami (offline). Rodič: příprava, živé zprávy z návštěvy, připojení k HUGO Centru.
  */
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';

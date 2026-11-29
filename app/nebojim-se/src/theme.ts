@@ -1,4 +1,4 @@
-/** Barvy, písmo a rozměry. Paleta je přesně z webu MAX (web/style.css). */
+/** Barvy, písmo a rozměry. Paleta je přesně z webu HUGO (web/style.css). */
 export const barvy = {
   cream: '#fbf4e6',
   plum: '#241930',

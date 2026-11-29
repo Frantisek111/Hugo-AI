@@ -1,6 +1,6 @@
 /* eslint-disable react-hooks/refs, react-hooks/purity -- PanResponder: obsluha gest čte refy a čas, nevolá se při vykreslení */
 /**
- * Hry s „mazáním“ prstem po ploše: ultrazvuk (pod bříškem se objeví šedý obrázek Maxova srdce)
+ * Hry s „mazáním“ prstem po ploše: ultrazvuk (pod bříškem se objeví šedý obrázek Hugova srdce)
  * a utírání gelu (gel mizí, bříško je suché). Mřížka políček, prst odkrývá kolečko kolem sebe.
  */
 import { useMemo, useRef, useState } from 'react';

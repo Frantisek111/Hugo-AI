@@ -1,4 +1,4 @@
-/** Stavební kostky rozhraní: 3D tlačítka s „retem“, karty, ukazatel postupu, bublina Maxe, texty. */
+/** Stavební kostky rozhraní: 3D tlačítka s „retem“, karty, ukazatel postupu, bublina Huga, texty. */
 import { memo, useEffect, useRef, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import Animated, {
@@ -213,9 +213,9 @@ export function IkonaRepro({ barva, velikost, ztlumeno }: { barva: string; velik
   );
 }
 
-/* ------------------------------------------------------------------ Max s bublinou */
+/* ------------------------------------------------------------------ Hugo s bublinou */
 
-/** Max a jeho věta. Věta se při zobrazení sama přečte (jednou), 🔊 ji přečte znovu. */
+/** Hugo a jeho věta. Věta se při zobrazení sama přečte (jednou), 🔊 ji přečte znovu. */
 export function MaxRika({
   id,
   text,
@@ -264,7 +264,7 @@ export function MaxRika({
           </Text>
           <Reproduktor id={id} text={text} velikost={40} />
         </View>
-        {/* ocásek bubliny k Maxovi */}
+        {/* ocásek bubliny k Hugovi */}
         <View
           style={{
             position: 'absolute',

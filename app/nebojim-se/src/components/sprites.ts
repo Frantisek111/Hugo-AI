@@ -1,5 +1,5 @@
 /**
- * Pixelové obrázky ve stylu srdce MAX. Každý řádek je řádek pixelů, znak = barva z palety:
+ * Pixelové obrázky ve stylu srdce HUGO. Každý řádek je řádek pixelů, znak = barva z palety:
  * k ink, l levandulová, L světlá levandulová, p růžová, P tmavě růžová, m mátová, M tmavá mátová,
  * e broskvová, E tmavá broskvová, s nebeská, S tmavá nebeská, w bílá, g šedá, G tmavě šedá, c krémová.
  * Tečka = průhledné. Žádné jehly ani krev: vpich je „komár“, odběr je dýchání.

@@ -26,7 +26,7 @@ export interface Stav {
   vysetreni: Vysetreni | null;
   /** dokončené kroky doma, podle vyšetření */
   hotovo: Record<Vysetreni, string[]>;
-  /** kroky, které Max s dítětem prošel v nemocnici (události „pruvodce“) */
+  /** kroky, které Hugo s dítětem prošel v nemocnici (události „pruvodce“) */
   zNemocnice: Record<Vysetreni, string[]>;
   plan: Plan | null;
   /** id nálepek: „odber:gumicka“, „plan“, „statecny“ */
@@ -44,7 +44,7 @@ export interface Stav {
   oslavenoHotovo: number | null;
 }
 
-const KLIC = 'max-nebojim-se/v1';
+const KLIC = 'hugo-nebojim-se/v1';
 export const VYCHOZI_SERVER = 'https://centrum.hugo-ai.cz';
 
 const prazdne = (): Stav => ({

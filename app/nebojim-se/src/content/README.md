@@ -2,7 +2,7 @@
 
 Všechny texty o výkonech jsou v jednom souboru: [`procedures.ts`](procedures.ts).
 
-- `dite`: co řekne Max dítěti (stejné znění jako na medvídkovi, viz `PROTOCOL.md`, oddíl 7 a 8),
+- `dite`: co řekne Hugo dítěti (stejné znění jako na medvídkovi, viz `PROTOCOL.md`, oddíl 7 a 8),
 - `rodic`: totéž pro dospělé, tipy „Jak pomoct“,
 - `otazka`: kvízová otázka na konci lekce (jedna správná odpověď).
 

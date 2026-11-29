@@ -1,5 +1,5 @@
 /**
- * Zkušební MAX Centrum jen pro rodičovské API (viz README, „Spojení s MAX Centrem“).
+ * Zkušební HUGO Centrum jen pro rodičovské API (viz README, „Spojení s HUGO Centrem“).
  * Kód DEMO42 připojí k návštěvě Emy, události běží podle scenar.json pořád dokola.
  *   node mock-server/server.js            port 8790
  *   PORT=9000 node mock-server/server.js
@@ -140,7 +140,7 @@ server.listen(PORT, '0.0.0.0', () => {
   const ip = Object.values(os.networkInterfaces())
     .flat()
     .find((i) => i && i.family === 'IPv4' && !i.internal)?.address;
-  console.log(`MAX mock centrum: http://${ip || 'localhost'}:${PORT}  kód ${scenar.kod}`);
+  console.log(`HUGO mock centrum: http://${ip || 'localhost'}:${PORT}  kód ${scenar.kod}`);
   console.log(`QR obsah: {"url":"http://${ip || 'localhost'}:${PORT}","kod":"${scenar.kod}"}`);
   setTimeout(dalsi, 1500);
 });

@@ -1,14 +1,14 @@
 {
   "expo": {
-    "name": "MAX – Nebojím se",
-    "slug": "max-nebojim-se",
+    "name": "HUGO – Nebojím se",
+    "slug": "hugo-nebojim-se",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "backgroundColor": "#fbf4e6",
     "android": {
-      "package": "cz.hugoai.max.nebojimse",
+      "package": "cz.hugoai.hugo.nebojimse",
       "versionCode": 1,
       "adaptiveIcon": {
         "backgroundColor": "#FBF4E6",

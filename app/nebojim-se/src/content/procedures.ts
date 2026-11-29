@@ -1,6 +1,6 @@
 /**
  * Obsah všech lekcí. Jediné místo, kde se mění texty o vyšetřeních.
- * Texty pro dítě odpovídají tomu, co říká medvídek MAX (PROTOCOL.md, oddíl 7 a 8).
+ * Texty pro dítě odpovídají tomu, co říká medvídek HUGO (PROTOCOL.md, oddíl 7 a 8).
  * Pravidla: pravdivě, nikdy neslibovat, že to nebude bolet, žádné časy v minutách, žádné jehly ani krev v obrázcích.
  * ZDRAVOTNICKÉ FORMULACE PŘED POUŽITÍM ZKONTROLUJÍ SESTRY FN BRNO (viz README.md).
  */
@@ -33,13 +33,13 @@ export interface Krok {
   nazev: string;
   ikona: SpriteId;
   dite: {
-    /** „Co se stane“: přesné znění Maxe */
+    /** „Co se stane“: přesné znění Huga */
     co: string;
     vidis: string;
     slysis: string;
     citis: string;
     hra: HraId;
-    /** co Max řekne před hrou */
+    /** co Hugo řekne před hrou */
     hraUvod: string;
   };
   otazka: { text: string; odpovedi: Odpoved[] };
@@ -165,9 +165,9 @@ export const postupy: Record<Vysetreni, Postup> = {
         nazev: 'Píchnutí',
         ikona: 'komar',
         dite: {
-          co: 'Krátce to píchne, jako komár. Chvilku teče krev do malé zkumavky. Vydržíš bez hnutí a dýcháš s Maxem.',
-          vidis: 'Můžeš koukat jinam, třeba na Maxe',
-          slysis: 'Max s tebou dýchá',
+          co: 'Krátce to píchne, jako komár. Chvilku teče krev do malé zkumavky. Vydržíš bez hnutí a dýcháš s Hugem.',
+          vidis: 'Můžeš koukat jinam, třeba na Huga',
+          slysis: 'Hugo s tebou dýchá',
           citis: 'Krátké píchnutí, jako komár',
           hra: 'balonek',
           hraUvod: 'Budeme dýchat spolu. Drž prst a nadechuj, balónek roste. Pusť a foukej fůůů.',
@@ -175,7 +175,7 @@ export const postupy: Record<Vysetreni, Postup> = {
         otazka: {
           text: 'Co ti pomůže, když to píchne?',
           odpovedi: [
-            { text: 'Dýchat s Maxem', ikona: 'srdce', spravne: true },
+            { text: 'Dýchat s Hugem', ikona: 'srdce', spravne: true },
             { text: 'Mávat rukou', ikona: 'ruka' },
           ],
         },
@@ -481,7 +481,7 @@ export const planOtazky = {
   pomoc: {
     text: 'Co ti pomůže? Vyber jednu nebo dvě věci.',
     moznosti: [
-      { id: 'dychat', text: 'Dýchat s Maxem', ikona: 'srdce', fraze: 'dýchá s Maxem' },
+      { id: 'dychat', text: 'Dýchat s Hugem', ikona: 'srdce', fraze: 'dýchá s Hugem' },
       { id: 'pocitat', text: 'Počítat do deseti', ikona: 'deset', fraze: 'počítá do deseti' },
       { id: 'pohadka', text: 'Poslouchat pohádku', ikona: 'kniha', fraze: 'poslouchá pohádku' },
       { id: 'medvidek', text: 'Mačkat medvídka', ikona: 'medvidek', fraze: 'mačká medvídka' },
@@ -504,7 +504,7 @@ export interface Plan {
   ruka: string;
 }
 
-/** „kouká jinam, dýchá s Maxem, maminka drží ruku“ (max 200 znaků, posílá se medvídkovi) */
+/** „kouká jinam, dýchá s Hugem, maminka drží ruku“ (max 200 znaků, posílá se medvídkovi) */
 export function textPlanu(p: Plan): string {
   const casti = [
     planOtazky.divat.moznosti.find((m) => m.id === p.divat)?.fraze,

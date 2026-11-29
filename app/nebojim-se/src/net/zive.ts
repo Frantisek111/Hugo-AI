@@ -169,7 +169,7 @@ function upozornit(typ: 'krok' | 'hotovo', krok?: string) {
   Notifications.scheduleNotificationAsync({
     content: {
       title: typ === 'hotovo' ? cs.rodic.oznameni.hotovo(jmeno) : cs.rodic.oznameni.krok(jmeno, nazevKroku),
-      body: typ === 'hotovo' ? 'Otevřete aplikaci a pochvalte ho.' : 'Max je u toho.',
+      body: typ === 'hotovo' ? 'Otevřete aplikaci a pochvalte ho.' : 'Hugo je u toho.',
     },
     trigger: null,
   }).catch(() => {});

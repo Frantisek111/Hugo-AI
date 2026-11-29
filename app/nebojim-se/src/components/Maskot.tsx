@@ -1,5 +1,5 @@
 /**
- * Max: pixelové srdce 7×6 jako SVG mřížka. Oči a pusa jsou pixely navíc, takže každý jde animovat.
+ * Hugo: pixelové srdce 7×6 jako SVG mřížka. Oči a pusa jsou pixely navíc, takže každý jde animovat.
  * Nálady: klid (houpání, mrkání), mluvi (pusa), radost (skok s pružením), dych (4 s nádech, 4 s výdech,
  * růžový pixel svítí), spi, hrdy (jiskry kolem). Při omezení pohybu jen jemné prolnutí bez skákání.
  */

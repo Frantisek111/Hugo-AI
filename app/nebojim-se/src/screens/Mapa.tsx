@@ -1,6 +1,6 @@
 /**
  * Moje cesta: klikatá stezka kulatých zastávek. Hotové mátové s fajfkou, aktuální levandulová se houpe
- * a má bublinu START, zamčené šedé. Max stojí vedle aktuální zastávky. Poslední zastávka je statečný plán.
+ * a má bublinu START, zamčené šedé. Hugo stojí vedle aktuální zastávky. Poslední zastávka je statečný plán.
  */
 import { memo, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
@@ -177,7 +177,7 @@ export function Mapa() {
               <Zastavka stav={z.hotovo ? 'hotovo' : i === aktualni ? 'ted' : 'zamceno'} ikona={z.ikona} nazev={z.nazev} zNemocnice={z.zNemocnice} onPress={() => otevrit(i)} />
             </View>
           ))}
-          {/* Max vedle aktuální zastávky, na straně ke středu */}
+          {/* Hugo vedle aktuální zastávky, na straně ke středu */}
           <View
             pointerEvents="none"
             style={{ position: 'absolute', top: pozice[iMax].y + 4, left: maxVlevo ? pozice[iMax].x - 150 : pozice[iMax].x + 60 }}
