@@ -1,7 +1,7 @@
 /** Můj statečný plán: tři otázky po jedné, velké obrázkové dlaždice, na konci karta plánu a nálepka. */
 import { useState } from 'react';
 import { ScrollView, View } from 'react-native';
-import Animated, { FadeIn, SlideInRight, useReducedMotion } from 'react-native-reanimated';
+import Animated, { FadeIn, FadeInRight, useReducedMotion } from 'react-native-reanimated';
 import { Karta, MaxRika, Mono, Nadpis, Postup, Telo, Tlacitko, ZvukTlacitko } from '../components/prvky';
 import { Maskot } from '../components/Maskot';
 import { Oslava } from '../components/Oslava';
@@ -57,7 +57,7 @@ export function Plan() {
 
   const dal = (k: Krok) => setKrok(k);
   const i = KROKY.indexOf(krok);
-  const vstup = omezit ? FadeIn.duration(200) : SlideInRight.springify().damping(16);
+  const vstup = omezit ? FadeIn.duration(200) : FadeInRight.duration(220);
 
   if (krok === 'oslava') {
     return (

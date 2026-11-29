@@ -33,18 +33,23 @@ npm ci
 ## Spuštění
 
 ```powershell
-npm run mock       # zkušební HUGO Centrum na portu 8790, kód DEMO42 (vypíše IP a obsah QR)
+npm run mock       # zkušební HUGO Centrum na portu 8790, kód DEMO42
 npm run android    # vývojová verze na připojeném telefonu / emulátoru
 ```
 
-V aplikaci: Pro rodiče → Připojení → Adresa centra `http://<IP počítače>:8790`, kód `DEMO42`.
+**QR kód pro rodiče:** v prohlížeči na počítači otevřete `http://localhost:8790/qr` (adresu vypíše `npm run mock`).
+Stránka napodobuje tlačítko „Pozvat rodiče“ z aplikace sester: QR s adresou centra v síti a kódem `DEMO42`.
+V aplikaci: Pro rodiče → Připojení → Naskenovat QR kód. Telefon musí být ve stejné Wi-Fi a firewall musí pustit TCP 8790.
+Ručně: Adresa centra `http://<IP počítače>:8790`, kód `DEMO42`.
+
+Ve skutečném provozu QR ukáže HUGO Centrum (aplikace sester, „Pozvat rodiče“), obsah `{"url":"https://…","kod":"K7M4QX"}`.
 Bez serveru: **Spustit ukázku** přehraje stejnou návštěvu přímo v telefonu (na prezentaci).
 
 Kontroly: `npm run typy` a `npm run lint`.
 
 ## Hlas Huga
 
-Věty pro dítě jsou přibalené jako MP3 (fungují offline). Co chybí, přečte hlas telefonu v češtině.
+Věty pro dítě jsou přibalené jako MP3 (fungují offline). Co chybí, přečte hlas telefonu, vždy česky: aplikace si vybere český hlas syntézy. Když ho telefon nemá, ukáže to v Pro rodiče → Připojení → Nastavení s tlačítkem do nastavení hlasu (stáhnout češtinu).
 
 ```powershell
 # .env (nikdy do gitu, nikdy do aplikace)

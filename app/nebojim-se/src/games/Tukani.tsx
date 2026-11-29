@@ -1,7 +1,7 @@
 /** Ťukací hry: gel na bříško (ultrazvuk) a sundávání nálepek (EKG, hotovo). */
 import { memo, useEffect, useRef, useState } from 'react';
 import { Pressable, View, type GestureResponderEvent } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import Svg, { Ellipse, Rect } from 'react-native-svg';
 import { PixelArt } from '../components/PixelArt';
 import { hmat, zahrat } from '../audio/zvuk';
@@ -16,7 +16,7 @@ const POCET_GELU = 6;
 const Kapka = memo(function Kapka({ x, y, r }: { x: number; y: number; r: number }) {
   const m = useSharedValue(0);
   useEffect(() => {
-    m.set(withSpring(1, { damping: 7, stiffness: 220 }));
+    m.set(withTiming(1, { duration: 240, easing: Easing.out(Easing.cubic) }));
   }, [m]);
   const styl = useAnimatedStyle(() => ({ transform: [{ scaleX: 0.6 + m.value * 0.5 }, { scaleY: m.value }], opacity: Math.min(1, m.value * 2) }));
   return (

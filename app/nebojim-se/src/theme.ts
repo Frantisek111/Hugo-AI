@@ -59,4 +59,5 @@ export const rozmer = {
 } as const;
 
 /** Pružina (damping ~12), stejná všude. */
-export const pruzina = { damping: 12, stiffness: 180, mass: 0.8 } as const;
+/** Pružina bez překmitu: pohyb dojede a zastaví se, nehoupe se. */
+export const pruzina = { damping: 26, stiffness: 260, mass: 0.8 } as const;

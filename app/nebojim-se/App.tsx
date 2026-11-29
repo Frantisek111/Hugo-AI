@@ -8,7 +8,7 @@ import { useFonts } from 'expo-font';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import Animated, { FadeIn, SlideInLeft, SlideInRight, useReducedMotion } from 'react-native-reanimated';
+import Animated, { FadeIn, FadeInLeft, FadeInRight, useReducedMotion } from 'react-native-reanimated';
 import { NavProvider, useNav, type Trasa } from './src/navigace';
 import { nacist, ziskat, useStav } from './src/store/store';
 import { pripravitZvuk } from './src/audio/zvuk';
@@ -28,7 +28,7 @@ void SplashScreen.preventAutoHideAsync().catch(() => {});
 function Obrazovky() {
   const { trasa, hloubka, smer } = useNav();
   const omezit = useReducedMotion();
-  const vstup = omezit ? FadeIn.duration(200) : smer > 0 ? SlideInRight.springify().damping(18).mass(0.7) : SlideInLeft.springify().damping(18).mass(0.7);
+  const vstup = omezit ? FadeIn.duration(200) : smer > 0 ? FadeInRight.duration(220) : FadeInLeft.duration(220);
   const klic = `${hloubka}-${trasa.jmeno}-${'krok' in trasa ? trasa.krok : ''}`;
   return (
     <Animated.View key={klic} entering={vstup} style={{ flex: 1, backgroundColor: barvy.cream }}>

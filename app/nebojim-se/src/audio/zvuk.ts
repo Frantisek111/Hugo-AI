@@ -2,6 +2,7 @@
 import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from 'expo-audio';
 import * as Speech from 'expo-speech';
 import * as Haptics from 'expo-haptics';
+import { Linking } from 'react-native';
 import { ziskat } from '../store/store';
 import { hlas } from './hlas';
 
@@ -67,7 +68,42 @@ export function rict(id: string, text: string) {
       // spadne na syntézu
     }
   }
-  Speech.speak(text, { language: 'cs-CZ', rate: 0.95, pitch: 1.1 });
+  void ceskyHlas().then((voice) => {
+    // vždy čeština: konkrétní český hlas, když ho telefon má; jinak aspoň jazyk cs-CZ
+    Speech.speak(text, { language: 'cs-CZ', voice: voice ?? undefined, rate: 0.95, pitch: 1.1 });
+  });
+}
+
+/* ------------------------------------------------------------------ český hlas telefonu */
+
+let vybranyHlas: Promise<string | null> | null = null;
+
+/** Najde český hlas syntézy (offline > online, kvalitnější první). null = telefon žádný nemá. */
+export function ceskyHlas(): Promise<string | null> {
+  if (!vybranyHlas) {
+    vybranyHlas = Speech.getAvailableVoicesAsync()
+      .then((hlasy) => {
+        const cz = hlasy.filter((h) => /^cs([-_]|$)/i.test(h.language));
+        if (cz.length === 0) return null;
+        const skore = (h: Speech.Voice) =>
+          (h.quality === Speech.VoiceQuality.Enhanced ? 2 : 0) + (/network|online/i.test(h.identifier) ? 0 : 1);
+        cz.sort((a, b) => skore(b) - skore(a));
+        return cz[0].identifier;
+      })
+      .catch(() => null);
+  }
+  return vybranyHlas;
+}
+
+/** Pro nastavení: má telefon český hlas? (Když ne, rodič ho doinstaluje v nastavení Androidu.) */
+export async function maCeskyHlas(): Promise<boolean> {
+  vybranyHlas = null;
+  return (await ceskyHlas()) !== null;
+}
+
+export function otevritNastaveniHlasu() {
+  // Android: Nastavení → Systém → Jazyky → Převod textu na řeč
+  Linking.sendIntent('com.android.settings.TTS_SETTINGS').catch(() => Linking.openSettings());
 }
 
 export function umlcet() {

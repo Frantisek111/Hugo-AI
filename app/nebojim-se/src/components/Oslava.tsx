@@ -11,7 +11,6 @@ import Animated, {
   useReducedMotion,
   useSharedValue,
   withDelay,
-  withSpring,
   withTiming,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -36,7 +35,7 @@ export function ListZdola({ dobre, nadpis, text, tlacitko, onDal }: { dobre: boo
   }, [dobre, nadpis, text]);
   return (
     <Animated.View
-      entering={omezit ? FadeIn.duration(200) : SlideInDown.springify().damping(14)}
+      entering={omezit ? FadeIn.duration(200) : SlideInDown.duration(220)}
       exiting={omezit ? undefined : SlideOutDown.duration(180)}
       style={{
         position: 'absolute',
@@ -82,7 +81,7 @@ function OtaceciNalepka({ ikona, nazev, onOtoceno }: { ikona: SpriteId; nazev: s
     setOtocena(true);
     zahrat('fanfara');
     void hmat.uspech();
-    r.set(withSpring(180, { damping: 13, stiffness: 110 }));
+    r.set(withTiming(180, { duration: 520, easing: Easing.inOut(Easing.cubic) }));
     onOtoceno();
   };
   const vel = 168;

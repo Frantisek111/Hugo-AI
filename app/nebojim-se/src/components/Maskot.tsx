@@ -15,7 +15,6 @@ import Animated, {
   withDelay,
   withRepeat,
   withSequence,
-  withSpring,
   withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
@@ -84,14 +83,16 @@ export const Maskot = memo(function Maskot({
     }
     const plynule = Easing.inOut(Easing.sin);
     if (nalada === 'klid' || nalada === 'mluvi' || nalada === 'hrdy') {
-      posun.set(withRepeat(withSequence(withTiming(-velikost * 0.04, { duration: 900, easing: plynule }), withTiming(0, { duration: 900, easing: plynule })), -1));
+      posun.set(withRepeat(withSequence(withTiming(-velikost * 0.015, { duration: 1600, easing: plynule }), withTiming(0, { duration: 1600, easing: plynule })), -1));
     } else if (nalada === 'radost') {
-      posun.value = withRepeat(
-        withSequence(withTiming(0, { duration: 120 }), withSpring(-velikost * 0.22, { damping: 9, stiffness: 260 }), withSpring(0, { damping: 12, stiffness: 300 }), withDelay(280, withTiming(0, { duration: 1 }))),
-        -1,
+      // jeden měkký poskok a pak jen klidné vznášení
+      posun.set(
+        withSequence(
+          withTiming(-velikost * 0.08, { duration: 260, easing: Easing.out(Easing.quad) }),
+          withTiming(0, { duration: 300, easing: Easing.in(Easing.quad) }),
+          withRepeat(withSequence(withTiming(-velikost * 0.015, { duration: 1600, easing: plynule }), withTiming(0, { duration: 1600, easing: plynule })), -1),
+        ),
       );
-      sy.set(withRepeat(withSequence(withTiming(0.82, { duration: 120 }), withSpring(1.08, { damping: 8 }), withSpring(1, { damping: 12 }), withDelay(280, withTiming(1, { duration: 1 }))), -1));
-      sx.set(withRepeat(withSequence(withTiming(1.14, { duration: 120 }), withSpring(0.94, { damping: 8 }), withSpring(1, { damping: 12 }), withDelay(280, withTiming(1, { duration: 1 }))), -1));
     } else if (nalada === 'dych') {
       dech.set(withRepeat(withSequence(withTiming(1.12, { duration: 4000, easing: plynule }), withTiming(1, { duration: 4000, easing: plynule })), -1));
       zar.set(withRepeat(withSequence(withTiming(1, { duration: 4000, easing: plynule }), withTiming(0.3, { duration: 4000, easing: plynule })), -1));

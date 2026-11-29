@@ -1,5 +1,5 @@
 /** Rodič, Připojení: QR od sestřičky nebo kód ze 6 znaků, ukázka bez serveru, nastavení a smazání dat. */
-import { useRef, useState, type ComponentRef } from 'react';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Alert, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { Karta, Mono, Nadpis, Telo, Tlacitko } from '../../components/prvky';
@@ -9,7 +9,7 @@ import { cs } from '../../i18n/cs';
 import { smazatVse, useStav, zmenit, VYCHOZI_SERVER } from '../../store/store';
 import { ApiChyba, precistQr } from '../../net/api';
 import { kodDema, odpojit, pripojitKodem, zapnoutDemo } from '../../net/zive';
-import { umlcet } from '../../audio/zvuk';
+import { maCeskyHlas, otevritNastaveniHlasu, umlcet } from '../../audio/zvuk';
 import { barvy, pismo } from '../../theme';
 import { Obrazovka, ZavritTlacitko } from '../spolecne';
 
@@ -92,6 +92,10 @@ export function RodicPripojeni() {
   const [chyba, setChyba] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [sken, setSken] = useState(false);
+  const [cesky, setCesky] = useState<boolean | null>(null);
+  useEffect(() => {
+    void maCeskyHlas().then(setCesky);
+  }, []);
 
   const pripojit = async (k: string, url?: string) => {
     if (!/^[A-Z0-9]{6}$/.test(k)) return setChyba(cs.rodic.pripojeni.chybaKod);
@@ -188,6 +192,12 @@ export function RodicPripojeni() {
             <View style={{ width: 26, height: 26, borderRadius: 13, backgroundColor: barvy.white }} />
           </View>
         </Pressable>
+        {cesky === false ? (
+          <View style={{ backgroundColor: barvy.peachLight, borderRadius: 14, padding: 12, gap: 10 }}>
+            <Telo velikost={15}>{cs.rodic.pripojeni.bezCestiny}</Telo>
+            <Tlacitko text={cs.rodic.pripojeni.doinstalovat} varianta="peach" onPress={otevritNastaveniHlasu} />
+          </View>
+        ) : null}
         <Telo velikost={14} barva={barvy.fg2}>
           {cs.rodic.pripojeni.soukromi}
         </Telo>

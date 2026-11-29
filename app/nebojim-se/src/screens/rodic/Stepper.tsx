@@ -10,7 +10,7 @@ const Uzel = memo(function Uzel({ stav, ikona, zNemocnice }: { stav: 'hotovo' | 
   const omezit = useReducedMotion();
   const m = useSharedValue(1);
   useEffect(() => {
-    if (stav === 'ted' && !omezit) m.value = withRepeat(withSequence(withTiming(1.12, { duration: 600 }), withTiming(1, { duration: 600 })), -1);
+    if (stav === 'ted' && !omezit) m.value = withRepeat(withSequence(withTiming(1.05, { duration: 1100 }), withTiming(1, { duration: 1100 })), -1);
     else {
       cancelAnimation(m);
       m.set(1);

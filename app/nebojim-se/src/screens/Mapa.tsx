@@ -29,7 +29,7 @@ const Zastavka = memo(function Zastavka({ stav, ikona, nazev, zNemocnice, onPres
   const dolu = useSharedValue(0);
   useEffect(() => {
     if (stav !== 'ted' || omezit) return;
-    hop.set(withRepeat(withSequence(withTiming(-7, { duration: 520, easing: Easing.out(Easing.quad) }), withTiming(0, { duration: 520, easing: Easing.in(Easing.quad) })), -1));
+    hop.set(withRepeat(withSequence(withTiming(-2, { duration: 1400, easing: Easing.inOut(Easing.sin) }), withTiming(0, { duration: 1400, easing: Easing.inOut(Easing.sin) })), -1));
   }, [stav, omezit, hop]);
   const telo = useAnimatedStyle(() => ({ transform: [{ translateY: hop.value }] }));
   const tvar = useAnimatedStyle(() => ({ transform: [{ translateY: dolu.value }] }));

@@ -174,6 +174,8 @@ export const cs = {
       skenNapoveda: 'Namiřte na QR kód od sestřičky',
       nastaveni: 'Nastavení',
       zvuk: 'Zvuky a hlas',
+      bezCestiny: 'Telefon nemá český hlas pro čtení nahlas, Hugo by mluvil s cizím přízvukem. V nastavení Převod textu na řeč stáhněte češtinu (Google: Nastavení hlasu → Instalovat hlasová data → Čeština).',
+      doinstalovat: 'Otevřít nastavení hlasu',
       smazat: 'Smazat vše',
       smazatPotvrdit: 'Smazat postup, plán, nálepky a připojení? Nejde to vrátit.',
       smazano: 'Vše smazáno',

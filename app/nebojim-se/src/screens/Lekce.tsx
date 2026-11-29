@@ -4,7 +4,7 @@
  */
 import { useCallback, useMemo, useState } from 'react';
 import { ScrollView, View } from 'react-native';
-import Animated, { FadeIn, FadeOut, SlideInRight, SlideOutLeft, useReducedMotion } from 'react-native-reanimated';
+import Animated, { FadeIn, FadeOut, FadeInRight, useReducedMotion } from 'react-native-reanimated';
 import { MaxRika, Mono, Nadpis, Postup, Telo, Tlacitko, ZvukTlacitko } from '../components/prvky';
 import { ListZdola, Oslava } from '../components/Oslava';
 import { PixelArt } from '../components/PixelArt';
@@ -65,8 +65,8 @@ export function Lekce({ vysetreni, krok }: { vysetreni: Vysetreni; krok: string 
   const hraHotova = useCallback(() => setList({ dobre: true, nadpis: cs.lekce.super, text: cs.lekce.hraHotova }), []);
   const Hra = hry[k.dite.hra];
 
-  const vstup = omezit ? FadeIn.duration(220) : SlideInRight.springify().damping(16);
-  const vystup = omezit ? FadeOut.duration(150) : SlideOutLeft.duration(180);
+  const vstup = omezit ? FadeIn.duration(220) : FadeInRight.duration(220);
+  const vystup = omezit ? FadeOut.duration(150) : FadeOut.duration(150);
 
   const zavrit = () => {
     umlcet();

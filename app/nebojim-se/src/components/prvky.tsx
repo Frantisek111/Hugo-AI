@@ -8,6 +8,7 @@ import Animated, {
   useReducedMotion,
   useSharedValue,
   withSpring,
+  withSequence,
   withTiming,
   Easing,
 } from 'react-native-reanimated';
@@ -150,7 +151,7 @@ export function Karta({ children, style, barva = barvy.white }: { children: Reac
 export const Postup = memo(function Postup({ hodnota, barva = barvy.mint }: { hodnota: number; barva?: string }) {
   const sirka = useSharedValue(hodnota);
   useEffect(() => {
-    sirka.set(withSpring(Math.max(0, Math.min(1, hodnota)), { damping: 12, stiffness: 120 }));
+    sirka.set(withTiming(Math.max(0, Math.min(1, hodnota)), { duration: 320, easing: Easing.out(Easing.cubic) }));
   }, [hodnota, sirka]);
   const styl = useAnimatedStyle(() => ({ width: `${Math.max(sirka.value * 100, sirka.value > 0 ? 8 : 0)}%` }));
   return (
@@ -293,7 +294,7 @@ export function Hvezdy({ zvyraznit }: { zvyraznit?: boolean }) {
   const m = useSharedValue(1);
   const predtim = useRef(pocet);
   useEffect(() => {
-    if (pocet > predtim.current || zvyraznit) m.value = withSpring(1, { damping: 6, stiffness: 300, velocity: 12 });
+    if (pocet > predtim.current || zvyraznit) m.value = withSequence(withTiming(1.1, { duration: 140 }), withTiming(1, { duration: 200 }));
     predtim.current = pocet;
   }, [pocet, zvyraznit, m]);
   const styl = useAnimatedStyle(() => ({ transform: [{ scale: m.value }] }));
