@@ -57,6 +57,8 @@ const Vydani = z.object({
   kontext: z.string().trim().max(KONTEXT_MAX, `Nejvýše ${KONTEXT_MAX} znaků.`).optional(),
   /** FÁZE 9: id návštěvy založené dopředu (příprava doma, plán) */
   navsteva: z.string().uuid().optional(),
+  /** FÁZE 11: PAS (autismus) */
+  pas: z.boolean().optional(),
 }).strict();
 
 const Kontext = z.object({ text: z.string().trim().max(KONTEXT_MAX, `Nejvýše ${KONTEXT_MAX} znaků.`) }).strict();
@@ -73,7 +75,7 @@ const Prikaz = z.discriminatedUnion('prikaz', [
   z.object({ prikaz: z.literal('hlasitost'), hodnota: z.number().int().min(0, 'Nejméně 0.').max(100, 'Nejvýše 100.') }).strict(),
 ]);
 
-const BEZ_DITETE = { CHILD_NAME: '', CHILD_AGE: '', pamet: [] as string[], jazyk: 'cs' as const };
+const BEZ_DITETE = { CHILD_NAME: '', CHILD_AGE: '', pamet: [] as string[], jazyk: 'cs' as const, pas: false };
 const OFFLINE = 'Medvídek je offline.';
 
 export interface ZavislostiZarizeni {
@@ -163,13 +165,13 @@ export const zarizeniRoutes: FastifyPluginAsync<Partial<ZavislostiZarizeni>> = a
 
   app.post<{ Params: { id: string } }>('/api/zarizeni/:id/vydat', async (request) => {
     const { id } = request.params;
-    const { jmeno, vek, vysetreni, umisteni, zacit, jazyk, fhir_patient, kontext, navsteva } = validBody(Vydani, request.body);
+    const { jmeno, vek, vysetreni, umisteni, zacit, jazyk, fhir_patient, kontext, navsteva, pas = false } = validBody(Vydani, request.body);
     const cekajici = navsteva ? navstevy.podleId(navsteva) : undefined;
     if (navsteva && (!cekajici || cekajici.stav !== 'ceka')) throw new StorageError(409, 'Návštěva už není volná (má medvídka nebo je uzavřená).');
     if (cekajici && !vidiOddeleni(request.uzivatel!, cekajici.oddeleni)) throw new StorageError(403, BEZ_OPRAVNENI);
     const priprava = cekajici?.priprava?.map((p) => p.krok).join(',');
     // nejdřív yaml: když ho nejde zapsat, nic se nemaže
-    const vydane = store.patch(id, { CHILD_NAME: jmeno, CHILD_AGE: vek, PROCEDURE: vysetreni, jazyk, pamet: [], ...(umisteni === undefined ? {} : { umisteni }) });
+    const vydane = store.patch(id, { CHILD_NAME: jmeno, CHILD_AGE: vek, PROCEDURE: vysetreni, jazyk, pas, pamet: [], ...(umisteni === undefined ? {} : { umisteni }) });
     zaznamenatCinnost(request, { akce: 'vydat', popis: `${vydane.nazev} → ${popisDitete(vydane)}${fhir_patient ? ' (z nemocničního systému)' : ''}`, zarizeni: id });
     // profil schválila sestra v aplikaci; do záznamu jen to, že odešel, nikdy jeho text
     if (kontext) zaznamenatCinnost(request, { akce: 'profil_odeslan', popis: `${vydane.nazev}: Profil pro HUGO odeslán s vydáním`, zarizeni: id });
@@ -177,7 +179,8 @@ export const zarizeniRoutes: FastifyPluginAsync<Partial<ZavislostiZarizeni>> = a
       zarizeni: id, nazev_zarizeni: vydane.nazev, oddeleni: vydane.oddeleni, umisteni: vydane.umisteni,
       vysetreni, jazyk, dite_jmeno: jmeno, dite_vek: vek, ...(fhir_patient ? { fhir_patient } : {}),
     }, navsteva), {
-      prikaz: 'vydat', jmeno, vek, vysetreni, zacit, jazyk, ...(kontext ? { kontext } : {}),
+      // FÁZE 11: pas posílat vždy (firmware ho při novém dítěti vypne a čeká ho u každého vydat)
+      prikaz: 'vydat', jmeno, vek, vysetreni, zacit, jazyk, pas, ...(kontext ? { kontext } : {}),
       // FÁZE 9 (PROTOCOL 8b): plán a připravené kroky z domova
       ...(cekajici?.plan?.text ? { plan: cekajici.plan.text } : {}), ...(priprava ? { pripraveno: priprava } : {}),
     });

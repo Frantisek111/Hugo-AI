@@ -29,7 +29,7 @@ describe('vydat / vrátit a návštěva', () => {
     expect((await post(s, '/api/zarizeni/hugo-01/vydat', { ...VYDAT, jazyk: 'uk' })).statusCode).toBe(200);
     expect(priPrikazu).toBe('Ola');
     expect(s.zarizeni().jazyk).toBe('uk');
-    expect(s.link.prikazy).toEqual([['hugo-01', { prikaz: 'vydat', ...VYDAT, jazyk: 'uk' }]]);
+    expect(s.link.prikazy).toEqual([['hugo-01', { prikaz: 'vydat', ...VYDAT, jazyk: 'uk', pas: false }]]);
     expect(s.navstevy.aktivni('hugo-01')).toMatchObject({
       dite_jmeno: 'Ola', dite_vek: '7', vysetreni: 'uzv', jazyk: 'uk', oddeleni: 'Odběry', umisteni: 'pokoj 1', nazev_zarizeni: 'Bruno',
     });

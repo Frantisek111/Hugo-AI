@@ -10,7 +10,7 @@ const STAV: Record<Exclude<FhirStav, 'vypnuto'>, { text: string; tone: Tone }> =
   ceka: { text: 'IRIS FHIR: čeká na zápis', tone: 'warn' },
   chyba: { text: 'IRIS FHIR: chyba zápisu', tone: 'danger' },
 };
-const VYSETRENI: Record<string, string> = { odber: 'Odběr krve', ekg: 'EKG', uzv: 'Ultrazvuk', jine: 'Jiné vyšetření' };
+const VYSETRENI: Record<string, string> = { odber: 'Odběr krve', ekg: 'EKG', uzv: 'Echo srdíčka', jine: 'Jiné vyšetření' };
 const datum = new Intl.DateTimeFormat('cs-CZ', { day: 'numeric', month: 'numeric', year: 'numeric' });
 
 /** Štítek stavu zápisu návštěvy do FHIR; bez IRIS nic. */

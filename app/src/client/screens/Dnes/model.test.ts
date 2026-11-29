@@ -118,7 +118,7 @@ describe('formátování', () => {
   it('popis dítěte', () => {
     expect(popisDitete({ jmeno: 'A', vek: '6', procedura: 'odber' })).toBe('6 let, odběr krve');
     expect(popisDitete({ jmeno: 'A', vek: '4', procedura: 'ekg' })).toBe('4 roky, EKG');
-    expect(popisDitete({ jmeno: 'A', vek: '', procedura: 'uzv' })).toBe('Ultrazvuk');
+    expect(popisDitete({ jmeno: 'A', vek: '', procedura: 'uzv' })).toBe('Echo srdíčka');
     expect(popisDitete({ jmeno: 'A', vek: '', procedura: '' })).toBe('Bez vyšetření');
   });
   it('časy a odkaz do přepisu', () => {
