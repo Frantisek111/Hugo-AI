@@ -7,6 +7,7 @@ import { PrivolaniOverlay, PrubehPrivolani } from './alerts/PrivolaniOverlay';
 import { UcetBrana } from './ucty/UcetBrana';
 import { OddeleniProvider } from './hooks/useOddeleni';
 import PrehledScreen from './screens/Prehled/PrehledScreen';
+import MedvidciScreen from './screens/Medvidci/MedvidciScreen';
 import ZarizeniScreen from './screens/Zarizeni/ZarizeniScreen';
 import Historie from './pages/Historie';
 import NastaveniLayout from './screens/Nastaveni/NastaveniLayout';
@@ -14,6 +15,7 @@ import NastaveniObecne from './screens/Nastaveni/NastaveniScreen';
 import UzivateleScreen from './screens/Nastaveni/UzivateleScreen';
 import ZaznamScreen from './screens/Nastaveni/ZaznamScreen';
 import IntegraceScreen from './screens/Nastaveni/IntegraceScreen';
+import UceniScreen from './screens/Nastaveni/UceniScreen';
 import UpozorneniScreen from './screens/Upozorneni/UpozorneniScreen';
 import NenalezenaStranka from './pages/NenalezenaStranka';
 import DnesScreen from './screens/Dnes/DnesScreen';
@@ -72,7 +74,8 @@ function ShellPrezentace() {
 
 /**
  * Datový router (nutný pro useBlocker v detailu). Nové obrazovky přidávejte sem.
- *   /                    – Přehled (nástěnka oddělení), při prvním otevření s upozorněním Dnes
+ *   /                    – Medvídci (karta pro každého medvídka u dítěte: kroky, prosby, vydat, vrátit)
+ *   /prehled             – Přehled (nástěnka oddělení, tabulky), při prvním otevření s upozorněním Dnes
  *   /zarizeni            – tabulka zařízení + boční panel (?zarizeni=<id>&tab=<záložka>)
  *   /zarizeni/:id/:tab?  – stará adresa detailu, přesměruje do panelu
  *   /nastaveni           – Obecné; /nastaveni/uzivatele a /nastaveni/zaznam jen pro správce
@@ -82,7 +85,8 @@ export const routes: RouteObject[] = [
   {
     element: <Shell />,
     children: [
-      { path: '/', element: <PrehledScreen /> },
+      { path: '/', element: <MedvidciScreen /> },
+      { path: '/prehled', element: <PrehledScreen /> },
       { path: '/zarizeni', element: <ZarizeniScreen /> },
       { path: '/navstevy', element: <NavstevyScreen /> },
       { path: '/zarizeni/:id/:tab?', element: <PresmerovatDetail /> },
@@ -96,6 +100,7 @@ export const routes: RouteObject[] = [
           { path: 'uzivatele', element: <UzivateleScreen /> },
           { path: 'zaznam', element: <ZaznamScreen /> },
           { path: 'integrace', element: <IntegraceScreen /> },
+          { path: 'uceni', element: <UceniScreen /> },
         ],
       },
       { path: '/dnes', element: <DnesScreen /> },

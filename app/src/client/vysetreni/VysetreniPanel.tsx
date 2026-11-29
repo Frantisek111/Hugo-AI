@@ -56,7 +56,8 @@ function JazykDitete({ pohled }: { pohled: PohledVysetreni }) {
   );
 }
 
-function ZpravaDiteti({ pohled }: { pohled: PohledVysetreni }) {
+/** Zpráva dítěti přes Huga. Sdílí ji panel vyšetření i okno „Říct dítěti…“ na obrazovce Medvídci (`onOdeslano` ho zavře). */
+export function ZpravaDiteti({ pohled, onOdeslano }: { pohled: PohledVysetreni; onOdeslano?: () => void }) {
   const poleId = useId();
   const toast = useToast();
   const [text, setText] = useState('');
@@ -75,6 +76,7 @@ function ZpravaDiteti({ pohled }: { pohled: PohledVysetreni }) {
       if (!r.ok) { setChyba(r.zprava || 'Medvídek zprávu nepřijal.'); return; }
       setText('');
       toast.show({ tone: 'ok', text: r.odlozeno ? 'Zpráva se pošle, až se medvídek připojí.' : 'Medvídek zprávu řekne dítěti.' });
+      onOdeslano?.();
     } catch (e) {
       setChyba(e instanceof ApiChyba ? e.message : 'Zprávu se nepodařilo poslat.');
     } finally {

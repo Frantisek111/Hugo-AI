@@ -7,6 +7,7 @@ import type { NovyUzivatel, PrvniSpravce, UcetStav, UpravaUzivatele, UzivatelVer
 import type { NovaNavsteva, PozvankaRodice, StavNavstevy } from '@shared/rodic';
 import type { Navsteva, Vysledky } from '@shared/vysetreni';
 import type { Device, DevicePatch, HistoryEntry, Settings, SettingsPatch, Snapshot, TajnaHodnota } from '@shared/schema';
+import type { StavUceni, VerzeLekci } from '@shared/uceni';
 
 export class ApiChyba extends Error {
   constructor(public status: number, public data: ApiError) {
@@ -125,6 +126,16 @@ export const api = {
   },
   /** Profil pro HUGO (schválený sestrou) medvídkovi jako kontext */
   kontext: (id: string, text: string) => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/kontext`, { text }),
+
+  /* FÁZE 10 – Hugo se učí z rozhovorů (viz src/shared/uceni.ts); čte každý, mění a schvaluje jen správce (jinak 403) */
+  uceni: {
+    stav: () => call<StavUceni>('GET', '/api/uceni'),
+    pregenerovat: () => call<StavUceni>('POST', '/api/uceni/pregenerovat'),
+    upravitLekci: (id: string, b: { zapnuto?: boolean; text?: string }) => call<StavUceni>('PUT', `/api/uceni/lekce/${e(id)}`, b),
+    schvalit: (text: string) => call<StavUceni>('POST', '/api/uceni/schvalit', { text }),
+    verze: (cislo: number) => call<VerzeLekci>('GET', `/api/uceni/verze/${e(String(cislo))}`),
+    demo: () => call<{ pridano: number }>('POST', '/api/uceni/demo'),
+  },
 
   /* FÁZE 4 – účty (viz src/shared/ucty.ts) */
   ucet: {

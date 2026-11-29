@@ -133,6 +133,12 @@ export const FW_NA_AKTIVITU = { idle: 'klid', listen: 'poslouchá', think: 'pře
 
 /* ------------------------------------------------------- upozornění */
 
+/** FÁZE 11: krátký text upozornění pro sestru */
+export const KRATCE_MAX = 60;
+/** FÁZE 11: druh prosby / upozornění → ikona na kartě */
+export const IKONY_UPOZORNENI = ['deka', 'piti', 'jidlo', 'zachod', 'rodic', 'bolest', 'strach', 'nevolnost', 'hracka', 'jine'] as const;
+export type IkonaUpozorneni = (typeof IKONY_UPOZORNENI)[number];
+
 export const Upozorneni = z.object({
   id: z.string(),
   zarizeni: z.string(),
@@ -175,6 +181,11 @@ export const Upozorneni = z.object({
   prosba: z.boolean().optional(),
   /** vzkaz pro sestru, např. „Je mu zima, chce deku“ */
   vzkaz: z.string().max(300).optional(),
+  /** FÁZE 11: krátký text pro sestru, nejvýš KRATCE_MAX znaků, tvar „co chce / co se děje“ („Chce deku, je mu zima“).
+   *  Bez vysvětlování. Server ho doplní při vzniku (pravidla, jinak Claude Haiku); UI ukazuje kratce ?? vzkaz ?? popis. */
+  kratce: z.string().max(60).optional(),
+  /** FÁZE 11: ikona na kartě (Lucide v UI, ne emoji) */
+  ikona: z.enum(IKONY_UPOZORNENI).optional(),
   /** FÁZE 8: poznámka velmi podobná jiné od stejného medvídka do 3 minut: v seznamu ano, notifikace (zvuk, okno) ne */
   potlaceno: z.boolean().optional(),
   /** FÁZE 9: kolikrát přišlo stejné / skoro stejné upozornění od stejného medvídka do 3 minut (sloučené; UI „×2“) */
