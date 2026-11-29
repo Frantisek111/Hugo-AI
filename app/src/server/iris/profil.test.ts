@@ -1,0 +1,72 @@
+import { describe, expect, it } from 'vitest';
+import { PROFIL_MAX } from '../../shared/iris.js';
+import { frazeZTextu, profilSablonou, urcitRod, type Podklady } from './profil.js';
+
+const zaklad = (z: Partial<Podklady> = {}): Podklady => ({
+  pacient: { id: 'P1', jmeno: 'Tomáš', vek: 6, narozeni: null, jazyk: 'cs', vracejici: true },
+  vysetreni: 'odber', doprovod: 'maminka',
+  poznamky: ['Stydlivý, nenaléhat, nechat ho mluvit, až bude chtít. Miluje dinosaury a hasičská auta. Nemluvit o krvi, říkat „malé píchnutí“.'],
+  navstevy: [{
+    encounter: 'E1', datum: '2026-10-14T10:00:00Z', vysetreni: 'odber', strach_pred: 5, strach_po: 2,
+    souhrn: '1. Dítě: Tomáš, 6 let.\n2. Strach a co pomohlo: před 5, po 2; nejvíc pomohla pohádka o hasičích a počítání do deseti.\n3. Pozor: bojí se jehly.',
+  }],
+  historie: [],
+  podobne: [
+    { text: '4 let, odběr krve, strach 5→3: Plakal, pomohlo až pohádkové vyprávění o drakovi a maminka za ruku.', patient: 'anon-4', druh: 'co_pomohlo', vysetreni: 'odber', skore: 0.8 },
+    { text: '7 let, odběr krve, strach 4→1: Pomohla hádanka o zvířátkách a to, že se mohl dívat na druhou stranu.', patient: 'anon-2', druh: 'co_pomohlo', vysetreni: 'odber', skore: 0.7 },
+  ],
+  zdroje: [], rod: 'm', nefungovalo: ['dlouhé vysvětlování'], ...z,
+});
+
+describe('FÁZE 10: Profil pro Huga', () => {
+  it('rod: FHIR gender, jinak z českého jména; nejasná jména a zdrobněliny správně', () => {
+    expect(urcitRod('female', 'Tomáš')).toBe('f');
+    expect(urcitRod(undefined, 'Tomáš')).toBe('m');
+    expect(urcitRod(undefined, 'Ema')).toBe('f');
+    expect(urcitRod(undefined, 'Lucie')).toBe('f');
+    expect(urcitRod(undefined, 'Kuba')).toBe('m');
+    expect(urcitRod(undefined, 'Nikola')).toBeNull();
+    expect(urcitRod(undefined, 'Saša')).toBeNull();
+  });
+
+  it('Tomáš: „bál se“, „s ním“, nikdy lomítko; Ema: „bála se“, „s ní“; neznámý rod neutrálně', () => {
+    const t = profilSablonou(zaklad());
+    expect(t).toContain('Minule (říjen) se bál na 5/5, po vyšetření 2/5.');
+    expect(t).toContain('je s ním maminka');
+    expect(t).not.toMatch(/\p{L}\/\p{L}/u);
+    const e = profilSablonou(zaklad({ pacient: { ...zaklad().pacient, jmeno: 'Ema' }, rod: 'f' }));
+    expect(e).toContain('se bála na 5/5');
+    expect(e).toContain('je s ní maminka');
+    const n = profilSablonou(zaklad({ pacient: { ...zaklad().pacient, jmeno: 'Nikola' }, rod: null }));
+    expect(n).toContain('byl strach před vyšetřením 5/5');
+    expect(n).not.toMatch(/\p{L}\/\p{L}/u);
+  });
+
+  it('každý údaj jednou: strach před/po jen v jedné větě, co pomohlo bez čísel', () => {
+    const t = profilSablonou(zaklad());
+    expect(t.match(/5\/5/g)).toHaveLength(1);
+    expect(t).not.toMatch(/před 5, po 2/);
+    expect(t).toContain('Nejvíc mu pomohla pohádka o hasičích a počítání do deseti.');
+  });
+
+  it('podobné děti: krátké fráze, nikdy věta nebo citace z cizího souhrnu', () => {
+    const t = profilSablonou(zaklad());
+    expect(t).toMatch(/Podobným dětem pomohlo: [^.]+\./);
+    expect(t).not.toContain('Plakal');
+    expect(t).not.toContain('se mohl dívat');
+    expect(frazeZTextu('Bál se jehly. Pomohlo foukání do dlaně a počítání do pěti s medvídkem.')).toEqual(['foukání do dlaně', 'počítání do pěti s medvídkem']);
+  });
+
+  it('pořadí: kdo → dnes a doprovod → minulý strach → co pomohlo → jak mluvit → co má rád → podobné děti → co nefungovalo; ≤ 1200', () => {
+    const t = profilSablonou(zaklad());
+    const i = (s: string) => t.indexOf(s);
+    expect(i('Jmenuje se Tomáš')).toBe(0);
+    expect(i('Dnes odběr krve')).toBeLessThan(i('Minule (říjen)'));
+    expect(i('Minule (říjen)')).toBeLessThan(i('Nejvíc mu pomohla'));
+    expect(i('Nejvíc mu pomohla')).toBeLessThan(i('Stydlivý'));
+    expect(i('Stydlivý')).toBeLessThan(i('Miluje dinosaury'));
+    expect(i('Miluje dinosaury')).toBeLessThan(i('Podobným dětem'));
+    expect(i('Podobným dětem')).toBeLessThan(i('Minule nefungovalo: dlouhé vysvětlování.'));
+    expect(t.length).toBeLessThanOrEqual(PROFIL_MAX);
+  });
+});

@@ -40,8 +40,44 @@ export function pacientZFhir(p: Zdroj, extra: { vysetreni?: string; doprovod?: s
   };
 }
 
+/** rod dítěte pro správné tvary („bál se“ / „bála se“); null = neznámý → neutrální věty, nikdy lomítka */
+export type Rod = 'm' | 'f' | null;
+
+const MUZSKA_NA_A = new Set(['kuba', 'honza', 'jirka', 'pepa', 'vojta', 'ondra', 'míra', 'láďa', 'péťa', 'franta', 'tonda', 'jarda', 'luca', 'nikita', 'ilja', 'saša', 'nikola', 'míla']);
+const NEJASNA = new Set(['saša', 'nikola', 'míla', 'andrea', 'nikita']);
+
+/** rod z FHIR Patient.gender, jinak z českého křestního jména (spolehlivě), jinak null */
+export function urcitRod(gender: unknown, jmeno: string): Rod {
+  if (gender === 'male') return 'm';
+  if (gender === 'female') return 'f';
+  const j = jmeno.trim().toLowerCase().split(/\s+/)[0] ?? '';
+  if (!j || NEJASNA.has(j)) return null;
+  if (MUZSKA_NA_A.has(j)) return 'm';
+  if (/(a|ie|e)$/.test(j) && !/é$/.test(j)) return 'f';
+  if (/[bcčdďfghjklmnňprřsštťvzžy]$/.test(j) || /o$/.test(j)) return 'm';
+  return null;
+}
+
+/** krátké fráze „co pomohlo“ z cizího souhrnu: jen jmenné fráze, nikdy celé věty ani citace */
+export function frazeZTextu(text: string): string[] {
+  const t = text.replace(/^[^:]*:\s*/, '').replace(/[„“"«»]/g, '');
+  const casti = [...t.matchAll(/pomohl[aoy]?\s+(?:až\s+|nejvíc\s+|hlavně\s+)?([^.;]+)/gi)].map((m) => m[1]);
+  return casti.flatMap((c) => c.split(/,|\s+a\s+(?=[a-záčďéěíňóřšťúůýž])/i))
+    .map((x) => x.trim())
+    // jen jmenné fráze: vedlejší věty („to, že se mohl…“) a zbytky cizích vět pryč (Unicode-bezpečně: \b na „ž“ nefunguje)
+    .filter((x) => x.length >= 3 && x.length <= 45 && !/\d/.test(x)
+      && !/(^|\s)(to|že|když|se|bál|bála|plakal|plakala|mohl|mohla)(\s|$)/iu.test(x))
+    .map((x) => x[0].toLowerCase() + x.slice(1));
+}
+
 export interface Podklady {
   pacient: PacientFhir;
+  /** FÁZE 10 */
+  rod?: Rod;
+  /** FÁZE 10: co u dítěte minule nefungovalo (z hodnocení rozhovorů, server/uceni) */
+  nefungovalo?: string[];
+  /** FÁZE 10: shrnuté krátké fráze z podobných dětí (Claude nebo frazeZTextu) */
+  podobneFraze?: string[];
   vysetreni: string;
   doprovod: string | null;
   poznamky: string[];
@@ -116,7 +152,8 @@ export async function nactiPodklady(klient: FhirKlient, pamet: VektorovaPamet | 
     } catch { /* bez vektorů je profil jen z FHIR */ }
     for (const h of podobne) zdroje.push({ typ: 'vektor', popis: `Podobné dítě: ${h.text.slice(0, 90)}`, skore: Math.round(h.skore * 100) / 100 });
   }
-  return { pacient, vysetreni, doprovod, poznamky: pozn.map(textPrilohy).filter(Boolean), navstevy, historie, podobne, zdroje };
+  const rod = urcitRod(p.gender, pacient.jmeno);
+  return { pacient, rod, vysetreni, doprovod, poznamky: pozn.map(textPrilohy).filter(Boolean), navstevy, historie, podobne, zdroje, nefungovalo: [] };
 }
 
 /** zkrátí na celé věty do limitu */
@@ -128,25 +165,54 @@ export function zkratit(text: string, max = PROFIL_MAX): string {
   return (konec > max * 0.5 ? kus.slice(0, konec + 1) : kus).trim();
 }
 
-/** šablona bez AI: vždy funguje */
+/** co pomohlo minule (jen to, bez čísel strachu: ta jsou ve vlastní větě) */
+function pomohloMinule(souhrn: string | null): string | null {
+  if (!souhrn) return null;
+  // bez štítku „2. Strach a co pomohlo:“ (jinak by se vzala čísla strachu, která už jsou ve vlastní větě)
+  const radek = souhrn.split('\n').find((r) => /pomohl/i.test(r))
+    ?.replace(/^\s*\d+\.\s*/, '').replace(/^Strach a co pomohlo:\s*/i, '');
+  if (!radek) return null;
+  // úseky bez čísel strachu („před 5, po 2“); s „pomohlo …“ vezme, co následuje, jinak první úsek po štítku
+  const useky = radek.split(/[;.]/).map((x) => x.trim()).filter((x) => x && !/^před\s+\d/i.test(x));
+  const kus = useky.find((x) => /pomohl/i.test(x)) ?? useky[0];
+  const co = kus?.replace(/^.*?pomohl[aoy]?\s+(?:až\s+|nejvíc\s+|hlavně\s+)?/i, '').trim();
+  return co && co.length > 2 ? co : null;
+}
+
+const VETA_LIBI = /\b(miluje|rád|ráda|baví|oblíben|má rád|má ráda)\b/i;
+const vety = (t: string) => t.split(/(?<=[.!?])\s+/).map((x) => x.trim()).filter(Boolean);
+
+/**
+ * Šablona bez AI (vždy funguje). Pořadí: kdo to je → dnešní vyšetření a doprovod → minulý strach → co pomohlo jemu →
+ * jak s ním mluvit a čemu se vyhnout → co má rád → co pomohlo podobným dětem → co nefungovalo. Každý údaj jednou, bez lomítek.
+ */
 export function profilSablonou(p: Podklady): string {
   const { pacient: d } = p;
-  const vety: string[] = [];
-  vety.push(`Jmenuje se ${d.jmeno}${d.vek != null ? `, ${d.vek} let` : ''}, mluví ${JAZYK[d.jazyk] ?? d.jazyk}.`);
-  vety.push(`Dnes ${(VYSETRENI_POPIS[p.vysetreni] ?? p.vysetreni).toLowerCase()}.`);
+  const rod = p.rod ?? urcitRod(undefined, d.jmeno);
+  const ON = (m: string, f: string, n: string) => (rod === 'm' ? m : rod === 'f' ? f : n);
+  const out: string[] = [];
+  out.push(`Jmenuje se ${d.jmeno}${d.vek != null ? `, ${d.vek} let` : ''}, mluví ${JAZYK[d.jazyk] ?? d.jazyk}.`);
+  const dnes = `Dnes ${(VYSETRENI_POPIS[p.vysetreni] ?? p.vysetreni).toLowerCase()}`;
+  out.push(p.doprovod ? `${dnes}, je s ${ON('ním', 'ní', 'dítětem')} ${p.doprovod}.` : `${dnes}.`);
   const m = p.navstevy[0];
   if (m) {
     const datum = new Date(m.datum);
-    const kdy = Number.isNaN(datum.getTime()) ? 'minule' : `minule (${MESIC[datum.getMonth()]})`;
-    if (m.strach_pred != null) vety.push(`${kdy[0].toUpperCase()}${kdy.slice(1)} se bál/a na ${m.strach_pred}/5${m.strach_po != null ? `, po vyšetření ${m.strach_po}/5` : ''}.`);
-    const pomohlo = m.souhrn?.split('\n').find((r) => /pomohl/i.test(r))?.replace(/^\s*\d+\.\s*/, '').replace(/^Strach a co pomohlo:\s*/i, '');
-    if (pomohlo) vety.push(`Minule: ${pomohlo.trim()}`);
+    const kdy = Number.isNaN(datum.getTime()) ? 'Minule' : `Minule (${MESIC[datum.getMonth()]})`;
+    if (m.strach_pred != null) {
+      const po = m.strach_po != null ? `, po vyšetření ${m.strach_po}/5` : '';
+      out.push(rod ? `${kdy} se ${ON('bál', 'bála', '')} na ${m.strach_pred}/5${po}.` : `${kdy} byl strach před vyšetřením ${m.strach_pred}/5${po}.`);
+    }
+    const co = pomohloMinule(m.souhrn);
+    if (co) out.push(`Nejvíc ${ON('mu', 'jí', 'tehdy')} pomohla ${co.replace(/[.]+$/, '')}.`);
   }
-  for (const poz of p.poznamky) vety.push(poz.trim());
-  if (p.doprovod) vety.push(`Je s ním/ní ${p.doprovod}.`);
-  const podobne = p.podobne.slice(0, 2).map((h) => h.text.replace(/^[^:]*:\s*/, '')).filter(Boolean);
-  if (podobne.length) vety.push(`Podobným dětem pomohlo: ${podobne.join(' ')}`);
-  return zkratit(vety.join(' '));
+  const libi = p.poznamky.flatMap(vety).filter((v) => VETA_LIBI.test(v));
+  const jak = p.poznamky.flatMap(vety).filter((v) => !VETA_LIBI.test(v));
+  if (jak.length) out.push(jak.join(' '));
+  if (libi.length) out.push(libi.join(' '));
+  const fraze = (p.podobneFraze ?? p.podobne.flatMap((h) => frazeZTextu(h.text))).filter((f, i, a) => a.indexOf(f) === i).slice(0, 5);
+  if (fraze.length) out.push(`Podobným dětem pomohlo: ${fraze.join(', ')}.`);
+  if (p.nefungovalo?.length) out.push(`Minule nefungovalo: ${p.nefungovalo.slice(0, 3).join(', ')}.`);
+  return zkratit(out.join(' '));
 }
 
 type Klient = { messages: { create(p: unknown): Promise<{ content: { type: string; text?: string }[] }> } };
@@ -160,23 +226,36 @@ export async function sestavitProfil(p: Podklady, volby: { model?: string; apiKe
     try {
       const { default: Anthropic } = require('@anthropic-ai/sdk') as { default: new (o: Record<string, unknown>) => Klient };
       const klient = new Anthropic({ apiKey, maxRetries: 1, timeout: 20_000, logLevel: 'off' });
+      // 1) podobné děti → krátké bezejmenné fráze (nikdy citace cizího dítěte)
+      if (!p.podobneFraze && p.podobne.length) {
+        const f = await klient.messages.create({
+          model: 'claude-haiku-5-5', max_tokens: 200,
+          system: 'Z poznámek o tom, co pomohlo jiným dětem, vypiš 3 až 5 krátkých obecných frází (2–5 slov) oddělených čárkou, česky, malým písmenem, bez jmen, bez celých vět, bez uvozovek. Jen fráze.',
+          messages: [{ role: 'user', content: p.podobne.map((h) => h.text).join('\n') }],
+        });
+        const raw = f.content.filter((c) => c.type === 'text').map((c) => c.text ?? '').join('');
+        p.podobneFraze = raw.split(',').map((x) => x.trim().replace(/[.„“"]/g, '')).filter((x) => x.length >= 3 && x.length <= 45).slice(0, 5);
+      }
+      const rod = p.rod ?? null;
       const fakta = {
-        jmeno: p.pacient.jmeno, vek: p.pacient.vek, jazyk: JAZYK[p.pacient.jazyk] ?? p.pacient.jazyk,
-        dnes: VYSETRENI_POPIS[p.vysetreni] ?? p.vysetreni, doprovod: p.doprovod,
-        poznamky_personalu: p.poznamky, predchozi_navstevy: p.navstevy.slice(0, 2),
-        co_pomohlo_tomuto_diteti: p.historie.map((h) => h.text), co_pomohlo_podobnym_detem: p.podobne.map((h) => h.text),
+        jmeno: p.pacient.jmeno, vek: p.pacient.vek, rod: rod === 'm' ? 'chlapec' : rod === 'f' ? 'dívka' : 'neznámý (piš neutrálně)',
+        jazyk: JAZYK[p.pacient.jazyk] ?? p.pacient.jazyk, dnes: VYSETRENI_POPIS[p.vysetreni] ?? p.vysetreni, doprovod: p.doprovod,
+        poznamky_personalu: p.poznamky, minula_navsteva: p.navstevy[0] ? { strach_pred: p.navstevy[0].strach_pred, strach_po: p.navstevy[0].strach_po, co_pomohlo: pomohloMinule(p.navstevy[0].souhrn) } : null,
+        co_pomohlo_podobnym_detem: p.podobneFraze ?? [], co_minule_nefungovalo: p.nefungovalo ?? [],
       };
       const r = await klient.messages.create({
         model: volby.model ?? 'claude-haiku-5-5', max_tokens: 700,
         system: 'Píšeš krátké pokyny pro mluvícího plyšového medvídka HUGO, který uklidňuje dítě před vyšetřením v nemocnici. '
           + `Napiš česky souvislý text nejvýš ${PROFIL_MAX} znaků jako pokyny pro Huga: jak dítěti říkat, věk, jazyk, dnešní vyšetření, `
-          + 'čeho se bojí a jak moc (minule před/po), co mu minule pomohlo a co pomáhá podobným dětem, co má rádo (témata her a pohádek), '
-          + 'čemu se vyhnout (témata, slova, chování) a kdo je s ním. NIKDY neuváděj diagnózy, léky, výsledky vyšetření ani jména jiných dětí. '
-          + 'Bez nadpisů a odrážek, bez emoji. Když něco nevíš, vynech to.',
+          + 'v tomto pořadí: kdo to je → dnešní vyšetření a doprovod → minulý strach před/po (jednou) → co pomohlo jemu → jak s ním mluvit a čemu se vyhnout → '
+          + 'co má rád → co pomohlo podobným dětem (jen dodané fráze, krátký výčet) → co minule nefungovalo. Každý údaj jen jednou. '
+          + 'Tvary podle rodu (bál se / bála se, s ním / s ní); když je rod neznámý, piš neutrálně. NIKDY lomítka, uvozovky ani citace. '
+          + 'NIKDY diagnózy, léky, výsledky vyšetření ani jména jiných dětí. Bez nadpisů a odrážek, bez emoji. Když něco nevíš, vynech to.',
         messages: [{ role: 'user', content: JSON.stringify(fakta) }],
       });
       const text = r.content.filter((c) => c.type === 'text').map((c) => c.text ?? '').join('').trim();
-      if (text) return { text: zkratit(text), zdroje: p.zdroje, vytvoreno, zpusob: 'claude' };
+      // pojistka: lomítka (bál/a) nebo uvozovky = šablona
+      if (text && !/\p{L}\/\p{L}/u.test(text) && !/[„“"]/.test(text)) return { text: zkratit(text), zdroje: p.zdroje, vytvoreno, zpusob: 'claude' };
     } catch { /* bez sítě nebo klíče: šablona */ }
   }
   return { text: profilSablonou(p), zdroje: p.zdroje, vytvoreno, zpusob: 'sablona' };

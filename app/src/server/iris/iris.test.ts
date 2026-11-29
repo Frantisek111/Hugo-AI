@@ -154,7 +154,7 @@ describe('FÁZE 7: Profil pro HUGO', () => {
   it('šablona: jméno, věk, jazyk, dnešní vyšetření, strach minule, co pomohlo, poznámky, doprovod; do limitu', () => {
     const t = profilSablonou(podklady);
     expect(t).toContain('Jmenuje se Tomáš, 6 let, mluví česky.');
-    expect(t).toContain('Dnes odběr krve.');
+    expect(t).toContain('Dnes odběr krve, je s ním maminka.');
     expect(t).toMatch(/5\/5, po vyšetření 2\/5/);
     expect(t).toContain('hasičích');
     expect(t).toContain('maminka');
