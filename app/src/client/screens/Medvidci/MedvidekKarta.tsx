@@ -9,6 +9,7 @@ import { useVysetreni } from '../../vysetreni/useVysetreni';
 import { PozvatRodice } from '../Navstevy/PozvankaDialog';
 import { KrokyRada } from './KrokyRada';
 import { NastaveniOdkaz } from './NastaveniOdkaz';
+import { PujcitDomu } from '../../domov/PujcitDomu';
 import { planKarty, stavSlovem, type UpozorneniKarty } from './model';
 import { Rozhovor } from './Rozhovor';
 import { Strach } from './Strach';
@@ -80,6 +81,11 @@ export function MedvidekKarta({ pohled, upozorneni, onVyresit, onPrepis, onRict,
           <PozvatRodice navsteva={navsteva} onZmena={() => undefined} variant="ghost" className={cn(MALE, '-ms-3.5')} ukazatPlatnost />
         </div>
       ) : null}
+
+      {/* Hugo domů: půjčit rodiči / štítek „Doma · Tomáš · do 12. 12.“ */}
+      <div className="-mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+        <PujcitDomu zarizeni={device.id} nazev={device.nazev} kompaktni />
+      </div>
 
       <div className="grid gap-3 border-t border-border pt-3 sm:grid-cols-2">
         <Strach pred={v?.pred} po={v?.po} />

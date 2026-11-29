@@ -1,4 +1,6 @@
 import { useId, useState } from 'react';
+import { PujcitDomu } from '../../domov/PujcitDomu';
+import { useZapujcky } from '../../domov/api';
 import { ChevronDown, UserRoundPlus } from 'lucide-react';
 import { videnoText, type PohledZarizeni } from '../../lib/zarizeni';
 import { Button, cn, StatusDot } from '../../ui';
@@ -9,6 +11,7 @@ import { NastaveniOdkaz } from './NastaveniOdkaz';
 export function VolnyMedvidek({ pohled, onVydat }: { pohled: PohledZarizeni; onVydat: () => void }) {
   const { device } = pohled;
   const stav = stavSlovem(pohled);
+  const doma = Boolean(useZapujcky().zapujcky[device.id]);
   return (
     <li className="flex min-w-0 items-center justify-between gap-3 rounded-lg border border-border bg-surface-1 px-3 py-2.5">
       <div className="min-w-0">
@@ -20,9 +23,13 @@ export function VolnyMedvidek({ pohled, onVydat }: { pohled: PohledZarizeni; onV
       </div>
       <div className="flex shrink-0 items-center gap-1">
         <NastaveniOdkaz id={device.id} nazev={device.nazev} />
-        <Button className="min-h-11 shrink-0" icon={<UserRoundPlus className="h-4 w-4" />} onClick={onVydat} aria-label={`Vydat: ${device.nazev}`}>
-          Vydat
-        </Button>
+        {/* Hugo domů: zapůjčený medvídek se nevydává, ukáže štítek Doma */}
+        <PujcitDomu zarizeni={device.id} nazev={device.nazev} kompaktni />
+        {!doma ? (
+          <Button className="min-h-11 shrink-0" icon={<UserRoundPlus className="h-4 w-4" />} onClick={onVydat} aria-label={`Vydat: ${device.nazev}`}>
+            Vydat
+          </Button>
+        ) : null}
       </div>
     </li>
   );

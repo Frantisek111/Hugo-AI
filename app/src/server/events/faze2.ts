@@ -21,6 +21,7 @@ import { Prijem, type DalsiModuly } from './ingest.js';
 import type { Jadro } from './jadro.js';
 import { Prepisy } from './prepisy.js';
 import { Zive } from './zive.js';
+import { skrytSestre } from '../domov/smerovani.js';
 
 const KONTROLA_MS = 5_000;
 const RETENCE_MS = 10 * 60_000;
@@ -55,7 +56,8 @@ export function vytvorFazi2(volby: {
 
   async function eskalovat(): Promise<void> {
     // FÁZE 4: přivolání sestry eskaluje po 60 s (důležité) / 20 s (naléhavé); push jen medvídek + místnost + úroveň
-    for (const u of kniha.eskalovatVolani()) ntfy.pridat(u.id);
+    // Hugo domů: medvídek doma neeskaluje na sestry (kromě naléhavého)
+    for (const u of kniha.eskalovatVolani()) if (!skrytSestre(u)) ntfy.pridat(u.id);
     await ntfy.zpracovat();
   }
 

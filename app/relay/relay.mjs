@@ -4,11 +4,10 @@ import { isIP } from 'node:net';
 import { pathToFileURL } from 'node:url';
 import WebSocket, { WebSocketServer } from 'ws';
 
-const CESTY = new Map([
-  ['/api/rodic/pripojit', 'POST'],
-  ['/api/rodic/navsteva', 'GET'],
-  ['/api/rodic/priprava', 'POST'],
-]);
+/** všechno pod /api/rodic/ (návštěvy i Hugo domů); přihlášení a oprávnění řeší HUGO Centrum */
+const CESTA_RODICE = /^\/api\/rodic\/[a-z0-9][a-z0-9/_-]{0,79}$/;
+const METODY = ['GET', 'POST', 'PUT'];
+const sTelem = (metoda) => metoda === 'POST' || metoda === 'PUT';
 const NEDOSTUPNE = 'HUGO Centrum není připojené';
 const MAX_TELO = 16 * 1024;
 const MAX_TUNEL = 1024 * 1024;
@@ -85,16 +84,16 @@ export function vytvorRelay({ token, timeoutMs = 15_000 }) {
 
   const server = createServer({ requestTimeout: 20_000 }, async (req, res) => {
     const cesta = req.url?.split('?')[0];
-    const metoda = CESTY.get(cesta);
-    if (!metoda) return odpovez(res, 404, { chyba: 'Cesta neexistuje' });
-    if (metoda !== req.method) {
-      res.setHeader('Allow', metoda);
+    if (!cesta || !CESTA_RODICE.test(cesta) || cesta.includes('//')) return odpovez(res, 404, { chyba: 'Cesta neexistuje' });
+    const metoda = req.method ?? '';
+    if (!METODY.includes(metoda)) {
+      res.setHeader('Allow', METODY.join(', '));
       return odpovez(res, 405, { chyba: 'Metoda není povolená' });
     }
     const socket = tunel;
     if (socket?.readyState !== WebSocket.OPEN) return odpovez(res, 503, { chyba: NEDOSTUPNE });
     let telo;
-    if (metoda === 'POST') {
+    if (sTelem(metoda)) {
       try {
         telo = await prectiTelo(req, res);
       } catch {

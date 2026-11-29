@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
-import { BarChart3, Bell, CalendarClock, CalendarDays, Cpu, History, LayoutDashboard, MonitorPlay, Moon, PawPrint, Settings, Sun } from 'lucide-react';
+import { BarChart3, Bell, HeartHandshake, CalendarClock, CalendarDays, Cpu, History, LayoutDashboard, MonitorPlay, Moon, PawPrint, Settings, Sun } from 'lucide-react';
 import { useAlerts } from '../alerts/AlertsProvider';
 import { useCekajiciNavstevy } from '../hooks/useCekajiciNavstevy';
 import { useLive } from '../hooks/useLive';
@@ -20,17 +20,19 @@ interface PolozkaMenu {
   jenSpravce?: boolean;
 }
 
-/** FÁZE 11: sestra má jen 4 položky; všechno ostatní je pod ⚙ a jen pro správce (nic se nemaže, jen schovává). */
+/** FÁZE 11: sestra má jen 5 položek (s Rodiči); všechno ostatní je pod ⚙ a jen pro správce (nic se nemaže, jen schovává). */
 const MENU: PolozkaMenu[] = [
   { to: '/', label: 'Medvídci', icon: <PawPrint className="h-4 w-4" />, end: true },
   { to: '/navstevy', label: 'Návštěvy', icon: <CalendarClock className="h-4 w-4" /> },
+  // Hugo domů: účty rodičů, aktivace aplikace
+  { to: '/rodice', label: 'Rodiče', icon: <HeartHandshake className="h-4 w-4" /> },
   { to: '/upozorneni', label: 'Upozornění', icon: <Bell className="h-4 w-4" /> },
   { to: '/vysledky', label: 'Výsledky', icon: <BarChart3 className="h-4 w-4" /> },
   // nastavení medvídků rychle po ruce; zůstává i pod ⚙
   { to: '/zarizeni', label: 'Zařízení', icon: <Cpu className="h-4 w-4" />, jenSpravce: true },
 ];
 
-/** položky hlavního menu podle role: sestra 4, správce navíc Zařízení */
+/** položky hlavního menu podle role: sestra 5, správce navíc Zařízení */
 export function polozkyMenu(spravce: boolean): PolozkaMenu[] {
   return MENU.filter((p) => spravce || !p.jenSpravce);
 }
@@ -109,7 +111,7 @@ function MobilniMenu({ hledani, pocty, spravce }: { hledani: string; pocty: Poct
   const polozky = polozkyMenu(spravce);
   const polozka = 'relative flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 rounded px-0.5 text-xs font-medium';
   return (
-    <nav aria-label="Hlavní navigace" className={cn('fixed inset-x-0 bottom-0 z-30 grid gap-0.5', polozky.length > 4 ? 'grid-cols-5' : 'grid-cols-4',
+    <nav aria-label="Hlavní navigace" className={cn('fixed inset-x-0 bottom-0 z-30 grid gap-0.5', polozky.length > 5 ? 'grid-cols-6' : polozky.length > 4 ? 'grid-cols-5' : 'grid-cols-4',
       'border-t border-border bg-surface-1 px-1 pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] md:hidden')}>
       {polozky.map((p) => {
         const o = odznak(p.to, pocty);

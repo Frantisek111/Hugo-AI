@@ -1,5 +1,6 @@
 /** Upozornění: sestra jen svá oddělení a eskalovaná přivolání (viz shared/ucty.ts a udalosti.ts). */
 import type { FastifyPluginAsync, FastifyReply } from 'fastify';
+import { skrytSestre } from '../domov/smerovani.js';
 import { z } from 'zod';
 import type { KnihaUpozorneni } from '../alerts/engine.js';
 import { BEZ_OPRAVNENI, requireUzivatel, vidiUpozorneni, zaznamenatCinnost } from '../ucty/pristup.js';
@@ -26,7 +27,7 @@ export const upozorneniRoutes = (
   });
 
   app.get('/api/upozorneni', async (request) =>
-    kniha.vse().filter((u) => vidiUpozorneni(request.uzivatel!, u, oddeleniZarizeni(u.zarizeni))));
+    kniha.vse().filter((u) => vidiUpozorneni(request.uzivatel!, u, oddeleniZarizeni(u.zarizeni)) && !skrytSestre(u)));
 
   // jméno vždy z přihlášení: z těla požadavku se nebere, ať se nejde vydávat za kolegu
   app.post<{ Params: { id: string } }>('/api/upozorneni/:id/prevzit', async (request, reply) =>

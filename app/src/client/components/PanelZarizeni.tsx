@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { PujcitDomu } from '../domov/PujcitDomu';
 import { useBeforeUnload, useBlocker, useSearchParams, type Location } from 'react-router-dom';
 import { Eraser } from 'lucide-react';
 import { FIELDS, ZALOZKY, type Zalozka } from '@shared/fields';
@@ -208,6 +209,7 @@ function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { poh
               {tichaInfo && <TichaInformace />}
               <ChybaMedvidka id={device.id} />
             </p>
+            <PujcitDomu zarizeni={device.id} nazev={device.nazev} />
             <RadkoveAkce
               pohled={pohled}
               technik={technik}

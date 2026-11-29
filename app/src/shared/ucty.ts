@@ -115,6 +115,8 @@ export const AKCE = [
   'iris_test', 'iris_seed', 'fhir_znovu', 'profil_odeslan',
   /* FÁZE 10 */
   'hlas_zmenen', 'hlas_zkouska', 'lekce_schvaleny', 'lekce_upraveny',
+  /* Hugo domů */
+  'rodic_ucet', 'zapujcka',
 ] as const;
 export type AkceCinnosti = (typeof AKCE)[number];
 

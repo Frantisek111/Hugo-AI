@@ -84,7 +84,7 @@ export function vytvoritRodice(d: ZavislostiRodicu) {
     };
     app.options('/api/rodic/*', async (_request, reply) => reply
       .header('Access-Control-Allow-Origin', '*').header('Access-Control-Allow-Headers', 'Authorization, Content-Type')
-      .header('Access-Control-Allow-Methods', 'GET, POST').code(204).send());
+      .header('Access-Control-Allow-Methods', 'GET, POST, PUT').code(204).send());
     app.post('/api/rodic/pripojit', odpovedet);
     app.get('/api/rodic/navsteva', odpovedet);
     app.post('/api/rodic/priprava', odpovedet);

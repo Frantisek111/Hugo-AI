@@ -1,6 +1,6 @@
 # Rodičovské spojení přes relay
 
-HUGO Centrum v nemocnici otevírá jediný odchozí WebSocket do VPS. Telefon rodiče se připojuje přes HTTPS k `centrum.hugo-ai.cz`. Relay předává jen tři rodičovské HTTP cesty a `/ws/rodic`. Přihlášení rodiče, omezení pokusů a zpracování dat obstarává HUGO Centrum.
+HUGO Centrum v nemocnici otevírá jediný odchozí WebSocket do VPS. Telefon rodiče se připojuje přes HTTPS k `centrum.hugo-ai.cz`. Relay předává jen rodičovské cesty pod `/api/rodic/` (GET, POST, PUT: návštěvy i Hugo domů) a `/ws/rodic`. Cokoli jiného vrátí 404. Přihlášení rodiče, omezení pokusů a zpracování dat obstarává HUGO Centrum.
 
 ## VPS
 

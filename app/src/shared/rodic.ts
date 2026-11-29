@@ -106,7 +106,7 @@ export interface RodicSnapshot {
 
 export type TunelZprava =
   /** VPS → server: požadavek rodiče */
-  | { t: 'http'; id: string; metoda: 'GET' | 'POST'; cesta: string; autorizace?: string; ip: string; telo?: unknown }
+  | { t: 'http'; id: string; metoda: 'GET' | 'POST' | 'PUT'; cesta: string; autorizace?: string; ip: string; telo?: unknown }
   /** server → VPS */
   | { t: 'odpoved'; id: string; status: number; telo: unknown }
   /** VPS → server: rodič otevřel /ws/rodic?token=… */

@@ -7,6 +7,7 @@ import type { Upozorneni } from '../../shared/udalosti.js';
 import type { Navsteva } from '../../shared/vysetreni.js';
 import type { UzivatelVerejny } from '../../shared/ucty.js';
 import { vidiOddeleni, vidiUpozorneni } from './pristup.js';
+import { skrytSestre } from '../domov/smerovani.js';
 
 export interface Pohled {
   uzivatel: UzivatelVerejny;
@@ -19,6 +20,8 @@ export const jePrivolani = (u: Pick<Upozorneni, 'volat' | 'uroven'>) => u.volat 
 /** upozornění pro daný pohled, nebo null když ho nemá vidět vůbec */
 export function upozorneniProPohled(u: Upozorneni, pohled: Pohled, oddeleniZarizeni: string | undefined): Upozorneni | null {
   if (!vidiUpozorneni(pohled.uzivatel, u, oddeleniZarizeni)) return null;
+  // Hugo domů: upozornění medvídka doma jde rodiči (naléhavé i sestrám)
+  if (skrytSestre(u)) return null;
   if (!pohled.zamceno) return u;
   if (!jePrivolani(u)) return null;
   // volný text může obsahovat slova nebo jméno dítěte

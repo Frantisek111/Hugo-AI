@@ -3,6 +3,7 @@
  * Sestra jen u zařízení svých oddělení; přidání, smazání, restart a technická pole jen správce.
  */
 import { uceniHook } from '../uceni/hooks.js';
+import { jeMedvidekDoma } from '../domov/smerovani.js';
 import { isDeepStrictEqual } from 'node:util';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -163,8 +164,9 @@ export const zarizeniRoutes: FastifyPluginAsync<Partial<ZavislostiZarizeni>> = a
     return { ok: true };
   });
 
-  app.post<{ Params: { id: string } }>('/api/zarizeni/:id/vydat', async (request) => {
+  app.post<{ Params: { id: string } }>('/api/zarizeni/:id/vydat', async (request, reply) => {
     const { id } = request.params;
+    if (jeMedvidekDoma(id)) return reply.code(409).send({ chyba: 'Medvídek je zapůjčený domů. Nejdřív ukončete zápůjčku.' });
     const { jmeno, vek, vysetreni, umisteni, zacit, jazyk, fhir_patient: zTela, kontext, navsteva, pas = false } = validBody(Vydani, request.body);
     const cekajici = navsteva ? navstevy.podleId(navsteva) : undefined;
     // dítě z IRIS vybrané už při založení návštěvy: profil a vazba Encounter → Patient jako při vydání přímo z IRIS

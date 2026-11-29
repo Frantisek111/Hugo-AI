@@ -50,7 +50,9 @@ test('povolí pouze rodičovské cesty a ověří token tunelu', { timeout: 5000
   assert.equal(bezTunelu.status, 503);
   assert.deepEqual(await bezTunelu.json(), chybaOdpojeni);
   assert.equal((await fetch(`${relay.http}/api/navstevy`)).status, 404);
-  assert.equal((await fetch(`${relay.http}/api/rodic/pripojit`)).status, 405);
+  assert.equal((await fetch(`${relay.http}/api/rodic/pripojit`, { method: 'DELETE' })).status, 405);
+  assert.equal((await fetch(`${relay.http}/api/rodic`)).status, 404);
+  assert.equal((await fetch(`${relay.http}/api/rodicovske/x`)).status, 404);
   assert.deepEqual(await odmitnuti(relay.socket('/ws/rodic?token=rodic')), [503, chybaOdpojeni]);
   assert.equal((await odmitnuti(relay.socket('/tunel?token=testovaci-tunel')))[0], 401);
   assert.equal((await odmitnuti(relay.socket('/tunel', { 'Relay-Token': 'spatne' })))[0], 401);
@@ -104,6 +106,22 @@ test('rozliší souběžné HTTP i WS zprávy a předá IP přes stejný tunel',
     const zavreno = zprava(tunel);
     rodic.close();
     assert.deepEqual(await zavreno, { t: 'ws-zavrit', id });
+  }
+});
+
+test('předá libovolnou cestu pod /api/rodic/ (Hugo domů), PUT i s tělem', { timeout: 5000 }, async (t) => {
+  const relay = await spust(t);
+  const tunel = relay.socket('/tunel', { 'Relay-Token': TOKEN });
+  await once(tunel, 'open');
+  for (const [metoda, cesta, telo] of [['PUT', 'medvidek/nastaveni', { hlasitost: 60 }], ['POST', 'medvidek/najit', {}], ['GET', 'upozorneni', undefined]]) {
+    const prijeti = zprava(tunel);
+    const odpoved = fetch(`${relay.http}/api/rodic/${cesta}`, {
+      method: metoda, headers: { Authorization: 'Bearer domov', 'X-Forwarded-For': '192.0.2.20' }, body: telo ? JSON.stringify(telo) : undefined,
+    });
+    const req = await prijeti;
+    assert.deepEqual(req, { t: 'http', id: req.id, metoda, cesta: `/api/rodic/${cesta}`, autorizace: 'Bearer domov', ip: '192.0.2.20', ...(telo ? { telo } : {}) });
+    tunel.send(JSON.stringify({ t: 'odpoved', id: req.id, status: 200, telo: { ok: true } }));
+    assert.equal((await odpoved).status, 200);
   }
 });
 

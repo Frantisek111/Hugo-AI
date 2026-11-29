@@ -17,11 +17,11 @@ const MAX_TUNEL = 1024 * 1024;
 const START_MS = 1_000;
 const MAX_PRODLEVA_MS = 30_000;
 const MLCENI_MS = 45_000;
-const CESTY = new Map([
-  ['/api/rodic/pripojit', 'POST'],
-  ['/api/rodic/navsteva', 'GET'],
-  ['/api/rodic/priprava', 'POST'],
-]);
+/** stejné pravidlo jako relay: všechno pod /api/rodic/, metody GET/POST/PUT (handler zná jen svoje cesty, jinak 404) */
+const CESTA_RODICE = /^\/api\/rodic\/[a-z0-9][a-z0-9/_-]{0,79}$/;
+const METODY: readonly string[] = ['GET', 'POST', 'PUT'];
+export const povolenaCestaRodice = (cesta: unknown, metoda: unknown) =>
+  typeof cesta === 'string' && CESTA_RODICE.test(cesta) && !cesta.includes('//') && typeof metoda === 'string' && METODY.includes(metoda);
 
 function adresaTunelu(hodnota: string): URL {
   const url = new URL(hodnota);
@@ -83,7 +83,7 @@ export function spustitRelayKlient(handler: RelayHandler): () => void {
     }
 
     async function vyridHttp(msg: HttpPozadavek) {
-      if (!CESTY.has(msg.cesta) || CESTY.get(msg.cesta) !== msg.metoda || typeof msg.ip !== 'string' ||
+      if (!povolenaCestaRodice(msg.cesta, msg.metoda) || typeof msg.ip !== 'string' ||
           (msg.autorizace !== undefined && typeof msg.autorizace !== 'string')) {
         posli({ t: 'odpoved', id: msg.id, status: 400, telo: { chyba: 'Neplatný požadavek tunelu' } });
         return;
