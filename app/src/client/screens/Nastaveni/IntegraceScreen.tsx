@@ -108,7 +108,7 @@ export default function IntegraceScreen() {
           <Radek nazev="SQL (oficiální ovladač intersystems-irispython)" ok={stav.zapnuto ? stav.sql.ok : null}
             text={!stav.zapnuto ? 'Vypnuto' : stav.sql.ok ? 'Odpovídá' : stav.sql.chyba ?? 'Zatím neověřeno'} />
           <Radek nazev={`Vektorové hledání (${stav.vektory.dimenze} rozměrů, vícejazyčný model)`} ok={stav.zapnuto ? stav.vektory.ok : null}
-            text={!stav.zapnuto ? 'Vypnuto' : stav.vektory.ok ? `${stav.vektory.zaznamu ?? 0} záznamů v MAX.Pamet` : stav.vektory.chyba ?? 'Zatím neověřeno'} />
+            text={!stav.zapnuto ? 'Vypnuto' : stav.vektory.ok ? `${stav.vektory.zaznamu ?? 0} záznamů v HUGO.Pamet` : stav.vektory.chyba ?? 'Zatím neověřeno'} />
         </div>
         <div className="flex flex-wrap gap-2">
           <Button variant="primary" icon={<PlugZap className="h-4 w-4" />} loading={testuji} disabled={!stav.zapnuto} onClick={() => void otestovat()}>

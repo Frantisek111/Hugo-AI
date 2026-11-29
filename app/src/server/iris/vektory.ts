@@ -49,7 +49,7 @@ export class VektorovaPamet {
   async pripravit(): Promise<void> {
     if (this.pripravena) return;
     try {
-      await this.sql.sql(`CREATE TABLE MAX.Pamet (
+      await this.sql.sql(`CREATE TABLE HUGO.Pamet (
         ID INT IDENTITY PRIMARY KEY,
         PatientRef VARCHAR(100),
         EncounterRef VARCHAR(100),
@@ -70,7 +70,7 @@ export class VektorovaPamet {
     await this.pripravit();
     const v = await this.emb(z.text);
     await this.sql.sql(
-      'INSERT INTO MAX.Pamet (PatientRef, EncounterRef, Vysetreni, Druh, Text, Vytvoreno, Embedding) VALUES (?, ?, ?, ?, ?, ?, TO_VECTOR(?, DOUBLE))',
+      'INSERT INTO HUGO.Pamet (PatientRef, EncounterRef, Vysetreni, Druh, Text, Vytvoreno, Embedding) VALUES (?, ?, ?, ?, ?, ?, TO_VECTOR(?, DOUBLE))',
       [z.patient, z.encounter ?? '', z.vysetreni, z.druh, z.text.slice(0, 4000), (z.vytvoreno ?? new Date().toISOString()).replace('T', ' ').slice(0, 19), vektorSql(v)],
     );
   }
@@ -86,7 +86,7 @@ export class VektorovaPamet {
     if (volby.druh) { podminky.push('Druh = ?'); params.push(volby.druh); }
     const top = Math.max(1, Math.min(10, volby.top ?? 5));
     const r = await this.sql.sql(
-      `SELECT TOP ${top} Text, PatientRef, Druh, Vysetreni, VECTOR_COSINE(Embedding, TO_VECTOR(?, DOUBLE)) AS Skore FROM MAX.Pamet`
+      `SELECT TOP ${top} Text, PatientRef, Druh, Vysetreni, VECTOR_COSINE(Embedding, TO_VECTOR(?, DOUBLE)) AS Skore FROM HUGO.Pamet`
       + `${podminky.length ? ` WHERE ${podminky.join(' AND ')}` : ''} ORDER BY Skore DESC`,
       params,
     );
@@ -97,7 +97,7 @@ export class VektorovaPamet {
 
   async pocet(): Promise<number> {
     await this.pripravit();
-    const r = await this.sql.sql('SELECT COUNT(*) FROM MAX.Pamet');
+    const r = await this.sql.sql('SELECT COUNT(*) FROM HUGO.Pamet');
     return Number(r.radky[0]?.[0]) || 0;
   }
 }

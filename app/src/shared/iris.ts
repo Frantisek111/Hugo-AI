@@ -17,7 +17,7 @@
  *   Celý přepis rozhovoru do FHIR NIKDY.
  *
  * VEKTORY (server/iris/vektory + sidecar app/sidecar/iris_sql.py s oficiálním ovladačem intersystems-irispython):
- *   tabulka MAX.Pamet (PatientRef, EncounterRef, Vysetreni, Druh souhrn|co_pomohlo|poznamka_personalu, Text, Vytvoreno,
+ *   tabulka HUGO.Pamet (PatientRef, EncounterRef, Vysetreni, Druh souhrn|co_pomohlo|poznamka_personalu, Text, Vytvoreno,
  *   Embedding VECTOR(DOUBLE, 384)); embeddingy paraphrase-multilingual-MiniLM-L12-v2 (cs + uk), nebo IRIS EMBEDDING().
  *
  * API (cookie relace; správce = Integrace; sestra jen svá oddělení; vše do Záznamu činností):

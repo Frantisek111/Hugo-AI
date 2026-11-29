@@ -266,7 +266,7 @@ A co se MAX dozví, vrací se do nemocnice jako FHIR. Bez IRIS aplikace funguje 
  │ mluví s dítětem  │ ─────────────▶ │ fronta FHIR (nic se neztratí)    │ ─────────▶ │ Encounter, Observation,      │
  │ strach, prosby,  │                │ Profil pro MAX (sestra schválí) │ ◀───────── │ Communication, Flag,         │
  │ souhrn           │ ◀───────────── │ vektorové hledání                │   REST     │ DocumentReference, Device    │
- │ kontext dítěte   │  vydat+kontext │ Python sidecar (oficiální        │  SQL 1972  │ MAX.Pamet  VECTOR(384)      │
+ │ kontext dítěte   │  vydat+kontext │ Python sidecar (oficiální        │  SQL 1972  │ HUGO.Pamet VECTOR(384)      │
  └──────────────────┘                │ ovladač intersystems-irispython) │ ─────────▶ │ VECTOR_COSINE                │
                                      └─────────────────────────────────┘            └──────────────────────────────┘
 ```
