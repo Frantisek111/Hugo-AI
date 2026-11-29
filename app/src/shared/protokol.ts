@@ -245,7 +245,7 @@ export const PRIKAZY = ['vydat', 'vratit', 'najit', 'zacit', 'ukoncit', 'hlasito
 export type PrikazNazev = (typeof PRIKAZY)[number];
 
 export type PrikazZprava = { typ: 'prikaz'; id: number } & (
-  | { prikaz: 'vydat'; jmeno: string; vek: string; vysetreni: 'odber' | 'ekg' | 'uzv' | 'jine' | ''; zacit: boolean; jazyk?: Jazyk; kontext?: string; plan?: string; pripraveno?: string }
+  | { prikaz: 'vydat'; jmeno: string; vek: string; vysetreni: 'odber' | 'ekg' | 'uzv' | 'jine' | ''; zacit: boolean; jazyk?: Jazyk; kontext?: string; plan?: string; pripraveno?: string; pas?: boolean }
   | { prikaz: 'faze'; faze: Krok }
   | { prikaz: 'souhrn' }
   | { prikaz: 'rict'; text: string; hlas: 'sestra' | 'hugo' }

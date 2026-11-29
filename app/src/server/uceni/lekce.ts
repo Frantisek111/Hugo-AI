@@ -49,7 +49,7 @@ export function spocitatLekce(hodnoceni: UlozeneHodnoceni[], stare: Map<string, 
   return lekce.sort((a, b) => b.pocet_rozhovoru - a.pocet_rozhovoru || a.text.localeCompare(b.text));
 }
 
-const SKUPINA: Record<SkupinaLekce, string> = { odber: 'U odběru', ekg: 'U EKG', uzv: 'U ultrazvuku', obecne: 'Obecně' };
+const SKUPINA: Record<SkupinaLekce, string> = { odber: 'U odběru', ekg: 'U EKG', uzv: 'U echa srdíčka', obecne: 'Obecně' };
 
 /** šablona bez AI (druhá osoba, nejvýš 12 odrážek, ≤ 1800 znaků) */
 export function textSablonou(lekce: Lekce[]): string {

@@ -435,7 +435,7 @@ export class SpravceSpojeni implements Link {
     // údaje o dítěti se berou z aktuálního yaml; opožděné vydání samo rozhovor nezahajuje
     const p: PrikazBezId = ceka.prikaz === 'vratit'
       ? { prikaz: 'vratit' }
-      : { prikaz: 'vydat', jmeno: zarizeni.CHILD_NAME, vek: zarizeni.CHILD_AGE, vysetreni: zarizeni.PROCEDURE, jazyk: zarizeni.jazyk, zacit: false };
+      : { prikaz: 'vydat', jmeno: zarizeni.CHILD_NAME, vek: zarizeni.CHILD_AGE, vysetreni: zarizeni.PROCEDURE, jazyk: zarizeni.jazyk, pas: zarizeni.pas, zacit: false };
     if ((await this.odeslat(spoj, p)).ok) this.potvrzenyCekajici(spoj.mac, ceka.cislo);
   }
 

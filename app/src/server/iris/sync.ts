@@ -18,7 +18,7 @@ import type { FhirKlient, Zdroj } from './fhir.js';
 import { coPomohlo, type VektorovaPamet } from './vektory.js';
 
 
-export const VYSETRENI_POPIS: Record<string, string> = { odber: 'Odběr krve', ekg: 'EKG', uzv: 'Ultrazvuk', jine: 'Jiné vyšetření', '': 'Odběr krve' };
+export const VYSETRENI_POPIS: Record<string, string> = { odber: 'Odběr krve', ekg: 'EKG', uzv: 'Echo srdíčka', jine: 'Jiné vyšetření', '': 'Odběr krve' };
 
 interface Cil { klic: string; typ: string; zdroj: Zdroj; navsteva?: string }
 interface Op extends FhirOperace { zdroj: Zdroj; otisk: string; dalsi: number; navsteva?: string }

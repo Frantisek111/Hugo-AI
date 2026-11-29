@@ -345,6 +345,8 @@ export interface VydatRequest {
   kontext?: string;
   /** FÁZE 9: id čekající návštěvy (založené dopředu), ke které se medvídek vydává */
   navsteva?: string;
+  /** FÁZE 11: dítě s poruchou autistického spektra (PAS) → medvídek mluví přesně, doslova, bez překvapení (PROTOCOL: "pas") */
+  pas?: boolean;
 }
 
 /** POST /api/zarizeni/:id/prikaz – jednoduché příkazy */

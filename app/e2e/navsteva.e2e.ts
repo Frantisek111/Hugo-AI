@@ -43,9 +43,19 @@ test('sestra: Vydat → kroky odběru od přípravy po hotovo → Odepnout pacie
   await page.getByRole('button', { name: `Vydat: ${MEDVIDEK.nazev}` }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
-  await dialog.getByLabel('Křestní jméno dítěte').fill('Ema');
-  await dialog.getByLabel('Věk').fill('6');
-  await dialog.getByRole('button', { name: /^Vydat/ }).last().click();
+  // průvodce: 1 Dítě (Nové dítě) → 2 Vyšetření (dlaždice) → 3 Profil pro Huga → „Vydat a začít“
+  await expect(dialog.getByText('Krok 1 ze 3')).toBeVisible();
+  const noveDite = dialog.getByRole('group', { name: 'Nové dítě' });
+  await noveDite.getByLabel('Křestní jméno dítěte').fill('Ema');
+  await noveDite.getByLabel('Věk').fill('6');
+  await dialog.getByRole('button', { name: 'Další' }).click();
+  await expect(dialog.getByRole('heading', { name: /Krok 2 ze 3/ })).toBeFocused();
+  const odber = dialog.getByRole('radio', { name: 'Odběr krve' });
+  await odber.click();
+  await expect(odber).toBeChecked();
+  await dialog.getByRole('button', { name: 'Další' }).click();
+  await expect(dialog.getByRole('heading', { name: /Krok 3 ze 3/ })).toBeFocused();
+  await dialog.getByRole('button', { name: 'Vydat a začít' }).click();
   await expect(dialog).toBeHidden();
   await naMedvidcich();
 

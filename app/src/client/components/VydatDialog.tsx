@@ -1,12 +1,17 @@
-import { useEffect, useState } from 'react';
-import { JAZYKY, JAZYK_POPIS, type Jazyk } from '@shared/protokol';
-import { PROCEDURA_POPIS, PROCEDURY, type Device } from '@shared/schema';
+import { useEffect, useId, useRef, useState } from 'react';
+import { ArrowLeft, ArrowRight, Play } from 'lucide-react';
+import type { Device } from '@shared/schema';
 import type { Navsteva } from '@shared/vysetreni';
 import { api, ApiChyba } from '../api';
 import { vyhodnotit } from '../screens/Zarizeni/model';
 import type { PohledZarizeni } from '../lib/zarizeni';
-import { Button, Dialog, Field, Select, TextInput, useToast } from '../ui';
-import { popisPacienta, ProfilEditor, usePacientiIris } from '../iris/ProfilHugo';
+import { Button, Dialog, useToast } from '../ui';
+import { usePacientiIris } from '../iris/ProfilHugo';
+import { KrokDite, KrokProfil, KrokVysetreni, NadpisKroku, UkazatelKroku } from './vydat/Kroky';
+import {
+  chybyKroku, novyFormular, polozkyDeti, prvniNeplatnyKrok, teloVydani, textVydat, zNavstevy, zNoveho, zPacienta,
+  type Chyby, type Formular, type Krok, type PolozkaDitete,
+} from './vydat/model';
 
 export interface VydatDialogProps {
   open: boolean;
@@ -19,29 +24,35 @@ export interface VydatDialogProps {
   onHotovo?: (id: string) => void;
 }
 
-type Vysetreni = Device['PROCEDURE'];
-
-/** „Vydat dítěti“: jméno, věk, vyšetření, místnost. Nejčastější úkon sestry, proto stručný a bez zbytečných polí. */
+/**
+ * „Vydat medvídka“: jedno okno, tři kroky. 1 Dítě (z nemocnice / čekající návštěva / nové), 2 Vyšetření (dlaždice,
+ * jazyk, místnost), 3 Profil pro Huga a „Vydat a začít“. Enter = Další, Esc zavře, fokus jde na nadpis kroku.
+ * Tělo požadavku na server je stejné jako u dřívějšího formuláře (vydat/model.ts teloVydani).
+ */
 export function VydatDialog({ open, onClose, zarizeni, volni, onHotovo }: VydatDialogProps) {
   const toast = useToast();
-  const [id, setId] = useState('');
-  const [jmeno, setJmeno] = useState('');
-  const [vek, setVek] = useState('');
-  const [vysetreni, setVysetreni] = useState<Vysetreni>('odber');
-  const [umisteni, setUmisteni] = useState('');
-  const [jazyk, setJazyk] = useState<Jazyk>('cs');
-  const [zacit, setZacit] = useState(true);
-  const [chyby, setChyby] = useState<{ jmeno?: string; vek?: string; id?: string; server?: string }>({});
+  const formId = useId();
+  const nadpisId = useId();
+  const [krok, setKrok] = useState<Krok>(1);
+  const [f, setF] = useState<Formular>(() => novyFormular('', 'odber', ''));
+  const [chyby, setChyby] = useState<Chyby>({});
   const [busy, setBusy] = useState(false);
-  /* FÁZE 7: dítě z nemocničního systému (IRIS FHIR) a Profil pro HUGO; bez IRIS je seznam prázdný a dialog jako dřív */
+  const [hledat, setHledat] = useState('');
+  /* FÁZE 7: děti z nemocničního systému (IRIS FHIR); bez IRIS je seznam prázdný a krok 1 je jen „Nové dítě“ */
   const pacienti = usePacientiIris(open);
-  const [pacient, setPacient] = useState('');
-  const [profil, setProfil] = useState('');
   const [navstevy, setNavstevy] = useState<Navsteva[]>([]);
-  const [navsteva, setNavsteva] = useState('');
 
-  const vybrany: Device | undefined = zarizeni ?? volni.find((p) => p.device.id === id)?.device;
+  const nadpisy = useRef<Record<Krok, HTMLHeadingElement | null>>({ 1: null, 2: null, 3: null });
+  const formular = useRef<HTMLFormElement>(null);
+  /** fokus na nadpis jen po změně kroku (při otevření má fokus pole jména nebo hledání) */
+  const presunFokus = useRef(false);
+  /** po neúspěšném „Další“ fokus na první chybné pole */
+  const [pokus, setPokus] = useState(0);
+
+  const vybrany: Device | undefined = zarizeni ?? volni.find((p) => p.device.id === f.medvidek)?.device;
   const cekajici = navstevy.filter((n) => n.oddeleni === vybrany?.oddeleni);
+  const kontext = { maMedvidka: Boolean(vybrany), cekajici };
+  const polozky = polozkyDeti(cekajici, pacienti);
 
   useEffect(() => {
     if (!open) return;
@@ -57,40 +68,83 @@ export function VydatDialog({ open, onClose, zarizeni, volni, onHotovo }: VydatD
 
   useEffect(() => {
     if (!open) return;
-    setId(zarizeni?.id ?? volni[0]?.device.id ?? '');
-    setJmeno('');
-    setVek('');
-    setVysetreni(zarizeni?.PROCEDURE || 'odber');
-    setUmisteni(zarizeni?.umisteni ?? volni[0]?.device.umisteni ?? '');
-    setJazyk('cs');
-    setZacit(true);
+    const prvni = zarizeni ?? volni[0]?.device;
+    setF(novyFormular(prvni?.id ?? '', zarizeni?.PROCEDURE, prvni?.umisteni ?? ''));
+    setKrok(1);
     setChyby({});
-    setPacient('');
-    setProfil('');
-    setNavsteva('');
+    setHledat('');
+    presunFokus.current = false;
     // volni ani objekt zařízení záměrně nesledujeme: mění se s každou zprávou od medvídka
     // a nesmí přepisovat to, co sestra právě píše
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, zarizeni?.id]);
 
-  async function odeslat() {
-    const e: typeof chyby = {};
-    if (!vybrany) e.id = 'Vyberte medvídka.';
-    if (navsteva && !cekajici.some((n) => n.id === navsteva)) e.server = 'Vyberte návštěvu ze stejného oddělení jako medvídek.';
-    if (!jmeno.trim()) e.jmeno = 'Zadejte křestní jméno dítěte.';
-    else if (jmeno.trim().length > 40) e.jmeno = 'Nejvýše 40 znaků.';
-    if (vek.trim() !== '' && !(/^\d{1,2}$/.test(vek.trim()) && Number(vek) <= 18)) e.vek = 'Věk zadejte číslem 0 až 18, nebo nechte prázdné.';
-    setChyby(e);
-    if (Object.keys(e).length > 0 || !vybrany) return;
+  useEffect(() => {
+    if (!presunFokus.current) return;
+    presunFokus.current = false;
+    nadpisy.current[krok]?.focus();
+  }, [krok]);
 
+  useEffect(() => {
+    if (pokus === 0) return;
+    formular.current?.querySelector<HTMLElement>('section:not([hidden]) [aria-invalid="true"]')?.focus();
+  }, [pokus]);
+
+  const zmenit = (zmena: Partial<Formular>) => setF((p) => ({ ...p, ...zmena }));
+
+  function naKrok(k: Krok) {
+    presunFokus.current = true;
+    setChyby({});
+    setKrok(k);
+  }
+
+  function dalsi() {
+    const e = chybyKroku(krok, f, kontext);
+    setChyby(e);
+    if (Object.keys(e).length > 0) {
+      setPokus((n) => n + 1);
+      return;
+    }
+    if (krok < 3) naKrok((krok + 1) as Krok);
+  }
+
+  function vybratDite(p: PolozkaDitete | null) {
+    setChyby({});
+    if (!p) {
+      setF((s) => zNoveho(s, zarizeni?.PROCEDURE));
+      return;
+    }
+    const zdroj = p.zdroj;
+    if (zdroj.typ === 'iris') {
+      const pac = pacienti.find((x) => x.id === zdroj.id);
+      if (pac) setF((s) => zPacienta(s, pac));
+    } else if (zdroj.typ === 'navsteva') {
+      const n = cekajici.find((x) => x.id === zdroj.id);
+      if (n) setF((s) => zNavstevy(s, n));
+    }
+  }
+
+  function vybratMedvidka(id: string) {
+    const medvidek = volni.find((p) => p.device.id === id)?.device;
+    // čekající návštěva patří oddělení; u medvídka z jiného oddělení se zruší (jako dřív)
+    const zrusitNavstevu = f.zdroj.typ === 'navsteva' && medvidek?.oddeleni !== vybrany?.oddeleni;
+    setF((s) => ({ ...(zrusitNavstevu ? zNoveho(s, undefined) : s), medvidek: id, umisteni: medvidek?.umisteni ?? '' }));
+  }
+
+  async function odeslat() {
+    const spatne = prvniNeplatnyKrok(f, kontext);
+    if (spatne !== null || !vybrany) {
+      const k = spatne ?? 1;
+      if (k !== krok) naKrok(k);
+      setChyby(chybyKroku(k, f, kontext));
+      setPokus((n) => n + 1);
+      return;
+    }
     setBusy(true);
+    setChyby({});
     try {
-      const r = await api.vydat(vybrany.id, {
-        jmeno: jmeno.trim(), vek: vek.trim(), vysetreni, umisteni: umisteni.trim() || undefined, zacit, jazyk,
-        ...(pacient ? { fhir_patient: pacient } : {}), ...(pacient && profil.trim() ? { kontext: profil.trim() } : {}),
-        ...(navsteva ? { navsteva } : {}),
-      });
-      const v = vyhodnotit(r, `${vybrany.nazev} je vydaný. Dítě: ${jmeno.trim()}.`);
+      const r = await api.vydat(vybrany.id, teloVydani(f));
+      const v = vyhodnotit(r, `${vybrany.nazev} je vydaný. Dítě: ${f.jmeno.trim()}.`);
       if (!v.hotovo) {
         setChyby({ server: v.text });
         return;
@@ -105,119 +159,87 @@ export function VydatDialog({ open, onClose, zarizeni, volni, onHotovo }: VydatD
     }
   }
 
-  function vybratPacienta(idPacienta: string) {
-    setNavsteva('');
-    setPacient(idPacienta);
-    setProfil('');
-    const p = pacienti.find((x) => x.id === idPacienta);
-    if (!p) return;
-    setJmeno(p.jmeno);
-    setVek(p.vek != null ? String(p.vek) : '');
-    setJazyk(JAZYKY.find((j) => j === p.jazyk) ?? 'cs');
-    if (p.vysetreni_dnes && (PROCEDURY as readonly string[]).includes(p.vysetreni_dnes)) setVysetreni(p.vysetreni_dnes as Vysetreni);
-  }
-
-  function vybratNavstevu(nova: string) {
-    const n = cekajici.find((p) => p.id === nova);
-    setNavsteva(n?.id ?? '');
-    setPacient('');
-    setProfil('');
-    setChyby({});
-    setJmeno(n?.dite_jmeno ?? '');
-    setVek(n?.dite_vek ?? '');
-    setJazyk(n?.jazyk ?? 'cs');
-    setVysetreni(PROCEDURY.find((p) => p === n?.vysetreni) || 'odber');
-  }
+  const medvidekText = vybrany ? `${vybrany.nazev}${vybrany.umisteni ? `, ${vybrany.umisteni}` : ''}` : '';
 
   return (
     <Dialog
       open={open}
       onClose={onClose}
-      title="Vydat dítěti"
+      title={zarizeni ? `Vydat: ${zarizeni.nazev}` : 'Vydat medvídka'}
       description="Medvídek dostane jméno a věk dítěte i druh vyšetření a podle toho dítě uklidní."
-      size={pacient ? 'lg' : 'md'}
+      size="lg"
       footer={
         <>
-          <Button onClick={onClose}>Zrušit</Button>
-          <Button variant="primary" loading={busy} onClick={() => void odeslat()}>{pacient && profil.trim() ? 'Vydat a odeslat profil' : 'Vydat medvídka'}</Button>
+          <Button variant="ghost" size="lg" className="mr-auto !px-3" onClick={onClose}>Zrušit</Button>
+          {krok > 1 ? (
+            <Button key={`zpet-${krok}`} size="lg" icon={<ArrowLeft className="h-4 w-4" />} disabled={busy} onClick={() => naKrok((krok - 1) as Krok)}>
+              Zpět
+            </Button>
+          ) : null}
+          {krok < 3 ? (
+            <Button key={`dalsi-${krok}`} type="submit" form={formId} variant="primary" size="lg" className="sm:min-w-28">
+              Další <ArrowRight className="h-4 w-4" aria-hidden />
+            </Button>
+          ) : (
+            <Button key="vydat" type="submit" form={formId} variant="primary" size="lg" className="max-sm:w-full" loading={busy} icon={f.zacit ? <Play className="h-4 w-4" aria-hidden /> : undefined}>
+              {busy ? 'Vydávám…' : textVydat(f.zacit)}
+            </Button>
+          )}
         </>
       }
     >
+      <UkazatelKroku krok={krok} onKrok={naKrok} />
       <form
-        className="flex flex-col gap-4"
+        id={formId}
+        ref={formular}
+        noValidate
+        className="flex flex-col"
         onSubmit={(ev) => {
           ev.preventDefault();
-          void odeslat();
+          if (busy) return;
+          if (krok < 3) dalsi();
+          else void odeslat();
         }}
       >
-        {!zarizeni ? (
-          volni.length === 0 ? (
-            <p role="alert" className="font-medium text-warn-ink">Žádný medvídek není připojený a volný. Zapněte ho ve stejné Wi-Fi síti jako tento počítač.</p>
-          ) : (
-            <Field label="Medvídek" error={chyby.id}>
-              <Select
-                value={id}
-                onChange={(v) => {
-                  setId(v);
-                  const medvidek = volni.find((p) => p.device.id === v)?.device;
-                  setUmisteni(medvidek?.umisteni ?? '');
-                  if (navsteva && medvidek?.oddeleni !== vybrany?.oddeleni) vybratNavstevu('');
-                }}
-                options={volni.map((p) => ({ value: p.device.id, label: `${p.device.nazev}${p.device.umisteni ? `, ${p.device.umisteni}` : ''}` }))}
-              />
-            </Field>
-          )
-        ) : (
-          <p className="font-medium">{zarizeni.nazev}</p>
-        )}
-        {cekajici.length > 0 && (
-          <Field label="Čekající návštěva">
-            <Select value={navsteva} onChange={vybratNavstevu} placeholder="Nová návštěva" options={cekajici.map((n) => ({ value: n.id, label: `${n.dite_jmeno}${n.dite_vek ? `, ${n.dite_vek} let` : ''} · ${PROCEDURA_POPIS[PROCEDURY.find((p) => p === n.vysetreni) || 'odber']}` }))} />
-          </Field>
-        )}
-        {pacienti.length > 0 && !navsteva ? (
-          <Field label="Dítě z nemocnice" help="Údaje i Profil pro HUGO se načtou z nemocničního systému (InterSystems IRIS, FHIR).">
-            <Select
-              value={pacient}
-              onChange={vybratPacienta}
-              options={[{ value: '', label: 'Nové dítě, ručně' }, ...pacienti.map((p) => ({ value: p.id, label: popisPacienta(p) }))]}
-            />
-          </Field>
-        ) : null}
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-[minmax(0,1fr)_7rem]">
-          <Field label="Křestní jméno dítěte" error={chyby.jmeno}>
-            <TextInput value={jmeno} readOnly={Boolean(navsteva)} onChange={(ev) => setJmeno(ev.target.value)} maxLength={40} autoFocus autoComplete="off" />
-          </Field>
-          <Field label="Věk" error={chyby.vek}>
-            <TextInput value={vek} readOnly={Boolean(navsteva)} onChange={(ev) => setVek(ev.target.value)} inputMode="numeric" suffix="let" autoComplete="off" />
-          </Field>
-        </div>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <Field label="Vyšetření">
-            <Select
-              value={vysetreni}
-              disabled={Boolean(navsteva)}
-              onChange={(v) => setVysetreni(v as Vysetreni)}
-              options={PROCEDURY.map((p) => ({ value: p, label: PROCEDURA_POPIS[p] }))}
-            />
-          </Field>
-          <Field label="Místnost">
-            <TextInput value={umisteni} onChange={(ev) => setUmisteni(ev.target.value)} maxLength={80} />
-          </Field>
-        </div>
-        <Field label="Jazyk dítěte" help={jazyk === 'cs' ? undefined : jazyk === 'auto' ? 'Hugo pozná jazyk dítěte z jeho řeči. Přepis uvidíte česky.' : 'Hugo bude s dítětem mluvit jeho jazykem. Přepis uvidíte česky.'}>
-          <Select value={jazyk} onChange={(v) => setJazyk(JAZYKY.find((j) => j === v) ?? 'cs')} options={JAZYKY.map((j) => ({ value: j, label: JAZYK_POPIS[j] }))} />
-        </Field>
-        <label className="flex min-h-9 cursor-pointer items-center gap-3 coarse:min-h-11">
-          <input type="checkbox" checked={zacit} onChange={(ev) => setZacit(ev.target.checked)} className="h-5 w-5 shrink-0 accent-[rgb(var(--accent))]" />
-          <span>
-            <span className="font-medium">Začít hned</span>
-            <span className="text-text-muted">, medvídek dítě pozdraví</span>
-          </span>
-        </label>
-        {pacient ? <ProfilEditor patient={pacient} zarizeni={vybrany?.id} vysetreni={vysetreni} text={profil} onText={setProfil} /> : null}
-        {chyby.server ? <p role="alert" className="font-medium text-danger-ink">{chyby.server}</p> : null}
-        <button type="submit" className="hidden" aria-hidden tabIndex={-1} />
+        <section aria-labelledby={`${nadpisId}-1`} hidden={krok !== 1} className={krok === 1 ? 'flex flex-col gap-4' : undefined}>
+          <NadpisKroku krok={1} id={`${nadpisId}-1`} ref={(el) => { nadpisy.current[1] = el; }} />
+          <KrokDite
+            zarizeni={zarizeni}
+            volni={volni}
+            f={f}
+            chyby={chyby}
+            polozky={polozky}
+            hledat={hledat}
+            onHledat={setHledat}
+            onMedvidek={vybratMedvidka}
+            onVybrat={vybratDite}
+            onJmeno={(jmeno) => zmenit({ jmeno })}
+            onVek={(vek) => zmenit({ vek })}
+            autoFocusJmeno={polozky.length === 0}
+          />
+        </section>
+        <section aria-labelledby={`${nadpisId}-2`} hidden={krok !== 2} className={krok === 2 ? 'flex flex-col gap-4' : undefined}>
+          <NadpisKroku krok={2} id={`${nadpisId}-2`} ref={(el) => { nadpisy.current[2] = el; }} />
+          <KrokVysetreni
+            f={f}
+            onVysetreni={(vysetreni) => zmenit({ vysetreni })}
+            onJazyk={(jazyk) => zmenit({ jazyk })}
+            onUmisteni={(umisteni) => zmenit({ umisteni })}
+            onPas={(pas) => zmenit({ pas })}
+          />
+        </section>
+        {/* krok 3 je v DOM i skrytý: Profil z nemocnice se načítá už po výběru dítěte a úpravy přežijí „Zpět“ */}
+        <section aria-labelledby={`${nadpisId}-3`} hidden={krok !== 3} className={krok === 3 ? 'flex flex-col gap-4' : undefined}>
+          <NadpisKroku krok={3} id={`${nadpisId}-3`} ref={(el) => { nadpisy.current[3] = el; }} />
+          <KrokProfil
+            f={f}
+            chyby={chyby}
+            medvidek={zarizeni ? '' : medvidekText}
+            zarizeniId={vybrany?.id}
+            onProfil={(profil) => zmenit({ profil })}
+            onZacit={(zacit) => zmenit({ zacit })}
+          />
+        </section>
       </form>
     </Dialog>
   );

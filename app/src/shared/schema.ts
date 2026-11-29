@@ -111,6 +111,8 @@ export const DeviceMeta = z.object({
   jazyk: z.enum(['cs', 'uk', 'en', 'sk', 'auto']).default('cs'),
   /** FÁZE 10: true = hlas přepsaný u tohoto medvídka (VOICE_ID/VOICE_SPEED), false = výchozí hlas oddělení (shared/hlas.ts) */
   hlas_vlastni: z.boolean().default(false),
+  /** FÁZE 11: aktuální dítě má PAS (autismus); jde medvídkovi ve „vydat“ (i opožděném), Odepnout pacienta ho vypne */
+  pas: z.boolean().default(false),
 });
 export type DeviceMeta = z.infer<typeof DeviceMeta>;
 
@@ -264,7 +266,7 @@ export const LED_POPIS: Record<LedBarva, string> = {
 export const PROCEDURA_POPIS: Record<Procedura, string> = {
   odber: 'Odběr krve',
   ekg: 'EKG',
-  uzv: 'Ultrazvuk',
+  uzv: 'Echo srdíčka',
   jine: 'Jiné vyšetření',
   '': 'Bez vyšetření',
 };

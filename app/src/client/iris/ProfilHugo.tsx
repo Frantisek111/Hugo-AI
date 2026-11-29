@@ -5,7 +5,7 @@ import { api, ApiChyba } from '../api';
 import { Badge, Button } from '../ui';
 import { CONTROL_BASE, controlBorder } from '../ui/Field';
 
-const VYSETRENI: Record<string, string> = { odber: 'odběr krve', ekg: 'EKG', uzv: 'ultrazvuk', jine: 'jiné vyšetření' };
+const VYSETRENI: Record<string, string> = { odber: 'odběr krve', ekg: 'EKG', uzv: 'echo srdíčka', jine: 'jiné vyšetření' };
 const JAZYK: Record<string, string> = { cs: 'čeština', uk: 'ukrajinština', en: 'angličtina', sk: 'slovenština' };
 
 /** „Tomáš, 6 let · odběr krve · vrací se“ */
@@ -53,13 +53,15 @@ export interface ProfilEditorProps {
   vysetreni?: string;
   text: string;
   onText: (text: string) => void;
+  /** nadpis „Profil pro HUGO“ jen pro čtečku (když nad editorem už je nadpis kroku, např. v průvodci Vydat) */
+  skrytyNadpis?: boolean;
 }
 
 /**
  * „Profil pro HUGO“: návrh z nemocničního systému (FHIR) a vektorového hledání, který sestra vždy vidí, může upravit
  * a teprve pak odešle. Bez diagnóz, léků a výsledků (hlídá server).
  */
-export function ProfilEditor({ patient, zarizeni, vysetreni, text, onText }: ProfilEditorProps) {
+export function ProfilEditor({ patient, zarizeni, vysetreni, text, onText, skrytyNadpis }: ProfilEditorProps) {
   const id = useId();
   const [profil, setProfil] = useState<ProfilHugo | null>(null);
   const [nacitam, setNacitam] = useState(false);
@@ -86,7 +88,7 @@ export function ProfilEditor({ patient, zarizeni, vysetreni, text, onText }: Pro
   return (
     <section aria-labelledby={`${id}-nadpis`} className="flex flex-col gap-2 rounded-md border border-border bg-surface-2 p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 id={`${id}-nadpis`} className="flex items-center gap-2 font-semibold">
+        <h3 id={`${id}-nadpis`} className={skrytyNadpis ? 'sr-only' : 'flex items-center gap-2 font-semibold'}>
           <Sparkles className="h-4 w-4 text-accent-ink" aria-hidden /> Profil pro HUGO
         </h3>
         <div className="flex items-center gap-2">

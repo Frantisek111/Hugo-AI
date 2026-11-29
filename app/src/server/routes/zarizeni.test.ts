@@ -21,8 +21,19 @@ describe('Vydat dítěti', () => {
     expect([r.statusCode, r.json()]).toEqual([200, { ok: true, zprava: '', odlozeno: false }]);
     expect(s.zarizeni()).toMatchObject({ CHILD_NAME: 'Ola', CHILD_AGE: '7', PROCEDURE: 'uzv', umisteni: 'Sonografie 2', pamet: [] });
     expect(s.volaniFaze2).toEqual([['noveDite', 'hugo-01', 0]]);
-    expect(s.link.prikazy).toEqual([['hugo-01', { prikaz: 'vydat', jmeno: 'Ola', vek: '7', vysetreni: 'uzv', zacit: true, jazyk: 'cs' }]]);
+    expect(s.link.prikazy).toEqual([['hugo-01', { prikaz: 'vydat', jmeno: 'Ola', vek: '7', vysetreni: 'uzv', zacit: true, jazyk: 'cs', pas: false }]]);
     expect(fs.readFileSync(s.soubory.devices, 'utf8')).toContain('# Ručně psaný soubor');
+  });
+
+  it('PAS (autismus): uloží se u medvídka, jde ve „vydat“ a Odepnout pacienta ho vypne', async () => {
+    const s = await server();
+    s.link.pripojene.add('hugo-01');
+    await post(s, '/api/zarizeni/hugo-01/vydat', { ...VYDAT, pas: true });
+    expect(s.zarizeni().pas).toBe(true);
+    expect(s.link.prikazy[0]?.[1]).toMatchObject({ prikaz: 'vydat', pas: true });
+    expect((await post(s, '/api/zarizeni/hugo-01/vydat', { ...VYDAT, pas: 'ano' })).statusCode).toBe(400);
+    await post(s, '/api/zarizeni/hugo-01/vratit');
+    expect(s.zarizeni().pas).toBe(false);
   });
 
   it.each([

@@ -12,7 +12,7 @@ export const DRUH_POPIS: Record<DruhLekce, { text: string; tone: Tone }> = {
 export const SKUPINY: { id: SkupinaLekce; nazev: string }[] = [
   { id: 'odber', nazev: 'Odběr krve' },
   { id: 'ekg', nazev: 'EKG' },
-  { id: 'uzv', nazev: 'Ultrazvuk' },
+  { id: 'uzv', nazev: 'Echo srdíčka' },
   { id: 'obecne', nazev: 'Obecné' },
 ];
 
