@@ -8,7 +8,7 @@ import { ProfilEditor } from '../../iris/ProfilHugo';
 import { cn, Field, Select, TextInput } from '../../ui';
 import { CONTROL_BASE, controlBorder } from '../../ui/Field';
 import {
-  KROKY, diteSVekem, filtrovatDeti, klicZdroje, rekapitulace, textKroku, udajeZamcene, zastupnyProfil,
+  KROKY, diteSVekem, filtrovatDeti, klicZdroje, pacientIris, rekapitulace, textKroku, udajeZamcene, zastupnyProfil,
   type Chyby, type Formular, type Krok, type PolozkaDitete,
 } from './model';
 
@@ -277,8 +277,8 @@ export function KrokProfil({ f, chyby, medvidek, zarizeniId, onProfil, onZacit }
         {medvidek ? <span className="text-text-muted"> {medvidek}.</span> : null}
       </p>
 
-      {f.zdroj.typ === 'iris' ? (
-        <ProfilEditor patient={f.zdroj.id} zarizeni={zarizeniId} vysetreni={f.vysetreni} text={f.profil} onText={onProfil} skrytyNadpis />
+      {pacientIris(f.zdroj) ? (
+        <ProfilEditor patient={pacientIris(f.zdroj)!} zarizeni={zarizeniId} vysetreni={f.vysetreni} text={f.profil} onText={onProfil} skrytyNadpis />
       ) : (
         <div className="flex flex-col gap-1.5">
           <label htmlFor={`${id}-profil`} className="font-medium">Co má Hugo o dítěti vědět</label>

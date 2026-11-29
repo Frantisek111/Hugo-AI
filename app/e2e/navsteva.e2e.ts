@@ -1,6 +1,6 @@
 /**
  * FÁZE 11, „Hotovo, když“: nový člověk vydá medvídka, proklikne odběr od přípravy po hotovo a vrátí ho,
- * aniž by opustil obrazovku Medvídci. Plus: menu sestry má 3 položky, správce vidí ⚙.
+ * aniž by opustil obrazovku Medvídci. Plus: menu sestry má 4 položky, správce vidí ⚙.
  */
 import { expect, test, type Page } from '@playwright/test';
 import { MEDVIDEK, SESTRA, SPRAVCE, pripravit } from './pomocnici';
@@ -17,10 +17,10 @@ async function prihlasit(page: Page, kdo: { osobni_cislo: string; heslo: string 
   await expect(page.getByRole('heading', { name: 'Medvídci', level: 1 })).toBeVisible();
 }
 
-test('sestra: 3 položky v menu, žádné ⚙, s jedním oddělením žádný výběr oddělení', async ({ page }) => {
+test('sestra: 4 položky v menu, žádné ⚙, s jedním oddělením žádný výběr oddělení', async ({ page }) => {
   await prihlasit(page, SESTRA);
   const menu = page.getByRole('navigation', { name: 'Hlavní navigace' }).first();
-  await expect(menu.getByRole('link')).toHaveText([/Medvídci/, /Upozornění/, /Výsledky/]);
+  await expect(menu.getByRole('link')).toHaveText([/Medvídci/, /Návštěvy/, /Upozornění/, /Výsledky/]);
   await expect(page.locator('summary[title="Správa"]')).toHaveCount(0);
   await expect(page.getByRole('combobox', { name: 'Oddělení' })).toHaveCount(0);
 });
@@ -96,4 +96,59 @@ test('sestra: Vydat → kroky odběru od přípravy po hotovo → Odepnout pacie
   await expect(page.getByText('Ema, 6 let', { exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: `Vydat: ${MEDVIDEK.nazev}` })).toBeVisible();
   await naMedvidcich();
+});
+
+test('sestra: nová návštěva → Pozvat rodiče → Vydat medvídka k čekající návštěvě → Pozvat rodiče na kartě', async ({ page }) => {
+  await prihlasit(page, SESTRA);
+  const menu = page.getByRole('navigation', { name: 'Hlavní navigace' }).first();
+  await menu.getByRole('link', { name: /^Návštěvy/ }).click();
+  await expect(page.getByRole('heading', { name: 'Návštěvy', level: 1 })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Čeká' })).toHaveAttribute('aria-selected', 'true');
+
+  // Nová návštěva: bez nemocničního systému (E2E bez IRIS) rovnou ruční zadání
+  await page.getByRole('button', { name: 'Nová návštěva' }).click();
+  const nova = page.getByRole('dialog', { name: 'Nová návštěva' });
+  await expect(nova.getByText('Nemocniční systém teď děti nenabízí. Zadejte dítě ručně.')).toBeVisible();
+  await nova.getByLabel('Křestní jméno dítěte').fill('Tomáš');
+  await nova.getByLabel('Věk').fill('6');
+  await nova.getByRole('button', { name: 'Založit návštěvu' }).click();
+  await expect(nova).toBeHidden();
+
+  const radek = page.locator('li').filter({ has: page.getByRole('heading', { name: /Tomáš/ }) });
+  await expect(radek).toBeVisible();
+  await expect(menu.getByRole('link', { name: 'Návštěvy, čeká: 1' })).toBeVisible({ timeout: 20_000 });
+
+  // Pozvat rodiče: 6znakový kód
+  await radek.getByRole('button', { name: 'Pozvat rodiče' }).click();
+  const pozvanka = page.getByRole('dialog', { name: 'Pozvat rodiče' });
+  await expect(pozvanka.getByText(/^[A-Z0-9]{3}[- ]?[A-Z0-9]{3}$/)).toBeVisible();
+  await pozvanka.getByRole('button', { name: 'Zavřít' }).click();
+  await expect(pozvanka).toBeHidden();
+
+  // Vydat medvídka: čekající návštěva nahoře, vybrat ji
+  await menu.getByRole('link', { name: /^Medvídci/ }).click();
+  await page.getByRole('button', { name: `Vydat: ${MEDVIDEK.nazev}` }).click();
+  const vydat = page.getByRole('dialog');
+  const cekajici = vydat.getByRole('radio', { name: /Tomáš, 6 let/ });
+  await cekajici.check();
+  await vydat.getByRole('button', { name: 'Další' }).click();
+  await vydat.getByRole('button', { name: 'Další' }).click();
+  await vydat.getByRole('button', { name: 'Vydat a začít' }).click();
+  await expect(vydat).toBeHidden();
+
+  // karta medvídka: Pozvat rodiče s platným kódem z návštěvy
+  const karta = page.locator('article').filter({ has: page.getByText('Tomáš, 6 let', { exact: true }) }).first();
+  await expect(karta.getByRole('button', { name: 'Pozvat rodiče' })).toBeVisible();
+  await expect(karta.getByText(/Kód platí do/)).toBeVisible();
+
+  // návštěva je teď v záložce Probíhá, s pozvánkou
+  await menu.getByRole('link', { name: /^Návštěvy/ }).click();
+  await page.getByRole('tab', { name: 'Probíhá' }).click();
+  await expect(page.locator('li').filter({ has: page.getByRole('heading', { name: /Tomáš/ }) }).getByRole('button', { name: 'Pozvat rodiče' })).toBeVisible();
+
+  // úklid: medvídek zpátky volný
+  await menu.getByRole('link', { name: /^Medvídci/ }).click();
+  await karta.getByRole('button', { name: 'Odepnout pacienta' }).first().click();
+  await page.getByRole('dialog').getByRole('button', { name: /smazat údaje/ }).click();
+  await expect(page.getByRole('button', { name: `Vydat: ${MEDVIDEK.nazev}` })).toBeVisible();
 });

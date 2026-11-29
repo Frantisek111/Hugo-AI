@@ -3,7 +3,7 @@ import type { PacientFhir } from '@shared/iris';
 import { KONTEXT_MAX } from '@shared/iris';
 import type { Navsteva } from '@shared/vysetreni';
 import {
-  chybyKroku, filtrovatDeti, klicZdroje, krokPlatny, novyFormular, polozkyDeti, prvniNeplatnyKrok, rekapitulace, teloVydani, textKroku,
+  casNavstevy, chybyKroku, filtrovatDeti, klicZdroje, krokPlatny, pacientIris, novyFormular, polozkyDeti, prvniNeplatnyKrok, rekapitulace, teloVydani, textKroku,
   textVydat, zastupnyProfil, zNavstevy, zNoveho, zPacienta, type Formular,
 } from './model';
 
@@ -109,24 +109,51 @@ describe('Vydat: tělo požadavku (stejné jako dřív)', () => {
     expect(t).not.toHaveProperty('fhir_patient');
     expect(t).not.toHaveProperty('kontext');
   });
+
+  it('čekající návštěva s dítětem z IRIS: profil z nemocnice a fhir_patient jako u výběru z IRIS', () => {
+    const f = zNavstevy(zaklad(), navsteva({ fhir_patient: '2665' }));
+    expect(pacientIris(f.zdroj)).toBe('2665');
+    expect(klicZdroje(f.zdroj)).toBe('navsteva:6f1c0d8e-0000-4000-8000-000000000001');
+    expect(teloVydani(f)).toMatchObject({ navsteva: '6f1c0d8e-0000-4000-8000-000000000001', fhir_patient: '2665' });
+    expect(pacientIris({ typ: 'nove' })).toBeUndefined();
+    expect(pacientIris({ typ: 'iris', id: '65' })).toBe('65');
+  });
 });
 
 describe('Vydat: seznam dětí a profil', () => {
-  const polozky = polozkyDeti([navsteva()], [pacient(), pacient({ id: 'pat-2', jmeno: 'Žofie', vek: null, jazyk: 'cs', vysetreni_dnes: undefined, vracejici: false })]);
+  // místní čas, ať test nezávisí na časovém pásmu počítače
+  const ted = new Date(2026, 10, 29, 8, 0);
+  const dnes1030 = new Date(2026, 10, 29, 10, 30).toISOString();
+  const zitra0905 = new Date(2026, 10, 30, 9, 5).toISOString();
+  const polozky = polozkyDeti(
+    [navsteva(), navsteva({ id: 'n-2', dite_jmeno: 'Tomáš', dite_vek: '6', vysetreni: '', jazyk: 'cs', planovano: dnes1030 })],
+    [pacient(), pacient({ id: 'pat-2', jmeno: 'Žofie', vek: null, jazyk: 'cs', vysetreni_dnes: undefined, vracejici: false })],
+    ted,
+  );
 
-  it('nejdřív čekající návštěvy, pak děti z nemocnice, s krátkým doplňkem', () => {
+  it('nejdřív čekající návštěvy, pak děti z nemocnice, s krátkým doplňkem odděleným pomlčkou', () => {
     expect(polozky.map((p) => [p.klic, p.jmeno, p.vek, p.doplnek, p.puvod])).toEqual([
-      ['navsteva:6f1c0d8e-0000-4000-8000-000000000001', 'Ema', '5', 'echo srdíčka, slovenština', 'Čekající návštěva'],
-      ['iris:pat-1', 'Tomáš', '6', 'EKG, ukrajinština, vrací se', 'Z nemocnice'],
+      ['navsteva:6f1c0d8e-0000-4000-8000-000000000001', 'Ema', '5', 'echo srdíčka – slovenština', 'Čekající návštěva'],
+      ['navsteva:n-2', 'Tomáš', '6', 'odběr krve – 10:30', 'Čekající návštěva'],
+      ['iris:pat-1', 'Tomáš', '6', 'EKG – ukrajinština – vrací se', 'Z nemocnice'],
       ['iris:pat-2', 'Žofie', '', '', 'Z nemocnice'],
     ]);
   });
 
+  it('plánovaný čas návštěvy: dnes jen čas, jiný den i datum', () => {
+    expect(casNavstevy(dnes1030, ted)).toBe('10:30');
+    expect(casNavstevy(zitra0905, ted)).toBe('30. 11. 09:05');
+    expect(casNavstevy(null, ted)).toBe('');
+    expect(casNavstevy('nesmysl', ted)).toBe('');
+    const [, druha] = polozkyDeti([navsteva(), navsteva({ id: 'n-3', planovano: zitra0905 })], [], ted);
+    expect(druha.doplnek).toBe('echo srdíčka – slovenština – 30. 11. 09:05');
+  });
+
   it('hledání bez diakritiky; vybrané dítě zůstane vidět', () => {
-    expect(filtrovatDeti(polozky, 'tomas').map((p) => p.jmeno)).toEqual(['Tomáš']);
+    expect(filtrovatDeti(polozky, 'tomas').map((p) => p.klic)).toEqual(['navsteva:n-2', 'iris:pat-1']);
     expect(filtrovatDeti(polozky, 'ZOF').map((p) => p.jmeno)).toEqual(['Žofie']);
-    expect(filtrovatDeti(polozky, '').length).toBe(3);
-    expect(filtrovatDeti(polozky, 'tomas', 'iris:pat-2').map((p) => p.jmeno)).toEqual(['Tomáš', 'Žofie']);
+    expect(filtrovatDeti(polozky, '').length).toBe(4);
+    expect(filtrovatDeti(polozky, 'tomas', 'iris:pat-2').map((p) => p.klic)).toEqual(['navsteva:n-2', 'iris:pat-1', 'iris:pat-2']);
     expect(klicZdroje({ typ: 'nove' })).toBe('nove');
     expect(klicZdroje({ typ: 'iris', id: 'pat-2' })).toBe('iris:pat-2');
   });

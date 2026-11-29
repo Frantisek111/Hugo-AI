@@ -165,8 +165,10 @@ export const zarizeniRoutes: FastifyPluginAsync<Partial<ZavislostiZarizeni>> = a
 
   app.post<{ Params: { id: string } }>('/api/zarizeni/:id/vydat', async (request) => {
     const { id } = request.params;
-    const { jmeno, vek, vysetreni, umisteni, zacit, jazyk, fhir_patient, kontext, navsteva, pas = false } = validBody(Vydani, request.body);
+    const { jmeno, vek, vysetreni, umisteni, zacit, jazyk, fhir_patient: zTela, kontext, navsteva, pas = false } = validBody(Vydani, request.body);
     const cekajici = navsteva ? navstevy.podleId(navsteva) : undefined;
+    // dítě z IRIS vybrané už při založení návštěvy: profil a vazba Encounter → Patient jako při vydání přímo z IRIS
+    const fhir_patient = zTela ?? cekajici?.fhir_patient;
     if (navsteva && (!cekajici || cekajici.stav !== 'ceka')) throw new StorageError(409, 'Návštěva už není volná (má medvídka nebo je uzavřená).');
     if (cekajici && !vidiOddeleni(request.uzivatel!, cekajici.oddeleni)) throw new StorageError(403, BEZ_OPRAVNENI);
     const priprava = cekajici?.priprava?.map((p) => p.krok).join(',');

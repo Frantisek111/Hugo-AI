@@ -11,6 +11,7 @@ import { JazykStitek } from './JazykStitek';
 import { dalsiKrok, KROK_POPIS, popisCinnosti, textCasoveOsy, trvaniOsy, casSekundy, jeJazyk } from './model';
 import { PredaniKarta } from './PredaniKarta';
 import { PripravaDitete } from './PripravaDitete';
+import { PozvatRodice } from '../screens/Navstevy/PozvankaDialog';
 import { Stepper } from './Stepper';
 import { StrachPredPo, StrachStitek } from './StrachPredPo';
 import { useKroky } from './useKroky';
@@ -179,6 +180,12 @@ export function VysetreniPanel({ id }: { id: string }) {
         <JazykStitek jazyk={pohled.jazyk} />
         <StrachStitek pred={pohled.pred} po={pohled.po} />
         <FhirStitek stav={pohled.navsteva?.fhir_stav} />
+        {pohled.navsteva && pohled.navsteva.stav !== 'uzavreno' && !pohled.navsteva.konec ? (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 sm:ms-auto">
+            {/* novou platnost mezitím drží dialog, pak ji přinese živý snapshot */}
+            <PozvatRodice navsteva={pohled.navsteva} onZmena={() => undefined} ukazatPlatnost />
+          </div>
+        ) : null}
       </div>
 
       <PripravaDitete navsteva={pohled.navsteva ?? undefined} />

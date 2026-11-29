@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { ABECEDA_KODU, type RodicUdalost } from '../../shared/rodic.js';
 import type { SpojeniZarizeni, Upozorneni } from '../../shared/udalosti.js';
 import { KnihaNavstev, type ZarizeniNavstevy } from '../vysetreni/kniha.js';
+import { NovaNav } from './index.js';
 import { SluzbaRodicu } from './sluzba.js';
 
 const START = Date.parse('2026-11-28T10:00:00Z');
@@ -24,6 +25,19 @@ function sestava() {
 }
 
 describe('FÁZE 9: rodič', () => {
+  it('nová návštěva s dítětem z IRIS: fhir_patient se uloží (rodič ho nevidí), vydání k návštěvě ho převezme; neplatné id 400', () => {
+    expect(NovaNav.safeParse({ jmeno: 'Ema', vysetreni: 'odber', oddeleni: 'Odběry', fhir_patient: '2665' }).success).toBe(true);
+    for (const spatne of ['', '../Patient', 'a b', 'x'.repeat(65)]) {
+      expect(NovaNav.safeParse({ jmeno: 'Ema', vysetreni: 'odber', oddeleni: 'Odběry', fhir_patient: spatne }).success).toBe(false);
+    }
+    const t = sestava();
+    const n = t.kniha.naplanovat(NovaNav.parse({ jmeno: 'Ema', vek: '5', vysetreni: 'uzv', oddeleni: 'Odběry', fhir_patient: '2665' }));
+    expect(t.kniha.podleId(n.id)?.fhir_patient).toBe('2665');
+    expect(JSON.stringify(t.sluzba.pripojit(t.sluzba.pozvat(n.id).kod, 'a'))).not.toContain('2665');
+    t.kniha.vydat({ ...BRUNO, dite_jmeno: 'Ema', dite_vek: '5' }, n.id);
+    expect(t.kniha.podleId(n.id)).toMatchObject({ stav: 'probiha', fhir_patient: '2665' });
+  });
+
   it('návštěva dopředu → pozvánka (kód bez 0/O/1/I, QR bez jména) → připojení vrátí token; špatný kód 404, 6. pokus za minutu 429', () => {
     const t = sestava();
     const n = t.kniha.naplanovat({ jmeno: 'Ema', vek: '6', vysetreni: 'odber', oddeleni: 'Odběry' });

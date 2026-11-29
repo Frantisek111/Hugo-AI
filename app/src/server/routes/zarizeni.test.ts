@@ -36,6 +36,20 @@ describe('Vydat dítěti', () => {
     expect(s.zarizeni().pas).toBe(false);
   });
 
+  it('vydání k čekající návštěvě: dítě z IRIS vybrané při založení návštěvy jde do návštěvy i bez fhir_patient v těle', async () => {
+    const s = await server();
+    s.link.pripojene.add('hugo-01');
+    const oddeleni = s.zarizeni().oddeleni;
+    const n = s.navstevy.naplanovat({ jmeno: 'Ema', vek: '5', vysetreni: 'uzv', oddeleni, fhir_patient: '2665' });
+    const r = await post(s, '/api/zarizeni/hugo-01/vydat', { ...VYDAT, jmeno: 'Ema', vek: '5', navsteva: n.id });
+    expect(r.statusCode).toBe(200);
+    expect(s.navstevy.podleId(n.id)).toMatchObject({ stav: 'probiha', zarizeni: 'hugo-01', fhir_patient: '2665' });
+    // dítě vybrané teď v dialogu má přednost
+    const m = s.navstevy.naplanovat({ jmeno: 'Ola', vek: '7', vysetreni: 'uzv', oddeleni, fhir_patient: '2665' });
+    await post(s, '/api/zarizeni/hugo-01/vydat', { ...VYDAT, navsteva: m.id, fhir_patient: '2669' });
+    expect(s.navstevy.podleId(m.id)?.fhir_patient).toBe('2669');
+  });
+
   it.each([
     ['offline', (s: TestovaciServer) => { s.link.pripojene.clear(); }, /offline/],
     ['neodpověděl', (s: TestovaciServer) => { s.link.pripojene.add('hugo-01'); s.link.odpoved = { ok: false, zprava: 'Medvídek neodpověděl.' }; }, /po připojení/],

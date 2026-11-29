@@ -24,7 +24,13 @@ export function textKroku(krok: Krok): string {
 }
 
 /** Odkud dítě je: ručně zadané, z nemocničního systému (IRIS, FHIR Patient id), nebo čekající návštěva (id). */
-export type Zdroj = { typ: 'nove' } | { typ: 'iris'; id: string } | { typ: 'navsteva'; id: string };
+/** navsteva.fhir: návštěva založená s dítětem z IRIS → stejný Profil pro Huga a vazba na pacienta jako u výběru z IRIS */
+export type Zdroj = { typ: 'nove' } | { typ: 'iris'; id: string } | { typ: 'navsteva'; id: string; fhir?: string };
+
+/** id pacienta v nemocničním systému (IRIS FHIR), je-li dítě odtud */
+export function pacientIris(z: Zdroj): string | undefined {
+  return z.typ === 'iris' ? z.id : z.typ === 'navsteva' ? z.fhir : undefined;
+}
 
 export interface Formular {
   /** id vybraného medvídka ('' = žádný) */
@@ -74,7 +80,7 @@ export function zPacienta(f: Formular, p: PacientFhir): Formular {
 export function zNavstevy(f: Formular, n: Navsteva): Formular {
   return {
     ...f,
-    zdroj: { typ: 'navsteva', id: n.id },
+    zdroj: { typ: 'navsteva', id: n.id, ...(n.fhir_patient ? { fhir: n.fhir_patient } : {}) },
     jmeno: n.dite_jmeno ?? '',
     vek: n.dite_vek ?? '',
     jazyk: n.jazyk ?? 'cs',
@@ -142,7 +148,7 @@ export function teloVydani(f: Formular): VydatRequest {
     zacit: f.zacit,
     jazyk: f.jazyk,
     pas: f.pas,
-    ...(f.zdroj.typ === 'iris' ? { fhir_patient: f.zdroj.id } : {}),
+    ...(pacientIris(f.zdroj) ? { fhir_patient: pacientIris(f.zdroj) } : {}),
     ...(profil ? { kontext: profil } : {}),
     ...(f.zdroj.typ === 'navsteva' ? { navsteva: f.zdroj.id } : {}),
   };
@@ -187,21 +193,37 @@ export interface PolozkaDitete {
   jmeno: string;
   /** věk v letech jako text, '' = neznámý */
   vek: string;
-  /** krátký doplněk: vyšetření, jazyk, „vrací se“ */
+  /** krátký doplněk: vyšetření, jazyk, plánovaný čas, „vrací se“ (části odděluje „ – “) */
   doplnek: string;
   puvod: 'Čekající návštěva' | 'Z nemocnice';
 }
 
 const JAZYK_MALE: Record<string, string> = { uk: 'ukrajinština', en: 'angličtina', sk: 'slovenština', auto: 'jazyk pozná sám' };
 
+const ODDELOVAC = ' – ';
+
+/** Plánovaný čas návštěvy: dnes jen „10:30“, jiný den „30. 11. 10:30“; neplatný nebo žádný = ''. */
+export function casNavstevy(iso: string | null | undefined, ted: Date = new Date()): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const cas = d.toLocaleTimeString('cs-CZ', { hour: '2-digit', minute: '2-digit' });
+  const dnes = d.getFullYear() === ted.getFullYear() && d.getMonth() === ted.getMonth() && d.getDate() === ted.getDate();
+  return dnes ? cas : `${d.getDate()}. ${d.getMonth() + 1}. ${cas}`;
+}
+
 /** Seznam dětí ke kroku 1: nejdřív čekající návštěvy (mají plán a přípravu), pak děti z nemocnice. */
-export function polozkyDeti(cekajici: readonly Navsteva[], pacienti: readonly PacientFhir[]): PolozkaDitete[] {
+export function polozkyDeti(cekajici: readonly Navsteva[], pacienti: readonly PacientFhir[], ted: Date = new Date()): PolozkaDitete[] {
   const navstevy = cekajici.map((n): PolozkaDitete => ({
     klic: `navsteva:${n.id}`,
     zdroj: { typ: 'navsteva', id: n.id },
     jmeno: n.dite_jmeno,
     vek: n.dite_vek ?? '',
-    doplnek: [VYSETRENI_MALE[n.vysetreni || 'odber'], n.jazyk && n.jazyk !== 'cs' ? JAZYK_MALE[n.jazyk] : ''].filter(Boolean).join(', '),
+    doplnek: [
+      VYSETRENI_MALE[n.vysetreni || 'odber'],
+      n.jazyk && n.jazyk !== 'cs' ? JAZYK_MALE[n.jazyk] : '',
+      casNavstevy(n.planovano, ted),
+    ].filter(Boolean).join(ODDELOVAC),
     puvod: 'Čekající návštěva',
   }));
   const deti = pacienti.map((p): PolozkaDitete => ({
@@ -213,7 +235,7 @@ export function polozkyDeti(cekajici: readonly Navsteva[], pacienti: readonly Pa
       p.vysetreni_dnes ? VYSETRENI_MALE[p.vysetreni_dnes] ?? p.vysetreni_dnes : '',
       p.jazyk && p.jazyk !== 'cs' ? JAZYK_MALE[p.jazyk] ?? p.jazyk : '',
       p.vracejici ? 'vrací se' : '',
-    ].filter(Boolean).join(', '),
+    ].filter(Boolean).join(ODDELOVAC),
     puvod: 'Z nemocnice',
   }));
   return [...navstevy, ...deti];

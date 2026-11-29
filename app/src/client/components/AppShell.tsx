@@ -2,6 +2,7 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { BarChart3, Bell, CalendarClock, CalendarDays, Cpu, History, LayoutDashboard, MonitorPlay, Moon, PawPrint, Settings, Sun } from 'lucide-react';
 import { useAlerts } from '../alerts/AlertsProvider';
+import { useCekajiciNavstevy } from '../hooks/useCekajiciNavstevy';
 import { useLive } from '../hooks/useLive';
 import { useOddeleni } from '../hooks/useOddeleni';
 import { useRole } from '../hooks/useRole';
@@ -17,9 +18,10 @@ interface PolozkaMenu {
   end?: boolean;
 }
 
-/** FÁZE 11: sestra má jen 3 položky; všechno ostatní je pod ⚙ a jen pro správce (nic se nemaže, jen schovává). */
+/** FÁZE 11: sestra má jen 4 položky; všechno ostatní je pod ⚙ a jen pro správce (nic se nemaže, jen schovává). */
 const MENU: PolozkaMenu[] = [
   { to: '/', label: 'Medvídci', icon: <PawPrint className="h-4 w-4" />, end: true },
+  { to: '/navstevy', label: 'Návštěvy', icon: <CalendarClock className="h-4 w-4" /> },
   { to: '/upozorneni', label: 'Upozornění', icon: <Bell className="h-4 w-4" /> },
   { to: '/vysledky', label: 'Výsledky', icon: <BarChart3 className="h-4 w-4" /> },
 ];
@@ -27,7 +29,6 @@ const MENU: PolozkaMenu[] = [
 const SPRAVA: PolozkaMenu[] = [
   { to: '/prehled', label: 'Přehled (tabulka)', icon: <LayoutDashboard className="h-4 w-4" /> },
   { to: '/dnes', label: 'Dnes', icon: <CalendarDays className="h-4 w-4" /> },
-  { to: '/navstevy', label: 'Návštěvy', icon: <CalendarClock className="h-4 w-4" /> },
   { to: '/historie', label: 'Historie', icon: <History className="h-4 w-4" /> },
   { to: '/zarizeni', label: 'Zařízení', icon: <Cpu className="h-4 w-4" /> },
   { to: '/prezentace', label: 'Prezentace', icon: <MonitorPlay className="h-4 w-4" /> },
@@ -40,68 +41,88 @@ const SPOJENI = {
   odpojeno: { text: 'Server nedostupný', tone: 'danger' as const },
 };
 
-function Menu({ cekajici }: { cekajici: number }) {
+/** Počty u položek menu: nevyřízená upozornění (jantarová) a čekající návštěvy (neutrální). 0 = bez odznaku. */
+interface PoctyMenu {
+  upozorneni: number;
+  navstevy: number;
+}
+
+function odznak(to: string, pocty: PoctyMenu): { pocet: number; popis: string; ton: string } | null {
+  if (to === '/upozorneni' && pocty.upozorneni > 0) return { pocet: pocty.upozorneni, popis: `Upozornění, nevyřízených: ${pocty.upozorneni}`, ton: 'text-warn-ink' };
+  if (to === '/navstevy' && pocty.navstevy > 0) return { pocet: pocty.navstevy, popis: `Návštěvy, čeká: ${pocty.navstevy}`, ton: 'text-text' };
+  return null;
+}
+
+const pocetText = (n: number) => (n > 99 ? '99+' : n);
+
+function Menu({ pocty }: { pocty: PoctyMenu }) {
   const { oddeleni } = useOddeleni();
   const hledani = oddeleni ? `?oddeleni=${encodeURIComponent(oddeleni)}` : '';
   return (
     <nav aria-label="Hlavní navigace" className="flex flex-col gap-0.5">
-      {MENU.map((p) => (
-        <NavLink
-          key={p.to}
-          to={{ pathname: p.to, search: hledani }}
-          end={p.end}
-          title={p.label}
-          aria-label={p.to === '/upozorneni' && cekajici ? `Upozornění, nevyřízených: ${cekajici}` : undefined}
-          className={({ isActive }) =>
-            cn(
-              'inline-flex min-h-9 items-center gap-2.5 whitespace-nowrap rounded px-3 font-medium transition-colors duration-150 coarse:min-h-11',
-              'max-[899px]:min-h-[44px] max-[899px]:min-w-[44px] max-[899px]:justify-center max-[899px]:px-0',
-              isActive ? 'bg-accent-soft text-accent-ink' : 'text-text-muted hover:bg-surface-2 hover:text-text',
-            )
-          }
-        >
-          <span className="relative" aria-hidden>
-            {p.icon}
-            {p.to === '/upozorneni' && cekajici > 0 && (
-              <span className="num absolute -right-3 -top-2 hidden min-w-4 rounded-sm bg-surface-3 px-0.5 text-center text-[0.625rem] leading-4 text-warn-ink max-[899px]:block">
-                {cekajici > 99 ? '99+' : cekajici}
-              </span>
+      {MENU.map((p) => {
+        const o = odznak(p.to, pocty);
+        return (
+          <NavLink
+            key={p.to}
+            to={{ pathname: p.to, search: hledani }}
+            end={p.end}
+            title={p.label}
+            aria-label={o?.popis}
+            className={({ isActive }) =>
+              cn(
+                'inline-flex min-h-9 items-center gap-2.5 whitespace-nowrap rounded px-3 font-medium transition-colors duration-150 coarse:min-h-11',
+                'max-[899px]:min-h-[44px] max-[899px]:min-w-[44px] max-[899px]:justify-center max-[899px]:px-0',
+                isActive ? 'bg-accent-soft text-accent-ink' : 'text-text-muted hover:bg-surface-2 hover:text-text',
+              )
+            }
+          >
+            <span className="relative" aria-hidden>
+              {p.icon}
+              {o && (
+                <span className={cn('num absolute -right-3 -top-2 hidden min-w-4 rounded-sm bg-surface-3 px-0.5 text-center text-[0.625rem] leading-4 max-[899px]:block', o.ton)}>
+                  {pocetText(o.pocet)}
+                </span>
+              )}
+            </span>
+            <span className="max-[899px]:sr-only">{p.label}</span>
+            {o && (
+              <span aria-hidden className={cn('num ml-auto rounded-sm bg-surface-3 px-1.5 text-xs leading-5 max-[899px]:hidden', o.ton)}>{pocetText(o.pocet)}</span>
             )}
-          </span>
-          <span className="max-[899px]:sr-only">{p.label}</span>
-          {p.to === '/upozorneni' && cekajici > 0 && (
-            <span aria-hidden className="num ml-auto rounded-sm bg-surface-3 px-1.5 text-xs leading-5 text-warn-ink max-[899px]:hidden">{cekajici > 99 ? '99+' : cekajici}</span>
-          )}
-        </NavLink>
-      ))}
+          </NavLink>
+        );
+      })}
     </nav>
   );
 }
 
-function MobilniMenu({ hledani, cekajici }: { hledani: string; cekajici: number }) {
+function MobilniMenu({ hledani, pocty }: { hledani: string; pocty: PoctyMenu }) {
   const polozka = 'relative flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 rounded px-0.5 text-xs font-medium';
   return (
-    <nav aria-label="Hlavní navigace" className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-3 gap-0.5 border-t border-border bg-surface-1 px-1 pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] md:hidden">
-      {MENU.map((p) => (
-        <NavLink key={p.to} to={{ pathname: p.to, search: hledani }} end={p.end}
-          aria-label={p.to === '/upozorneni' && cekajici ? `Upozornění, nevyřízených: ${cekajici}` : undefined}
-          className={({ isActive }) => cn(polozka, isActive ? 'bg-accent-soft text-accent-ink' : 'text-text-muted')}>
-          <span className="relative" aria-hidden>
-            {p.icon}
-            {p.to === '/upozorneni' && cekajici > 0 && (
-              <span className="num absolute -right-4 -top-2 min-w-4 rounded-sm bg-surface-3 px-0.5 text-center text-[0.625rem] leading-4 text-warn-ink">
-                {cekajici > 99 ? '99+' : cekajici}
-              </span>
-            )}
-          </span>
-          {p.label}
-        </NavLink>
-      ))}
+    <nav aria-label="Hlavní navigace" className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 gap-0.5 border-t border-border bg-surface-1 px-1 pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] md:hidden">
+      {MENU.map((p) => {
+        const o = odznak(p.to, pocty);
+        return (
+          <NavLink key={p.to} to={{ pathname: p.to, search: hledani }} end={p.end}
+            aria-label={o?.popis}
+            className={({ isActive }) => cn(polozka, isActive ? 'bg-accent-soft text-accent-ink' : 'text-text-muted')}>
+            <span className="relative" aria-hidden>
+              {p.icon}
+              {o && (
+                <span className={cn('num absolute -right-4 -top-2 min-w-4 rounded-sm bg-surface-3 px-0.5 text-center text-[0.625rem] leading-4', o.ton)}>
+                  {pocetText(o.pocet)}
+                </span>
+              )}
+            </span>
+            {p.label}
+          </NavLink>
+        );
+      })}
     </nav>
   );
 }
 
-/** ⚙ vpravo nahoře, jen pro správce: Dnes, Návštěvy, Historie, Zařízení, Prezentace, Nastavení. Esc nebo klik mimo zavře. */
+/** ⚙ vpravo nahoře, jen pro správce: Přehled, Dnes, Historie, Zařízení, Prezentace, Nastavení. Esc nebo klik mimo zavře. */
 function SpravaMenu({ hledani }: { hledani: string }) {
   const ref = useRef<HTMLDetailsElement>(null);
   const { pathname } = useLocation();
@@ -122,7 +143,7 @@ function SpravaMenu({ hledani }: { hledani: string }) {
       }
     }}>
       <summary
-        aria-label="Správa: Přehled, Dnes, Návštěvy, Historie, Zařízení, Prezentace, Nastavení"
+        aria-label="Správa: Přehled, Dnes, Historie, Zařízení, Prezentace, Nastavení"
         title="Správa"
         className={cn(
           'inline-flex min-h-11 min-w-11 cursor-pointer list-none items-center justify-center rounded transition-colors duration-150 hover:bg-surface-2 [&::-webkit-details-marker]:hidden',
@@ -152,6 +173,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { spravce, oddeleni: svojeOddeleni } = useRole();
   const { oddeleni, nastavit } = useOddeleni();
   const { tema, prepnout } = useTheme();
+  const navstevy = useCekajiciNavstevy();
+  const pocty: PoctyMenu = { upozorneni: nova.length, navstevy };
   const s = SPOJENI[spojeni];
   // Sestra vidí jen svoje oddělení; správce všechna
   const vsechnaOddeleni = snapshot?.nastaveni.oddeleni ?? [];
@@ -167,7 +190,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <NavLink to="/" className="flex min-h-9 items-center gap-2.5 rounded px-2 coarse:min-h-11 max-[899px]:min-h-[44px] max-[899px]:min-w-[44px] max-[899px]:justify-center max-[899px]:px-0" aria-label="HUGO Centrum, přejít na medvídky" title="HUGO Centrum">
           <Znacka bezTextu="max-[899px]:hidden" />
         </NavLink>
-        <Menu cekajici={nova.length} />
+        <Menu pocty={pocty} />
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
@@ -210,7 +233,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <main id="obsah" tabIndex={-1} className="mx-auto flex w-full max-w-page flex-col gap-5 px-4 pb-[calc(5rem+env(safe-area-inset-bottom))] pt-6 outline-none sm:px-6 md:pb-20">
           {children}
         </main>
-        <MobilniMenu hledani={hledani} cekajici={nova.length} />
+        <MobilniMenu hledani={hledani} pocty={pocty} />
       </div>
     </div>
   );

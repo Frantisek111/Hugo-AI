@@ -52,6 +52,8 @@ export interface NovaNavsteva {
   oddeleni: string;
   /** ISO datum a čas výkonu, nepovinné */
   cas?: string;
+  /** dítě vybrané z nemocničního systému (IRIS FHIR Patient.id); vydání k této návštěvě ho převezme */
+  fhir_patient?: string;
 }
 
 export interface PozvankaRodice {

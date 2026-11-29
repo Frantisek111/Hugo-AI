@@ -3,12 +3,30 @@ import { QrCode } from 'lucide-react';
 import { kodProCteni, type PozvankaRodice } from '@shared/rodic';
 import type { Navsteva } from '@shared/vysetreni';
 import { api, ApiChyba } from '../../api';
-import { Button, Dialog } from '../../ui';
+import { Button, Dialog, type ButtonVariant } from '../../ui';
 
 const formatVyprsi = new Intl.DateTimeFormat('cs-CZ', { dateStyle: 'medium', timeStyle: 'short' });
 
-export function PozvatRodice({ navsteva, onZmena }: { navsteva: Navsteva; onZmena: (vyprsi: string | null) => void }) {
+/** Platnost kódu, který rodič ještě může použít; jinak null. */
+export function platnyKodDo(rodic: Navsteva['rodic'], ted: number = Date.now()): string | null {
+  const platnaDo = rodic?.vyprsi;
+  return rodic?.pozvan && platnaDo && Date.parse(platnaDo) > ted ? platnaDo : null;
+}
+
+export interface PozvatRodiceProps {
+  navsteva: Navsteva;
+  onZmena: (vyprsi: string | null) => void;
+  /** vzhled tlačítka, které dialog otevře (výchozí secondary) */
+  variant?: ButtonVariant;
+  className?: string;
+  /** vedle tlačítka ukáže „Kód platí do …“, dokud je kód platný */
+  ukazatPlatnost?: boolean;
+}
+
+export function PozvatRodice({ navsteva, onZmena, variant, className, ukazatPlatnost }: PozvatRodiceProps) {
   const [open, setOpen] = useState(false);
+  /** poslední změna z tohoto dialogu, než ji přinese server (jen pro tutéž návštěvu) */
+  const [lokalne, setLokalne] = useState<{ id: string; vyprsi: string | null } | null>(null);
   const [busy, setBusy] = useState(false);
   const [chyba, setChyba] = useState('');
   const [oznameni, setOznameni] = useState('');
@@ -32,6 +50,7 @@ export function PozvatRodice({ navsteva, onZmena }: { navsteva: Navsteva; onZmen
       } catch {
         setChyba('QR kód se nepodařilo vytvořit. Rodič může zadat kód ručně.');
       }
+      setLokalne({ id: navsteva.id, vyprsi: data.vyprsi });
       onZmena(data.vyprsi);
     } catch (error) {
       setChyba(error instanceof ApiChyba ? error.message : 'Pozvánku se nepodařilo vytvořit.');
@@ -44,10 +63,9 @@ export function PozvatRodice({ navsteva, onZmena }: { navsteva: Navsteva; onZmen
     setOpen(true);
     setChyba('');
     setOznameni('');
-    const platnaDo = navsteva.rodic?.vyprsi;
-    const platna = navsteva.rodic?.pozvan && platnaDo && Date.parse(platnaDo) > Date.now();
-    setVyprsi(platna && platnaDo ? platnaDo : null);
-    if (!platna) void vytvorit();
+    const platnaDo = aktualniPlatnost();
+    setVyprsi(platnaDo);
+    if (!platnaDo) void vytvorit();
   }
 
   async function zneplatnit() {
@@ -59,6 +77,7 @@ export function PozvatRodice({ navsteva, onZmena }: { navsteva: Navsteva; onZmen
       setQr('');
       setVyprsi(null);
       setOznameni('Kód i přístup rodiče jsou zneplatněné.');
+      setLokalne({ id: navsteva.id, vyprsi: null });
       onZmena(null);
     } catch (error) {
       setChyba(error instanceof ApiChyba ? error.message : 'Kód se nepodařilo zneplatnit.');
@@ -74,9 +93,21 @@ export function PozvatRodice({ navsteva, onZmena }: { navsteva: Navsteva; onZmen
     setQr('');
   }
 
+  function aktualniPlatnost(): string | null {
+    if (lokalne?.id === navsteva.id) return lokalne.vyprsi && Date.parse(lokalne.vyprsi) > Date.now() ? lokalne.vyprsi : null;
+    return platnyKodDo(navsteva.rodic);
+  }
+
+  const platnost = ukazatPlatnost ? aktualniPlatnost() : null;
+
   return (
     <>
-      <Button icon={<QrCode className="h-4 w-4" aria-hidden />} onClick={otevrit}>Pozvat rodiče</Button>
+      <Button variant={variant} className={className} icon={<QrCode className="h-4 w-4" aria-hidden />} onClick={otevrit}>Pozvat rodiče</Button>
+      {platnost && (
+        <span className="text-sm text-text-muted">
+          Kód platí do <time dateTime={platnost} className="num">{formatVyprsi.format(new Date(platnost))}</time>
+        </span>
+      )}
       <Dialog open={open} onClose={zavrit} title="Pozvat rodiče" size="sm"
         description="Rodič uvidí jen průběh vyšetření, nikdy přepis rozhovoru."
         footer={<>

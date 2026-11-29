@@ -6,6 +6,7 @@ import { Button, Card, cn, StatusDot } from '../../ui';
 import { BUTTON_SIZE, BUTTON_VARIANT } from '../../ui/Button';
 import { useKroky } from '../../vysetreni/useKroky';
 import { useVysetreni } from '../../vysetreni/useVysetreni';
+import { PozvatRodice } from '../Navstevy/PozvankaDialog';
 import { KrokyRada } from './KrokyRada';
 import { planKarty, stavSlovem, type UpozorneniKarty } from './model';
 import { Rozhovor } from './Rozhovor';
@@ -36,6 +37,7 @@ export function MedvidekKarta({ pohled, upozorneni, onVyresit, onPrepis, onRict,
   const stav = stavSlovem(pohled);
   const plan = planKarty(v?.navsteva);
   const misto = [device.nazev, device.umisteni].filter(Boolean).join(', ');
+  const navsteva = v?.navsteva && v.navsteva.stav !== 'uzavreno' && !v.navsteva.konec ? v.navsteva : null;
 
   return (
     <Card as="article" padding="none" aria-labelledby={nadpisId} className="flex min-w-0 flex-col gap-4 p-4 sm:p-5">
@@ -68,6 +70,13 @@ export function MedvidekKarta({ pohled, upozorneni, onVyresit, onPrepis, onRict,
           onKrok={(k) => void poslat(k)}
           onVratit={onVratit}
         />
+      ) : null}
+
+      {navsteva ? (
+        <div className="-mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+          {/* novou platnost mezitím drží dialog, pak ji přinese živý snapshot */}
+          <PozvatRodice navsteva={navsteva} onZmena={() => undefined} variant="ghost" className={cn(MALE, '-ms-3.5')} ukazatPlatnost />
+        </div>
       ) : null}
 
       <div className="grid gap-3 border-t border-border pt-3 sm:grid-cols-2">

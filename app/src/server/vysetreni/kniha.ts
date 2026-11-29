@@ -208,6 +208,7 @@ export class KnihaNavstev {
         jazyk: 'cs', dite_jmeno: nova.jmeno, dite_vek: nova.vek, zacatek: iso(kdy), konec: null, faze_aktualni: null,
         casova_osa: [], strach: { pred: null, po: null, behem: [] }, souhrn: null, anonymizovano: false,
         planovano: nova.cas ?? null, priprava: [], plan: null,
+        ...(nova.fhir_patient ? { fhir_patient: nova.fhir_patient } : {}),
       },
     };
     pridejRadek(this.soubor, naRadek(z));

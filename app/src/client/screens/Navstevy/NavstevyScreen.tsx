@@ -1,79 +1,38 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { CalendarClock, Plus } from 'lucide-react';
 import { PROCEDURA_POPIS } from '@shared/schema';
-import type { NovaNavsteva } from '@shared/rodic';
 import type { Navsteva } from '@shared/vysetreni';
 import { api, ApiChyba } from '../../api';
 import { useLive } from '../../hooks/useLive';
 import { useOddeleni } from '../../hooks/useOddeleni';
 import { useRole } from '../../hooks/useRole';
 import { datumCas } from '../../lib/format';
-import { Banner, Button, ConfirmDialog, Dialog, EmptyState, Field, PageHeader, Select, SkeletonRows, TextInput, useToast } from '../../ui';
+import { Banner, Button, ConfirmDialog, EmptyState, PageHeader, SkeletonRows, TabPanel, Tabs, useToast } from '../../ui';
 import { PripravaDitete } from '../../vysetreni/PripravaDitete';
+import { NovaNavstevaDialog } from './NovaNavstevaDialog';
 import { PozvatRodice } from './PozvankaDialog';
+import type { StavNavstevy } from '@shared/rodic';
+
+type StavZalozky = Exclude<StavNavstevy, 'uzavreno'>;
+
+const ZALOZKY: { id: StavZalozky; label: string }[] = [
+  { id: 'ceka', label: 'Čeká' },
+  { id: 'probiha', label: 'Probíhá' },
+  { id: 'hotovo', label: 'Hotovo' },
+];
+
+const PRAZDNO: Record<StavZalozky, { title: string; text: string }> = {
+  ceka: { title: 'Žádná čekající návštěva', text: 'Návštěvu můžete založit předem a poslat rodiči kód pro domácí přípravu.' },
+  probiha: { title: 'Teď neprobíhá žádná návštěva', text: 'Návštěva se tu objeví, jakmile dítěti vydáte medvídka.' },
+  hotovo: { title: 'Žádná hotová návštěva', text: 'Po dokončení vyšetření tu návštěva počká, dokud ji neuzavřete.' },
+};
+
+const jeZalozka = (id: string): id is StavZalozky => ZALOZKY.some((z) => z.id === id);
 
 const vysetreni = ['odber', 'ekg', 'uzv', 'jine'] as const;
 
 function popisVysetreni(hodnota: string) {
   return vysetreni.find((typ) => typ === hodnota) ?? 'odber';
-}
-
-function NovaNavstevaDialog({ oddeleni, vychoziOddeleni, onClose, onHotovo }: {
-  oddeleni: string[];
-  vychoziOddeleni: string;
-  onClose: () => void;
-  onHotovo: (navsteva: Navsteva) => void;
-}) {
-  const formId = useId();
-  const [jmeno, setJmeno] = useState('');
-  const [vek, setVek] = useState('');
-  const [typ, setTyp] = useState<NovaNavsteva['vysetreni']>('odber');
-  const [odd, setOdd] = useState(vychoziOddeleni);
-  const [cas, setCas] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [chyba, setChyba] = useState('');
-  const [chyby, setChyby] = useState<Partial<Record<keyof NovaNavsteva, string>>>({});
-
-  async function zalozit() {
-    if (busy) return;
-    setChyba('');
-    const pole: typeof chyby = {};
-    const datum = cas ? new Date(cas) : null;
-    if (!jmeno.trim()) pole.jmeno = 'Zadejte křestní jméno dítěte.';
-    if (vek.trim() && (!/^\d{1,2}$/.test(vek.trim()) || Number(vek) > 18)) pole.vek = 'Zadejte věk od 0 do 18 let.';
-    if (!oddeleni.includes(odd)) pole.oddeleni = 'Vyberte oddělení.';
-    if (datum && !Number.isFinite(datum.getTime())) pole.cas = 'Zadejte platné datum a čas.';
-    setChyby(pole);
-    if (Object.keys(pole).length) return;
-    setBusy(true);
-    try {
-      onHotovo(await api.navstevy.nova({ jmeno: jmeno.trim(), vek: vek.trim(), vysetreni: typ, oddeleni: odd, ...(datum ? { cas: datum.toISOString() } : {}) }));
-    } catch (error) {
-      if (error instanceof ApiChyba) {
-        setChyby(error.data.pole ?? {});
-        setChyba(error.message);
-      } else setChyba('Návštěvu se nepodařilo založit.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Dialog open onClose={() => { if (!busy) onClose(); }} title="Nová návštěva"
-      footer={<><Button onClick={onClose} disabled={busy}>Zrušit</Button><Button variant="primary" type="submit" form={formId} loading={busy}>Založit návštěvu</Button></>}
-    >
-      <form id={formId} className="grid gap-4" onSubmit={(event) => { event.preventDefault(); void zalozit(); }}>
-        <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_7rem]">
-          <Field label="Křestní jméno dítěte" error={chyby.jmeno}><TextInput value={jmeno} onChange={(e) => setJmeno(e.target.value)} maxLength={40} autoFocus /></Field>
-          <Field label="Věk" error={chyby.vek}><TextInput value={vek} onChange={(e) => setVek(e.target.value)} inputMode="numeric" maxLength={2} suffix="let" /></Field>
-        </div>
-        <Field label="Vyšetření" error={chyby.vysetreni}><Select value={typ} onChange={(v) => setTyp(popisVysetreni(v))} options={vysetreni.map((v) => ({ value: v, label: PROCEDURA_POPIS[v] }))} /></Field>
-        <Field label="Oddělení" error={chyby.oddeleni}><Select value={odd} onChange={setOdd} placeholder="Vyberte oddělení" options={oddeleni.map((v) => ({ value: v, label: v }))} /></Field>
-        <Field label="Datum a čas (nepovinné)" error={chyby.cas}><TextInput type="datetime-local" value={cas} onChange={(e) => setCas(e.target.value)} /></Field>
-        {chyba && <p role="alert" className="text-danger-ink">{chyba}</p>}
-      </form>
-    </Dialog>
-  );
 }
 
 export default function NavstevyScreen() {
@@ -87,9 +46,18 @@ export default function NavstevyScreen() {
   const [nova, setNova] = useState(false);
   const [uzavrit, setUzavrit] = useState<Navsteva | null>(null);
   const [busy, setBusy] = useState(false);
+  const [stav, setStav] = useState<StavZalozky>('ceka');
   const moznostiOddeleni = role.spravce ? snapshot?.nastaveni.oddeleni ?? [] : role.oddeleni;
   const vychozi = oddeleni && moznostiOddeleni.includes(oddeleni) ? oddeleni : moznostiOddeleni.length === 1 ? moznostiOddeleni[0] : '';
   const obnovit = () => setRefresh((v) => v + 1);
+
+  function zmenitZalozku(id: string) {
+    if (!jeZalozka(id) || id === stav) return;
+    // seznam jiné záložky se nesmí ukázat ani na okamžik
+    setSeznam(null);
+    setChyba('');
+    setStav(id);
+  }
 
   useEffect(() => {
     let ziva = true;
@@ -98,9 +66,9 @@ export default function NavstevyScreen() {
       if (bezi) return;
       bezi = true;
       try {
-        const data = await api.navstevy.seznam('ceka');
+        const data = await api.navstevy.seznam(stav);
         if (!ziva) return;
-        setSeznam(data.filter((n) => n.stav === 'ceka'));
+        setSeznam(data.filter((n) => n.stav === stav));
         setChyba('');
       } catch (error) {
         if (ziva) setChyba(error instanceof ApiChyba ? error.message : 'Návštěvy se nepodařilo načíst.');
@@ -109,7 +77,7 @@ export default function NavstevyScreen() {
     void nacti();
     const casovac = window.setInterval(() => { if (!document.hidden) void nacti(); }, 5000);
     return () => { ziva = false; window.clearInterval(casovac); };
-  }, [refresh]);
+  }, [refresh, stav]);
 
   async function potvrditUzavreni() {
     if (!uzavrit || busy) return;
@@ -137,26 +105,34 @@ export default function NavstevyScreen() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="Návštěvy" description="Naplánované návštěvy, které čekají na vydání medvídka." actions={novaAkce} />
+      <PageHeader title="Návštěvy" description="Návštěvy dětí: čekající, probíhající a hotové." actions={novaAkce} />
+      <Tabs ariaLabel="Stav návštěvy" tabs={ZALOZKY} value={stav} onChange={zmenitZalozku} />
+      <TabPanel id={stav} value={stav} className="space-y-5 !pt-0">
       {chyba && <Banner tone="danger" action={<Button onClick={obnovit}>Zkusit znovu</Button>}>{chyba}</Banner>}
       {seznam === null && !chyba && <SkeletonRows rows={3} columns={3} />}
-      {seznam !== null && viditelne.length === 0 && <EmptyState icon={<CalendarClock className="h-5 w-5" aria-hidden />} title="Žádná čekající návštěva" text="Návštěvu můžete založit předem a poslat rodiči kód pro domácí přípravu." />}
+      {seznam !== null && viditelne.length === 0 && <EmptyState icon={<CalendarClock className="h-5 w-5" aria-hidden />} title={PRAZDNO[stav].title} text={PRAZDNO[stav].text} />}
       {viditelne.length > 0 && <ul className="divide-y divide-border rounded-lg border border-border bg-surface-1">
-        {viditelne.map((n) => <li key={n.id} className="grid min-w-0 gap-3 px-4 py-4 lg:grid-cols-[minmax(10rem,1fr)_minmax(10rem,1.5fr)_auto] lg:items-start">
+        {viditelne.map((n) => {
+          const cas = stav === 'ceka' ? n.planovano : n.zacatek || n.planovano;
+          return <li key={n.id} className="grid min-w-0 gap-3 px-4 py-4 lg:grid-cols-[minmax(10rem,1fr)_minmax(10rem,1.5fr)_auto] lg:items-start">
           <div className="min-w-0 break-words">
             <h2 className="text-lg font-semibold">{n.dite_jmeno}{n.dite_vek && <span className="ms-2 text-sm font-normal text-text-muted">{n.dite_vek} let</span>}</h2>
-            <p>{PROCEDURA_POPIS[popisVysetreni(n.vysetreni)]} · {n.oddeleni}</p>
-            {n.planovano && <time dateTime={n.planovano} className="num text-sm text-text-muted">{datumCas(n.planovano)}</time>}
+            <p>{[PROCEDURA_POPIS[popisVysetreni(n.vysetreni)], n.oddeleni, stav !== 'ceka' ? n.nazev_zarizeni : ''].filter(Boolean).join(' · ')}</p>
+            {cas && <time dateTime={cas} className="num text-sm text-text-muted">{stav === 'ceka' ? '' : 'Začátek '}{datumCas(cas)}</time>}
           </div>
           <PripravaDitete navsteva={n} kompaktni />
           <div className="flex flex-wrap gap-2">
-            <PozvatRodice navsteva={n} onZmena={(vyprsi) => obnovitPozvanku(n.id, vyprsi)} />
+            {n.stav !== 'uzavreno' && <PozvatRodice navsteva={n} onZmena={(vyprsi) => obnovitPozvanku(n.id, vyprsi)} />}
             <Button variant="ghost" onClick={() => setUzavrit(n)}>Uzavřít</Button>
           </div>
-        </li>)}
+        </li>;
+        })}
       </ul>}
+      </TabPanel>
       {nova && <NovaNavstevaDialog oddeleni={moznostiOddeleni} vychoziOddeleni={vychozi} onClose={() => setNova(false)} onHotovo={(n) => {
-        setSeznam((prev) => [n, ...(prev ?? []).filter((x) => x.id !== n.id)]);
+        // nová návštěva čeká: ukáže se na záložce Čeká
+        if (stav === 'ceka') setSeznam((prev) => [n, ...(prev ?? []).filter((x) => x.id !== n.id)]);
+        else zmenitZalozku('ceka');
         setNova(false);
         obnovit();
         toast.show({ tone: 'ok', text: 'Návštěva byla založena.' });

@@ -23,12 +23,13 @@ const Priprava = z.object({
   plan: z.string().trim().max(PLAN_MAX).optional(),
   pripraveno: z.array(z.string().max(20)).max(10).optional(),
 }).strict();
-const NovaNav = z.object({
+export const NovaNav = z.object({
   jmeno: z.string().trim().min(1, 'Zadejte křestní jméno.').max(40),
   vek: z.string().trim().regex(/^(\d{1,2})?$/, 'Věk číslem.').default(''),
   vysetreni: z.enum(['odber', 'ekg', 'uzv', 'jine']),
   oddeleni: z.string().trim().min(1).max(80),
   cas: z.string().datetime({ offset: true }).optional(),
+  fhir_patient: z.string().trim().regex(/^[A-Za-z0-9\-.]{1,64}$/, 'Neplatné id pacienta.').optional(),
 }).strict();
 
 export function vytvoritRodice(d: ZavislostiRodicu) {
