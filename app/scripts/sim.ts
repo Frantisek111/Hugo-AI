@@ -28,7 +28,8 @@ import { extractTags } from '../src/shared/tagy';
 import WebSocket from 'ws';
 
 const APP_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const TOKENY = path.join(APP_DIR, '.sim-tokeny.json');
+// HUGO_DATA_DIR (E2E): tokeny vedle testovacích dat, ne vedle skutečných
+const TOKENY = process.env.HUGO_DATA_DIR ? path.join(process.env.HUGO_DATA_DIR, '.sim-tokeny.json') : path.join(APP_DIR, '.sim-tokeny.json');
 
 /* ------------------------------------------------------------ volby */
 const args = process.argv.slice(2);

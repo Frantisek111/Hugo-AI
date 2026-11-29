@@ -25,3 +25,7 @@ data/modely/
 data/fhir-fronta.json*
 data/fhir-mapa.json*
 __pycache__/
+
+# Playwright E2E výstupy
+e2e/vysledky/
+playwright-report/

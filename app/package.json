@@ -15,7 +15,8 @@
     "sim": "tsx scripts/sim.ts",
     "demo-rodic": "tsx scripts/demo-rodic.ts",
     "iris:up": "docker compose -f iris/docker-compose.yml up -d",
-    "iris:fhir": "node iris/nastavit-fhir.mjs"
+    "iris:fhir": "node iris/nastavit-fhir.mjs",
+    "e2e": "playwright test"
   },
   "engines": {
     "node": ">=20"

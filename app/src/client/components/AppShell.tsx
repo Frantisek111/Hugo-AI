@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
-import { BarChart3, Bell, CalendarClock, CalendarDays, Cpu, History, MonitorPlay, Moon, PawPrint, Settings, Sun } from 'lucide-react';
+import { BarChart3, Bell, CalendarClock, CalendarDays, Cpu, History, LayoutDashboard, MonitorPlay, Moon, PawPrint, Settings, Sun } from 'lucide-react';
 import { useAlerts } from '../alerts/AlertsProvider';
 import { useLive } from '../hooks/useLive';
 import { useOddeleni } from '../hooks/useOddeleni';
@@ -25,6 +25,7 @@ const MENU: PolozkaMenu[] = [
 ];
 
 const SPRAVA: PolozkaMenu[] = [
+  { to: '/prehled', label: 'Přehled (tabulka)', icon: <LayoutDashboard className="h-4 w-4" /> },
   { to: '/dnes', label: 'Dnes', icon: <CalendarDays className="h-4 w-4" /> },
   { to: '/navstevy', label: 'Návštěvy', icon: <CalendarClock className="h-4 w-4" /> },
   { to: '/historie', label: 'Historie', icon: <History className="h-4 w-4" /> },
@@ -121,7 +122,7 @@ function SpravaMenu({ hledani }: { hledani: string }) {
       }
     }}>
       <summary
-        aria-label="Správa: Dnes, Návštěvy, Historie, Zařízení, Prezentace, Nastavení"
+        aria-label="Správa: Přehled, Dnes, Návštěvy, Historie, Zařízení, Prezentace, Nastavení"
         title="Správa"
         className={cn(
           'inline-flex min-h-11 min-w-11 cursor-pointer list-none items-center justify-center rounded transition-colors duration-150 hover:bg-surface-2 [&::-webkit-details-marker]:hidden',
