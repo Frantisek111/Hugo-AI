@@ -1,5 +1,5 @@
 /**
- * Release APK: expo prebuild → podpis klíčem z keystore/ → gradlew assembleRelease → release/HUGO-Nebojim-se-1.0.apk
+ * Release APK: expo prebuild → podpis klíčem z keystore/ → gradlew assembleRelease → release/HUGO-Nebojim-se-1.1.apk
  * Klíč se vytvoří při prvním spuštění (keystore/ je v .gitignore, hesla v keystore/keystore.properties).
  * android/keystore.properties se kopíruje z keystore/ (android/ se při prebuildu přegeneruje).
  */
@@ -60,6 +60,6 @@ if (!g.includes('keystore.properties')) {
 // 4) sestavení
 sh(`"${join(koren, 'android', win ? 'gradlew.bat' : 'gradlew')}" assembleRelease`, join(koren, 'android'));
 mkdirSync(join(koren, 'release'), { recursive: true });
-const cil = join(koren, 'release', 'HUGO-Nebojim-se-1.0.apk');
+const cil = join(koren, 'release', 'HUGO-Nebojim-se-1.1.apk');
 copyFileSync(join(koren, 'android', 'app', 'build', 'outputs', 'apk', 'release', 'app-release.apk'), cil);
 console.log(`\nAPK: ${cil}`);

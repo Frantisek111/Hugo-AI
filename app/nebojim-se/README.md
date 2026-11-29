@@ -71,11 +71,27 @@ npm run apk
 
 Skript udělá `expo prebuild -p android`, při prvním spuštění vytvoří podpisový klíč do `keystore\`
 (hesla v `keystore\keystore.properties`, zkopírují se do `android\keystore.properties`; obojí je v `.gitignore`),
-spustí `gradlew assembleRelease` a výsledek zkopíruje do **`release\HUGO-Nebojim-se-1.0.apk`**.
+spustí `gradlew assembleRelease` a výsledek zkopíruje do **`release\HUGO-Nebojim-se-1.1.apk`**.
 
 **Klíč v `keystore\` zálohujte.** Bez něj nejde vydat aktualizaci, která přepíše nainstalovanou verzi.
 
-Instalace: `adb install -r release\HUGO-Nebojim-se-1.0.apk`, nebo soubor poslat do telefonu a otevřít.
+Instalace: `adb install -r release\HUGO-Nebojim-se-1.1.apk`, nebo soubor poslat do telefonu a otevřít.
+
+## Hugo domů (verze 1.1)
+
+Nemocnice může rodiči půjčit Huga domů. V aplikaci: Pro rodiče → **Můj Hugo**.
+
+1. Sestra v HUGO Centru: **Rodiče** → nový účet → **Aktivovat aplikaci** (jednorázový kód + QR, 72 h).
+2. Rodič: Můj Hugo → Naskenovat aktivační kód → dvakrát PIN (6 číslic). Příště jen PIN.
+3. Sestra: na kartě medvídka **Půjčit domů** (rodič + do kdy, výchozí 14 dní).
+4. Rodič vidí stav (zapnutý, povídá si, do kdy je doma, poslední rozhovor), **Najít medvídka**, **Nastavení**
+   (hlasitost, světlo srdíčka, hlas, jazyk; změna jde hned medvídkovi, „Uloženo ✓“, když je online).
+5. **Upozornění**: prosby, upozornění, souhrn dne, strach před → po. Nová položka = místní oznámení,
+   dokud aplikace běží (i na pozadí). Naléhavé otevře klidnou kartu s tlačítky 155 a Linka bezpečí 116 111.
+6. Sestra **Ukončit zápůjčku** → aplikace ukáže, že zápůjčka skončila.
+
+Přepis rozhovoru ani doslovná slova dítěte do aplikace nejdou nikdy. Bez sítě aplikace ukáže poslední známý stav.
+Kontrakt API: `app/src/shared/domov.ts` (kopie v `src/net/domovTypy.ts`).
 
 ## Spojení s HUGO Centrem
 

@@ -72,11 +72,12 @@ export const priprava = (server: string, t: string, data: { plan?: string; pripr
   zavolat<unknown>(server, '/api/rodic/priprava', { method: 'POST', body: JSON.stringify(data), token: t });
 
 /** QR od sestřičky: {"url":"https://…","kod":"K7M4QX"}; bere i holý kód. */
-export function precistQr(data: string): { url?: string; kod: string } | null {
+/** typ 'domov' = aktivace Hugo domů (od sestry v menu Rodiče), jinak pozvánka k návštěvě */
+export function precistQr(data: string): { url?: string; kod: string; typ?: 'domov' } | null {
   try {
-    const o = JSON.parse(data) as { url?: unknown; kod?: unknown };
+    const o = JSON.parse(data) as { url?: unknown; kod?: unknown; typ?: unknown };
     if (typeof o.kod === 'string' && /^[A-Z0-9]{6}$/i.test(o.kod)) {
-      return { kod: o.kod.toUpperCase(), url: typeof o.url === 'string' && /^https?:\/\//i.test(o.url) ? o.url : undefined };
+      return { kod: o.kod.toUpperCase(), url: typeof o.url === 'string' && /^https?:\/\//i.test(o.url) ? o.url : undefined, ...(o.typ === 'domov' ? { typ: 'domov' as const } : {}) };
     }
   } catch {
     // není JSON

@@ -1,4 +1,4 @@
-/** Režim pro rodiče: záložky Příprava, Živě, Připojení. Tmavá hlavička, ať je jasné, že tohle není pro dítě. */
+/** Režim pro rodiče: záložky Můj Hugo (Hugo domů), Upozornění, Příprava, Návštěva (živě + připojení). Tmavá hlavička, ať je jasné, že tohle není pro dítě. */
 import { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
@@ -14,8 +14,13 @@ import { Obrazovka } from '../spolecne';
 import { RodicPriprava } from './RodicPriprava';
 import { RodicZive } from './RodicZive';
 import { RodicPripojeni } from './RodicPripojeni';
+import { DomovAktivace, DomovOdemknout } from './domov/DomovPrihlaseni';
+import { MujHugo } from './domov/MujHugo';
+import { Schranka } from './domov/Schranka';
+import { neprectene, useDomov } from '../../net/domov';
 
-type Tab = 'priprava' | 'zive' | 'pripojeni';
+type Tab = 'hugo' | 'upozorneni' | 'priprava' | 'navsteva';
+const TABY: Tab[] = ['hugo', 'upozorneni', 'priprava', 'navsteva'];
 
 export function Rodic() {
   const nav = useNav();
@@ -23,7 +28,11 @@ export function Rodic() {
   const domov = useStav((s) => s.domov);
   const vysetreni = useStav((s) => s.vysetreni);
   const bezi = useZive((z) => z.stav === 'probiha');
-  const [tab, setTab] = useState<Tab>(navsteva ? 'zive' : 'priprava');
+  const hugoDoma = useStav((s) => s.hugoDoma);
+  const odemceno = useDomov((d) => d.odemceno);
+  const pocet = useDomov(neprectene);
+  const [tab, setTab] = useState<Tab>(navsteva ? 'navsteva' : hugoDoma ? 'hugo' : 'priprava');
+  const [pripojeni, setPripojeni] = useState(false);
   const okraje = useSafeAreaInsets();
 
   useEffect(() => umlcet(), []);
@@ -51,11 +60,31 @@ export function Rodic() {
       </View>
 
       <View style={{ flex: 1 }}>
-        {tab === 'priprava' ? <RodicPriprava /> : tab === 'zive' ? <RodicZive kPripojeni={() => setTab('pripojeni')} /> : <RodicPripojeni />}
+        {tab === 'hugo' || tab === 'upozorneni' ? (
+          !hugoDoma ? <DomovAktivace /> : !odemceno ? <DomovOdemknout /> : tab === 'hugo' ? <MujHugo /> : <Schranka />
+        ) : tab === 'priprava' ? (
+          <RodicPriprava />
+        ) : navsteva && !pripojeni ? (
+          <View style={{ flex: 1 }}>
+            <RodicZive kPripojeni={() => setPripojeni(true)} />
+            <Pressable onPress={() => setPripojeni(true)} style={{ alignItems: 'center', paddingVertical: 10 }} hitSlop={6}>
+              <Text style={{ fontFamily: pismo.teloTucne, fontSize: 14, color: barvy.lavLip }}>{cs.rodic.taby.pripojeni}</Text>
+            </Pressable>
+          </View>
+        ) : navsteva ? (
+          <View style={{ flex: 1 }}>
+            <Pressable onPress={() => setPripojeni(false)} style={{ paddingHorizontal: 16, paddingTop: 12 }} hitSlop={6}>
+              <Text style={{ fontFamily: pismo.teloTucne, fontSize: 15, color: barvy.lavLip }}>‹ {cs.rodic.taby.zive}</Text>
+            </Pressable>
+            <RodicPripojeni />
+          </View>
+        ) : (
+          <RodicPripojeni />
+        )}
       </View>
 
       <View style={{ flexDirection: 'row', backgroundColor: barvy.white, borderTopWidth: 2, borderTopColor: barvy.line, paddingTop: 6, paddingBottom: 6 }} accessibilityRole="tablist">
-        {(['priprava', 'zive', 'pripojeni'] as Tab[]).map((t) => {
+        {TABY.map((t) => {
           const zap = tab === t;
           return (
             <Pressable
@@ -70,8 +99,15 @@ export function Rodic() {
             >
               <View style={{ width: 44, height: 6, borderRadius: 3, backgroundColor: zap ? barvy.lav : 'transparent' }} />
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                {t === 'zive' && (bezi || navsteva) ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: bezi ? barvy.pinkDark : barvy.mint }} /> : null}
-                <Text style={{ fontFamily: zap ? pismo.nadpis : pismo.teloTucne, fontSize: 15, color: zap ? barvy.ink : barvy.fg2 }}>{cs.rodic.taby[t]}</Text>
+                {t === 'navsteva' && (bezi || navsteva) ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: bezi ? barvy.pinkDark : barvy.mint }} /> : null}
+                <Text style={{ fontFamily: zap ? pismo.nadpis : pismo.teloTucne, fontSize: 14, color: zap ? barvy.ink : barvy.fg2 }} numberOfLines={1}>
+                  {t === 'hugo' ? cs.domov.tab : t === 'upozorneni' ? cs.domov.tabUpozorneni : t === 'navsteva' ? cs.domov.tabNavsteva : cs.rodic.taby.priprava}
+                </Text>
+                {t === 'upozorneni' && pocet > 0 ? (
+                  <View style={{ minWidth: 20, height: 20, borderRadius: 10, paddingHorizontal: 5, backgroundColor: barvy.pinkDark, alignItems: 'center', justifyContent: 'center' }}>
+                    <Text style={{ fontFamily: pismo.nadpis, fontSize: 12, color: barvy.white }}>{pocet > 99 ? '99+' : pocet}</Text>
+                  </View>
+                ) : null}
               </View>
             </Pressable>
           );

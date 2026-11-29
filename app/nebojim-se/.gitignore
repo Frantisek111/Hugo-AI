@@ -44,5 +44,5 @@ yarn-error.*
 .env
 keystore/
 release/*.apk
-!release/HUGO-Nebojim-se-1.0.apk
+!release/HUGO-Nebojim-se-1.1.apk
 *.log

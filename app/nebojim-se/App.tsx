@@ -22,6 +22,7 @@ import { Lekce } from './src/screens/Lekce';
 import { Plan } from './src/screens/Plan';
 import { Sbirka } from './src/screens/Sbirka';
 import { Rodic } from './src/screens/rodic/Rodic';
+import { NalehaveKarta } from './src/screens/rodic/domov/prvky';
 
 void SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -80,6 +81,7 @@ export default function App() {
       <StatusBar style="dark" />
       <NavProvider start={start}>
         <Obrazovky />
+        <NalehaveKarta />
       </NavProvider>
     </SafeAreaProvider>
   );

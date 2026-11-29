@@ -42,6 +42,10 @@ export interface Stav {
   odskrtnuto: number[];
   /** naposledy oslavené „hotovo“ z nemocnice (ts), ať se oslava neopakuje */
   oslavenoHotovo: number | null;
+  /** Hugo domů: aktivovaný účet rodiče na tomto telefonu (token je v SecureStore) */
+  hugoDoma: { ucet: string; jmeno: string; dite: string; server: string } | null;
+  /** poslední známý stav pro offline zobrazení */
+  domovCache: { medvidek: unknown; nastaveni: unknown; schranka: unknown[]; cas: string } | null;
 }
 
 const KLIC = 'hugo-nebojim-se/v1';
@@ -63,6 +67,8 @@ const prazdne = (): Stav => ({
   fronta: null,
   odskrtnuto: [],
   oslavenoHotovo: null,
+  hugoDoma: null,
+  domovCache: null,
 });
 
 let stav: Stav = prazdne();

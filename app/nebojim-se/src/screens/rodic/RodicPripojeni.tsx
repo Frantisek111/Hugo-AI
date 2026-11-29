@@ -13,7 +13,7 @@ import { maCeskyHlas, otevritNastaveniHlasu, umlcet } from '../../audio/zvuk';
 import { barvy, pismo } from '../../theme';
 import { Obrazovka, ZavritTlacitko } from '../spolecne';
 
-function Skener({ onKod, onZavrit }: { onKod: (data: string) => void; onZavrit: () => void }) {
+export function Skener({ onKod, onZavrit }: { onKod: (data: string) => void; onZavrit: () => void }) {
   const [povoleni, pozadat] = useCameraPermissions();
   const hotovo = useRef(false);
   return (

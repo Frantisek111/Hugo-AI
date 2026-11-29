@@ -1,0 +1,130 @@
+/**
+ * KOPIE app/src/shared/domov.ts (HUGO Centrum). Při změně kontraktu zkopírovat znovu.
+ * HUGO DOMŮ – KONTRAKT: medvídek zapůjčený domů, rodič ho ovládá v aplikaci „HUGO – Nebojím se“.
+ *
+ * SESTRA / SPRÁVCE (místní API, cookie relace, vše do Záznamu činností):
+ *   GET    /api/domov/ucty                         -> UcetRodiceSestra[]
+ *   POST   /api/domov/ucty           NovyUcetRodice -> UcetRodiceSestra
+ *   POST   /api/domov/ucty/:id/aktivace            -> AktivaceRodice (nový jednorázový kód, 72 h; starý tím neplatí)
+ *   POST   /api/domov/ucty/:id/odhlasit            -> { ok } (telefon musí znovu aktivovat)
+ *   DELETE /api/domov/ucty/:id                     -> { ok } (ukončí i zápůjčku)
+ *   GET    /api/domov/zapujcky                     -> Record<idZarizeni, Zapujcka>
+ *   POST   /api/zarizeni/:id/domov   { ucet, do }  -> Zapujcka   (rezim: domov)
+ *   POST   /api/zarizeni/:id/domov/konec           -> { ok }     (rezim: nemocnice, rodič ztratí přístup k medvídkovi)
+ *
+ * RODIČ (veřejně jen přes bránu 3001 / relay, Authorization: Bearer <token>):
+ *   POST /api/rodic/aktivovat           { kod, pin }  -> PrihlaseniDomov   (pokusy omezené na IP)
+ *   POST /api/rodic/prihlasit           { ucet, pin } -> PrihlaseniDomov   (stejný telefon; 5 špatných PINů = zámek 15 min)
+ *   GET  /api/rodic/ja                                -> JaRodic
+ *   GET  /api/rodic/medvidek                          -> StavMedvidkaDomov | { zapujcka: null }
+ *   GET  /api/rodic/medvidek/nastaveni                -> NastaveniDomov
+ *   PUT  /api/rodic/medvidek/nastaveni  Partial<ZmenaNastaveni> -> NastaveniDomov (→ config medvídkovi)
+ *   POST /api/rodic/medvidek/najit                    -> { ok, online }
+ *   GET  /api/rodic/upozorneni                        -> PolozkaDomov[] (nejnovější první, max 100)
+ *   POST /api/rodic/upozorneni/precteno { id? }       -> { ok }  (bez id = všechno)
+ *   WS   /ws/rodic?token=…  → { typ:'stav', medvidek } hned a při změně; { typ:'upozorneni'|'souhrn'|'strach', polozka }
+ *
+ * SMĚROVÁNÍ: medvídek v režimu domov posílá prosby, upozornění, souhrn a strach RODIČI (schránka + WS), ne na obrazovku sester.
+ *   Naléhavé (uroven nalehave) jde oběma. Rodič NIKDY nedostane přepis ani doslovnou citaci dítěte.
+ * SOUKROMÍ: kód, PIN (bcrypt) a token jen jako hash v data/domov.json.
+ */
+
+export const AKTIVACE_PLATNOST_H = 72;
+export const ZAPUJCKA_VYCHOZI_DNI = 14;
+export const PIN_DELKA = 6;
+export const PIN_POKUSU = 5;
+export const PIN_ZAMEK_MIN = 15;
+
+export interface NovyUcetRodice {
+  /** jméno rodiče, např. „Jana Nováková“ */
+  jmeno: string;
+  /** dítě: křestní jméno (z návštěvy / IRIS nebo volně) */
+  dite: string;
+}
+
+export interface Zapujcka {
+  ucet: string;
+  jmeno: string;
+  dite: string;
+  /** ISO, kdy začala */
+  od: string;
+  /** ISO, do kdy (konec dne) */
+  do: string;
+}
+
+export interface UcetRodiceSestra {
+  id: string;
+  jmeno: string;
+  dite: string;
+  vytvoreno: string;
+  /** telefon aktivovaný (má PIN a token) */
+  pripojen: boolean;
+  /** platný nepoužitý aktivační kód do … */
+  aktivace_do: string | null;
+  /** id zapůjčeného medvídka */
+  zarizeni: string | null;
+}
+
+export interface AktivaceRodice {
+  kod: string;
+  vyprsi: string;
+  /** obsah QR: adresa centra, kód a typ (aplikace pozná aktivaci od pozvánky k návštěvě) */
+  qr: { url: string; kod: string; typ: 'domov' };
+}
+
+export interface PrihlaseniDomov {
+  token: string;
+  ucet: { id: string; jmeno: string; dite: string };
+}
+
+export interface JaRodic {
+  id: string;
+  jmeno: string;
+  dite: string;
+  neprectene: number;
+}
+
+export interface StavMedvidkaDomov {
+  zapujcka: { do: string; od: string };
+  nazev: string;
+  online: boolean;
+  /** null = medvídek baterii nehlásí */
+  baterie: number | null;
+  mluvi: boolean;
+  /** ISO čas posledního rozhovoru (nebo posledního kontaktu), null = zatím nic */
+  posledni_rozhovor: string | null;
+}
+
+export interface ZmenaNastaveni {
+  /** 0–100 */
+  hlasitost: number;
+  /** 0–100 % (medvídek dostane 0–255) */
+  jas: number;
+  /** '' = výchozí hlas nemocnice, jinak voice_id z nabídky */
+  hlas: string;
+  jazyk: 'cs' | 'uk' | 'en' | 'sk';
+}
+
+export interface NastaveniDomov extends ZmenaNastaveni {
+  hlasy: { id: string; nazev: string }[];
+  online: boolean;
+}
+
+export type TypPolozky = 'prosba' | 'upozorneni' | 'souhrn' | 'strach' | 'zapujcka';
+
+export interface PolozkaDomov {
+  id: string;
+  typ: TypPolozky;
+  cas: string;
+  nadpis: string;
+  text: string;
+  nalehave: boolean;
+  precteno: boolean;
+  /** jen typ strach: před → po */
+  strach?: { pred: number | null; po: number | null };
+}
+
+export type DomovUdalost =
+  | { typ: 'stav'; medvidek: StavMedvidkaDomov | null }
+  | { typ: 'upozorneni' | 'souhrn' | 'strach'; polozka: PolozkaDomov };
+

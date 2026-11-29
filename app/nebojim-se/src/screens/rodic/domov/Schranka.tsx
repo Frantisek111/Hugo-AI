@@ -1,0 +1,91 @@
+/** Hugo domů: schránka – prosby, upozornění, souhrn dne, strach před → po. */
+import { useEffect } from 'react';
+import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
+import { Karta, Mono, Nadpis, Telo } from '../../../components/prvky';
+import { Maskot } from '../../../components/Maskot';
+import { PixelArt } from '../../../components/PixelArt';
+import type { SpriteId } from '../../../components/sprites';
+import { cs } from '../../../i18n/cs';
+import { neprectene, obnovit, precteno, useDomov } from '../../../net/domov';
+import type { PolozkaDomov } from '../../../net/domovTypy';
+import { barvy, pismo } from '../../../theme';
+import { Kostra } from './prvky';
+
+const ikona: Record<PolozkaDomov['typ'], SpriteId> = { prosba: 'ruka', upozorneni: 'srdce', souhrn: 'kniha', strach: 'pest', zapujcka: 'medvidek' };
+const cas = (iso: string) => {
+  const d = new Date(iso);
+  const hm = `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
+  return d.toDateString() === new Date().toDateString() ? hm : `${d.getDate()}. ${d.getMonth() + 1}. ${hm}`;
+};
+
+function Prsty({ h, barva }: { h: number | null; barva: string }) {
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 3 }}>
+      {[14, 20, 22, 20, 16].map((v, i) => (
+        <View key={i} style={{ width: 7, height: v, borderRadius: 4, backgroundColor: h !== null && i < h ? barva : barvy.grey }} />
+      ))}
+    </View>
+  );
+}
+
+function Polozka({ p }: { p: PolozkaDomov }) {
+  const barva = p.nalehave ? barvy.pinkLight : p.typ === 'prosba' ? barvy.peachLight : p.typ === 'souhrn' ? barvy.skyLight : barvy.white;
+  return (
+    <Pressable onPress={() => { if (!p.precteno) void precteno(p.id); }} accessibilityRole="button" accessibilityLabel={`${p.nadpis}. ${p.text}${p.precteno ? '' : ', nepřečteno'}`}>
+      <Karta barva={barva} style={{ flexDirection: 'row', gap: 12, padding: 14, borderColor: p.nalehave ? barvy.pinkDark : barvy.line }}>
+        <View style={{ width: 48, height: 48, borderRadius: 14, backgroundColor: barvy.white, alignItems: 'center', justifyContent: 'center' }}>
+          <PixelArt sprite={ikona[p.typ]} velikost={30} />
+        </View>
+        <View style={{ flex: 1, gap: 4 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            {!p.precteno ? <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: barvy.pinkDark }} /> : null}
+            <Text style={{ flex: 1, fontFamily: pismo.nadpis, fontSize: 16, color: barvy.ink }}>{p.nadpis}</Text>
+            <Mono>{cas(p.cas)}</Mono>
+          </View>
+          <Telo velikost={15}>{p.text}</Telo>
+          {p.strach ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 4 }}>
+              <Prsty h={p.strach.pred} barva={barvy.peach} />
+              <PixelArt sprite="sipka" velikost={20} />
+              <Prsty h={p.strach.po} barva={barvy.mint} />
+            </View>
+          ) : null}
+        </View>
+      </Karta>
+    </Pressable>
+  );
+}
+
+export function Schranka() {
+  const schranka = useDomov((d) => d.schranka);
+  const pocet = useDomov(neprectene);
+  const nacita = useDomov((d) => d.nacita);
+  const nacteno = useDomov((d) => d.aktualni !== null);
+  useEffect(() => { void obnovit(); }, []);
+  return (
+    <ScrollView contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 40 }} refreshControl={<RefreshControl refreshing={nacita} onRefresh={() => void obnovit()} />}>
+      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+        <Nadpis velikost={24} style={{ flex: 1 }}>{cs.domov.tabUpozorneni}</Nadpis>
+        {pocet > 0 ? (
+          <Pressable onPress={() => void precteno()} hitSlop={8}>
+            <Text style={{ fontFamily: pismo.teloTucne, fontSize: 14, color: barvy.lavLip }}>{cs.domov.precistVse}</Text>
+          </Pressable>
+        ) : null}
+      </View>
+      {!nacteno && !schranka.length ? (
+        <>
+          <Kostra vyska={84} />
+          <Kostra vyska={84} />
+        </>
+      ) : !schranka.length ? (
+        <View style={{ alignItems: 'center', gap: 12, paddingTop: 40 }}>
+          <Maskot nalada="spi" velikost={110} />
+          <Nadpis velikost={22} center>{cs.domov.schrankaPrazdna}</Nadpis>
+          <Telo center barva={barvy.fg2}>{cs.domov.schrankaPrazdnaPopis}</Telo>
+        </View>
+      ) : (
+        schranka.map((p) => <Polozka key={p.id} p={p} />)
+      )}
+    </ScrollView>
+  );
+}
