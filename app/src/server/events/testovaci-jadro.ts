@@ -5,6 +5,7 @@ import path from 'node:path';
 import { Device, nextDeviceId, Settings } from '../../shared/schema.js';
 import type { FirmwareUdalost, Klasifikace } from '../../shared/udalosti.js';
 import { heuristika, type Klasifikator } from '../ai/klasifikator.js';
+import type { KratceNaPozadi } from '../alerts/engine.js';
 import type { Jadro, KlicTajemstvi } from './jadro.js';
 import { vytvorFazi2 } from './faze2.js';
 
@@ -26,7 +27,9 @@ export function testovaciZarizeni(id: string, navic: Partial<Device> = {}): Devi
   });
 }
 
-export function testovaciFaze2(volby: { klasifikator?: Klasifikator; tajne?: Partial<Record<KlicTajemstvi, string>>; dir?: string } = {}) {
+export function testovaciFaze2(volby: {
+  klasifikator?: Klasifikator; tajne?: Partial<Record<KlicTajemstvi, string>>; dir?: string; kratceNaPozadi?: KratceNaPozadi;
+} = {}) {
   const dir = volby.dir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'hugo-faze2-'));
   const hodiny = { ted: START };
   const zarizeni = new Map([['hugo-01', testovaciZarizeni('hugo-01')], ['hugo-02', testovaciZarizeni('hugo-02', { nazev: 'Medvídek Fanda' })]]);
@@ -71,7 +74,7 @@ export function testovaciFaze2(volby: { klasifikator?: Klasifikator; tajne?: Par
     push.push({ url: String(url), telo: String(init?.body), hlavicky: { ...(init?.headers as Record<string, string>) } });
     return new Response('', { status: sit.odpoved });
   }) as unknown as typeof fetch;
-  const f2 = vytvorFazi2({ dataDir: dir, jadro, klasifikator, now: () => hodiny.ted, fetch: fetchPush });
+  const f2 = vytvorFazi2({ dataDir: dir, jadro, klasifikator, now: () => hodiny.ted, fetch: fetchPush, kratceNaPozadi: volby.kratceNaPozadi });
   return { f2, dir, hodiny, zarizeni, nastaveni, tajne, sse, historie, fakta, zmeny, push, sit, jadro };
 }
 

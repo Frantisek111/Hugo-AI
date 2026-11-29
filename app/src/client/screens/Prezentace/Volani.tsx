@@ -135,7 +135,7 @@ function ProsbaVelka({ u, dite, dalsich }: { u: Upozorneni; dite: Device | undef
         <span>Dítě prosí</span>
         <span className="font-normal text-text-muted">{popisMedvidka(u, dite)}</span>
       </p>
-      <p className="line-clamp-2 text-[2.4rem] font-semibold leading-tight">{u.vzkaz?.trim() || popisNeboNahrada(u)}</p>
+      <p className="line-clamp-2 text-[2.4rem] font-semibold leading-tight">{popisNeboNahrada(u)}</p>
 
       <div className="flex flex-wrap items-center gap-[1rem]">
         <Button variant="primary" size="lg" icon={<HandHelping className="h-[1.5rem] w-[1.5rem]" />} className={velkeTlacitko} loading={busy} onClick={() => void vyrizuji()}>

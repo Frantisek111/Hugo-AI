@@ -1,27 +1,12 @@
 import { useRef, useState } from 'react';
-import {
-  Bandage, BedDouble, Check, CircleAlert, Frown, GlassWater, HandHelping, Thermometer, Toilet, ToyBrick, Users, Utensils,
-  type LucideIcon,
-} from 'lucide-react';
-import type { IkonaUpozorneni, Upozorneni } from '@shared/udalosti';
+import { Check, CircleAlert, HandHelping } from 'lucide-react';
+import type { Upozorneni } from '@shared/udalosti';
 import { useAlerts } from '../../alerts/AlertsProvider';
 import { jePrivolani } from '../../alerts/privolani';
+import { ikonaKomponenta, textUpozorneni } from '../../alerts/text';
 import { jenCas } from '../../lib/format';
 import { Button, cn } from '../../ui';
-import { ikonaUpozorneni, textUpozorneni, type UpozorneniKarty } from './model';
-
-const IKONA: Record<IkonaUpozorneni, LucideIcon> = {
-  deka: BedDouble,
-  piti: GlassWater,
-  jidlo: Utensils,
-  zachod: Toilet,
-  rodic: Users,
-  bolest: Bandage,
-  strach: Frown,
-  nevolnost: Thermometer,
-  hracka: ToyBrick,
-  jine: HandHelping,
-};
+import type { UpozorneniKarty } from './model';
 
 /** Tlačítko se nestiskne omylem hned, jak se řádek objeví (stejná ochrana jako karta „Dítě prosí“). */
 const OCHRANA_MS = 800;
@@ -32,8 +17,7 @@ function Radek({ u, druh, onVyresit }: { u: Upozorneni; druh: 'prosba' | 'dulezi
   const [busy, setBusy] = useState(false);
   const ceka = u.stav === 'nove';
   const text = textUpozorneni(u);
-  const klic = ikonaUpozorneni(u);
-  const Ikona = klic ? IKONA[klic] : CircleAlert;
+  const Ikona = ikonaKomponenta(u) ?? CircleAlert;
   const prosba = druh === 'prosba';
   const popisek = prosba ? 'Dítě prosí' : 'Důležité';
 

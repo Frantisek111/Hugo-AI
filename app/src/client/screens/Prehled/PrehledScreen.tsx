@@ -5,6 +5,7 @@ import { UROVEN_POPIS, type CekajiciMedvidek, type Uroven } from '@shared/udalos
 import type { Navsteva } from '@shared/vysetreni';
 import { useAlerts } from '../../alerts/AlertsProvider';
 import { jenVSeznamu } from '../../alerts/privolani';
+import { ikonaKomponenta, textUpozorneni } from '../../alerts/text';
 import { PanelZarizeni } from '../../components/PanelZarizeni';
 import { ParovaniDialog } from '../../components/ParovaniDialog';
 import { sloupceZarizeni } from '../../components/sloupceZarizeni';
@@ -209,18 +210,24 @@ export default function PrehledScreen() {
       {nepreverzata.length > 0 ? (
         <Sekce id="p-upozorneni" nadpis="Nepřevzatá upozornění" pocet={nepreverzata.length}>
           <ul className="flex flex-col divide-y divide-border rounded-lg border border-border bg-surface-1">
-            {nepreverzata.map((u) => (
+            {nepreverzata.map((u) => {
+              const Ikona = ikonaKomponenta(u);
+              return (
               <li key={u.id}>
                 <Link to="/upozorneni" className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2.5 hover:bg-surface-2 coarse:py-3">
                   <Badge tone={TON[u.uroven]}>{UROVEN_POPIS[u.uroven]}</Badge>
                   <span className="font-medium">{u.nazev_zarizeni}{u.umisteni ? `, ${u.umisteni}` : ''}</span>
-                  <span className="min-w-0 flex-1 truncate text-text-muted">{u.popis.trim() ? u.popis : 'Podrobnosti najdete v Upozornění.'}</span>
+                  <span className="flex min-w-0 flex-1 items-center gap-2">
+                    {Ikona ? <Ikona aria-hidden className="h-4 w-4 shrink-0 text-text-muted" /> : null}
+                    <span className="truncate">{textUpozorneni(u)}</span>
+                  </span>
                   <time dateTime={u.cas} className="text-text-muted" title={new Date(u.cas).toLocaleString('cs-CZ')}>
                     {jenCas(u.cas)} ({relativniCas(u.cas, now)})
                   </time>
                 </Link>
               </li>
-            ))}
+              );
+            })}
           </ul>
         </Sekce>
       ) : null}

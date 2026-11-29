@@ -10,7 +10,8 @@ import path from 'node:path';
 import type { FastifyPluginAsync } from 'fastify';
 import type { Device } from '../../shared/schema.js';
 import { vytvorKlasifikator, type Klasifikator } from '../ai/klasifikator.js';
-import { KnihaUpozorneni } from '../alerts/engine.js';
+import { KnihaUpozorneni, type KratceNaPozadi } from '../alerts/engine.js';
+import { doplnitKratce } from '../alerts/kratce.js';
 import { FrontaNtfy } from '../alerts/ntfy.js';
 import { Retence } from '../retence.js';
 import { KnihaNavstev } from '../vysetreni/kniha.js';
@@ -27,10 +28,17 @@ const VE_SNAPSHOTU_MS = 24 * 3_600_000;
 
 export function vytvorFazi2(volby: {
   dataDir: string; jadro: Jadro; klasifikator?: Klasifikator; now?: () => number; fetch?: typeof fetch;
+  /** FÁZE 11: lepší krátký text upozornění na pozadí; výchozí = Claude Haiku, jen když je ANTHROPIC_API_KEY */
+  kratceNaPozadi?: KratceNaPozadi;
 }) {
   const { jadro, dataDir } = volby;
   const now = volby.now ?? Date.now;
   const klasifikator = volby.klasifikator ?? vytvorKlasifikator({ apiKey: () => jadro.getSecret('ANTHROPIC_API_KEY') });
+
+  const kratceNaPozadi: KratceNaPozadi = volby.kratceNaPozadi ?? (async (u, jmeno) => {
+    const klic = jadro.getSecret('ANTHROPIC_API_KEY')?.trim();
+    return klic ? doplnitKratce(u, klic, { jmeno }) : null;
+  });
 
   const prepisy = new Prepisy(path.join(dataDir, 'udalosti'));
   const zive = new Zive(path.join(dataDir, 'zive.json'), now);
@@ -39,7 +47,7 @@ export function vytvorFazi2(volby: {
     jadro.publishSse('upozorneni', { akce, upozorneni: u });
     jadro.notifyChange();
     prijem.ohlasit('statistiky upozornění', (d) => d.zaznamenejUpozorneni?.(u));
-  });
+  }, kratceNaPozadi);
   const navstevy = new KnihaNavstev(path.join(dataDir, 'navstevy.jsonl'), now, () => jadro.notifyChange());
   const ntfy = new FrontaNtfy(jadro, (id) => kniha.ziskej(id), volby.fetch);
   const prijem = new Prijem({ jadro, prepisy, zive, kniha, klasifikator, now });
@@ -75,7 +83,10 @@ export function vytvorFazi2(volby: {
     navstevy,
     routes,
     prijmout: (id: string, telo: unknown) => prijem.prijmout(id, telo),
-    dokoncit: () => prijem.dokoncit(),
+    dokoncit: async () => {
+      await prijem.dokoncit();
+      await kniha.dokoncit();
+    },
     registrujDalsi: (dalsi: DalsiModuly) => { prijem.dalsi = dalsi; },
     /** všechna upozornění v plném znění – vydávat jen po kontrole oprávnění */
     getUpozorneni: () => kniha.vse(),

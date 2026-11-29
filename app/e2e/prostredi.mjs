@@ -12,6 +12,10 @@ import { fileURLToPath } from 'node:url';
 const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const PORTY = { api: 8797, web: 5193, brana: 3021 };
 
+// Playwright prostředí ukončí natvrdo (bez úklidu): staré testovací složky smaže až další běh. Jsou v nich jen data z testu.
+for (const d of fs.readdirSync(os.tmpdir())) {
+  if (d.startsWith('hugo-e2e-')) try { fs.rmSync(path.join(os.tmpdir(), d), { recursive: true, force: true }); } catch { /* drží ji jiný běh */ }
+}
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'hugo-e2e-'));
 const vzor = fs.readFileSync(path.join(APP, 'data', 'nastaveni.example.yaml'), 'utf8');
 // port brány pro medvídky: jen první „port: 3001“ (sekce brana)

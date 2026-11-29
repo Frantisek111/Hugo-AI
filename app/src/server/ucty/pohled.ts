@@ -22,7 +22,8 @@ export function upozorneniProPohled(u: Upozorneni, pohled: Pohled, oddeleniZariz
   if (!pohled.zamceno) return u;
   if (!jePrivolani(u)) return null;
   // volný text může obsahovat slova nebo jméno dítěte
-  const { duvod: _duvod, poznamka: _poznamka, replika_id: _replika, ...zbytek } = u;
+  // FÁZE 11: kratce se skládá z popisu a slov dítěte, ikona prozradí druh potíže → na zámek ani jedno
+  const { duvod: _duvod, poznamka: _poznamka, replika_id: _replika, kratce: _kratce, ikona: _ikona, ...zbytek } = u;
   return { ...zbytek, popis: '', citace: '', ...(u.prosba ? { vzkaz: '' } : {}) };
 }
 

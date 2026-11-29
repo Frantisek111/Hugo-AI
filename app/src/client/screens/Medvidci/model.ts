@@ -2,7 +2,7 @@
  * Obrazovka Medvídci: čistá logika bez Reactu. Co patří na kartu medvídka u dítěte, texty tlačítek,
  * strachu, rozhovoru a rozdělení medvídků na „u dítěte“, „volní“ a „ostatní“.
  */
-import { KRATCE_MAX, type IkonaUpozorneni, type UlozenaUdalost, type Upozorneni } from '@shared/udalosti';
+import type { UlozenaUdalost, Upozorneni } from '@shared/udalosti';
 import { KROK_POPIS, krokyPro, type Krok } from '@shared/protokol';
 import type { Navsteva } from '@shared/vysetreni';
 import { jeMekkaProsba, jePrivolani, jenVSeznamu, jeVCesta } from '../../alerts/privolani';
@@ -64,22 +64,8 @@ export function upozorneniKarty(vsechna: readonly Upozorneni[], zarizeni: string
   return out;
 }
 
-/** Zkrátí text na `max` znaků včetně výpustky „…“. */
-export function zkratit(text: string, max = KRATCE_MAX): string {
-  const t = text.trim().replace(/\s+/g, ' ');
-  return t.length <= max ? t : `${t.slice(0, max - 1).trimEnd()}…`;
-}
-
-/** Krátký text upozornění: kratce, jinak vzkaz, jinak popis; nejvýš 60 znaků. Prázdný popis (soukromí) = odkaz na Upozornění. */
-export function textUpozorneni(u: Pick<Upozorneni, 'kratce' | 'vzkaz' | 'popis'>): string {
-  const text = [u.kratce, u.vzkaz, u.popis].map((s) => s?.trim() ?? '').find(Boolean);
-  return text ? zkratit(text) : 'Podrobnosti v Upozornění';
-}
-
-/** Ikona karty: z upozornění, u prosby bez ikony „jiné“, jinak null (použije se ikona závažnosti). */
-export function ikonaUpozorneni(u: Pick<Upozorneni, 'ikona' | 'prosba'>): IkonaUpozorneni | null {
-  return u.ikona ?? (u.prosba ? 'jine' : null);
-}
+/** FÁZE 11: text a ikona upozornění jsou společné pro celé UI */
+export { ikonaUpozorneni, textUpozorneni, zkratit } from '../../alerts/text';
 
 /* ------------------------------------------------------------------ kroky */
 

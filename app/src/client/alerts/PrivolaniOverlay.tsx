@@ -8,8 +8,9 @@ import { jenCas } from '../lib/format';
 import { ucet, useUcet } from '../ucty/ucet';
 import { Badge, Button, Dialog, Field, TextInput, cn } from '../ui';
 import { blokovatAplikaci } from '../ui/overlay';
-import { popisNeboNahrada, useAlerts } from './AlertsProvider';
+import { useAlerts } from './AlertsProvider';
 import { jakDlouho, popisMedvidka } from './privolani';
+import { ikonaKomponenta, textUpozorneni } from './text';
 
 /** Čas „teď“, který se každou sekundu obnoví (čekací doba a eskalace se mají hýbat před očima). */
 function useTed(ms = 1000): number {
@@ -40,6 +41,10 @@ function KartaPrivolani({ u, prvni }: { u: Upozorneni; prvni: boolean }) {
   const zarizeni = zamceno ? null : snapshot?.zarizeni.find((d) => d.id === u.zarizeni);
   const naleh = u.uroven === 'nalehave' || u.eskalovano;
   const jePin = uzivatel?.ma_pin ?? false;
+  // FÁZE 11: velkým krátký text („Chce deku, je mu zima“), plný popis menším pod ním (nic se neztratí)
+  const text = textUpozorneni(u);
+  const plny = u.popis?.trim() && u.popis.trim() !== text ? u.popis.trim() : '';
+  const Ikona = ikonaKomponenta(u);
 
   // Přivolání se objeví samo, často uprostřed psaní: stisk klávesy nebo dotek v prvních 800 ms
   // nesmí nikoho omylem „poslat“ k dítěti (pak by nikdo jiný nešel).
@@ -94,7 +99,11 @@ function KartaPrivolani({ u, prvni }: { u: Upozorneni; prvni: boolean }) {
       ) : (
         <>
           {/* FÁZE 8: v okně jen popis (co dítě potřebuje); slova dítěte jsou v detailu (Upozornění, přepis) */}
-          <p className="mt-3 text-xl">{popisNeboNahrada(u)}</p>
+          <p className="mt-3 flex items-start gap-3 text-2xl font-semibold leading-tight">
+            {Ikona ? <Ikona className="mt-0.5 h-7 w-7 shrink-0" aria-hidden /> : null}
+            <span className="min-w-0 break-words">{text}</span>
+          </p>
+          {plny ? <p className="mt-2 break-words text-text-muted">{plny}</p> : null}
         </>
       )}
       {u.eskalovano ? <p className="mt-3 font-medium text-danger-ink">Nikdo zatím nejde. Přivolání vidí i správce a všechna oddělení.</p> : null}
@@ -304,7 +313,7 @@ export function PrubehPrivolani() {
                 <DoorOpen className="hidden h-5 w-5 shrink-0 sm:block" aria-hidden />
                 <p className="min-w-0 flex-1 basis-72 break-words">
                   <strong>Jde: {u.jde_kdo ?? 'někdo ze sester'}{u.jde_cas ? `, ${jenCas(u.jde_cas).slice(0, 5)}` : ''}.</strong>{' '}
-                  {popisMedvidka(u, zarizeni)} volal sestru.
+                  {popisMedvidka(u, zarizeni)} volal sestru{zamceno ? '.' : `: ${textUpozorneni(u)}`}
                 </p>
                 {zamceno ? (
                   <span>Po odemknutí obrazovky potvrdíte „Vyřešeno“.</span>
@@ -337,7 +346,9 @@ function ProsbaKarta({ u, zarizeni, onVyresit }: { u: Upozorneni; zarizeni: Devi
   const zobrazeno = useRef(Date.now());
   const [busy, setBusy] = useState(false);
   const ceka = u.stav === 'nove';
-  const vzkaz = u.vzkaz?.trim() || popisNeboNahrada(u);
+  // FÁZE 11: krátký text a ikona druhu prosby (deka, pití…); plný popis zůstává menším pod ním
+  const vzkaz = textUpozorneni(u);
+  const Ikona = ikonaKomponenta(u) ?? HandHelping;
   const kdo = popisMedvidka(u, zarizeni);
 
   async function vyrizuji() {
@@ -351,7 +362,7 @@ function ProsbaKarta({ u, zarizeni, onVyresit }: { u: Upozorneni; zarizeni: Devi
     return (
       <section aria-label={`Dítě prosí: ${vzkaz}`} className="border-b border-border bg-surface-2 text-text-muted">
         <div className="mx-auto flex max-w-page flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2 sm:px-6">
-          <HandHelping className="hidden h-5 w-5 shrink-0 sm:block" aria-hidden />
+          <Ikona className="hidden h-5 w-5 shrink-0 sm:block" aria-hidden />
           <p className="min-w-0 flex-1 basis-72 break-words">
             <span className="font-medium text-text">Dítě prosí: {vzkaz}</span>{' '}
             <span>({kdo}). Vyřizuje {u.jde_kdo ?? 'někdo ze sester'}{u.jde_cas ? `, ${jenCas(u.jde_cas).slice(0, 5)}` : ''}.</span>
@@ -365,7 +376,7 @@ function ProsbaKarta({ u, zarizeni, onVyresit }: { u: Upozorneni; zarizeni: Devi
   return (
     <section role="alert" aria-label={`Dítě prosí: ${vzkaz}`} className="border-b-2 border-warn bg-warn/15 text-text">
       <div className="mx-auto flex max-w-page flex-wrap items-start gap-x-3 gap-y-3 px-4 py-3 sm:items-center sm:gap-x-5 sm:px-6">
-        <HandHelping className="h-6 w-6 shrink-0 text-warn-ink sm:h-10 sm:w-10" aria-hidden />
+        <Ikona className="h-6 w-6 shrink-0 text-warn-ink sm:h-10 sm:w-10" aria-hidden />
         <div className="min-w-0 flex-1 basis-0 sm:basis-80">
           <p className="text-sm font-semibold text-warn-ink">
             Dítě prosí <span aria-hidden="true">·</span> {kdo} <span aria-hidden="true">·</span>{' '}
