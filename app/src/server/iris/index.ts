@@ -25,6 +25,10 @@ export interface VolbyIris {
   upozorneni: () => Upozorneni[];
   zarizeni: (id: string) => Device | undefined;
   onChange: (f: () => void) => unknown;
+  /** FÁZE 10: „Naplnit demo data“ přidá i demo hodnocení rozhovorů (učení Huga) */
+  demoUceni?: () => unknown;
+  /** FÁZE 10: co u dítěte minule nefungovalo (pro profil) */
+  coNefungovalo?: (patient: string) => string[];
 }
 
 const kodHugo = (k: unknown) => (k as { coding?: { system?: string; code?: string }[] } | undefined)?.coding?.find((c) => c.system === HUGO_CS)?.code;
@@ -104,6 +108,7 @@ export function vytvoritIris(v: VolbyIris) {
     app.post('/api/iris/seed', { onRequest: requireSpravce }, async (request) => {
       vypnuto();
       const r = await naplnitDemoData(klient, stav.sql.ok ? pamet : await sql.sql('SELECT 1').then(() => pamet, () => null));
+      try { await v.demoUceni?.(); } catch { /* lekce jsou bonus, FHIR data už jsou zapsaná */ }
       zaznamenatCinnost(request, { akce: 'iris_seed', popis: r.uz_bylo ? 'Demo data v IRIS už byla' : `Demo data do IRIS: ${r.pacientu} dětí, ${r.souhrnu} souhrnů` });
       return r;
     });
@@ -148,6 +153,8 @@ export function vytvoritIris(v: VolbyIris) {
       const dev = zarizeni ? v.zarizeni(zarizeni) : undefined;
       if (dev && !vidiOddeleni(request.uzivatel!, dev.oddeleni)) return reply.code(403).send({ chyba: BEZ_OPRAVNENI });
       const podklady = await nactiPodklady(klient, stav.sql.ok ? pamet : null, patient, vysetreni ?? dev?.PROCEDURE);
+      // FÁZE 10: co u něj minule nefungovalo (z hodnocení rozhovorů)
+      Object.assign(podklady, { nefungovalo: v.coNefungovalo?.(patient) ?? [] });
       return sestavitProfil(podklady);
     });
 
@@ -183,9 +190,16 @@ export function vytvoritIris(v: VolbyIris) {
     });
   };
 
+  /** FÁZE 10: hodnocení rozhovoru do HUGO.Pamet (jen když IRIS běží) */
+  async function doPameti(z: { patient: string; vysetreni: string; text: string }): Promise<void> {
+    if (!zapnuto()) return;
+    await pamet.vlozit({ patient: z.patient, vysetreni: z.vysetreni, druh: 'hodnoceni', text: z.text });
+  }
+
   return {
     routes,
     sync,
+    doPameti,
     zastavit: () => { clearInterval(kontrola); sync.zastavit(); sql.zastavit(); },
   };
 }

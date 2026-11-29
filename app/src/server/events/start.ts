@@ -1,4 +1,6 @@
 /** Spuštění fáze 2 a spojení s medvídky nad skutečným jádrem: háčky, místní cesty, brána, hledání a časovače. */
+import { Uceni } from '../uceni/index.js';
+import { registrovatUceni } from '../uceni/hooks.js';
 import { spustitRelayKlient } from '../rodic/relay-klient.js';
 import { adresyTohotoPocitace } from '../mobil.js';
 import path from 'node:path';
@@ -57,7 +59,23 @@ export async function spustitFazi2(app: FastifyInstance): Promise<void> {
   await app.register(navstevyRoutes, { kniha: f2.navstevy, oddeleniZarizeni: (id) => getDevice(id)?.oddeleni });
   await app.register(dnesRoutes, { getUpozorneni: f2.getUpozorneni, nactiPrepis: (id) => f2.prepisy.nacti(id) });
   // FÁZE 7: InterSystems IRIS for Health (FHIR + vektory); bez IRIS jen nepersonalizuje
-  const iris = vytvoritIris({ dataDir: DATA_DIR, kniha: f2.navstevy, upozorneni: f2.getUpozorneni, zarizeni: getDevice, onChange });
+  // FÁZE 10: Hugo se učí z minulých rozhovorů (hodnocení → lekce → schválení → config lekce)
+  const uceni = new Uceni({
+    dataDir: DATA_DIR, aktivni: (id) => f2.navstevy.aktivni(id), aktivniVsechny: () => f2.navstevy.aktivniVsechny(),
+    prepis: (id) => f2.prepisy.nacti(id), upozorneni: f2.getUpozorneni, idZarizeni: () => storage.getSnapshot().zarizeni.map((d) => d.id),
+    spojeni: (id) => spravce.spojeni(id), posliConfig: (id, z) => spravce.posliConfig(id, z), apiKey: () => getSecret('ANTHROPIC_API_KEY'),
+    doPameti: (z) => iris.doPameti(z),
+  });
+  registrovatUceni((id) => uceni.zachytit(id));
+  const iris = vytvoritIris({
+    dataDir: DATA_DIR, kniha: f2.navstevy, upozorneni: f2.getUpozorneni, zarizeni: getDevice, onChange,
+    demoUceni: async () => { uceni.naplnitDemo(); await uceni.pregenerovat(); }, coNefungovalo: (p) => uceni.coNefungovalo(p),
+  });
+  onChange(() => { try { uceni.zmeneno(); } catch { /* další změna */ } });
+  await app.register(async (mistni) => {
+    mistni.addHook('onRequest', async (request) => requireLocalRequest(request));
+    await mistni.register(uceni.routes());
+  });
   // FÁZE 9: rodiče (příprava doma, živé sledování); veřejně jen přes bránu / relay
   const rodice = vytvoritRodice({
     kniha: f2.navstevy, dataDir: DATA_DIR, upozorneni: f2.getUpozorneni, spojeni: (id) => spravce.spojeni(id),

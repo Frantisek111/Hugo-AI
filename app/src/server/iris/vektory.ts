@@ -9,7 +9,7 @@ import type { IrisSql } from './sidecar.js';
 export const MODEL = 'Xenova/paraphrase-multilingual-MiniLM-L12-v2';
 export const DIMENZE = 384;
 
-export type DruhPameti = 'souhrn' | 'co_pomohlo' | 'poznamka_personalu';
+export type DruhPameti = 'souhrn' | 'co_pomohlo' | 'poznamka_personalu' | 'hodnoceni';
 
 export interface ZaznamPameti {
   patient: string;

@@ -2,6 +2,7 @@
  * Zařízení: úpravy, „Vydat dítěti" / „Vrátit" / jednoduché příkazy a paměť (viz shared/api.ts).
  * Sestra jen u zařízení svých oddělení; přidání, smazání, restart a technická pole jen správce.
  */
+import { uceniHook } from '../uceni/hooks.js';
 import { isDeepStrictEqual } from 'node:util';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -191,6 +192,8 @@ export const zarizeniRoutes: FastifyPluginAsync<Partial<ZavislostiZarizeni>> = a
   }
 
   app.post<{ Params: { id: string } }>('/api/zarizeni/:id/vratit', async (request) => {
+    // FÁZE 10: rozhovor vyhodnotit (zachytit přepis) dřív, než ho Vrátit smaže
+    uceniHook.zachytit(request.params.id);
     odebratDite(request, request.params.id);
     return predat(request.params.id, () => navstevy.ukoncit(request.params.id), { prikaz: 'vratit' });
   });
@@ -198,6 +201,7 @@ export const zarizeniRoutes: FastifyPluginAsync<Partial<ZavislostiZarizeni>> = a
   /** starší tlačítko „Nové dítě": totéž co vrácení, ale na potvrzení medvídka se nečeká */
   app.post<{ Params: { id: string } }>('/api/zarizeni/:id/nove-dite', async (request) => {
     const { params } = request;
+    uceniHook.zachytit(params.id);
     const zarizeni = odebratDite(request, params.id);
     try {
       try {
