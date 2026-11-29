@@ -24,7 +24,7 @@ export interface DychaciKruhProps {
   className?: string;
 }
 
-/** Kruh, který se 4 s zvětšuje a 4 s zmenšuje, když Max vede dítě dýcháním. */
+/** Kruh, který se 4 s zvětšuje a 4 s zmenšuje, když Hugo vede dítě dýcháním. */
 export function DychaciKruh({ aktivni, velikost = 'm', className }: DychaciKruhProps) {
   const nadech = useNadech(aktivni);
   if (!aktivni) return null;
@@ -37,7 +37,7 @@ export function DychaciKruh({ aktivni, velikost = 'm', className }: DychaciKruhP
         <span aria-hidden className={cn('relative font-semibold text-info-ink', xl ? 'text-5xl' : 'text-xl')}>{nadech ? 'Nádech' : 'Výdech'}</span>
       </div>
       <figcaption className={cn('text-center font-medium', xl ? 'text-3xl' : 'text-base')}>
-        Max vede dýchání
+        Hugo vede dýchání
         <span className="sr-only">: nádech čtyři vteřiny, výdech čtyři vteřiny.</span>
       </figcaption>
     </figure>

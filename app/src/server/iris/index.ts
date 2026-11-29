@@ -1,5 +1,5 @@
 /**
- * FÁZE 7: modul InterSystems IRIS for Health – zápis do FHIR, vektorová paměť, demo data, Profil pro MAX, Účinek Maxe.
+ * FÁZE 7: modul InterSystems IRIS for Health – zápis do FHIR, vektorová paměť, demo data, Profil pro HUGO, Účinek Huga.
  * Bez IRIS (IRIS_ENABLED vypnuto nebo server nedostupný) aplikace běží dál: cesty vrátí prázdno / „nepřipojeno“.
  */
 import type { FastifyPluginAsync } from 'fastify';
@@ -152,7 +152,8 @@ export function vytvoritIris(v: VolbyIris) {
     });
 
     app.get('/api/iris/ucinek', async (): Promise<UcinekHuga> => {
-      vypnuto();
+      // bez IRIS prázdná odpověď (ne 409): Výsledky sekci jen skryjí, bez chyby v konzoli
+      if (!zapnuto()) return { zdroj: 'fhir', deti: 0, vyresene_prosby: 0, podle_vysetreni: [] };
       const vse = await klient.hledat('Observation', {
         code: `${HUGO_CS}|fear-before,${HUGO_CS}|fear-after`, _count: '1000', _include: 'Observation:encounter',
       });

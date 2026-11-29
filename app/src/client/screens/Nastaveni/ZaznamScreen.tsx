@@ -37,7 +37,7 @@ const AKCE_POPIS: Record<AkceCinnosti, { text: string; tone: Tone }> = {
   iris_test: { text: 'Test spojení s IRIS', tone: 'neutral' },
   iris_seed: { text: 'Demo data do IRIS', tone: 'warn' },
   fhir_znovu: { text: 'Znovu odesláno do FHIR', tone: 'neutral' },
-  profil_odeslan: { text: 'Profil pro MAX odeslán', tone: 'neutral' },
+  profil_odeslan: { text: 'Profil pro HUGO odeslán', tone: 'neutral' },
 };
 
 const NA_STRANU = 100;
@@ -141,6 +141,7 @@ function ZaznamObsah() {
         <EmptyState icon={<ScrollText className="h-5 w-5" />} title="Žádné záznamy" text={od || doD || uzivatel ? 'V tomto období nebo pro tohoto uživatele nic není.' : 'Až se někdo přihlásí nebo vydá medvídka, objeví se to tady.'} />
       ) : (
         <>
+          <p className="text-sm text-text-muted md:hidden">Podrobnosti včetně popisu najdete posunutím tabulky doprava.</p>
           <Table columns={sloupce} rows={strankovano} rowKey={(z) => z.klic} caption="Záznam činností, nejnovější nahoře" />
           <div className="flex flex-wrap items-center gap-3 text-text-muted">
             <p aria-live="polite">Zobrazeno {strankovano.length} z {celkem}, nejnovější nahoře.</p>

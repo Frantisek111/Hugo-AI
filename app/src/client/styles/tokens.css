@@ -1,9 +1,9 @@
 /*
- * MAX Centrum – návrhové tokeny v2: klidný klinický software. VLASTNÍK: design lane. Viz app/DESIGN.md.
+ * HUGO Centrum – návrhové tokeny v2: klidný klinický software. VLASTNÍK: design lane. Viz app/DESIGN.md.
  * Barvy jsou trojice "R G B" kvůli Tailwindu (rgb(var(--x) / <alpha>)).
  * Žádná jiná barva než z tohoto souboru se v komponentách nesmí objevit.
  * Barva nese jen význam: stav (online / offline / chyba) a závažnost upozornění (info / důležité / naléhavé).
- * Fialová a růžová (--logo, --logo-tecka) jsou jen ve znaku MAX (pixelové srdce).
+ * Fialová a růžová (--logo, --logo-tecka) jsou jen ve znaku HUGO (pixelové srdce).
  */
 @tailwind base;
 @tailwind components;
@@ -29,7 +29,7 @@
   --accent-soft: 222 241 243;
   --accent-ink: 8 80 90;
 
-  /* Znak MAX, nic jiného */
+  /* Znak HUGO, nic jiného */
   --coral: 224 96 88;
   --logo: 134 108 210;
   --logo-tecka: 238 147 175;

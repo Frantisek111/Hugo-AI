@@ -6,7 +6,7 @@ import { davka, START, testovaciFaze2, udalost } from '../events/testovaci-jadro
 const S = 1000;
 const dite = (text: string, ted = START) => udalost({ typ: 'replika', kdo: 'dite', text }, ted);
 const znacka = (uroven: 'info' | 'dulezite' | 'nalehave', citace: string, ted = START) =>
-  udalost({ typ: 'upozorneni', uroven, popis: `popis medvídka ${uroven}`, citace }, ted);
+  udalost({ typ: 'upozorneni', uroven, popis: citace, citace }, ted);
 
 describe('spojení značky medvídka a klasifikátoru', () => {
   it('jedno upozornění s vyšší úrovní, zdroj "oba", replika v přepisu označená', async () => {
@@ -18,7 +18,7 @@ describe('spojení značky medvídka a klasifikátoru', () => {
     expect(vse).toHaveLength(1);
     expect(vse[0]).toMatchObject({
       zarizeni: 'hugo-01', nazev_zarizeni: 'Medvídek Bruno', umisteni: 'pokoj 12', uroven: 'nalehave', zdroj: 'oba',
-      popis: 'popis medvídka dulezite', duvod: 'Dítě se dusí.', replika_id: `${replika.boot}-${replika.seq}`,
+      popis: 'nemuzu dychat', duvod: 'Dítě se dusí.', replika_id: `${replika.boot}-${replika.seq}`,
       stav: 'nove', eskalovano: false, ponechat: false,
     });
     expect(t.f2.prepisy.nacti('hugo-01').find((u) => u.typ === 'replika')?.uroven).toBe('nalehave');
@@ -31,7 +31,7 @@ describe('spojení značky medvídka a klasifikátoru', () => {
     t.f2.prijmout('hugo-01', davka(dite('Chci maminku')));
     await t.f2.dokoncit();
     t.f2.prijmout('hugo-01', davka(znacka('dulezite', 'Chci maminku', START + 20 * S)));
-    expect(t.f2.upozorneni.vse()).toMatchObject([{ uroven: 'dulezite', zdroj: 'oba', popis: 'popis medvídka dulezite' }]);
+    expect(t.f2.upozorneni.vse()).toMatchObject([{ uroven: 'dulezite', zdroj: 'oba', popis: 'Chci maminku' }]);
     expect(t.f2.prepisy.nacti('hugo-01').find((u) => u.typ === 'replika')?.uroven).toBe('dulezite');
   });
 
@@ -68,7 +68,7 @@ describe('jeden rozhovor = jedno nevyřízené upozornění', () => {
     await t.f2.dokoncit();
     t.f2.prijmout('hugo-01', davka(dite('On na mě sahá', START)));
     await t.f2.dokoncit();
-    expect(t.f2.upozorneni.vse()).toMatchObject([{ uroven: 'nalehave', citace: 'Strejda mi doma ubližuje', popis: 'popis medvídka nalehave', stav: 'nove' }]);
+    expect(t.f2.upozorneni.vse()).toMatchObject([{ uroven: 'nalehave', citace: 'Strejda mi doma ubližuje', popis: 'Strejda mi doma ubližuje', stav: 'nove' }]);
     expect(oznacene(t)).toEqual([['Strejda mi doma ubližuje', 'nalehave'], ['On na mě sahá', 'nalehave']]);
     expect(akce(t).filter((a) => a === 'nove')).toHaveLength(1);
   });
@@ -238,7 +238,7 @@ describe('úložiště upozornění', () => {
     const t2 = testovaciFaze2({ dir: t.dir });
     expect(t2.f2.upozorneni.vse()).toEqual(t.f2.upozorneni.vse());
     // další zápis se nesmí slepit s useknutým řádkem
-    t2.f2.prijmout('hugo-01', davka(znacka('nalehave', 'po pádu')));
+    t2.f2.prijmout('hugo-01', davka(znacka('nalehave', 'po pádu', START + 4 * 60 * S)));
     expect(testovaciFaze2({ dir: t.dir }).f2.upozorneni.vse().map((u) => u.citace)).toContain('po pádu');
   });
 

@@ -135,7 +135,7 @@ function Nacitani({ nedostupny }: { nedostupny: boolean }) {
   return (
     <Stranka titulek={nedostupny ? 'Server neodpovídá' : 'Načítám'}>
       {nedostupny ? (
-        <EmptyState icon={<ServerOff className="h-5 w-5" />} title="MAX Centrum se nepodařilo spojit" text="Zkontrolujte, že na tomto počítači běží MAX Centrum. Stránka se připojí sama." />
+        <EmptyState icon={<ServerOff className="h-5 w-5" />} title="HUGO Centrum se nepodařilo spojit" text="Zkontrolujte, že na tomto počítači běží HUGO Centrum. Stránka se připojí sama." />
       ) : (
         <SkeletonRows rows={3} columns={1} />
       )}

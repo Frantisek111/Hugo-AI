@@ -14,17 +14,29 @@ function odmitnout(socket: Duplex, stav: string): void {
   socket.end(`HTTP/1.1 ${stav}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
 }
 
-export function vytvorBranu({ naSpojeni, pluginy = [] }: {
+export const WS_RODIC = '/ws/rodic';
+
+export function vytvorBranu({ naSpojeni, naRodice, pluginy = [] }: {
   naSpojeni: (ws: WebSocket, ip: string, mistniAdresa?: string) => void;
+  /** FÁZE 9: živé sledování pro rodiče; token v ?token=, ověří ho modul rodic (prohlížeč smí, Origin se nekontroluje) */
+  naRodice?: (ws: WebSocket, token: string, ip: string) => void;
   pluginy?: FastifyPluginAsync[];
 }): FastifyInstance {
   // bez logování požadavků: v hlavičkách je token medvídka
-  const app = Fastify({ logger: false, bodyLimit: MAX_ZPRAVA, requestTimeout: 15_000 });
+  // za Caddy na stejném stroji (VPS): request.ip z X-Forwarded-For jen od 127.0.0.1, jinak by všichni rodiče sdíleli
+  // jeden limit pokusů a jeden útočník by zamkl všechny
+  const app = Fastify({ logger: false, bodyLimit: MAX_ZPRAVA, requestTimeout: 15_000, trustProxy: '127.0.0.1' });
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_ZPRAVA, perMessageDeflate: false });
 
   app.server.on('upgrade', (request, socket, head) => {
     socket.on('error', () => socket.destroy());
-    if (request.url?.split('?')[0] !== WS_PATH) return odmitnout(socket, '404 Not Found');
+    const [cesta, dotaz] = (request.url ?? '').split('?');
+    if (cesta === WS_RODIC && naRodice) {
+      const token = new URLSearchParams(dotaz ?? '').get('token') ?? '';
+      if (!token) return odmitnout(socket, '401 Unauthorized');
+      return wss.handleUpgrade(request, socket, head, (ws) => naRodice(ws, token, request.socket.remoteAddress ?? ''));
+    }
+    if (cesta !== WS_PATH) return odmitnout(socket, '404 Not Found');
     // Hlavičku Origin posílá prohlížeč, medvídek ne: cizí webová stránka se za medvídka vydávat nesmí.
     if (request.headers.origin !== undefined) return odmitnout(socket, '403 Forbidden');
     wss.handleUpgrade(request, socket, head, (ws) => naSpojeni(ws, request.socket.remoteAddress ?? '', request.socket.localAddress));

@@ -93,8 +93,8 @@ function KartaPrivolani({ u, prvni }: { u: Upozorneni; prvni: boolean }) {
         <p className="mt-3 text-lg text-text-muted">Podrobnosti uvidíte po odemknutí.</p>
       ) : (
         <>
-          <p className="mt-3 text-lg">{popisNeboNahrada(u)}</p>
-          {u.citace ? <blockquote className="mt-3 border-l-4 border-border-strong pl-3 text-xl">„{u.citace}“</blockquote> : null}
+          {/* FÁZE 8: v okně jen popis (co dítě potřebuje); slova dítěte jsou v detailu (Upozornění, přepis) */}
+          <p className="mt-3 text-xl">{popisNeboNahrada(u)}</p>
         </>
       )}
       {u.eskalovano ? <p className="mt-3 font-medium text-danger-ink">Nikdo zatím nejde. Přivolání vidí i správce a všechna oddělení.</p> : null}
@@ -374,7 +374,7 @@ function ProsbaKarta({ u, zarizeni, onVyresit }: { u: Upozorneni; zarizeni: Devi
             <span className="font-normal" aria-hidden="true">(před {jakDlouho(u.cas, ted)})</span>
           </p>
           <p className="mt-1 break-words text-2xl font-semibold leading-tight">{vzkaz}</p>
-          {u.citace?.trim() ? <p className="mt-1 break-words text-text-muted">„{u.citace.trim()}“</p> : null}
+          {u.popis?.trim() && u.popis.trim() !== vzkaz ? <p className="mt-1 break-words text-text-muted">{u.popis.trim()}</p> : null}
         </div>
         <Button variant="primary" size="lg" className="max-sm:w-full" icon={<HandHelping className="h-5 w-5" />} loading={busy} onClick={() => void vyrizuji()}>
           Vyřizuji

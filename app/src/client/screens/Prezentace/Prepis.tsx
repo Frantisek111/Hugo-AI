@@ -74,7 +74,7 @@ export function usePrepis(id: string, zapnuto: boolean): { udalosti: UlozenaUdal
   return { udalosti: data?.id === id ? data.udalosti : null, chyba };
 }
 
-const KDO: Record<Veta['kdo'], string> = { dite: 'Dítě', hugo: 'Max', sestra: 'Sestra' };
+const KDO: Record<Veta['kdo'], string> = { dite: 'Dítě', hugo: 'Hugo', sestra: 'Sestra' };
 const BUBLINA: Record<Veta['kdo'], string> = {
   dite: 'mr-[1.5rem] border-border-strong bg-surface-1',
   hugo: 'ml-[1.5rem] border-border bg-surface-2',

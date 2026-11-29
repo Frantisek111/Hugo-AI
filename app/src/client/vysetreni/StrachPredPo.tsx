@@ -12,8 +12,8 @@ export interface StrachPredPoProps {
   className?: string;
 }
 
-const CISLO = { velky: 'text-6xl', obri: 'text-[9rem] leading-none' } as const;
-const BOX = { velky: 'min-w-[7.5rem] px-5 py-3', obri: 'min-w-[16rem] px-10 py-6' } as const;
+const CISLO = { velky: 'text-5xl leading-none', obri: 'text-[9rem] leading-none' } as const;
+const BOX = { velky: 'min-w-0 flex-1 gap-2 px-2 py-3', obri: 'min-w-[16rem] px-10 py-6' } as const;
 
 function Cislo({ hodnota, popisek, velikost, cekam }: { hodnota: StrachHodnota; popisek: string; velikost: 'velky' | 'obri'; cekam?: boolean }) {
   const zname = jeStrach(hodnota);
@@ -46,10 +46,10 @@ export function StrachPredPo({ pred, po, velikost = 'velky', konec = false, clas
   const text = veta(pred, po, konec);
   return (
     <section aria-label="Strach před a po vyšetření" className={cn('flex flex-col gap-3', obri && 'items-center gap-6', className)}>
-      <div className={cn('flex items-center', obri ? 'gap-8' : 'gap-3')}>
-        <Cislo hodnota={pred} popisek="před" velikost={velikost} />
-        <Sipka aria-hidden className={cn('shrink-0 text-text-muted', obri ? 'h-24 w-24' : 'h-9 w-9')} />
-        <Cislo hodnota={po} popisek="po" velikost={velikost} cekam={!konec && jeStrach(pred)} />
+      <div className={cn('flex items-center', obri ? 'gap-8' : 'w-full max-w-sm gap-2 sm:gap-3')}>
+        <Cislo hodnota={pred} popisek={obri ? 'před' : 'Před vyšetřením'} velikost={velikost} />
+        <Sipka aria-hidden className={cn('shrink-0 text-text-muted', obri ? 'h-24 w-24' : 'h-6 w-6')} />
+        <Cislo hodnota={po} popisek={obri ? 'po' : 'Po vyšetření'} velikost={velikost} cekam={!konec && jeStrach(pred)} />
       </div>
       <p role="status" className={cn(obri ? 'text-4xl' : 'font-medium')}>
         <span className="sr-only">Strach před {jeStrach(pred) ? pred : 'neznámý'}, po {jeStrach(po) ? po : 'neznámý'}, stupnice 0 až 5. </span>

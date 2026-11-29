@@ -296,7 +296,8 @@ export class SpravceSpojeni implements Link {
         this.d.jadro.notifyChange();
         return;
       case 'upozorneni': {
-        // potvrdit až po uložení; bez potvrzení ho medvídek pošle za 2 s znovu
+        // potvrdit hned po uložení: i tiché info a duplikát se stejným id (ten se jen potvrdí, nic nového se neukáže).
+        // Jen když se zápis na disk nepovede, potvrzení nepřijde a medvídek ho pošle znovu: upozornění se tak neztratí.
         if (this.ulozit(spoj, z, klicUpozorneni(spoj.mac, z.id))) this.poslat(spoj, { typ: 'upozorneni_ack', id: z.id });
         return;
       }
@@ -308,6 +309,8 @@ export class SpravceSpojeni implements Link {
         return;
       case 'strach':
       case 'souhrn':
+      case 'pruvodce':
+      case 'plan':
         this.vysetreni(spoj, z);
         return;
       case 'chyba':
@@ -333,7 +336,7 @@ export class SpravceSpojeni implements Link {
   }
 
   /** kroky, strach a souhrn patří do knihy návštěv, ne do přepisu */
-  private vysetreni(spoj: Spoj, z: Extract<BearZprava, { typ: 'faze' | 'strach' | 'souhrn' }>): void {
+  private vysetreni(spoj: Spoj, z: Extract<BearZprava, { typ: 'faze' | 'strach' | 'souhrn' | 'pruvodce' | 'plan' }>): void {
     const d = this.d.jadro.getDevice(spoj.id);
     if (!d) return;
     const zarizeni = {
@@ -343,6 +346,9 @@ export class SpravceSpojeni implements Link {
     const { navstevy } = this.d.f2;
     if (z.typ === 'strach') navstevy.strach(zarizeni, z, cas);
     else if (z.typ === 'souhrn') navstevy.souhrn(zarizeni, z, cas);
+    // FÁZE 9 (PROTOCOL 8a): příprava na výkon a statečný plán od Huga
+    else if (z.typ === 'pruvodce') { if (jeKrok(z.krok)) navstevy.pruvodce(zarizeni, { krok: z.krok, jak: z.jak }, cas); }
+    else if (z.typ === 'plan') navstevy.plan({ zarizeni }, z.text, 'max', cas);
     else if (jeKrok(z.faze)) navstevy.faze(zarizeni, z.faze, cas);
   }
 

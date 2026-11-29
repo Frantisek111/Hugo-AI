@@ -122,7 +122,7 @@ public final class CentrumActivity extends Activity {
         if (isFinishing() || (connectionError != null && connectionError.isShowing())) return;
         connectionError = new AlertDialog.Builder(this)
             .setTitle("Centrum není dostupné")
-            .setMessage("Zkontrolujte připojení k síti oddělení a dostupnost serveru MAX Centrum.")
+            .setMessage("Zkontrolujte připojení k síti oddělení a dostupnost serveru Hugo AI.")
             .setPositiveButton("Zkusit znovu", (dialog, which) -> web.loadUrl(origin + "/"))
             .setNeutralButton("Změnit adresu", (dialog, which) -> resetServer())
             .create();

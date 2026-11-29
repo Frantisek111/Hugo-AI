@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { FhirStitek, IrisDetail } from '../iris/IrisDetail';
 import { Play, Send, UserPlus } from 'lucide-react';
 import { JAZYKY, JAZYK_DO, JAZYK_POPIS } from '@shared/protokol';
@@ -10,6 +10,7 @@ import { DychaciKruh } from './DychaciKruh';
 import { JazykStitek } from './JazykStitek';
 import { dalsiKrok, KROK_POPIS, popisCinnosti, textCasoveOsy, trvaniOsy, casSekundy, jeJazyk } from './model';
 import { PredaniKarta } from './PredaniKarta';
+import { PripravaDitete } from './PripravaDitete';
 import { Stepper } from './Stepper';
 import { StrachPredPo, StrachStitek } from './StrachPredPo';
 import { useKroky } from './useKroky';
@@ -49,13 +50,14 @@ function JazykDitete({ pohled }: { pohled: PohledVysetreni }) {
   }
 
   return (
-    <Field label="Jazyk dítěte" help="Max s dítětem mluví jeho jazykem. Přepis a zprávy zůstávají česky.">
+    <Field label="Jazyk dítěte" help="Hugo s dítětem mluví jeho jazykem. Přepis a zprávy zůstávají česky.">
       <Select value={pohled.jazyk} disabled={busy} onChange={(v) => void zmenit(v)} options={JAZYKY.map((j) => ({ value: j, label: JAZYK_POPIS[j] }))} />
     </Field>
   );
 }
 
 function ZpravaDiteti({ pohled }: { pohled: PohledVysetreni }) {
+  const poleId = useId();
   const toast = useToast();
   const [text, setText] = useState('');
   const [hlas, setHlas] = useState<'sestra' | 'hugo'>('sestra');
@@ -81,9 +83,11 @@ function ZpravaDiteti({ pohled }: { pohled: PohledVysetreni }) {
   }
 
   return (
-    <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); void odeslat(); }}>
-      <Field label="Zpráva pro dítě" help="Napište česky, medvídek ji dítěti řekne nahlas.">
+    <form className="flex min-w-0 flex-col gap-3" onSubmit={(e) => { e.preventDefault(); void odeslat(); }}>
+      <Field htmlFor={poleId} label="Zpráva pro dítě" help="Napište česky. Medvídek zprávu řekne nahlas.">
         <textarea
+          id={poleId}
+          aria-describedby={`${poleId}-help ${poleId}-stav`}
           rows={3}
           maxLength={MAX_ZPRAVA}
           value={text}
@@ -91,14 +95,17 @@ function ZpravaDiteti({ pohled }: { pohled: PohledVysetreni }) {
           className={`${CONTROL_BASE} ${controlBorder(false)} resize-y py-2`}
         />
       </Field>
-      {jazyk !== 'cs' ? <p className="text-xs text-text-muted">Medvídek zprávu přeloží do {JAZYK_DO[jazyk]}.</p> : null}
+      <div id={`${poleId}-stav`} className="flex flex-wrap justify-between gap-x-3 gap-y-1 text-sm text-text-muted">
+        {jazyk !== 'cs' ? <span>Medvídek zprávu přeloží do {JAZYK_DO[jazyk]}.</span> : null}
+        <span className="num ms-auto">{text.length} z {MAX_ZPRAVA} znaků</span>
+      </div>
       <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
         <Field label="Jak ji medvídek řekne">
-          <Select value={hlas} onChange={(v) => setHlas(v === 'hugo' ? 'hugo' : 'sestra')} options={[{ value: 'sestra', label: 'Jako vzkaz od sestřičky' }, { value: 'hugo', label: 'Max ji řekne po svém' }]} />
+          <Select value={hlas} onChange={(v) => setHlas(v === 'hugo' ? 'hugo' : 'sestra')} options={[{ value: 'sestra', label: 'Jako vzkaz od sestřičky' }, { value: 'hugo', label: 'Hugo ji řekne po svém' }]} />
         </Field>
         <Button type="submit" variant="primary" icon={<Send className="h-4 w-4" />} loading={busy} disabled={prazdny || !pohled.dostupny}>Poslat medvídkovi</Button>
       </div>
-      <p className="text-xs text-text-muted" aria-live="polite">{text.length} z {MAX_ZPRAVA} znaků. {!pohled.dostupny ? 'Medvídek je offline, zpráva by se neřekla hned.' : ''}</p>
+      {!pohled.dostupny ? <p className="text-sm text-text-muted">Medvídek je offline, zpráva by se neřekla hned.</p> : null}
       {chyba ? <p role="alert" className="text-sm font-medium text-danger-ink">{chyba}</p> : null}
     </form>
   );
@@ -150,6 +157,7 @@ export function VysetreniPanel({ id }: { id: string }) {
   const bezi = faze != null || odesilam != null || zahajeno;
   const konec = faze != null && faze === pohled.kroky[pohled.kroky.length - 1];
   const dalsi = dalsiKrok(pohled.kroky, odesilam ?? faze);
+  const aktualni = odesilam ?? faze;
   const cinnost = popisCinnosti(pohled.spojeni?.stav);
   const popisek = `${pohled.device.nazev}, ${detiText(pohled.device)}`;
   const zakazano = !pohled.dostupny;
@@ -162,17 +170,18 @@ export function VysetreniPanel({ id }: { id: string }) {
   }
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex min-w-0 flex-col gap-5">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <p className="font-medium">{pohled.vysetreniText}</p>
+        <p className="text-base font-semibold">{pohled.vysetreniText}</p>
         <Badge>{detiText(pohled.device)}</Badge>
         <JazykStitek jazyk={pohled.jazyk} />
         <StrachStitek pred={pohled.pred} po={pohled.po} />
         <FhirStitek stav={pohled.navsteva?.fhir_stav} />
       </div>
 
-      {/* Hotový souhrn je to první, co sestra při předání potřebuje: jde nahoru. Dokud není, karta zůstává dole. */}
-      {pohled.souhrn ? predani : null}
+      <PripravaDitete navsteva={pohled.navsteva ?? undefined} />
+
+      {konec && pohled.souhrn ? predani : null}
 
       <Card as="section" aria-label="Průvodce vyšetřením" className="flex flex-col gap-4">
         {!bezi ? (
@@ -187,9 +196,12 @@ export function VysetreniPanel({ id }: { id: string }) {
           </div>
         ) : (
           <>
-            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-              <h3 className="text-lg font-semibold">{konec ? 'Vyšetření je hotové' : 'Vyšetření probíhá'}</h3>
-              <p className="text-sm text-text-muted">{dalsi ? `Mezerník: ${KROK_POPIS[dalsi]}` : 'Všechny kroky jsou hotové.'}</p>
+            <div className="flex flex-wrap items-end justify-between gap-x-5 gap-y-2">
+              <div>
+                <p className="text-sm font-medium text-text-muted" role="status">{konec ? 'Všechny kroky jsou hotové' : odesilam ? 'Odesílá se krok' : 'Aktuální krok'}</p>
+                <h3 className="text-xl font-semibold">{konec ? 'Vyšetření je hotové' : aktualni ? KROK_POPIS[aktualni] : 'Vyšetření probíhá'}</h3>
+              </div>
+              {dalsi && !zakazano ? <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-text-muted">Další krok <span className="font-semibold text-text">{KROK_POPIS[dalsi]}</span><kbd className="rounded border border-border px-2 py-0.5 font-sans">Mezerník</kbd></p> : null}
             </div>
             <Stepper
               kroky={pohled.kroky}
@@ -209,20 +221,24 @@ export function VysetreniPanel({ id }: { id: string }) {
         )}
       </Card>
 
-      <Card as="section" aria-label="Strach před a po" className="flex flex-col gap-3">
-        <h3 className="text-lg font-semibold">Strach před a po</h3>
-        <StrachPredPo pred={pohled.pred} po={pohled.po} konec={konec} />
-      </Card>
-
-      {pohled.souhrn ? null : predani}
+      <div className={konec && pohled.souhrn ? '' : 'grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]'}>
+        <Card as="section" aria-label="Strach před a po" className="flex min-w-0 flex-col gap-3">
+          <h3 className="text-lg font-semibold">Strach před a po</h3>
+          <StrachPredPo pred={pohled.pred} po={pohled.po} konec={konec} />
+        </Card>
+        {konec && pohled.souhrn ? null : predani}
+      </div>
 
       {pohled.navsteva?.fhir_patient ? (
         <IrisDetail zarizeni={id} patient={pohled.navsteva.fhir_patient} vysetreni={pohled.vysetreni} dostupny={pohled.dostupny} />
       ) : null}
 
-      <Card as="section" aria-label="Jazyk a zpráva dítěti" className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <JazykDitete pohled={pohled} />
-        <ZpravaDiteti pohled={pohled} />
+      <Card as="section" aria-label="Komunikace s dítětem" className="flex flex-col gap-4">
+        <h3 className="text-lg font-semibold">Komunikace s dítětem</h3>
+        <div className="grid gap-4 lg:grid-cols-[minmax(10rem,1fr)_minmax(0,2fr)] lg:gap-6">
+          <JazykDitete pohled={pohled} />
+          <div className="min-w-0 border-t border-border pt-4 lg:border-s lg:border-t-0 lg:ps-6 lg:pt-0"><ZpravaDiteti pohled={pohled} /></div>
+        </div>
       </Card>
     </div>
   );

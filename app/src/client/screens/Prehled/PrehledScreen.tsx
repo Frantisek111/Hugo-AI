@@ -2,7 +2,9 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { ChevronRight, Link2, UserRoundPlus, WifiOff } from 'lucide-react';
 import { UROVEN_POPIS, type CekajiciMedvidek, type Uroven } from '@shared/udalosti';
+import type { Navsteva } from '@shared/vysetreni';
 import { useAlerts } from '../../alerts/AlertsProvider';
+import { jenVSeznamu } from '../../alerts/privolani';
 import { PanelZarizeni } from '../../components/PanelZarizeni';
 import { ParovaniDialog } from '../../components/ParovaniDialog';
 import { sloupceZarizeni } from '../../components/sloupceZarizeni';
@@ -12,6 +14,7 @@ import { useRole } from '../../hooks/useRole';
 import { detiText, videnoText, vysetreniText, type PohledZarizeni } from '../../lib/zarizeni';
 import { jenCas, relativniCas } from '../../lib/format';
 import { Badge, Banner, Button, EmptyState, PageHeader, SkeletonRows, StatusDot, Table, seraditRadky, useShortcuts, type SortState, type Tone } from '../../ui';
+import { PripravaDitete, TichaInformace } from '../../vysetreni/PripravaDitete';
 
 const TON: Record<Uroven, Tone> = { nalehave: 'danger', dulezite: 'warn', info: 'info' };
 const PORADI: Record<Uroven, number> = { nalehave: 0, dulezite: 1, info: 2 };
@@ -27,11 +30,13 @@ function Sekce({ id, nadpis, pocet, children }: { id: string; nadpis: string; po
   );
 }
 
-function MobilniMedvidci({ rows, now, otevrit, vydat }: {
+function MobilniMedvidci({ rows, now, otevrit, vydat, navstevy, tiche }: {
   rows: PohledZarizeni[];
   now: number;
   otevrit: (row: PohledZarizeni) => void;
   vydat?: (row: PohledZarizeni) => void;
+  navstevy?: Record<string, Navsteva>;
+  tiche: ReadonlySet<string>;
 }) {
   return (
     <ul className="grid gap-2.5 md:hidden">
@@ -40,7 +45,7 @@ function MobilniMedvidci({ rows, now, otevrit, vydat }: {
           <button type="button" onClick={() => otevrit(p)}
             className="flex min-h-16 w-full items-start justify-between gap-3 rounded-lg px-3.5 py-3 text-left hover:bg-surface-2">
             <span className="min-w-0">
-              <span className="block break-words text-base font-semibold">{p.device.nazev}</span>
+              <span className="flex items-center gap-2 break-words text-base font-semibold">{p.device.nazev}{tiche.has(p.device.id) && <TichaInformace />}</span>
               {p.device.umisteni && <span className="mt-0.5 block break-words text-sm text-text-muted">{p.device.umisteni}</span>}
               <span className="mt-2 block text-sm text-text-muted"><StatusDot tone={p.tone} text={p.stavText} /></span>
             </span>
@@ -50,6 +55,7 @@ function MobilniMedvidci({ rows, now, otevrit, vydat }: {
             <div className="border-t border-border px-3.5 py-2.5 text-sm">
               <span className="break-words font-medium">{detiText(p.device)}</span>
               {p.device.PROCEDURE && <span className="block text-text-muted">{vysetreniText(p.device)}</span>}
+              <div className="mt-2"><PripravaDitete navsteva={navstevy?.[p.device.id]} kompaktni /></div>
             </div>
           )}
           {p.stav === 'offline' && p.videnoNaposled && (
@@ -72,7 +78,7 @@ function MobilniMedvidci({ rows, now, otevrit, vydat }: {
  */
 export default function PrehledScreen() {
   const { nacteno, pohledy, now, snapshot } = usePohledy();
-  const { nova } = useAlerts();
+  const { nova, vsechna } = useAlerts();
   const { technik } = useRole();
   const { key } = useLocation();
   const [params, setParams] = useSearchParams();
@@ -116,6 +122,7 @@ export default function PrehledScreen() {
     const ids = new Set(pohledy.map((p) => p.device.id));
     return nova.filter((u) => ids.size === 0 || ids.has(u.zarizeni)).sort((a, b) => PORADI[a.uroven] - PORADI[b.uroven] || b.cas.localeCompare(a.cas));
   }, [nova, pohledy]);
+  const tiche = useMemo(() => new Set(vsechna.filter((u) => u.stav === 'nove' && u.uroven === 'info' && jenVSeznamu(u)).map((u) => u.zarizeni)), [vsechna]);
 
   useShortcuts({
     n: (e) => {
@@ -151,11 +158,16 @@ export default function PrehledScreen() {
   const vydat = (p: PohledZarizeni | null) => { setVydatPro(p); setVydatOtevreno(true); };
   const stranka = (rows: PohledZarizeni[], sl: typeof sloupceVse, caption: string, nabidnoutVydani = false) => {
     const sorted = razeni(rows, sl);
+    const doplnene = sl.map((s) => {
+      if (s.id === 'nazev') return { ...s, cell: (p: PohledZarizeni) => <div className="flex items-center gap-2">{s.cell(p)}{tiche.has(p.device.id) && <TichaInformace />}</div> };
+      if (s.id === 'dite') return { ...s, cell: (p: PohledZarizeni) => <div className="min-w-[10rem] space-y-2">{s.cell(p)}<PripravaDitete navsteva={snapshot?.navstevy?.[p.device.id]} kompaktni /></div> };
+      return s;
+    });
     return (
       <>
-        <MobilniMedvidci rows={sorted} now={now} otevrit={otevritPanel} vydat={nabidnoutVydani ? vydat : undefined} />
+        <MobilniMedvidci rows={sorted} now={now} otevrit={otevritPanel} vydat={nabidnoutVydani ? vydat : undefined} navstevy={snapshot?.navstevy} tiche={tiche} />
         <div className="hidden md:block">
-          <Table columns={sl} rows={sorted} rowKey={(p) => p.device.id} caption={caption} sort={sortV} onSortChange={setSortV} onRowClick={otevritPanel} selectedKey={otevreneId} />
+          <Table columns={doplnene} rows={sorted} rowKey={(p) => p.device.id} caption={caption} sort={sortV} onSortChange={setSortV} onRowClick={otevritPanel} selectedKey={otevreneId} />
         </div>
       </>
     );

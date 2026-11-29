@@ -1,5 +1,5 @@
 /**
- * FÁZE 7: vektorová paměť MAX v IRIS (IRIS Vector Search). Embeddingy počítá server sám vícejazyčným modelem
+ * FÁZE 7: vektorová paměť HUGO v IRIS (IRIS Vector Search). Embeddingy počítá server sám vícejazyčným modelem
  * paraphrase-multilingual-MiniLM-L12-v2 (384 rozměrů, čeština i ukrajinština); model se stáhne jednou do data/modely.
  */
 import path from 'node:path';

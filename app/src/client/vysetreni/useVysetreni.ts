@@ -82,7 +82,7 @@ type Replika = Extract<UlozenaUdalost, { typ: 'replika' }>;
 export interface PosledniRadky { hugo: Replika | null; dite: Replika | null }
 
 /**
- * Poslední věta Maxe a dítěte z přepisu. Přepis se čte jen když je potřeba (zapnuto) a po každé nové replice
+ * Poslední věta Huga a dítěte z přepisu. Přepis se čte jen když je potřeba (zapnuto) a po každé nové replice
  * (SSE „rozhovor“). Zamčená obrazovka nebo chybějící oprávnění vrátí prázdno, nic dalšího se neukazuje.
  */
 export function usePosledniRadky(id: string, zapnuto = true): PosledniRadky {

@@ -1,4 +1,4 @@
-# InterSystems IRIS for Health pro MAX Centrum (FHIR R4 + Vector Search).
+# InterSystems IRIS for Health pro HUGO Centrum (FHIR R4 + Vector Search).
 # Spuštění:  cd app/iris  &&  docker compose up -d   (poprvé pak:  npm run iris:fhir  – založí FHIR endpoint /fhir/r4)
 # Obraz od InterSystems pro hackathon dosaďte do IRIS_IMAGE (jinak veřejná Community edice).
 services:

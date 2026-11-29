@@ -17,7 +17,7 @@ export interface StepperProps {
   zakazano?: boolean;
   /** m = panel u dítěte, xl = prezentace na projektoru */
   velikost?: 'm' | 'xl';
-  /** malý text pod aktuálním krokem: co Max právě dělá */
+  /** malý text pod aktuálním krokem: co Hugo právě dělá */
   podAktualnim?: ReactNode;
   /** mezerník = další krok. Jen jeden stepper na stránce smí mít zapnuto. */
   mezernik?: boolean;
@@ -93,14 +93,14 @@ export function Stepper({ kroky, aktualni, osa, odesilam = null, onKrok, zakazan
 
   return (
     <div data-hugo-vysetreni={!xl && aktualni !== kroky.at(-1) ? '' : undefined} className={cn('flex flex-col', xl ? 'gap-5' : 'gap-3')}>
-    <ol ref={koren} aria-label={ariaLabel} className={cn('m-0 flex list-none flex-wrap p-0', xl ? 'gap-4' : 'gap-2')}>
+    <ol ref={koren} aria-label={ariaLabel} className={cn('m-0 list-none p-0', xl ? 'flex flex-wrap gap-4' : 'grid grid-cols-2 gap-2 sm:grid-cols-[repeat(auto-fit,minmax(7.25rem,1fr))]')}>
       {kroky.map((krok, i) => {
         const s = stavKroku(kroky, krok, zobrazeny);
         const cekam = odesilam === krok;
         const cas = casSekundy(casKroku(osa, krok));
         const jeAktualni = s === 'aktualni' || (s === 'hotovo' && zobrazeny === krok);
         return (
-          <li key={krok} className={cn('min-w-0 flex-1', xl ? 'basis-56' : 'basis-full min-[400px]:basis-36')}>
+          <li key={krok} className={cn('min-w-0', xl ? 'flex-1 basis-56' : 'max-sm:last:odd:col-span-2')}>
             <button
               type="button"
               ref={(el) => {
@@ -116,7 +116,7 @@ export function Stepper({ kroky, aktualni, osa, odesilam = null, onKrok, zakazan
               className={cn(
                 'flex w-full flex-col items-start justify-between gap-2 rounded border-2 text-left font-semibold transition-colors duration-150',
                 'disabled:cursor-not-allowed disabled:opacity-60',
-                xl ? 'min-h-40 p-6 text-4xl' : 'min-h-12 p-3 text-base min-[400px]:min-h-20 min-[400px]:text-lg coarse:min-[400px]:min-h-24',
+                xl ? 'min-h-40 p-6 text-4xl' : 'h-full min-h-11 gap-1.5 px-2.5 py-2 text-base sm:min-h-[5.75rem] sm:p-3',
                 STAV_TRIDY[s],
               )}
             >
@@ -124,7 +124,8 @@ export function Stepper({ kroky, aktualni, osa, odesilam = null, onKrok, zakazan
                 <span
                   aria-hidden
                   className={cn(
-                    'inline-flex shrink-0 items-center justify-center rounded-full border-2 border-current font-semibold',
+                    'inline-flex shrink-0 items-center justify-center border-2 border-current font-semibold',
+                    xl ? 'rounded-full' : 'rounded',
                     xl ? 'h-12 w-12 text-2xl' : 'h-7 w-7 text-sm',
                   )}
                 >
@@ -133,9 +134,9 @@ export function Stepper({ kroky, aktualni, osa, odesilam = null, onKrok, zakazan
                 <span>{KROK_POPIS[krok]}</span>
               </span>
               <span className={cn('num font-normal', xl ? 'text-2xl' : 'text-sm')}>
-                {cekam ? 'Posílám…' : cas || (s === 'dalsi' ? (xl ? 'Další' : 'Další krok') : '')}
+                {cekam ? 'Posílám…' : !xl && s === 'aktualni' ? 'Právě probíhá' : !xl && s === 'dalsi' ? 'Další krok' : cas || (s === 'dalsi' ? 'Další' : '')}
                 <span className="sr-only">
-                  {s === 'hotovo' && !jeAktualni ? ', hotovo' : jeAktualni ? ', právě probíhá' : s === 'dalsi' ? ', další krok' : ''}
+                  {s === 'hotovo' && !jeAktualni ? ', hotovo' : xl && jeAktualni ? ', právě probíhá' : xl && s === 'dalsi' ? ', další krok' : ''}
                 </span>
               </span>
             </button>
@@ -144,8 +145,8 @@ export function Stepper({ kroky, aktualni, osa, odesilam = null, onKrok, zakazan
       })}
     </ol>
     {podAktualnim && zobrazeny ? (
-      <div className={cn('text-text-muted', xl ? 'text-3xl' : 'text-sm')}>
-        <span className="font-semibold text-text">{KROK_POPIS[zobrazeny]}:</span> {podAktualnim}
+      <div className={cn('min-w-0 break-words text-text-muted', xl ? 'text-3xl' : 'rounded border border-border bg-surface-2 px-3 py-2 text-sm')}>
+        {xl && <><span className="font-semibold text-text">{KROK_POPIS[zobrazeny]}:</span>{' '}</>}{podAktualnim}
       </div>
     ) : null}
     </div>

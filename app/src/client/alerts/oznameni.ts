@@ -1,6 +1,6 @@
 /**
- * Oznámení prohlížeče (Web Notifications API). Text nikdy neobsahuje slova ani jméno dítěte:
- * oznámení se může objevit na zamčené obrazovce. Podrobnosti vidí personál až po otevření aplikace.
+ * Oznámení prohlížeče (Web Notifications API). FÁZE 8: v textu je popis (co dítě potřebuje), nikdy citace (slova dítěte)
+ * ani jméno dítěte: oznámení se může objevit na zamčené obrazovce. Citace je až v detailu aplikace.
  */
 import { UROVEN_POPIS, type Upozorneni } from '@shared/udalosti';
 
@@ -24,8 +24,10 @@ export function ukazOznameni(u: Upozorneni): void {
   if (povoleniOznameni() !== 'granted') return;
   const kde = [u.nazev_zarizeni, u.umisteni].filter(Boolean).join(', ');
   try {
-    const n = new Notification(`MAX Centrum: ${UROVEN_POPIS[u.uroven].toLowerCase()} upozornění`, {
-      body: kde || 'Otevřete MAX Centrum a zkontrolujte upozornění.',
+    const co = u.prosba ? 'dítě prosí' : u.volat ? 'volá sestru' : `${UROVEN_POPIS[u.uroven].toLowerCase()} upozornění`;
+    const popis = (u.prosba ? u.vzkaz?.trim() : '') || u.popis?.trim();
+    const n = new Notification(`HUGO Centrum: ${kde || 'medvídek'}, ${co}`, {
+      body: popis || 'Otevřete HUGO Centrum a zkontrolujte upozornění.',
       tag: u.id,
       requireInteraction: u.uroven === 'nalehave',
     });

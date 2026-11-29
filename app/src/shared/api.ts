@@ -76,7 +76,7 @@ export interface Diagnostika {
   posledni_restart: string | null;
   wifi_signal_dbm: number | null;
   ram_kb: number | null;
-  /** průměr stt + claude + tts u odpovědí Maxe v uložených rozhovorech */
+  /** průměr stt + claude + tts u odpovědí Huga v uložených rozhovorech */
   prumerna_odezva_ms: number | null;
   rozhovoru_dnes: number;
   /** nejnovější první, nejvýš 10 */

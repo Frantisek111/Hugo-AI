@@ -105,9 +105,9 @@ export class FhirSync {
       if (n.souhrn?.text) {
         cile.push({ klic: `souhrn:${n.id}`, typ: 'DocumentReference', navsteva: n.id, zdroj: {
           resourceType: 'DocumentReference', status: 'current',
-          type: { coding: [{ system: HUGO_CS, code: 'predavaci-souhrn' }], text: 'Předávací souhrn MAX' },
+          type: { coding: [{ system: HUGO_CS, code: 'predavaci-souhrn' }], text: 'Předávací souhrn HUGO' },
           ...subjekt(n), date: n.souhrn.cas,
-          content: [{ attachment: { contentType: 'text/plain; charset=utf-8', title: 'Předávací souhrn MAX', data: Buffer.from(n.souhrn.text, 'utf8').toString('base64') } }],
+          content: [{ attachment: { contentType: 'text/plain; charset=utf-8', title: 'Předávací souhrn HUGO', data: Buffer.from(n.souhrn.text, 'utf8').toString('base64') } }],
           context: { encounter: [ref(enc)] },
           meta: { tag: [{ system: HUGO_CS, code: 'hugo' }] },
         } });
@@ -133,7 +133,7 @@ export class FhirSync {
         // Flag.subject je povinný: jen u dítěte propojeného s nemocničním systémem
         cile.push({ klic: `flag:${u.id}`, typ: 'Flag', navsteva: n.id, zdroj: {
           resourceType: 'Flag', status: u.stav === 'nove' ? 'active' : 'inactive',
-          category: [{ coding: [{ system: HUGO_CS, code: 'privolani-sestry' }], text: 'Přivolání sestry medvídkem MAX' }],
+          category: [{ coding: [{ system: HUGO_CS, code: 'privolani-sestry' }], text: 'Přivolání sestry medvídkem HUGO' }],
           code: { coding: [{ system: HUGO_CS, code: u.uroven }], text: u.popis || (u.uroven === 'nalehave' ? 'Naléhavé' : 'Důležité') },
           subject: { reference: `Patient/${n.fhir_patient}` }, encounter: ref(`encounter:${n.id}`),
           period: { start: u.cas, ...(u.stav !== 'nove' ? { end: u.jde_cas ?? u.vyreseno_cas ?? u.cas } : {}) },
@@ -148,7 +148,7 @@ export class FhirSync {
         resourceType: 'Device', status: 'active',
         identifier: [{ system: `${HUGO_CS}/medvidek`, value: id }],
         deviceName: [{ name: dev?.nazev ?? id, type: 'user-friendly-name' }],
-        type: { coding: [{ system: HUGO_CS, code: 'hugo-medvidek' }], text: 'Medvídek MAX (mluvící srdce)' },
+        type: { coding: [{ system: HUGO_CS, code: 'hugo-medvidek' }], text: 'Medvídek HUGO (mluvící srdce)' },
         meta: { tag: [{ system: HUGO_CS, code: 'hugo' }] },
       } });
     }

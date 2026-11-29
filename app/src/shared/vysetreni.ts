@@ -55,10 +55,16 @@ export interface Navsteva {
    *  (UI: „aktualizováno HH:MM“ podle cas) */
   souhrn: { text: string; cas: string; aktualizovano?: boolean } | null;
   anonymizovano: boolean;
+  /** FÁZE 9 (shared/rodic.ts): stav návštěvy, plánovaný čas, příprava a statečný plán, pozvánka rodiče (bez kódu) */
+  stav?: import('./rodic').StavNavstevy;
+  planovano?: string | null;
+  priprava?: import('./rodic').PripravaKrok[];
+  plan?: import('./rodic').PlanDitete | null;
+  rodic?: { pozvan: boolean; pripojen: boolean; vyprsi: string | null };
   /** FÁZE 7: propojené dítě v IRIS (FHIR Patient id) a stav zápisu do FHIR */
   fhir_patient?: string;
   fhir_stav?: import('./iris').FhirStav;
-  /** poslední věta Maxe (pro řádek „co Max právě dělá“ bez čtení přepisu); preklad = česky, když dítě nemluví česky.
+  /** poslední věta Huga (pro řádek „co Hugo právě dělá“ bez čtení přepisu); preklad = česky, když dítě nemluví česky.
    *  Jen v paměti/snapshotu aktivní návštěvy, neukládá se do navstevy.jsonl; zamčená relace ho nedostane. */
   posledni_hugo?: { text: string; preklad?: string; cas: string } | null;
 }

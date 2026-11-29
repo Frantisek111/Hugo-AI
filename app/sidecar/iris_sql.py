@@ -1,5 +1,5 @@
 """
-MAX Centrum ↔ InterSystems IRIS: malý SQL sidecar s oficiálním ovladačem intersystems-irispython (DB-API).
+HUGO Centrum ↔ InterSystems IRIS: malý SQL sidecar s oficiálním ovladačem intersystems-irispython (DB-API).
 
 Spouští ho server HUGO Centra (server/iris/sidecar.ts), poslouchá jen na 127.0.0.1 a chce hlavičku X-Hugo-Token.
 Nic neloguje (žádné dotazy, parametry ani hesla).

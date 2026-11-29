@@ -141,7 +141,7 @@ describe('FÁZE 7: zápis do FHIR', () => {
   });
 });
 
-describe('FÁZE 7: Profil pro MAX', () => {
+describe('FÁZE 7: Profil pro HUGO', () => {
   const podklady: Podklady = {
     pacient: { id: 'P1', jmeno: 'Tomáš', vek: 6, narozeni: null, jazyk: 'cs', vracejici: true },
     vysetreni: 'odber', doprovod: 'maminka',

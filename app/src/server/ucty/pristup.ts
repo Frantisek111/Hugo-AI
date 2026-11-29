@@ -79,8 +79,8 @@ export async function requireSpravce(request: FastifyRequest, reply: FastifyRepl
   const p = overit(request);
   if ('kod' in p) return odmitnout(reply, p.kod, p.chyba);
   if (p.uzivatel.role !== 'spravce') return odmitnout(reply, 403, BEZ_OPRAVNENI);
-  // správa jen na počítači MAX Centra, nikdy z telefonu v síti
-  if (jeMobilniHost(request.headers.host ?? '')) return odmitnout(reply, 403, 'Správa je dostupná jen na počítači MAX Centra.');
+  // správa jen na počítači HUGO Centra, nikdy z telefonu v síti
+  if (jeMobilniHost(request.headers.host ?? '')) return odmitnout(reply, 403, 'Správa je dostupná jen na počítači HUGO Centra.');
   pustit(request, p);
   return undefined;
 }

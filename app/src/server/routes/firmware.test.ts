@@ -39,14 +39,14 @@ describe('sklad firmwaru', () => {
   it('nahraje, vypíše s velikostí a MD5 a smaže', async () => {
     const s = await server();
     const data = bin();
-    const r = await nahrat(s, 'Max verze 28.11.bin', data);
+    const r = await nahrat(s, 'Hugo verze 28.11.bin', data);
     expect(r.statusCode).toBe(201);
-    expect(r.json()).toEqual({ soubor: 'Max-verze-28.11.bin', velikost: 2048, md5: md5(data), nahrano: expect.any(String) });
+    expect(r.json()).toEqual({ soubor: 'Hugo-verze-28.11.bin', velikost: 2048, md5: md5(data), nahrano: expect.any(String) });
     expect(await seznam(s)).toEqual([r.json()]);
-    expect(fs.readFileSync(path.join(s.slozkaFirmware, 'Max-verze-28.11.bin')).equals(data)).toBe(true);
-    expect((await s.app.inject({ method: 'DELETE', url: '/api/firmware/Max-verze-28.11.bin', headers: s.technik })).json()).toEqual({ ok: true });
+    expect(fs.readFileSync(path.join(s.slozkaFirmware, 'Hugo-verze-28.11.bin')).equals(data)).toBe(true);
+    expect((await s.app.inject({ method: 'DELETE', url: '/api/firmware/Hugo-verze-28.11.bin', headers: s.technik })).json()).toEqual({ ok: true });
     expect(await seznam(s)).toEqual([]);
-    expect((await s.app.inject({ method: 'DELETE', url: '/api/firmware/Max-verze-28.11.bin', headers: s.technik })).statusCode).toBe(404);
+    expect((await s.app.inject({ method: 'DELETE', url: '/api/firmware/Hugo-verze-28.11.bin', headers: s.technik })).statusCode).toBe(404);
   });
 
   it.each([

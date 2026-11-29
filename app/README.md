@@ -1,6 +1,6 @@
-# MAX Centrum
+# HUGO Centrum
 
-Místní aplikace pro oddělení, na kterém pracují medvídci MAX: chytří plyšáci, kteří dětem před odběrem krve, EKG nebo
+Místní aplikace pro oddělení, na kterém pracují medvídci HUGO: chytří plyšáci, kteří dětem před odběrem krve, EKG nebo
 ultrazvukem vysvětlí, co je čeká, a uklidní je. Celé rozhraní je česky. Aplikace běží na jednom počítači v nemocnici
 a medvídci se k ní **sami připojí přes Wi-Fi**. Odtud se vydávají dětem, nastavují a sledují.
 
@@ -53,14 +53,14 @@ Co kde běží:
 |---|---|---|
 | `http://localhost:5173` | rozhraní aplikace | jen z tohoto počítače |
 | `http://127.0.0.1:8787` | API aplikace (port: `HUGO_API_PORT` v `.env`) | jen z tohoto počítače |
-| UDP `47800` | medvídci se tu ptají „kde je MAX Centrum?“ | místní síť |
+| UDP `47800` | medvídci se tu ptají „kde je HUGO Centrum?“ | místní síť |
 | `ws://<IP počítače>:3001/ws/zarizeni` | spojení s medvídky (WebSocket) a stahování firmwaru `/ota/…` | místní síť, jen spárovaní medvídci |
 
 **Firewall Windows** musí pustit medvídky dovnitř. V příkazovém řádku spuštěném jako správce:
 
 ```
-netsh advfirewall firewall add rule name="MAX Centrum hledani" dir=in action=allow protocol=UDP localport=47800
-netsh advfirewall firewall add rule name="MAX Centrum medvidci" dir=in action=allow protocol=TCP localport=3001
+netsh advfirewall firewall add rule name="HUGO Centrum hledani" dir=in action=allow protocol=UDP localport=47800
+netsh advfirewall firewall add rule name="HUGO Centrum medvidci" dir=in action=allow protocol=TCP localport=3001
 ```
 
 Doporučení: přidělte tomuto počítači v síti pevnou IP adresu a nechte ho běžet trvale.
@@ -128,13 +128,13 @@ a znovu čeká na spárování. Nespárovaná nebo neplatně přihlášená spoj
   odběr *Příprava → Gumička → Dezinfekce → Vpich → Hotovo*, EKG *Příprava → Nálepky → Ležet bez hnutí → Hotovo*,
   ultrazvuk *Příprava → Gel → Vyšetření → Hotovo*, jiné *Příprava → Zákrok → Hotovo*. Klik nebo **mezerník** = další krok.
   Krok posune i tlačítko K2 na medvídkovi a aplikace se srovná sama. Časy kroků se uloží k dítěti.
-- Při **vpichu nebo zákroku** vede Max dýchání: v aplikaci se zvětšuje a zmenšuje kruh (4 s nádech, 4 s výdech).
+- Při **vpichu nebo zákroku** vede Hugo dýchání: v aplikaci se zvětšuje a zmenšuje kruh (4 s nádech, 4 s výdech).
 - **Strach před a po**: medvídek se dítěte zeptá, ať ukáže na prstech 0–5. V detailu je velké „Strach před 4 → po 1“, na kartě štítek „Strach 4 → 1“.
 - **Předání**: po konci vyšetření pošle medvídek tři řádky pro další sestru (karta nahoře v detailu, **Kopírovat**, **Vytisknout**, **Aktualizovat souhrn**).
   Souhrn je i ve Výsledcích.
 - **Jazyk dítěte** (Vydat dítěti nebo karta Vyšetření): čeština, ukrajinština, angličtina, slovenština nebo „Poznat automaticky“.
-  Max pak s dítětem mluví jeho jazykem a v přepisu je pod každou větou šedě „Česky: …“. **Zpráva pro dítě** se píše česky
-  a medvídek ji dítěti řekne v jeho jazyce (hlasem sestry nebo Maxe).
+  Hugo pak s dítětem mluví jeho jazykem a v přepisu je pod každou větou šedě „Česky: …“. **Zpráva pro dítě** se píše česky
+  a medvídek ji dítěti řekne v jeho jazyce (hlasem sestry nebo Huga).
 - Po uplynutí doby uchovávání se jméno, věk a souhrn z vyšetření smažou; čísla (strach, kroky) zůstanou pro Výsledky.
 - Jak to celé předvést za 3 minuty: [docs/DEMO-POROTA.md](docs/DEMO-POROTA.md).
 
@@ -164,7 +164,7 @@ vlastní pojistkou (Claude Haiku; bez klíče místní pravidla). Platí vyšš�
 do té doby to aplikace hlásí.
 
 **Push na telefon (volitelné):** aplikace [ntfy](https://ntfy.sh), dlouhý náhodný název kanálu jako **Téma ntfy** (`NTFY_TOPIC`).
-Zpráva obsahuje **jen medvídka, místnost a úroveň** („Max, pokoj 12: naléhavé upozornění“), nikdy slova ani jméno dítěte.
+Zpráva obsahuje **jen medvídka, místnost a úroveň** („Hugo, pokoj 12: naléhavé upozornění“), nikdy slova ani jméno dítěte.
 
 ## 7. PIN, soukromí a uchovávání dat
 
@@ -257,16 +257,16 @@ npm run build       # produkční sestavení
 
 ## 13. InterSystems IRIS for Health (FHIR R4 + Vector Search)
 
-MAX zná dítě z nemocničního systému dřív, než ho pozdraví: jak s ním mluvit, čeho se bojí a co mu minule pomohlo.
-A co se MAX dozví, vrací se do nemocnice jako FHIR. Bez IRIS aplikace funguje dál, jen nepersonalizuje.
+HUGO zná dítě z nemocničního systému dřív, než ho pozdraví: jak s ním mluvit, čeho se bojí a co mu minule pomohlo.
+A co se HUGO dozví, vrací se do nemocnice jako FHIR. Bez IRIS aplikace funguje dál, jen nepersonalizuje.
 
 ```
- medvídek MAX (ESP32)                 MAX Centrum (tento počítač)                 InterSystems IRIS for Health
+ medvídek HUGO (ESP32)                 HUGO Centrum (tento počítač)                 InterSystems IRIS for Health
  ┌──────────────────┐   Wi-Fi, WS    ┌─────────────────────────────────┐  FHIR R4   ┌──────────────────────────────┐
  │ mluví s dítětem  │ ─────────────▶ │ fronta FHIR (nic se neztratí)    │ ─────────▶ │ Encounter, Observation,      │
- │ strach, prosby,  │                │ Profil pro MAX (sestra schválí) │ ◀───────── │ Communication, Flag,         │
+ │ strach, prosby,  │                │ Profil pro HUGO (sestra schválí) │ ◀───────── │ Communication, Flag,         │
  │ souhrn           │ ◀───────────── │ vektorové hledání                │   REST     │ DocumentReference, Device    │
- │ kontext dítěte   │  vydat+kontext │ Python sidecar (oficiální        │  SQL 1972  │ HUGO.Pamet VECTOR(384)      │
+ │ kontext dítěte   │  vydat+kontext │ Python sidecar (oficiální        │  SQL 1972  │ HUGO.Pamet  VECTOR(384)      │
  └──────────────────┘                │ ovladač intersystems-irispython) │ ─────────▶ │ VECTOR_COSINE                │
                                      └─────────────────────────────────┘            └──────────────────────────────┘
 ```
@@ -307,23 +307,23 @@ jako `python`, jinak nastavte `HUGO_PYTHON`). Vícejazyčný model pro vektory (
 | Strach před / po | Observation survey `fear-before` / `fear-after`, valueInteger 0–5 |
 | Dítě prosí | Communication `prosba-ditete` (payload = vzkaz, note = slova dítěte) |
 | Přivolání sestry (důležité, naléhavé) | Flag active → po „Jdu tam“ inactive |
-| Předávací souhrn | DocumentReference „Předávací souhrn MAX“ (další souhrn = PUT) |
+| Předávací souhrn | DocumentReference „Předávací souhrn HUGO“ (další souhrn = PUT) |
 | Medvídek | Device (jeden na medvídka) |
 
 Celý přepis rozhovoru do FHIR nikdy nejde. Fronta (`data/fhir-fronta.json`) opakuje neúspěšné zápisy s backoffem
 a mapa (`data/fhir-mapa.json`) drží naše id ↔ FHIR id, takže aktualizace jsou PUT bez duplikátů.
 
-**Profil pro MAX:** při vydání dítěte z nemocnice server načte z FHIR jméno, věk, jazyk, dnešní vyšetření, doprovod,
+**Profil pro HUGO:** při vydání dítěte z nemocnice server načte z FHIR jméno, věk, jazyk, dnešní vyšetření, doprovod,
 poznámky personálu a předchozí strach a souhrny, přidá vektorové hledání (co pomohlo tomuto dítěti a co podobným dětem)
 a sestaví krátké české pokyny pro medvídka (nejvýš 1200 znaků, bez diagnóz, léků a výsledků). **Sestra text vždy vidí,
 může ho upravit a teprve pak ho tlačítkem „Odeslat medvídkovi“ pošle.** Medvídek ho dostane jako `kontext`.
 
 **Demo data:** Nastavení → Integrace → „Naplnit demo data“: čtyři děti (vracející se Tomáš, kterému minule pomohla
 pohádka o hasičích; ukrajinsky mluvící Olena; stydlivá Ema; nový Jakub) a 18 starších anonymních návštěv pro
-vektorové hledání a graf „Účinek Maxe“.
+vektorové hledání a graf „Účinek Huga“.
 
-### Mobilní přístup (aplikace MAX pro Android)
+### Mobilní přístup (aplikace HUGO pro Android)
 
 `HUGO_MOBIL=1` v `app/.env` a restart: webová aplikace poslouchá i v místní síti (port 5173), aplikace v telefonu
 otevře `http://<adresa-počítače>:5173`. Přihlášení je stejné jako na počítači. Správa (uživatelé, párování, firmware,
-IRIS, nastavení) z telefonu nejde, jen na počítači MAX Centra. Výchozí je vypnuto.
+IRIS, nastavení) z telefonu nejde, jen na počítači HUGO Centra. Výchozí je vypnuto.

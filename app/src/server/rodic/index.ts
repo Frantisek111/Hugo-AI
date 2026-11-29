@@ -1,0 +1,147 @@
+/**
+ * FÁZE 9: cesty pro rodiče (brána 3001 nebo relay) a pro sestru (místní API). Rodič vidí jen svou jednu návštěvu:
+ * token se ověřuje u každého požadavku i u každého WebSocketu. Logy bez jmen, tokenů a textu prosby.
+ */
+import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
+import type { WebSocket } from 'ws';
+import { z } from 'zod';
+import { PLAN_MAX } from '../../shared/rodic.js';
+import { sendApiError } from '../routes/stav.js';
+import { StorageError, validBody } from '../storage/index.js';
+import { BEZ_OPRAVNENI, requireUzivatel, vidiOddeleni, zaznamenatCinnost } from '../ucty/pristup.js';
+import { ChybaRodice, SluzbaRodicu, type ZavislostiRodicu } from './sluzba.js';
+
+
+/** transport nezávislý: stejné pro bránu i relay (TunelZprava) */
+export interface HandlerRodicu {
+  http(req: { metoda: string; cesta: string; autorizace?: string; ip: string; telo?: unknown }): Promise<{ status: number; telo: unknown }>;
+  wsOtevrit(token: string, ip: string, posli: (data: unknown) => void, zavri: (duvod?: string) => void): { zavrit(): void };
+}
+
+const Pripojeni = z.object({ kod: z.string().max(20) }).strict();
+const Priprava = z.object({
+  plan: z.string().trim().max(PLAN_MAX).optional(),
+  pripraveno: z.array(z.string().max(20)).max(10).optional(),
+}).strict();
+const NovaNav = z.object({
+  jmeno: z.string().trim().min(1, 'Zadejte křestní jméno.').max(40),
+  vek: z.string().trim().regex(/^(\d{1,2})?$/, 'Věk číslem.').default(''),
+  vysetreni: z.enum(['odber', 'ekg', 'uzv', 'jine']),
+  oddeleni: z.string().trim().min(1).max(80),
+  cas: z.string().datetime({ offset: true }).optional(),
+}).strict();
+
+export function vytvoritRodice(d: ZavislostiRodicu) {
+  const sluzba = new SluzbaRodicu(d);
+  d.kniha.nastavInfoRodic((id) => sluzba.info(id));
+  const udrzba = setInterval(() => { try { sluzba.udrzba(); } catch { /* příště */ } }, 10 * 60_000);
+
+  const handler: HandlerRodicu = {
+    async http({ metoda, cesta, autorizace, ip, telo }) {
+      try {
+        const token = /^Bearer\s+(\S+)$/i.exec(autorizace ?? '')?.[1];
+        if (metoda === 'POST' && cesta === '/api/rodic/pripojit') {
+          const { kod } = validBody(Pripojeni, telo);
+          return { status: 200, telo: sluzba.pripojit(kod, ip) };
+        }
+        if (metoda === 'GET' && cesta === '/api/rodic/navsteva') return { status: 200, telo: sluzba.snapshot(sluzba.overit(token)) };
+        if (metoda === 'POST' && cesta === '/api/rodic/priprava') {
+          const id = sluzba.overit(token);
+          return { status: 200, telo: sluzba.priprava(id, validBody(Priprava, telo) as never) };
+        }
+        return { status: 404, telo: { chyba: 'Neznámá cesta.' } };
+      } catch (e) {
+        if (e instanceof ChybaRodice) return { status: e.status, telo: { chyba: e.message } };
+        if (e instanceof StorageError) return { status: e.statusCode, telo: { chyba: e.message } };
+        return { status: 500, telo: { chyba: 'Chyba serveru.' } };
+      }
+    },
+    wsOtevrit(token, _ip, posli, zavri) {
+      let id: string;
+      try { id = sluzba.overit(token); } catch { zavri('neplatný token'); return { zavrit: () => {} }; }
+      const odhlasit = sluzba.odebirat(id, (data) => {
+        // každá zpráva: token pořád platí? (zneplatnění, uzavření)
+        try { sluzba.overit(token); } catch { zavri('přístup vypršel'); return; }
+        posli(data);
+        if ((data as { typ?: string }).typ === 'konec') zavri('návštěva uzavřena');
+      });
+      const ping = setInterval(() => posli({ typ: 'ping', ts: Math.floor(Date.now() / 1000) }), 20_000);
+      return { zavrit: () => { clearInterval(ping); odhlasit(); } };
+    },
+  };
+
+  /** HTTP na bráně 3001 (z internetu jen přes Caddy / relay) */
+  const branaRoutes: FastifyPluginAsync = async (app) => {
+    const odpovedet = async (request: FastifyRequest, reply: { code(n: number): { send(b: unknown): unknown }; header(k: string, v: string): unknown }) => {
+      reply.header('Cache-Control', 'no-store');
+      reply.header('Access-Control-Allow-Origin', '*');
+      const r = await handler.http({
+        metoda: request.method, cesta: request.url.split('?')[0], autorizace: request.headers.authorization,
+        ip: request.ip, telo: request.body,
+      });
+      return reply.code(r.status).send(r.telo);
+    };
+    app.options('/api/rodic/*', async (_request, reply) => reply
+      .header('Access-Control-Allow-Origin', '*').header('Access-Control-Allow-Headers', 'Authorization, Content-Type')
+      .header('Access-Control-Allow-Methods', 'GET, POST').code(204).send());
+    app.post('/api/rodic/pripojit', odpovedet);
+    app.get('/api/rodic/navsteva', odpovedet);
+    app.post('/api/rodic/priprava', odpovedet);
+  };
+
+  /** WebSocket /ws/rodic?token=… z brány */
+  function naWebSocket(ws: WebSocket, token: string, ip: string): void {
+    const spojeni = handler.wsOtevrit(token, ip, (data) => {
+      if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(data));
+    }, (duvod) => ws.close(4001, (duvod ?? '').slice(0, 60)));
+    ws.on('close', () => spojeni.zavrit());
+    ws.on('message', () => { /* rodič nic neposílá */ });
+  }
+
+  /** místní API pro sestru: návštěvy dopředu, pozvánka rodiče, uzavření */
+  const sestraRoutes: FastifyPluginAsync = async (app) => {
+    app.setErrorHandler((error, _request, reply) => {
+      if (error instanceof ChybaRodice) return reply.code(error.status).send({ chyba: error.message });
+      return sendApiError(error, reply);
+    });
+    app.addHook('onRequest', async (request, reply) => {
+      reply.header('Cache-Control', 'no-store');
+      return requireUzivatel(request, reply);
+    });
+    const vlastni = (request: FastifyRequest, id: string) => {
+      const n = d.kniha.podleId(id);
+      if (!n) throw new StorageError(404, 'Návštěva neexistuje.');
+      if (!vidiOddeleni(request.uzivatel!, n.oddeleni)) throw new ChybaRodice(403, BEZ_OPRAVNENI);
+      return n;
+    };
+
+    app.post('/api/navstevy', async (request) => {
+      const nova = validBody(NovaNav, request.body);
+      if (!vidiOddeleni(request.uzivatel!, nova.oddeleni)) throw new ChybaRodice(403, BEZ_OPRAVNENI);
+      const n = d.kniha.naplanovat(nova);
+      zaznamenatCinnost(request, { akce: 'vydat', popis: `Naplánovaná návštěva (${nova.oddeleni})` });
+      return n;
+    });
+    app.post<{ Params: { id: string } }>('/api/navstevy/:id/rodic', async (request) => {
+      vlastni(request, request.params.id);
+      const p = sluzba.pozvat(request.params.id);
+      zaznamenatCinnost(request, { akce: 'nastaveni_zmeneno', popis: 'Pozvánka rodiče vytvořena' });
+      return p;
+    });
+    app.delete<{ Params: { id: string } }>('/api/navstevy/:id/rodic', async (request) => {
+      vlastni(request, request.params.id);
+      sluzba.zneplatnit(request.params.id);
+      zaznamenatCinnost(request, { akce: 'nastaveni_zmeneno', popis: 'Pozvánka rodiče zneplatněna' });
+      return { ok: true };
+    });
+    app.post<{ Params: { id: string } }>('/api/navstevy/:id/uzavrit', async (request) => {
+      vlastni(request, request.params.id);
+      const n = d.kniha.uzavrit(request.params.id)!;
+      sluzba.uzavreno(request.params.id);
+      zaznamenatCinnost(request, { akce: 'vratit', popis: 'Návštěva uzavřena' });
+      return n;
+    });
+  };
+
+  return { sluzba, handler, branaRoutes, naWebSocket, sestraRoutes, zastavit: () => clearInterval(udrzba) };
+}

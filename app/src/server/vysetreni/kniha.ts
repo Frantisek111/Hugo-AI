@@ -5,6 +5,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import type { Jazyk, Krok } from '../../shared/protokol.js';
+import type { NovaNavsteva, PripravaKrok, StavNavstevy } from '../../shared/rodic.js';
 import type { Navsteva } from '../../shared/vysetreni.js';
 import { jakoRadky, nactiRadky, pridejRadek, zapisAtomicky } from '../events/soubory.js';
 
@@ -38,7 +39,18 @@ const zacatek = (z: Zaznam) => Date.parse(z.navsteva.zacatek);
 const naRadek = (z: Zaznam): Radek => ({
   typ: 'nova', navsteva: z.navsteva, ...(z.bezVydani ? { bez_vydani: true } : {}), posledni: iso(z.posledni),
 });
-const doRetence = (n: Navsteva): Navsteva => ({ ...n, dite_jmeno: '', dite_vek: '', souhrn: null, anonymizovano: true });
+// anonymní statistika zůstává: vyšetření, strach, počet připravených kroků, jestli byl plán (bez jeho textu)
+const doRetence = (n: Navsteva): Navsteva => ({
+  ...n, dite_jmeno: '', dite_vek: '', souhrn: null, anonymizovano: true, ...(n.plan ? { plan: { ...n.plan, text: '' } } : {}),
+});
+
+/** FÁZE 9: stav návštěvy (shared/rodic.ts) z jejích údajů */
+export function stavNavstevy(n: Pick<Navsteva, 'konec' | 'zarizeni' | 'faze_aktualni' | 'strach'>): StavNavstevy {
+  if (n.konec) return 'uzavreno';
+  if (!n.zarizeni) return 'ceka';
+  if (n.faze_aktualni === 'hotovo' || n.strach.po !== null) return 'hotovo';
+  return 'probiha';
+}
 
 export class KnihaNavstev {
   /** v pořadí vzniku */
@@ -52,7 +64,25 @@ export class KnihaNavstev {
     this.stavFhir = f;
   }
 
-  /** id návštěvy → poslední věta Maxe; jen v paměti, do souboru se nepíše (soukromí, velikost) */
+  /** FÁZE 9: údaje o pozvánce rodiče (doplní modul rodic; kód nikdy) */
+  private infoRodic: (id: string) => Navsteva['rodic'] | undefined = () => undefined;
+
+  nastavInfoRodic(f: (id: string) => Navsteva['rodic'] | undefined): void {
+    this.infoRodic = f;
+  }
+
+  /** výstup ven: kopie + odvozený stav + doplňky (FHIR, rodič, poslední věta Huga) */
+  private vystup(z: Zaznam): Navsteva {
+    const n = structuredClone(z.navsteva);
+    n.stav = stavNavstevy(n);
+    const fhir = this.stavFhir(n.id);
+    if (fhir) n.fhir_stav = fhir;
+    const rodic = this.infoRodic(n.id);
+    if (rodic) n.rodic = rodic;
+    return n;
+  }
+
+  /** id návštěvy → poslední věta Huga; jen v paměti, do souboru se nepíše (soukromí, velikost) */
   private readonly posledniHugo = new Map<string, NonNullable<Navsteva['posledni_hugo']>>();
 
   constructor(
@@ -76,7 +106,7 @@ export class KnihaNavstev {
   private zaradit(z: Zaznam): void {
     const { id, zarizeni, konec } = z.navsteva;
     this.zaznamy.set(id, z);
-    if (konec === null) this.probihajici.set(zarizeni, id);
+    if (konec === null && zarizeni) this.probihajici.set(zarizeni, id);
   }
 
   private pouzit(z: Zaznam, zmena: Partial<Navsteva>, kdy: number): void {
@@ -84,6 +114,8 @@ export class KnihaNavstev {
     if (kdy > z.posledni) z.posledni = kdy;
     const { id, zarizeni, konec } = z.navsteva;
     if (konec !== null && this.probihajici.get(zarizeni) === id) this.probihajici.delete(zarizeni);
+    // FÁZE 9: čekající návštěva právě dostala medvídka
+    if (konec === null && zarizeni && !this.probihajici.has(zarizeni) && zmena.zarizeni) this.probihajici.set(zarizeni, id);
   }
 
   /** nejdřív disk, pak paměť: když zápis selže, nic se netváří jako uložené */
@@ -149,9 +181,86 @@ export class KnihaNavstev {
   /* --------------------------------------------------------------- aplikace */
 
   /** „Vydat dítěti": ukončí předchozí návštěvu a založí novou */
-  vydat(udaje: VydaniNavstevy): Navsteva {
+  vydat(udaje: VydaniNavstevy, cekajici?: string): Navsteva {
     this.ukoncit(udaje.zarizeni);
-    return structuredClone(this.zalozit(udaje, this.now(), false).navsteva);
+    // FÁZE 9: návštěva založená dopředu dostane medvídka; příprava a plán z domova zůstávají
+    const z = cekajici ? this.zaznamy.get(cekajici) : undefined;
+    if (z && !z.navsteva.zarizeni && z.navsteva.konec === null) {
+      const { zarizeni, nazev_zarizeni, oddeleni, umisteni, vysetreni, jazyk, dite_jmeno, dite_vek, fhir_patient } = udaje;
+      this.zmenit(z, {
+        zarizeni, nazev_zarizeni, oddeleni, umisteni, vysetreni, jazyk, dite_jmeno, dite_vek, zacatek: iso(this.now()),
+        ...(fhir_patient ? { fhir_patient } : {}),
+      }, this.now());
+      return this.vystup(z);
+    }
+    return this.vystup(this.zalozit(udaje, this.now(), false));
+  }
+
+  /* --------------------------------------------------------------- FÁZE 9 */
+
+  /** návštěva založená dopředu, ještě bez medvídka (rodič se připravuje doma) */
+  naplanovat(nova: NovaNavsteva): Navsteva {
+    const kdy = this.now();
+    const z: Zaznam = {
+      bezVydani: false, posledni: kdy,
+      navsteva: {
+        id: randomUUID(), zarizeni: '', nazev_zarizeni: '', oddeleni: nova.oddeleni, umisteni: '', vysetreni: nova.vysetreni,
+        jazyk: 'cs', dite_jmeno: nova.jmeno, dite_vek: nova.vek, zacatek: iso(kdy), konec: null, faze_aktualni: null,
+        casova_osa: [], strach: { pred: null, po: null, behem: [] }, souhrn: null, anonymizovano: false,
+        planovano: nova.cas ?? null, priprava: [], plan: null,
+      },
+    };
+    pridejRadek(this.soubor, naRadek(z));
+    this.zaradit(z);
+    this.priZmene();
+    return this.vystup(z);
+  }
+
+  podleId(id: string): Navsteva | undefined {
+    const z = this.zaznamy.get(id);
+    return z && this.vystup(z);
+  }
+
+  /** „Uzavřít“: čekající i probíhající; medvídka vrací sestra zvlášť */
+  uzavrit(id: string): Navsteva | undefined {
+    const z = this.zaznamy.get(id);
+    if (!z) return undefined;
+    if (z.navsteva.konec === null) this.zmenit(z, { konec: iso(this.now()) }, this.now());
+    return this.vystup(z);
+  }
+
+  private pridatPripravu(z: Zaznam, kroky: { krok: Krok; jak: PripravaKrok['jak'] }[], cas: number): void {
+    const priprava = [...(z.navsteva.priprava ?? [])];
+    let zmena = false;
+    for (const { krok, jak } of kroky) {
+      const i = priprava.findIndex((p) => p.krok === krok);
+      if (i === -1) { priprava.push({ krok, jak, cas: iso(cas) }); zmena = true; }
+      else if (jak === 'zkouska' && priprava[i].jak !== 'zkouska') { priprava[i] = { krok, jak, cas: iso(cas) }; zmena = true; }
+    }
+    if (zmena) this.zmenit(z, { priprava: priprava.slice(0, 20) }, cas);
+  }
+
+  /** medvídek: krok vysvětlený nebo zkoušený nanečisto */
+  pruvodce(zarizeni: ZarizeniNavstevy, p: { krok: Krok; jak: PripravaKrok['jak'] }, cas: number): void {
+    const z = this.cil(zarizeni, cas, false);
+    if (z) this.pridatPripravu(z, [p], cas);
+  }
+
+  /** statečný plán od Huga (medvídek) nebo z domova (aplikace rodiče) */
+  plan(cilovy: { zarizeni: ZarizeniNavstevy } | { navsteva: string }, text: string, zdroj: 'max' | 'domov', cas: number): Navsteva | undefined {
+    const z = 'navsteva' in cilovy ? this.zaznamy.get(cilovy.navsteva) : this.cil(cilovy.zarizeni, cas, false);
+    const t = text.trim().slice(0, 200);
+    if (!z || !t || z.navsteva.anonymizovano) return z && this.vystup(z);
+    if (z.navsteva.plan?.text !== t) this.zmenit(z, { plan: { text: t, zdroj, cas: iso(cas) } }, cas);
+    return this.vystup(z);
+  }
+
+  /** kroky, které dítě prošlo doma v aplikaci */
+  pripravenoZDomova(id: string, kroky: Krok[]): Navsteva | undefined {
+    const z = this.zaznamy.get(id);
+    if (!z) return undefined;
+    this.pridatPripravu(z, kroky.map((krok) => ({ krok, jak: 'vysvetleno' as const })), this.now());
+    return this.vystup(z);
   }
 
   /** „Vrátit" (a smazání zařízení): od teď běží retence */
@@ -163,7 +272,7 @@ export class KnihaNavstev {
     }
   }
 
-  /** poslední Maxova věta u probíhající návštěvy („co Max právě dělá“); bez návštěvy se zahodí */
+  /** poslední Hugova věta u probíhající návštěvy („co Hugo právě dělá“); bez návštěvy se zahodí */
   hugo(zarizeni: string, r: { text: string; preklad?: string }, cas: number): void {
     const z = this.zaznamAktivni(zarizeni);
     const text = r.text.trim().slice(0, 500);
@@ -221,9 +330,7 @@ export class KnihaNavstev {
     const z = this.zaznamAktivni(zarizeni);
     if (!z) return undefined;
     const hugo = this.posledniHugo.get(z.navsteva.id);
-    const navsteva = structuredClone(z.navsteva);
-    const fhir = this.stavFhir(navsteva.id);
-    if (fhir) navsteva.fhir_stav = fhir;
+    const navsteva = this.vystup(z);
     return hugo ? { ...navsteva, posledni_hugo: { ...hugo } } : navsteva;
   }
 
@@ -234,7 +341,7 @@ export class KnihaNavstev {
   /** všechny návštěvy, nejnovější první */
   vse(): Navsteva[] {
     return [...this.zaznamy.values()].reverse()
-      .map((z) => structuredClone(z.navsteva))
+      .map((z) => this.vystup(z))
       .sort((a, b) => b.zacatek.localeCompare(a.zacatek));
   }
 

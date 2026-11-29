@@ -84,7 +84,7 @@ export function PredaniKarta({ id, popisek, souhrn, velke = false, className }: 
 
   return (
     <Card as="section" aria-labelledby={`predani-${id}`} className={cn('flex flex-col gap-3', className)}>
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+      <div className={cn('flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1', !velke && 'border-b border-border pb-3')}>
         <h3 id={`predani-${id}`} className={cn('font-semibold', velke ? 'text-3xl' : 'text-lg')}>Předání</h3>
         {souhrn ? (
           <p className="text-sm text-text-muted">
@@ -93,7 +93,7 @@ export function PredaniKarta({ id, popisek, souhrn, velke = false, className }: 
         ) : null}
       </div>
       {radky.length > 0 ? (
-        <div className={cn('flex max-w-[70ch] flex-col gap-2 break-words', velke ? 'text-3xl leading-snug' : 'text-base')}>
+        <div className={cn('flex max-w-[70ch] flex-col gap-2 break-words', velke ? 'text-3xl leading-snug' : 'text-base leading-relaxed')}>
           {radky.map((r, i) => <p key={i}>{r}</p>)}
         </div>
       ) : (
@@ -101,7 +101,7 @@ export function PredaniKarta({ id, popisek, souhrn, velke = false, className }: 
       )}
       {ceka ? <p role="status" className="text-sm">Medvídek píše nový souhrn. Objeví se tady.</p> : null}
       {chyba ? <p role="alert" className="text-sm font-medium text-danger-ink">{chyba}</p> : null}
-      <div className="flex flex-wrap gap-2">
+      <div className={cn('flex flex-wrap gap-2', !velke && 'border-t border-border pt-3')}>
         <Button icon={<Copy className="h-4 w-4" />} disabled={radky.length === 0} onClick={() => void kopirovat()}>Kopírovat</Button>
         <Button icon={<Printer className="h-4 w-4" />} disabled={radky.length === 0 || !souhrn} onClick={() => souhrn && vytisknout(popisek, cas, radky)}>Vytisknout</Button>
         <Button icon={<RefreshCw className="h-4 w-4" />} loading={ceka} onClick={() => void aktualizovat()}>Aktualizovat souhrn</Button>

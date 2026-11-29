@@ -85,7 +85,7 @@ function Vola({ u, dite, dalsich }: { u: Upozorneni; dite: Device | undefined; d
         <BellRing className="mt-[0.15rem] h-[1.9rem] w-[1.9rem] shrink-0" aria-hidden />
         <span>{popisMedvidka(u, dite)} volá sestru</span>
       </p>
-      <p className="line-clamp-2 text-[1.5rem] leading-snug">{u.citace ? `„${u.citace}“` : popisNeboNahrada(u)}</p>
+      <p className="line-clamp-2 text-[1.5rem] leading-snug">{popisNeboNahrada(u)}</p>
       {u.eskalovano ? <p className="text-[1.4rem] font-semibold leading-snug">Nikdo zatím nejde. Vidí to i správce a všechna oddělení.</p> : null}
       <div className="mt-[0.2rem] flex flex-wrap items-center gap-x-[1.2rem] gap-y-[0.5rem]">
         {/* vlastní tlačítko: na červené kartě musí být bílé; fokus se na něj sám nikdy nepřesune */}
@@ -136,7 +136,7 @@ function ProsbaVelka({ u, dite, dalsich }: { u: Upozorneni; dite: Device | undef
         <span className="font-normal text-text-muted">{popisMedvidka(u, dite)}</span>
       </p>
       <p className="line-clamp-2 text-[2.4rem] font-semibold leading-tight">{u.vzkaz?.trim() || popisNeboNahrada(u)}</p>
-      {u.citace ? <p className="line-clamp-2 text-[1.5rem] leading-snug text-text-muted">„{u.citace}“</p> : null}
+
       <div className="flex flex-wrap items-center gap-[1rem]">
         <Button variant="primary" size="lg" icon={<HandHelping className="h-[1.5rem] w-[1.5rem]" />} className={velkeTlacitko} loading={busy} onClick={() => void vyrizuji()}>
           Vyřizuji
@@ -185,7 +185,7 @@ export function KartaDole({ karta, zarizeni }: { karta: KartaUpozorneni; zarizen
           <time dateTime={u.cas} className="ml-auto">{kratce(u.cas)}</time>
         </p>
         <p className="line-clamp-2 shrink-0 text-[1.7rem] font-semibold leading-snug">{popisNeboNahrada(u)}</p>
-        {u.citace ? <p className="line-clamp-2 shrink-0 text-[1.5rem] leading-snug">„{u.citace}“</p> : null}
+
         <p className="text-[1.4rem] text-text-muted">
           {u.stav === 'vyreseno'
             ? `Vyřešeno${u.vyreseno_kdo ? `: ${u.vyreseno_kdo}` : ''}${u.vyreseno_cas ? `, ${kratce(u.vyreseno_cas)}` : ''}`
@@ -197,7 +197,7 @@ export function KartaDole({ karta, zarizeni }: { karta: KartaUpozorneni; zarizen
     obsah = (
       <article aria-label="Upozornění" className={cn(RAMECEK, 'border-dashed border-border-strong')}>
         <p className="text-[1.7rem] font-semibold">Zatím žádné upozornění</p>
-        <p className="text-[1.4rem] leading-snug text-text-muted">Když Max zavolá sestru, objeví se to tady a obrazovka zčervená.</p>
+        <p className="text-[1.4rem] leading-snug text-text-muted">Když Hugo zavolá sestru, objeví se to tady a obrazovka zčervená.</p>
       </article>
     );
   }

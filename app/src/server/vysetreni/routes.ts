@@ -17,7 +17,7 @@ export interface VolbyNavstev {
 
 const text = z.string().max(80).optional();
 const spolecne = { oddeleni: text, vysetreni: z.enum(['', 'odber', 'ekg', 'uzv', 'jine']).optional() };
-const DotazNavstev = z.object({ ...spolecne, od: text, do: text, zarizeni: text });
+const DotazNavstev = z.object({ ...spolecne, od: text, do: text, zarizeni: text, stav: z.enum(['ceka', 'probiha', 'hotovo', 'uzavreno']).optional() });
 const DotazVysledku = z.object({
   ...spolecne, obdobi: z.enum(['den', 'tyden', 'mesic', 'vse']).default('vse'), format: z.enum(['json', 'csv']).optional(),
 });
@@ -57,15 +57,17 @@ export const navstevyRoutes: FastifyPluginAsync<VolbyNavstev> = async (app, volb
 
   app.get('/api/navstevy', async (request, reply) => {
     const q = validBody(DotazNavstev, request.query);
-    const navstevy = povolene(request, reply, { ...q, od: mez(q.od, false), do: mez(q.do, true) });
-    return navstevy ?? reply;
+    const { stav, ...filtr } = q;
+    const navstevy = povolene(request, reply, { ...filtr, od: mez(q.od, false), do: mez(q.do, true) });
+    return navstevy ? navstevy.filter((n) => !stav || n.stav === stav) : reply;
   });
 
   app.get('/api/vysledky', async (request, reply) => {
     const { obdobi, format, oddeleni, vysetreni } = validBody(DotazVysledku, request.query);
     const navstevy = povolene(request, reply, { oddeleni, vysetreni, od: zacatekObdobi(obdobi, now()) });
     if (!navstevy) return reply;
-    const vysledky = sestavitVysledky(navstevy, obdobi);
+    // FÁZE 9: jen vyšetření s medvídkem (bez návštěv naplánovaných dopředu, které ho ještě nemají)
+    const vysledky = sestavitVysledky(navstevy.filter((n) => n.zarizeni), obdobi);
     if (format !== 'csv') return vysledky;
     // audit před vydáním dat: když zápis selže, soubor se nepošle
     zaznamenatPovinne(request, {

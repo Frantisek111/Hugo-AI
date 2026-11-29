@@ -43,7 +43,7 @@ function PredchoziNavstevy({ patient }: { patient: string }) {
   );
 }
 
-/** V detailu dítěte z nemocničního systému: Profil pro MAX (upravit, poslat medvídkovi) a předchozí návštěvy z FHIR. */
+/** V detailu dítěte z nemocničního systému: Profil pro HUGO (upravit, poslat medvídkovi) a předchozí návštěvy z FHIR. */
 export function IrisDetail({ zarizeni, patient, vysetreni, dostupny }: { zarizeni: string; patient: string; vysetreni: string; dostupny: boolean }) {
   const toast = useToast();
   const [text, setText] = useState('');
@@ -53,7 +53,7 @@ export function IrisDetail({ zarizeni, patient, vysetreni, dostupny }: { zarizen
     setBusy(true);
     try {
       await api.kontext(zarizeni, text.trim());
-      toast.show({ tone: 'ok', text: 'Profil pro MAX je u medvídka.' });
+      toast.show({ tone: 'ok', text: 'Profil pro HUGO je u medvídka.' });
     } catch (e) {
       toast.show({ tone: 'danger', text: e instanceof ApiChyba ? e.message : 'Profil se nepodařilo poslat.' });
     } finally {

@@ -9,10 +9,10 @@ function napln(t: TestovaciFaze2, id: string, kdy: number, znak: string) {
   t.hodiny.ted = kdy;
   t.f2.prijmout(id, davka(
     udalost({ typ: 'replika', kdo: 'dite', text: `replika ${znak}` }, kdy),
-    udalost({ typ: 'upozorneni', uroven: 'nalehave', popis: 'p', citace: `naléhavé nevyřízené ${znak}` }, kdy),
-    udalost({ typ: 'upozorneni', uroven: 'nalehave', popis: 'p', citace: `naléhavé převzaté ${znak}` }, kdy),
-    udalost({ typ: 'upozorneni', uroven: 'dulezite', popis: 'p', citace: `ponechané ${znak}` }, kdy),
-    udalost({ typ: 'upozorneni', uroven: 'dulezite', popis: 'p', citace: `obyčejné ${znak}` }, kdy),
+    udalost({ typ: 'upozorneni', uroven: 'nalehave', popis: `naléhavé nevyřízené ${znak}`, citace: `naléhavé nevyřízené ${znak}` }, kdy),
+    udalost({ typ: 'upozorneni', uroven: 'nalehave', popis: `naléhavé převzaté ${znak}`, citace: `naléhavé převzaté ${znak}` }, kdy),
+    udalost({ typ: 'upozorneni', uroven: 'dulezite', popis: `ponechané ${znak}`, citace: `ponechané ${znak}` }, kdy),
+    udalost({ typ: 'upozorneni', uroven: 'dulezite', popis: `obyčejné ${znak}`, citace: `obyčejné ${znak}` }, kdy),
   ));
   const najdi = (c: string) => t.f2.upozorneni.vse().find((u) => u.citace === `${c} ${znak}`)!.id;
   t.f2.upozorneni.prevzit(najdi('naléhavé převzaté'), 'J');

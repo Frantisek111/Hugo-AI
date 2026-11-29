@@ -66,7 +66,7 @@ export const EvRozhovorKonec = z.object({ ...zaklad, typ: z.literal('rozhovor_ko
   duvod: z.enum(['ticho', 'tlacitko', 'nove_dite', 'chyba', 'jine']) });
 export const EvReplika = z.object({ ...zaklad, typ: z.literal('replika'),
   kdo: z.enum(['dite', 'hugo', 'system', 'sestra']), text: z.string().max(2000),
-  /** FÁZE 5: český překlad Maxovy věty / poslední věty dítěte (dítě nemluví česky) */
+  /** FÁZE 5: český překlad Hugovy věty / poslední věty dítěte (dítě nemluví česky) */
   preklad: z.string().max(2000).optional(),
   preklad_dite: z.string().max(2000).optional(),
   stt_ms: z.number().int().nonnegative().optional(),
@@ -175,6 +175,10 @@ export const Upozorneni = z.object({
   prosba: z.boolean().optional(),
   /** vzkaz pro sestru, např. „Je mu zima, chce deku“ */
   vzkaz: z.string().max(300).optional(),
+  /** FÁZE 8: poznámka velmi podobná jiné od stejného medvídka do 3 minut: v seznamu ano, notifikace (zvuk, okno) ne */
+  potlaceno: z.boolean().optional(),
+  /** FÁZE 9: kolikrát přišlo stejné / skoro stejné upozornění od stejného medvídka do 3 minut (sloučené; UI „×2“) */
+  opakovani: z.number().int().min(1).optional(),
   /** FÁZE 4 eskalace přivolání: bez „Jdu tam“ do 60 s (dulezite) / 20 s (nalehave) → vidí ho správce i všechna oddělení, banner zčervená, zvuk zesílí */
   eskalovano_cas: z.string().optional(),
   /** naléhavé bez převzetí déle než nastaveni.upozorneni.eskalace_s */
@@ -224,7 +228,7 @@ export interface PasOddeleni {
   deti: number;
   celkovy_cas_s: number;
   upozorneni: Record<Uroven, number>;
-  /** průměr (stt_ms + claude_ms + tts_first_ms) přes repliky Maxe, null když nejsou data */
+  /** průměr (stt_ms + claude_ms + tts_first_ms) přes repliky Huga, null když nejsou data */
   prumerna_odezva_ms: number | null;
 }
 
@@ -286,7 +290,7 @@ export interface SpojeniZarizeni {
    *  UI: žlutý štítek „Rozpoznávání řeči má potíže“ (stt) / „AI neodpovídá“ (llm), zprava v tooltipu,
    *  skrýt 60 s po `cas` bez nové chyby. */
   posledni_chyba?: { faze: string; zprava: string; cas: string } | null;
-  /** FÁZE 5 (ze stav): krok vyšetření, jazyk, Max vede dýchání, strach (když je známý) */
+  /** FÁZE 5 (ze stav): krok vyšetření, jazyk, Hugo vede dýchání, strach (když je známý) */
   faze?: string | null;
   jazyk?: string | null;
   dychani?: boolean;
@@ -326,8 +330,10 @@ export interface VydatRequest {
   jazyk?: 'cs' | 'uk' | 'en' | 'sk' | 'auto';
   /** FÁZE 7: dítě z nemocničního systému (FHIR Patient id) */
   fhir_patient?: string;
-  /** FÁZE 7: Profil pro MAX schválený sestrou (≤ 2500 znaků), jde medvídkovi jako kontext */
+  /** FÁZE 7: Profil pro HUGO schválený sestrou (≤ 2500 znaků), jde medvídkovi jako kontext */
   kontext?: string;
+  /** FÁZE 9: id čekající návštěvy (založené dopředu), ke které se medvídek vydává */
+  navsteva?: string;
 }
 
 /** POST /api/zarizeni/:id/prikaz – jednoduché příkazy */

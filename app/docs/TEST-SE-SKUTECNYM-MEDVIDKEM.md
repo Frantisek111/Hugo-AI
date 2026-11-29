@@ -5,13 +5,13 @@ upozornění → převzetí → vrácení → aktualizace firmwaru. Zabere asi 2
 
 ## Příprava (jednou)
 
-1. **Počítač s MAX Centrem** je ve stejné Wi-Fi (2,4 GHz) jako medvídek.
+1. **Počítač s HUGO Centrem** je ve stejné Wi-Fi (2,4 GHz) jako medvídek.
 2. Firewall (příkazový řádek jako správce):
    ```
-   netsh advfirewall firewall add rule name="MAX Centrum hledani" dir=in action=allow protocol=UDP localport=47800
-   netsh advfirewall firewall add rule name="MAX Centrum medvidci" dir=in action=allow protocol=TCP localport=3001
+   netsh advfirewall firewall add rule name="HUGO Centrum hledani" dir=in action=allow protocol=UDP localport=47800
+   netsh advfirewall firewall add rule name="HUGO Centrum medvidci" dir=in action=allow protocol=TCP localport=3001
    ```
-3. Žádný jiný server MAX na síti neběží (ani `hugo_test_server.py`, ani jiné vývojové kopie). Jinak se medvídek může připojit tam.
+3. Žádný jiný server HUGO na síti neběží (ani `hugo_test_server.py`, ani jiné vývojové kopie). Jinak se medvídek může připojit tam.
 4. Spusťte `app\start.bat`. V záhlaví musí svítit **Server připojen**.
 5. Vpravo dole **Technik** → přihlaste se (jméno; PIN jen když je nastaven `TECH_PIN`).
    V **Nastavení → Technik → Klíče a hesla** vyplňte `ANTHROPIC_API_KEY` (souhrny a kontrola upozornění) a případně PINy.
@@ -36,7 +36,7 @@ upozornění → převzetí → vrácení → aktualizace firmwaru. Zabere asi 2
 1. **Vydat dítěti** → jméno „Ema“, věk 6, Odběr krve, „Začít hned“ zaškrtnuto → **Vydat medvídka**.
 2. Kontrola: Medvídek pozdraví Emu jménem.
 3. Popovídejte si (2–3 věty). Boční panel → **Rozhovory** → zadejte jméno (záznam do historie).
-4. Kontrola: Věty dítěte i Maxe přibývají živě, u Maxe časy (přepis, Claude, první zvuk).
+4. Kontrola: Věty dítěte i Huga přibývají živě, u Huga časy (přepis, Claude, první zvuk).
 
 ## 4. Upozornění (jádro)
 

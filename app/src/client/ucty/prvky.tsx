@@ -46,7 +46,7 @@ export function HesloPole({ label, help, error, value, onChange, autoComplete, a
           type="button"
           onClick={() => setViditelne((v) => !v)}
           aria-pressed={viditelne}
-          className="inline-flex min-h-6 items-center gap-1.5 rounded text-sm text-text-muted hover:text-text coarse:min-h-9"
+          className="inline-flex min-h-6 items-center gap-1.5 rounded text-sm text-text-muted hover:text-text coarse:min-h-11"
         >
           {viditelne ? <EyeOff className="h-4 w-4" aria-hidden /> : <Eye className="h-4 w-4" aria-hidden />}
           {viditelne ? 'Skrýt' : 'Zobrazit'}

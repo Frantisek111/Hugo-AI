@@ -1,5 +1,5 @@
 /**
- * FÁZE 7 – KONTRAKT: InterSystems IRIS for Health (FHIR R4 + Vector Search) a „Profil pro MAX“.
+ * FÁZE 7 – KONTRAKT: InterSystems IRIS for Health (FHIR R4 + Vector Search) a „Profil pro HUGO“.
  * Vlastník: orchestrátor. Aplikace MUSÍ fungovat i bez IRIS (IRIS_ENABLED=0 nebo nedostupné): jen nepersonalizuje
  * a fronta FHIR čeká (nic se neztratí).
  *
@@ -12,7 +12,7 @@
  *   strach pred/po → Observation survey, kód fear-before/fear-after, valueInteger
  *   upozorneni s prosbou → Communication (kategorie prosba-ditete, payload vzkaz, note citace)
  *   upozorneni volat dulezite/nalehave → Flag active; jdu/vyreseno → PUT inactive
- *   souhrn → DocumentReference „Předávací souhrn MAX“ (base64), další souhrn téže návštěvy → PUT
+ *   souhrn → DocumentReference „Předávací souhrn HUGO“ (base64), další souhrn téže návštěvy → PUT
  *   medvídek → Device (jeden na medvídka)
  *   Celý přepis rozhovoru do FHIR NIKDY.
  *
@@ -113,7 +113,7 @@ export interface ZdrojProfilu {
 }
 
 export interface ProfilHugo {
-  /** ≤ PROFIL_MAX znaků, česky, pokyny pro Maxe, BEZ diagnóz, léků a výsledků */
+  /** ≤ PROFIL_MAX znaků, česky, pokyny pro Huga, BEZ diagnóz, léků a výsledků */
   text: string;
   zdroje: ZdrojProfilu[];
   vytvoreno: string;

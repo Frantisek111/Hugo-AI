@@ -20,6 +20,7 @@ import DnesScreen from './screens/Dnes/DnesScreen';
 import PrezentaceScreen from './screens/Prezentace/PrezentaceScreen';
 import VysledkyScreen from './screens/Vysledky/VysledkyScreen';
 import { PresmerovatDetail } from './screens/Zarizeni/PresmerovatDetail';
+import NavstevyScreen from './screens/Navstevy/NavstevyScreen';
 
 /** Rám všech stránek: přihlášení, pruh „Jde: …“, levé menu, horní lišta a obsah; nad vším přivolání sestry. */
 function Shell() {
@@ -83,6 +84,7 @@ export const routes: RouteObject[] = [
     children: [
       { path: '/', element: <PrehledScreen /> },
       { path: '/zarizeni', element: <ZarizeniScreen /> },
+      { path: '/navstevy', element: <NavstevyScreen /> },
       { path: '/zarizeni/:id/:tab?', element: <PresmerovatDetail /> },
       { path: '/historie', element: <Historie /> },
       { path: '/vysledky', element: <VysledkyScreen /> },

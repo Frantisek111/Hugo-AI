@@ -53,3 +53,17 @@ describe('FÁZE 6: chyba medvídka a odezva', () => {
     expect(hodnoceniOdpovedi(4000).tone).toBe('danger');
   });
 });
+
+describe('FÁZE 8: kdy notifikovat', () => {
+  const z = (x: Partial<Upozorneni>) => ({ volat: false, uroven: 'info' as const, prosba: false, potlaceno: false, ...x });
+  it('jen přivolání, prosba, důležité nebo naléhavé; info a tichý duplikát ne', async () => {
+    const { maNotifikovat, jenVSeznamu } = await import('./privolani');
+    expect(maNotifikovat(z({}))).toBe(false);
+    expect(jenVSeznamu(z({}))).toBe(true);
+    expect(maNotifikovat(z({ volat: true }))).toBe(true);
+    expect(maNotifikovat(z({ prosba: true }))).toBe(true);
+    expect(maNotifikovat(z({ uroven: 'dulezite' }))).toBe(true);
+    expect(maNotifikovat(z({ uroven: 'nalehave' }))).toBe(true);
+    expect(maNotifikovat(z({ uroven: 'dulezite', potlaceno: true }))).toBe(false);
+  });
+});

@@ -4,7 +4,8 @@ import type { ApiError, Diagnostika, ExportNahled, NewDeviceRequest, ZapisVysled
 import type { Dnes, FirmwareSoubor, ParovaniRequest, PrikazRequest, PrikazVysledek, SouhrnDne, UlozenaUdalost, Upozorneni, VydatRequest } from '@shared/udalosti';
 import type { Jazyk, Krok } from '@shared/protokol';
 import type { NovyUzivatel, PrvniSpravce, UcetStav, UpravaUzivatele, UzivatelVerejny, ZaznamCinnosti } from '@shared/ucty';
-import type { Vysledky } from '@shared/vysetreni';
+import type { NovaNavsteva, PozvankaRodice, StavNavstevy } from '@shared/rodic';
+import type { Navsteva, Vysledky } from '@shared/vysetreni';
 import type { Device, DevicePatch, HistoryEntry, Settings, SettingsPatch, Snapshot, TajnaHodnota } from '@shared/schema';
 
 export class ApiChyba extends Error {
@@ -40,7 +41,7 @@ async function call<T>(method: string, url: string, body?: unknown): Promise<T> 
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
-    throw new ApiChyba(0, { chyba: 'Server neodpovídá. Běží MAX Centrum (npm run dev)?' });
+    throw new ApiChyba(0, { chyba: 'Server neodpovídá. Běží HUGO Centrum (npm run dev)?' });
   }
   if (res.status === 204) return undefined as T;
   const data = await res.json().catch(() => null);
@@ -86,7 +87,7 @@ export const api = {
   odmitnout: (mac: string) => call<{ ok: true }>('DELETE', `/api/parovani/${e(mac)}`),
   odparovat: (id: string) => call<{ ok: true }>('POST', `/api/zarizeni/${e(id)}/odparovat`),
   /** FÁZE 5: jazyk dítěte jde ve „vydat“ (výchozí cs) */
-  vydat: (id: string, req: VydatRequest & { jazyk?: Jazyk }) => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/vydat`, req),
+  vydat: (id: string, req: VydatRequest & { jazyk?: Jazyk; navsteva?: string }) => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/vydat`, req),
   vratit: (id: string) => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/vratit`),
   prikaz: (id: string, req: PrikazRequest) => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/prikaz`, req),
   /* FÁZE 5 – vyšetření (viz src/shared/vysetreni.ts) */
@@ -95,6 +96,13 @@ export const api = {
   souhrn: (id: string) => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/souhrn`),
   rict: (id: string, text: string, hlas: 'sestra' | 'hugo') => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/rict`, { text, hlas }),
   jazyk: (id: string, jazyk: Jazyk) => call<Device>('POST', `/api/zarizeni/${e(id)}/jazyk`, { jazyk }),
+  navstevy: {
+    seznam: (stav: StavNavstevy) => call<Navsteva[]>('GET', `/api/navstevy?stav=${e(stav)}`),
+    nova: (req: NovaNavsteva) => call<Navsteva>('POST', '/api/navstevy', req),
+    pozvat: (id: string) => call<PozvankaRodice>('POST', `/api/navstevy/${e(id)}/rodic`),
+    zneplatnit: (id: string) => call<{ ok: boolean }>('DELETE', `/api/navstevy/${e(id)}/rodic`),
+    uzavrit: (id: string) => call<Navsteva>('POST', `/api/navstevy/${e(id)}/uzavrit`),
+  },
   /* FÁZE 5 – Výsledky */
   vysledky: (f: FiltrVysledku) => call<Vysledky>('GET', `/api/vysledky${dotazVysledku(f)}`),
   /** URL pro <a href download>; prohlížeč pošle cookie relace sám */
@@ -115,7 +123,7 @@ export const api = {
     profil: (req: ProfilRequest) => call<ProfilHugo>('POST', '/api/iris/profil', req),
     ucinek: () => call<UcinekHuga>('GET', '/api/iris/ucinek'),
   },
-  /** Profil pro MAX (schválený sestrou) medvídkovi jako kontext */
+  /** Profil pro HUGO (schválený sestrou) medvídkovi jako kontext */
   kontext: (id: string, text: string) => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/kontext`, { text }),
 
   /* FÁZE 4 – účty (viz src/shared/ucty.ts) */
@@ -161,14 +169,14 @@ function dotazZaznamu(f: FiltrZaznamu): string {
   return t ? `?${t}` : '';
 }
 
-/** Nahraje .bin jako surová data (ne JSON). Max 3 MB, hlídá server. */
+/** Nahraje .bin jako surová data (ne JSON). Hugo 3 MB, hlídá server. */
 async function nahratBinarku(soubor: File): Promise<FirmwareSoubor> {
   const headers: Record<string, string> = { 'Content-Type': 'application/octet-stream', 'X-Nazev-Souboru': encodeURIComponent(soubor.name) };
   let res: Response;
   try {
     res = await fetch('/api/firmware', { method: 'POST', headers, credentials: 'same-origin', body: soubor });
   } catch {
-    throw new ApiChyba(0, { chyba: 'Server neodpovídá. Běží MAX Centrum (npm run dev)?' });
+    throw new ApiChyba(0, { chyba: 'Server neodpovídá. Běží HUGO Centrum (npm run dev)?' });
   }
   const data = await res.json().catch(() => null);
   if (res.status === 401 || res.status === 423) oznamitRelaci(res.status);
