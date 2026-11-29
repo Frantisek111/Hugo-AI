@@ -72,8 +72,8 @@ export const hlasRoutes: FastifyPluginAsync<Partial<HlasRoutesVolby>> = async (a
     if (!vidiOddeleni(request.uzivatel!, zarizeni.oddeleni)) throw new StorageError(403, BEZ_OPRAVNENI);
     reply.header('Cache-Control', 'no-store');
     const hlasId = efektivniHlas(zarizeni, store.getSettings()).hlas;
-    const vUctu = await hlas.hlasVUctu(hlasId);
-    return { hlasChybi: vUctu === null ? null : !vUctu };
+    const info = await hlas.hlasInfo(hlasId);
+    return { hlasChybi: info.existuje === null ? null : !info.existuje, hlasNazev: info.jmeno };
   });
 
   app.get<{ Params: { voiceId: string } }>('/api/hlasy/:voiceId/ukazka-cs', { onRequest: requireUzivatel }, async (request, reply) => {

@@ -106,15 +106,22 @@ export class HlasovaSluzba {
     finally { if (this.nacitaniSeznamu === nacitani) this.nacitaniSeznamu = undefined; }
   }
 
-  /** true / false, nebo null když chybí klíč či seznam účtu není dostupný. */
-  async hlasVUctu(voiceId: string): Promise<boolean | null> {
-    if (!VOICE_ID_VZOR.test(voiceId)) return false;
+  /** Jen veřejná jména aktivních hlasů a informace o dostupnosti; seznam účtu zůstává správci. */
+  async hlasInfo(voiceId: string): Promise<{ existuje: boolean | null; jmeno: string | null }> {
+    if (!VOICE_ID_VZOR.test(voiceId)) return { existuje: false, jmeno: null };
     try {
       const seznam = await this.seznam();
-      return seznam.klic ? seznam.hlasy.some((hlas) => hlas.voice_id === voiceId) : null;
+      if (!seznam.klic) return { existuje: null, jmeno: null };
+      const hlas = seznam.hlasy.find((hlas) => hlas.voice_id === voiceId);
+      return { existuje: Boolean(hlas), jmeno: hlas?.jmeno ?? null };
     } catch {
-      return null;
+      return { existuje: null, jmeno: null };
     }
+  }
+
+  /** true / false, nebo null když chybí klíč či seznam účtu není dostupný. */
+  async hlasVUctu(voiceId: string): Promise<boolean | null> {
+    return (await this.hlasInfo(voiceId)).existuje;
   }
 
   async ukazkaCs(voiceId: string, ip: string): Promise<Buffer> {

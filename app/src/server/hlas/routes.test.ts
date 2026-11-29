@@ -127,11 +127,13 @@ describe('hlasové API', () => {
     const s = await server(fetchHlasy());
     const state = await s.app.inject({ method: 'GET', url: '/api/zarizeni/hugo-01/hlas-stav', headers: s.sestra });
     expect(state.statusCode).toBe(200);
-    expect(state.json()).toEqual({ hlasChybi: false });
+    expect(state.json()).toEqual({ hlasChybi: false, hlasNazev: 'Sára' });
+    expect(state.body).not.toContain(id1);
+    expect(state.body).not.toContain('Jarek');
 
     s.store.patch('hugo-01', { hlas_vlastni: true, VOICE_ID: id2 });
     const missing = await s.app.inject({ method: 'GET', url: '/api/zarizeni/hugo-01/hlas-stav', headers: s.sestra });
-    expect(missing.json()).toEqual({ hlasChybi: true });
+    expect(missing.json()).toEqual({ hlasChybi: true, hlasNazev: null });
     expect(missing.body).not.toContain(id1);
 
     s.online.add('hugo-01');

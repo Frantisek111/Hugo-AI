@@ -8,6 +8,7 @@ import type { NovaNavsteva, PozvankaRodice, StavNavstevy } from '@shared/rodic';
 import type { Navsteva, Vysledky } from '@shared/vysetreni';
 import type { Device, DevicePatch, HistoryEntry, Settings, SettingsPatch, Snapshot, TajnaHodnota } from '@shared/schema';
 import type { StavUceni, VerzeLekci } from '@shared/uceni';
+import type { HlasOddeleni, SeznamHlasu } from '@shared/hlas';
 
 export class ApiChyba extends Error {
   constructor(public status: number, public data: ApiError) {
@@ -96,6 +97,11 @@ export const api = {
   /** požádá medvídka o nový souhrn pro sestru; souhrn přijde ve snapshotu (Navsteva.souhrn) */
   souhrn: (id: string) => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/souhrn`),
   rict: (id: string, text: string, hlas: 'sestra' | 'hugo') => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/rict`, { text, hlas }),
+  hlasy: () => call<SeznamHlasu>('GET', '/api/hlasy'),
+  ukazkaHlasuUrl: (voiceId: string) => `/api/hlasy/${e(voiceId)}/ukazka-cs`,
+  ulozitHlasOddeleni: (nastaveni: HlasOddeleni) => call<Settings>('PUT', '/api/nastaveni/hlas-oddeleni', nastaveni),
+  hlasStav: (id: string) => call<{ hlasChybi: boolean | null; hlasNazev?: string | null }>('GET', `/api/zarizeni/${e(id)}/hlas-stav`),
+  zkusitHlas: (id: string) => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/zkusit-hlas`),
   jazyk: (id: string, jazyk: Jazyk) => call<Device>('POST', `/api/zarizeni/${e(id)}/jazyk`, { jazyk }),
   navstevy: {
     seznam: (stav: StavNavstevy) => call<Navsteva[]>('GET', `/api/navstevy?stav=${e(stav)}`),
