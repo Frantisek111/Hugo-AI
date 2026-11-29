@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { HandHelping } from 'lucide-react';
 import { UROVEN_POPIS, type UlozenaUdalost, type Uroven } from '@shared/udalosti';
+import { ikonaKomponenta, textUpozorneni } from '../../../alerts/text';
 import { api, ApiChyba } from '../../../api';
 import { useLive, useSseEvent } from '../../../hooks/useLive';
 import { prekladyDitete } from './preklad';
@@ -55,16 +56,29 @@ function Latency({ reply }: { reply: Reply }) {
 }
 
 function ProsbaRow({ entry }: { entry: Prosba }) {
-  const vzkaz = entry.vzkaz?.trim() || entry.popis;
+  const kratce = textUpozorneni(entry);
+  const IkonaPotreby = ikonaKomponenta(entry) ?? HandHelping;
+  const maPodrobnosti = Boolean(
+    (entry.vzkaz?.trim() && entry.vzkaz.trim() !== kratce)
+    || (entry.popis?.trim() && entry.popis.trim() !== kratce)
+    || entry.citace?.trim(),
+  );
   return (
     <li className="w-fit max-w-[95%] self-start rounded-lg border border-warn bg-warn/15 px-4 py-3 sm:max-w-[80%]">
       <div className="mb-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-        <HandHelping className="h-4 w-4 text-warn-ink" aria-hidden />
+        <IkonaPotreby className="h-4 w-4 text-warn-ink" aria-hidden />
         <span className="font-semibold text-warn-ink">Dítě prosí</span>
         <span className="text-text-muted"><EventTime time={entry.cas} /></span>
       </div>
-      <p className="break-words font-medium [overflow-wrap:anywhere]">{vzkaz}</p>
-      {entry.citace?.trim() ? <p className="mt-1 break-words text-sm text-text-muted [overflow-wrap:anywhere]">„{entry.citace.trim()}“</p> : null}
+      <p className="break-words font-medium [overflow-wrap:anywhere]">{kratce}</p>
+      {maPodrobnosti ? (
+        <details className="mt-2 border-t border-border pt-1 text-sm text-text-muted">
+          <summary className="min-h-11 cursor-pointer py-3 font-medium text-text">Podrobnosti</summary>
+          {entry.vzkaz?.trim() && entry.vzkaz.trim() !== kratce ? <p className="mb-1 break-words [overflow-wrap:anywhere]">Prosba: {entry.vzkaz.trim()}</p> : null}
+          {entry.popis?.trim() && entry.popis.trim() !== kratce ? <p className="mb-1 break-words [overflow-wrap:anywhere]">{entry.popis.trim()}</p> : null}
+          {entry.citace?.trim() ? <p className="break-words [overflow-wrap:anywhere]">„{entry.citace.trim()}“</p> : null}
+        </details>
+      ) : null}
     </li>
   );
 }

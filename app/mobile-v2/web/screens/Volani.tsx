@@ -8,12 +8,13 @@ import { BellRing, Check, DoorOpen, HandHelping, VolumeX } from 'lucide-react';
 import { UROVEN_POPIS, type Upozorneni } from '@shared/udalosti';
 import type { Device } from '@shared/schema';
 import { ApiChyba } from '@client/api';
+import { ikonaKomponenta, textUpozorneni } from '@client/alerts/text';
 import { jakDlouho } from '@client/alerts/privolani';
 import { useLive } from '@client/hooks/useLive';
 import { ucet, useUcet } from '@client/ucty/ucet';
 import { nativni } from '../lib/native';
 import { hhmm, let_, useTed, useZpet } from '../lib/stav';
-import { popisNebo, useUpozorneni } from '../lib/upozorneni';
+import { useUpozorneni } from '../lib/upozorneni';
 import { Kruh, List, PinKlavesnice, Tlacitko } from '../ui/prvky';
 
 const POJISTKA_MS = 800;
@@ -61,6 +62,13 @@ export function Volani() {
 
   const zarizeni = zamceno ? null : snapshot?.zarizeni.find((d) => d.id === u.zarizeni);
   const naleh = u.uroven === 'nalehave' || u.eskalovano;
+  const kratce = textUpozorneni(u);
+  const IkonaUpozorneni = ikonaKomponenta(u);
+  const maPodrobnosti = Boolean(
+    (u.vzkaz?.trim() && u.vzkaz.trim() !== kratce)
+    || (u.popis?.trim() && u.popis.trim() !== kratce)
+    || u.citace?.trim(),
+  );
   const eskalace = privolani.some((p) => p.eskalovano);
   const ostatni = privolani.filter((p) => p.id !== u.id);
   const jePin = uzivatel?.ma_pin ?? false;
@@ -116,8 +124,18 @@ export function Volani() {
           <p id="volani-popis" className="volani-popis">Co dítě řeklo, uvidíte po potvrzení.</p>
         ) : (
           <>
-            <p id="volani-popis" className="volani-popis">{popisNebo(u)}</p>
-            {u.citace ? <blockquote>„{u.citace}“</blockquote> : null}
+            <p id="volani-popis" className="volani-popis" style={{ display: 'flex', alignItems: 'flex-start', gap: '0.5rem' }}>
+              {IkonaUpozorneni ? <IkonaUpozorneni aria-hidden size={20} style={{ flexShrink: 0 }} /> : null}
+              <span>{kratce}</span>
+            </p>
+            {maPodrobnosti ? (
+              <details>
+                <summary style={{ minHeight: '44px', display: 'flex', alignItems: 'center', cursor: 'pointer', fontWeight: 600 }}>Podrobnosti</summary>
+                {u.vzkaz?.trim() && u.vzkaz.trim() !== kratce ? <p>{u.vzkaz}</p> : null}
+                {u.popis?.trim() && u.popis.trim() !== kratce ? <p>{u.popis}</p> : null}
+                {u.citace?.trim() ? <blockquote>„{u.citace.trim()}“</blockquote> : null}
+              </details>
+            ) : null}
           </>
         )}
         {u.eskalovano ? <p style={{ fontWeight: 800 }}>Nikdo zatím nejde. Přivolání teď vidí i správce a ostatní oddělení.</p> : null}
@@ -213,19 +231,33 @@ function ProsbaPruh({ u, zarizeni, onVyresit }: { u: Upozorneni; zarizeni?: Devi
   const ted = useTed();
   const zobrazeno = useRef(Date.now());
   const [busy, setBusy] = useState(false);
-  const vzkaz = u.vzkaz?.trim() || popisNebo(u);
+  const vzkaz = textUpozorneni(u);
+  const IkonaUpozorneni = ikonaKomponenta(u) ?? HandHelping;
+  const maPodrobnosti = Boolean(
+    (u.vzkaz?.trim() && u.vzkaz.trim() !== vzkaz)
+    || (u.popis?.trim() && u.popis.trim() !== vzkaz)
+    || u.citace?.trim(),
+  );
   const kde = [nazevMedvidka(u.nazev_zarizeni), u.umisteni, dite(zarizeni)].filter(Boolean).join(', ');
 
   if (u.stav !== 'nove') {
     return (
       <section className="pruh vyrizuje" aria-label={`Dítě prosí: ${vzkaz}`}>
         <div className="pruh-radek">
-          <HandHelping aria-hidden />
+          <IkonaUpozorneni aria-hidden />
           <div>
             <p><b style={{ color: 'var(--ink)' }}>{vzkaz}</b></p>
             <p style={{ fontSize: 'var(--t-s)' }}>{kde}. Vyřizuje {u.jde_kdo ?? 'někdo ze sester'}{u.jde_cas ? ` od ${hhmm(u.jde_cas)}` : ''}.</p>
           </div>
         </div>
+        {maPodrobnosti ? (
+          <details>
+            <summary style={{ minHeight: '44px', display: 'flex', alignItems: 'center', cursor: 'pointer', fontWeight: 600 }}>Podrobnosti</summary>
+            {u.vzkaz?.trim() && u.vzkaz.trim() !== vzkaz ? <p>{u.vzkaz}</p> : null}
+            {u.popis?.trim() && u.popis.trim() !== vzkaz ? <p>{u.popis}</p> : null}
+            {u.citace?.trim() ? <q>{u.citace.trim()}</q> : null}
+          </details>
+        ) : null}
         <Tlacitko male ikona={<Check aria-hidden size={18} />} onClick={onVyresit}>Vyřešeno</Tlacitko>
       </section>
     );
@@ -234,8 +266,18 @@ function ProsbaPruh({ u, zarizeni, onVyresit }: { u: Upozorneni; zarizeni?: Devi
     <section className="pruh prosba" role="alert" aria-label={`Dítě prosí: ${vzkaz}`}>
       <div>
         <small>Dítě prosí, {kde}, <span aria-hidden>před {jakDlouho(u.cas, ted)}</span></small>
-        <strong>{vzkaz}</strong>
-        {u.citace?.trim() ? <q>{u.citace.trim()}</q> : null}
+        <strong style={{ display: 'flex', alignItems: 'flex-start', gap: '0.5rem' }}>
+          <IkonaUpozorneni aria-hidden size={20} style={{ flexShrink: 0 }} />
+          <span>{vzkaz}</span>
+        </strong>
+        {maPodrobnosti ? (
+          <details>
+            <summary style={{ minHeight: '44px', display: 'flex', alignItems: 'center', cursor: 'pointer' }}>Podrobnosti</summary>
+            {u.vzkaz?.trim() && u.vzkaz.trim() !== vzkaz ? <p>{u.vzkaz}</p> : null}
+            {u.popis?.trim() && u.popis.trim() !== vzkaz ? <p>{u.popis}</p> : null}
+            {u.citace?.trim() ? <q>{u.citace.trim()}</q> : null}
+          </details>
+        ) : null}
       </div>
       <Tlacitko
         varianta="primarni"

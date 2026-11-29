@@ -1,6 +1,7 @@
 /** Čistá logika obrazovky Dnes: spojení momentů s upozorněními, řazení a české formátování. */
 import { PROCEDURA_POPIS, type Procedura } from '@shared/schema';
 import { UROVEN_PORADI, type DnesKarta, type SouhrnDne, type Upozorneni, type Uroven } from '@shared/udalosti';
+import { textUpozorneni } from '../../alerts/text';
 import { sklonuj } from '../../lib/format';
 
 export interface Moment {
@@ -13,6 +14,20 @@ export interface Moment {
   replika_id?: string;
   /** upozornění, která k momentu patří (prázdné = moment jen ze souhrnu) */
   upozorneni: Upozorneni[];
+}
+
+/** U více upozornění u stejné repliky rozhoduje pro text i ikonu nejvyšší úroveň. */
+export function hlavniUpozorneni(moment: Moment): Upozorneni | undefined {
+  return moment.upozorneni.reduce<Upozorneni | undefined>(
+    (nejvyssi, u) => !nejvyssi || UROVEN_PORADI[u.uroven] > UROVEN_PORADI[nejvyssi.uroven] ? u : nejvyssi,
+    undefined,
+  );
+}
+
+/** Upozornění v přehledu používá krátký text; celá věta zůstává v přepisu. */
+export function textMomentu(moment: Moment): string {
+  const upozorneni = hlavniUpozorneni(moment);
+  return upozorneni ? textUpozorneni(upozorneni) : moment.text || moment.citace;
 }
 
 const stejnaVeta = (s: string) => s.toLocaleLowerCase('cs-CZ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();

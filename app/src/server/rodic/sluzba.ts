@@ -11,6 +11,7 @@ import {
   type PozvankaRodice, type PripojeniRodice, type PripravaRodice, type RodicSnapshot, type RodicUdalost,
 } from '../../shared/rodic.js';
 import type { SpojeniZarizeni, Upozorneni } from '../../shared/udalosti.js';
+import { zkratit } from '../alerts/kratce.js';
 import type { Navsteva } from '../../shared/vysetreni.js';
 import { nactiText, stejneTajemstvi, zapisAtomicky } from '../events/soubory.js';
 import type { KnihaNavstev } from '../vysetreni/kniha.js';
@@ -219,8 +220,10 @@ export class SluzbaRodicu {
       for (const [uid, vyrizeno] of prosby) {
         if (pred.prosby.get(uid) === vyrizeno) continue;
         const u = this.d.upozorneni().find((x) => x.id === uid)!;
-        // jen vzkaz prosby, NIKDY popis: prosba se mohla připojit k jinému upozornění, jehož popis je jen pro personál
-        this.vyslat(id, { typ: 'prosba', text: (u.vzkaz?.trim() || 'Dítě o něco prosí.').slice(0, 200), vyrizeno, ts: ted });
+        // Jen prosba s přímým vzkazem smí rodiči dát konkrétní text. Bez něj může kratce vycházet z popisu pro personál.
+        const vzkaz = u.vzkaz?.trim();
+        const text = vzkaz ? zkratit(u.kratce?.trim() || vzkaz) : 'Dítě o něco prosí.';
+        this.vyslat(id, { typ: 'prosba', text, vyrizeno, ts: ted });
       }
       if (nyni.hotovo && !pred.hotovo) {
         this.vyslat(id, { typ: 'hotovo', text: `Hotovo! ${n.dite_jmeno || 'Dítě'} to má za sebou. Strach před ${n.strach.pred ?? '?'}, teď ${n.strach.po}.`, ts: ted });

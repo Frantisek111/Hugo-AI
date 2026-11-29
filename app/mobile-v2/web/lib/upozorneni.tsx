@@ -7,7 +7,7 @@ import { UROVEN_PORADI, type Upozorneni } from '@shared/udalosti';
 import { api, ApiChyba } from '@client/api';
 import { useLive } from '@client/hooks/useLive';
 import { useUcet } from '@client/ucty/ucet';
-import { aktivniProsby, cekajiciPrivolani, hladinaZvuku, jePrivolani, probihajiciPrivolani, tichePoznamky } from '@client/alerts/privolani';
+import { aktivniProsby, cekaNaPrevzeti, cekajiciPrivolani, hladinaZvuku, jePrivolani, probihajiciPrivolani, tichePoznamky } from '@client/alerts/privolani';
 import { odemknoutZvukPriInterakci, spustitAlarm, stavZvuku, zastavitAlarm, type StavZvuku } from '@client/alerts/zvuk';
 import { useOznam } from '../ui/prvky';
 import { nativni } from './native';
@@ -62,6 +62,7 @@ export function UpozorneniProvider({ children }: { children: ReactNode }) {
   const prosby = useMemo(() => aktivniProsby(vsechna, zamceno), [vsechna, zamceno]);
   const poznamky = useMemo(() => tichePoznamky(vsechna), [vsechna]);
   const cekajiciProsby = prosby.filter((u) => u.stav === 'nove').length;
+  const cekaPocet = vsechna.filter(cekaNaPrevzeti).length;
 
   // Zvuk nejde ztlumit: hraje, dokud někdo nejde (stejné pravidlo jako na počítači).
   const hladina = hladinaZvuku(privolani, cekajiciProsby);
@@ -105,8 +106,8 @@ export function UpozorneniProvider({ children }: { children: ReactNode }) {
   );
 
   const hodnota = useMemo<Ctx>(
-    () => ({ vsechna, privolani, probihajici, prosby, poznamky, cekaPocet: privolani.length + cekajiciProsby + poznamky.length, zvuk, jduTam, vyresit }),
-    [vsechna, privolani, probihajici, prosby, poznamky, cekajiciProsby, zvuk, jduTam, vyresit],
+    () => ({ vsechna, privolani, probihajici, prosby, poznamky, cekaPocet, zvuk, jduTam, vyresit }),
+    [vsechna, privolani, probihajici, prosby, poznamky, cekaPocet, zvuk, jduTam, vyresit],
   );
   return <UpozorneniCtx.Provider value={hodnota}>{children}</UpozorneniCtx.Provider>;
 }

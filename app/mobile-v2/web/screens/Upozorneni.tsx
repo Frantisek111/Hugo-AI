@@ -4,7 +4,8 @@ import { Link } from 'react-router-dom';
 import { Check, DoorOpen, MessageSquareText } from 'lucide-react';
 import { UROVEN_POPIS, type Upozorneni } from '@shared/udalosti';
 import { api, ApiChyba } from '@client/api';
-import { jeVCesta } from '@client/alerts/privolani';
+import { cekaNaPrevzeti, jeVCesta } from '@client/alerts/privolani';
+import { ikonaKomponenta, textUpozorneni } from '@client/alerts/text';
 import { relativniCas } from '@client/lib/format';
 import { hhmm } from '../lib/stav';
 import { jePrivolani, seradit, useUpozorneni } from '../lib/upozorneni';
@@ -19,6 +20,14 @@ function Polozka({ u, onZmena, onVyresit }: { u: Upozorneni; onZmena: () => void
   const [busy, setBusy] = useState(false);
   const privolani = jePrivolani(u);
   const jde = jeVCesta(u);
+  const kratce = textUpozorneni(u);
+  const IkonaUpozorneni = ikonaKomponenta(u);
+  const maPodrobnosti = Boolean(
+    (u.vzkaz?.trim() && u.vzkaz.trim() !== kratce)
+    || (u.popis?.trim() && u.popis.trim() !== kratce)
+    || u.citace?.trim()
+    || u.duvod?.trim(),
+  );
 
   async function akce(fn: () => Promise<boolean>) {
     setBusy(true);
@@ -46,10 +55,20 @@ function Polozka({ u, onZmena, onVyresit }: { u: Upozorneni; onZmena: () => void
         <span className="stitek">{u.prosba ? 'Prosba dítěte' : privolani ? 'Přivolání' : 'Poznámka'}</span>
         {u.eskalovano && u.stav === 'nove' ? <span className="stitek" data-ton="err">Čeká příliš dlouho</span> : null}
       </div>
-      {u.vzkaz?.trim() ? <p style={{ fontWeight: 600 }}>{u.vzkaz}</p> : null}
-      <p>{u.popis}</p>
-      {u.citace ? <blockquote>„{u.citace}“</blockquote> : null}
-      <p className="muted" style={{ fontSize: 'var(--t-xs)' }}>{ZDROJ[u.zdroj]}.{u.duvod ? ` ${u.duvod}` : ''}</p>
+      <p style={{ display: 'flex', alignItems: 'flex-start', gap: '0.5rem', fontWeight: 600 }}>
+        {IkonaUpozorneni ? <IkonaUpozorneni aria-hidden size={20} style={{ flexShrink: 0 }} /> : null}
+        <span>{kratce}</span>
+      </p>
+      {maPodrobnosti ? (
+        <details style={{ borderTop: '1px solid var(--rule)', paddingTop: '0.25rem' }}>
+          <summary style={{ minHeight: '44px', display: 'flex', alignItems: 'center', cursor: 'pointer', fontWeight: 600 }}>Podrobnosti</summary>
+          {u.vzkaz?.trim() && u.vzkaz.trim() !== kratce ? <p><b>Prosba:</b> {u.vzkaz}</p> : null}
+          {u.popis?.trim() && u.popis.trim() !== kratce ? <p>{u.popis}</p> : null}
+          {u.citace?.trim() ? <blockquote>„{u.citace.trim()}“</blockquote> : null}
+          {u.duvod?.trim() ? <p className="muted">{u.duvod}</p> : null}
+        </details>
+      ) : null}
+      <p className="muted" style={{ fontSize: 'var(--t-xs)' }}>{ZDROJ[u.zdroj]}.</p>
 
       {u.stav === 'nove' ? (
         privolani ? (
@@ -110,7 +129,7 @@ export default function UpozorneniScreen() {
   const [seznam, setSeznam] = useState<Upozorneni[] | null>(null);
   const [chyba, setChyba] = useState<string | null>(null);
   const [vyresit, setVyresit] = useState<Upozorneni | null>(null);
-  const podpis = vsechna.map((u) => `${u.id}:${u.stav}:${u.ponechat}:${u.eskalovano}`).join('|');
+  const podpis = vsechna.map((u) => `${u.id}:${u.stav}:${u.ponechat}:${u.eskalovano}:${u.kratce ?? ''}:${u.ikona ?? ''}`).join('|');
 
   const nacist = useCallback(async () => {
     try {
@@ -123,7 +142,8 @@ export default function UpozorneniScreen() {
   }, []);
   useEffect(() => { void nacist(); }, [nacist, podpis]);
 
-  const cekaji = seznam?.filter((u) => u.stav === 'nove') ?? [];
+  const cekaji = seznam?.filter(cekaNaPrevzeti) ?? [];
+  const informace = seznam?.filter((u) => u.stav === 'nove' && !cekaNaPrevzeti(u)) ?? [];
   const bezi = seznam?.filter((u) => jeVCesta(u)) ?? [];
   const hotova = seznam?.filter((u) => u.stav === 'vyreseno') ?? [];
   const sekce = (id: string, nadpis: string, l: Upozorneni[]) =>
@@ -153,6 +173,7 @@ export default function UpozorneniScreen() {
         {seznam && seznam.length > 0 && cekaji.length === 0 ? <p className="pruh jde" role="status">Nic nečeká na reakci.</p> : null}
         {sekce('u-cekaji', 'Čeká na reakci', cekaji)}
         {sekce('u-bezi', 'Někdo už jde', bezi)}
+        {sekce('u-informace', 'Informace a tiché záznamy', informace)}
         {sekce('u-hotova', 'Vyřešené a přečtené', hotova)}
       </main>
       <VyresitList u={vyresit} onZavrit={(zmena) => { setVyresit(null); if (zmena) void nacist(); }} />

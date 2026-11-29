@@ -291,15 +291,15 @@ function VratitList({ p, otevreno, onZavrit }: { p: PohledZarizeni; otevreno: bo
     setBusy(true);
     setChyba('');
     try {
-      const v = vyhodnotit(await api.vratit(p.device.id), `${p.device.nazev} je vrácený a údaje o dítěti jsou smazané.`);
+      const v = vyhodnotit(await api.vratit(p.device.id), `Pacient je odepnutý od medvídka ${p.device.nazev}. Údaje o dítěti jsou smazané.`);
       if (!v.hotovo) {
         setChyba(v.text);
         return;
       }
-      oznam({ ton: v.tone, text: `${v.text} Medvídka očistěte.` });
+      oznam({ ton: v.tone, text: v.text });
       onZavrit();
     } catch (e) {
-      setChyba(e instanceof ApiChyba ? e.message : 'Medvídka se nepodařilo vrátit. Zkuste to znovu.');
+      setChyba(e instanceof ApiChyba ? e.message : 'Pacienta se nepodařilo odepnout.');
     } finally {
       setBusy(false);
     }
@@ -308,17 +308,17 @@ function VratitList({ p, otevreno, onZavrit }: { p: PohledZarizeni; otevreno: bo
     <List
       otevreno={otevreno}
       onZavrit={() => { if (!busy) onZavrit(); }}
-      nadpis={`Vrátit: ${p.device.nazev}?`}
+      nadpis={`Odepnout pacienta od medvídka ${p.device.nazev}?`}
       popis="Smaže se jméno a věk dítěte, paměť medvídka, přepisy a souhrn. Nejde to vzít zpět."
       pata={
         <>
           <Tlacitko onClick={onZavrit} disabled={busy}>Nechat u dítěte</Tlacitko>
-          <Tlacitko varianta="nebezpecne plne" nacita={busy} onClick={() => void vratit()}>Vrátit a smazat</Tlacitko>
+          <Tlacitko varianta="nebezpecne plne" nacita={busy} onClick={() => void vratit()}>Odepnout a smazat</Tlacitko>
         </>
       }
     >
       <p>Dítě: <b>{diteText(p.device)}</b></p>
-      <p>Po vrácení medvídka očistěte.</p>
+      <p>Po odepnutí pacienta medvídka očistěte.</p>
       {!dostupny(p) ? <p className="muted">Medvídek je offline. Své údaje smaže, až se připojí.</p> : null}
       {chyba ? <p className="pruh spojeni" role="alert">{chyba}</p> : null}
     </List>
@@ -433,7 +433,7 @@ export default function MedvidekScreen() {
         <Ovladani p={p} />
 
         {p.vydan ? (
-          <Tlacitko varianta="nebezpecne" cele ikona={<RotateCcw aria-hidden />} onClick={() => setVratit(true)}>Vrátit medvídka a smazat údaje</Tlacitko>
+          <Tlacitko varianta="nebezpecne" cele ikona={<RotateCcw aria-hidden />} onClick={() => setVratit(true)}>Odepnout pacienta a smazat údaje</Tlacitko>
         ) : null}
       </main>
 

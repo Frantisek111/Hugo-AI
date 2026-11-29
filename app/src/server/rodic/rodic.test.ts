@@ -90,20 +90,26 @@ describe('FÁZE 9: rodič', () => {
       id: 'u1', zarizeni: 'hugo-01', nazev_zarizeni: 'Bruno', umisteni: '', cas: new Date(t.hodiny.ted).toISOString(), uroven: 'info',
       popis: 'p', citace: 'ubližuje mi', zdroj: 'medvidek', stav: 'nove', eskalovano: false, ponechat: false, ...z,
     });
-    t.stav.upozorneni = [u({ id: 'p1', prosba: true, vzkaz: 'chce pít', volat: true }), u({ id: 'x1', uroven: 'nalehave', popis: 'říká, že mu doma ubližují', volat: true })];
+    t.stav.upozorneni = [
+      u({ id: 'p1', prosba: true, vzkaz: 'Je mi zima na nohy.', kratce: 'Chce deku, je mu zima', volat: true, citace: 'citace jen pro personál' }),
+      u({ id: 'x1', uroven: 'nalehave', popis: 'říká, že mu doma ubližují', kratce: 'důvěrná zpráva', citace: 'citace naléhavého upozornění', volat: true }),
+    ];
     t.sluzba.soulad();
-    t.stav.upozorneni = [u({ id: 'p1', prosba: true, vzkaz: 'chce pít', volat: true, stav: 'vyreseno' }), t.stav.upozorneni[1]];
+    t.stav.upozorneni = [u({ id: 'p1', prosba: true, vzkaz: 'Je mi zima na nohy.', kratce: 'Chce deku, je mu zima', volat: true, stav: 'vyreseno' }), t.stav.upozorneni[1]];
     t.kniha.faze(BRUNO, 'hotovo', t.hodiny.ted + 1000);
     t.kniha.strach(BRUNO, { hodnota: 1, kdy: 'po' }, t.hodiny.ted + 2000);
     t.sluzba.soulad();
 
     const udalosti = prislo.slice(1) as RodicUdalost[];
     expect(udalosti.map((x) => x.typ)).toEqual(['krok', 'strach', 'pruvodce', 'plan', 'prosba', 'krok', 'strach', 'prosba', 'hotovo']);
-    expect(udalosti.find((x) => x.typ === 'prosba')).toMatchObject({ text: 'chce pít', vyrizeno: false });
+    expect(udalosti.find((x) => x.typ === 'prosba')).toMatchObject({ text: 'Chce deku, je mu zima', vyrizeno: false });
     expect(udalosti.filter((x) => x.typ === 'prosba').at(-1)).toMatchObject({ vyrizeno: true });
     expect(udalosti.at(-1)).toMatchObject({ typ: 'hotovo', text: expect.stringContaining('Strach před 4, teď 1') });
     const vse = JSON.stringify(prislo);
     expect(vse).not.toMatch(/ubližuj/);
+    expect(vse).not.toContain('citace jen pro personál');
+    expect(vse).not.toContain('důvěrná zpráva');
+    expect(vse).not.toContain('citace naléhavého upozornění');
     expect(vse).not.toContain('"souhrn"');
   });
 
@@ -133,7 +139,7 @@ describe('FÁZE 9: bezpečnostní kontrola (#50)', () => {
     t.sluzba.soulad();
     t.stav.upozorneni = [{
       id: 'm1', zarizeni: 'hugo-01', nazev_zarizeni: 'Bruno', umisteni: '', cas: new Date(t.hodiny.ted + 1000).toISOString(), uroven: 'nalehave',
-      popis: 'říká, že mu doma ubližují', citace: 'ubližuje mi', zdroj: 'medvidek', stav: 'nove', eskalovano: false, ponechat: false, volat: true, prosba: true,
+      popis: 'říká, že mu doma ubližují', kratce: 'tajné shrnutí', citace: 'ubližuje mi', zdroj: 'medvidek', stav: 'nove', eskalovano: false, ponechat: false, volat: true, prosba: true,
     }];
     t.sluzba.soulad();
     const vse = JSON.stringify(prislo);

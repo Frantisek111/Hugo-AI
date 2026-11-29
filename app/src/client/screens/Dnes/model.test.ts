@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DnesKarta, SouhrnDne, Upozorneni } from '@shared/udalosti';
-import { casKlic, cestaDoPrepisu, kratkyCas, odezva, popisDeti, popisDitete, seradKarty, slozMomenty, trvani } from './model';
+import { casKlic, cestaDoPrepisu, kratkyCas, odezva, popisDeti, popisDitete, seradKarty, slozMomenty, textMomentu, trvani } from './model';
 
 const upozorneni = (zmena: Partial<Upozorneni>): Upozorneni => ({
   id: 'a1', zarizeni: 'hugo-01', nazev_zarizeni: 'Bruno', umisteni: 'Pokoj 1', cas: '10:00', uroven: 'info',
@@ -25,6 +25,23 @@ describe('slozMomenty', () => {
 
   it('upozornění bez souhrnu se ukážou', () => {
     expect(slozMomenty(null, [upozorneni({ uroven: 'nalehave' })])).toHaveLength(1);
+  });
+
+  it('pro upozornění použije krátký text místo odstavce a citace', () => {
+    const moment = slozMomenty(null, [upozorneni({
+      kratce: 'Chce deku, je mu zima',
+      popis: 'Dítěti je zima na nohy a potřebuje deku, což vysvětlovalo dlouze.',
+      citace: 'Je mi zima na nohy.',
+    })])[0]!;
+    expect(textMomentu(moment)).toBe('Chce deku, je mu zima');
+  });
+
+  it('u více upozornění stejné repliky použije nejzávažnější krátký text', () => {
+    const moment = slozMomenty(null, [
+      upozorneni({ id: 'info', uroven: 'info', replika_id: '1-1', kratce: 'Chce pít' }),
+      upozorneni({ id: 'urgent', uroven: 'nalehave', replika_id: '1-1', kratce: 'Chce deku, je mu zima' }),
+    ])[0]!;
+    expect(textMomentu(moment)).toBe('Chce deku, je mu zima');
   });
 
   it('upozornění, které souhrn vynechal, se doplní', () => {
