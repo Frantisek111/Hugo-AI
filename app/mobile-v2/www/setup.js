@@ -1,17 +1,19 @@
 // Obě aplikace mají vlastní offline www. Konečnou kontrolu vždy provádí ServerAddress.parse v Androidu.
 function adresaCentra(text) {
+  if (typeof text !== 'string') return null;
   const vstup = text.trim();
   const ip = /^(\d{1,3}(?:\.\d{1,3}){3})(?::(\d+))?\/?$/.exec(vstup);
   const adresa = ip ? 'http://' + ip[1] + ':' + (ip[2] || '5173') : vstup;
   // URL umí nepozorovaně zahodit cestu, uživatele i výchozí port. Nejdřív ověřit celý vstup.
-  const shoda = /^https?:\/\/(\[[\da-f:.]+\]|[a-z\d.-]+)(?::(\d+))?\/?$/i.exec(adresa);
+  const shoda = /^https?:\/\/([a-z\d.-]+)(?::([1-9]\d{0,4}))?\/?$/i.exec(adresa);
   if (!shoda || (shoda[2] && Number(shoda[2]) === 0)) return null;
   try {
     const url = new URL(adresa);
-    if (url.hostname !== shoda[1].toLowerCase() && !shoda[1].startsWith('[')) return null;
+    if (url.hostname !== shoda[1].toLowerCase()) return null;
     if (url.protocol === 'http:' && !/^(?:10\.|127\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(url.hostname)) return null;
     if (url.protocol === 'http:' && !/^\d+(?:\.\d+){3}$/.test(url.hostname)) return null;
-    return url.origin;
+    if (url.protocol === 'http:') return testovaci ? url.origin : null;
+    return url.origin === povolena ? url.origin : null;
   } catch {
     return null;
   }
@@ -25,6 +27,57 @@ const cil = document.querySelector('#target');
 const stav = document.querySelector('#progress');
 const nativni = () => typeof window.Capacitor?.nativePromise === 'function';
 const volat = (metoda, data = {}) => window.Capacitor.nativePromise('HugoServer', metoda, data);
+
+let povolena = '';
+let testovaci = false;
+let pripraveno = false;
+
+// Zachovat skutečný text adresy a umožnit zalomení mezi částmi názvu.
+function zobrazitAdresu(cil, adresa) {
+  cil.replaceChildren();
+  for (const cast of adresa.split(/(?<=\.)/)) {
+    if (cil.hasChildNodes()) cil.append(document.createElement('wbr'));
+    cil.append(cast);
+  }
+}
+
+async function nastavit() {
+  pripojit.disabled = true;
+  chyba.hidden = true;
+  stav.textContent = 'Načítám adresu Centra…';
+  try {
+    const config = await volat('configuration');
+    povolena = config.origin;
+    testovaci = config.localTest === true;
+    if (!testovaci && (!povolena?.startsWith('https://') || !adresaCentra(povolena))) throw new Error();
+    if (testovaci) {
+      vstup.hidden = false;
+      document.querySelector('#test').hidden = false;
+      document.querySelector('#test-info').hidden = false;
+      document.querySelector('#address-help').textContent = 'Zadejte místní IP adresu a případně port. Bez portu použijeme 5173.';
+    } else {
+      vstup.value = povolena;
+      vstup.readOnly = true;
+      // Celá adresa musí být čitelná i na úzkém telefonu.
+      const zobrazeni = document.querySelector('#provozni-adresa');
+      zobrazeni.hidden = false;
+      zobrazitAdresu(zobrazeni, povolena);
+      form.querySelector('label').htmlFor = zobrazeni.id;
+    }
+    pripraveno = true;
+    if (testovaci) nacistNedavne();
+    pripojit.textContent = 'Ověřit a připojit';
+    stav.textContent = '';
+  } catch {
+    stav.textContent = '';
+    ukazChybu(nativni()
+      ? 'Adresu Centra se nepodařilo načíst. Zkuste to znovu nebo kontaktujte správce.'
+      : 'Otevřete aplikaci HUGO Centrum pro Android.');
+    pripojit.textContent = 'Zkusit znovu';
+  } finally {
+    pripojit.disabled = false;
+  }
+}
 
 function nahled() {
   const adresa = adresaCentra(vstup.value);
@@ -51,10 +104,12 @@ form.addEventListener('submit', (event) => {
 
 async function pripojitK() {
   if (pripojit.disabled) return;
+  if (!pripraveno) return nastavit();
   const adresa = nahled();
   if (!adresa) {
+    if (!testovaci) return ukazChybu('Adresa se liší od nastavení správce. Otevřete aplikaci znovu.');
     ukazChybu(vstup.value.trim()
-      ? 'Zadejte pouze adresu HTTPS nebo místní IPv4 a případně port 1 až 65535. Vynechte cestu i přihlašovací údaje.'
+      ? 'Použijte schválenou adresu Centra nebo místní IPv4 v testovací síti. Vynechte cestu i přihlašovací údaje.'
       : 'Zadejte adresu HUGO Centra.', true);
     return;
   }
@@ -73,7 +128,7 @@ async function pripojitK() {
     // Po úspěchu MainActivity otevře centrum. Do té doby nelze poslat druhý požadavek.
     stav.textContent = 'Spojení ověřeno. Otevírám centrum…';
   } catch {
-    vstup.readOnly = false;
+    vstup.readOnly = !testovaci;
     document.querySelectorAll('button').forEach((b) => { b.disabled = false; });
     pripojit.textContent = 'Ověřit a připojit';
     stav.textContent = '';
@@ -95,11 +150,7 @@ function seznamAdres(ul, adresy, protokol = '') {
     const b = document.createElement('button');
     b.type = 'button';
     const cil = document.createElement('span');
-    // Dlouhou adresu lze zalomit mezi částmi názvu. Při připojení se vždy použije celá.
-    for (const cast of adresa.split(/(?<=\.)/)) {
-      if (cil.hasChildNodes()) cil.append(document.createElement('wbr'));
-      cil.append(cast);
-    }
+    zobrazitAdresu(cil, adresa);
     b.disabled = pripojit.disabled;
     const s = document.createElement('b');
     s.textContent = 'Připojit';
@@ -118,7 +169,7 @@ function seznamAdres(ul, adresy, protokol = '') {
 }
 
 najit.addEventListener('click', async () => {
-  if (!nativni()) {
+  if (!testovaci || !nativni()) {
     stavHledani.textContent = 'Hledání v síti funguje jen v aplikaci HUGO Centrum pro Android.';
     return;
   }
@@ -147,7 +198,7 @@ najit.addEventListener('click', async () => {
   }
 });
 
-if (nativni()) {
+function nacistNedavne() {
   volat('recent')
     .then(({ adresy = [] }) => {
       if (seznamAdres(document.querySelector('#nedavne'), adresy, 'https:')) {
@@ -157,3 +208,5 @@ if (nativni()) {
     })
     .catch(() => { /* Ruční připojení funguje i bez seznamu. */ });
 }
+
+void nastavit();

@@ -28,8 +28,8 @@ export function ukazOznameni(u: Upozorneni): void {
     const co = u.prosba ? 'dítě prosí' : u.volat ? 'volá sestru' : `${UROVEN_POPIS[u.uroven].toLowerCase()} upozornění`;
     // FÁZE 11: krátký text (kratce ?? vzkaz ?? popis); bez popisu (soukromí) nic
     const popis = u.kratce?.trim() || u.vzkaz?.trim() || u.popis?.trim() ? textUpozorneni(u) : '';
-    const n = new Notification(`HUGO Centrum: ${kde || 'medvídek'}, ${co}`, {
-      body: popis || 'Otevřete HUGO Centrum a zkontrolujte upozornění.',
+    const n = new Notification(u.domov ? `HUGO Centrum: ${textUpozorneni(u)}` : `HUGO Centrum: ${kde || 'medvídek'}, ${co}`, {
+      body: (!u.domov && popis) || 'Otevřete HUGO Centrum a zkontrolujte upozornění.',
       tag: u.id,
       requireInteraction: u.uroven === 'nalehave',
     });

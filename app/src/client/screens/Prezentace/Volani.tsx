@@ -4,8 +4,8 @@
  * proto se tady neukazuje; na zamčené obrazovce ho ale PrezentaceScreen vrátí.
  */
 import { useEffect, useRef, useState } from 'react';
-import { BellRing, Check, DoorOpen, HandHelping } from 'lucide-react';
-import { UROVEN_POPIS, type Upozorneni } from '@shared/udalosti';
+import { BellRing, Check, DoorOpen, Hand, HandHelping } from 'lucide-react';
+import { UPOZORNENI_Z_DOMOVA, UROVEN_POPIS, type Upozorneni } from '@shared/udalosti';
 import type { Device } from '@shared/schema';
 import { popisNeboNahrada, useAlerts } from '../../alerts/AlertsProvider';
 import { VyreseniDialog } from '../../alerts/PrivolaniOverlay';
@@ -64,6 +64,7 @@ function Vola({ u, dite, dalsich }: { u: Upozorneni; dite: Device | undefined; d
   const [busy, setBusy] = useState(false);
   const zobrazeno = useRef(Date.now());
   const cervena = u.uroven === 'nalehave' || u.eskalovano;
+  const Ikona = u.domov ? Hand : DoorOpen;
 
   async function jit() {
     if (busy || Date.now() - zobrazeno.current < OCHRANA_MS) return;
@@ -74,7 +75,7 @@ function Vola({ u, dite, dalsich }: { u: Upozorneni; dite: Device | undefined; d
 
   return (
     <article
-      aria-label="Přivolání sestry"
+      aria-label={u.domov ? UPOZORNENI_Z_DOMOVA : 'Přivolání sestry'}
       className={cn(
         'flex shrink-0 flex-col gap-[0.5rem] rounded-lg p-[0.9rem_1.1rem]',
         cervena ? 'bg-danger text-danger-fg' : 'border-4 border-warn bg-surface-1 text-text',
@@ -83,10 +84,10 @@ function Vola({ u, dite, dalsich }: { u: Upozorneni; dite: Device | undefined; d
     >
       <p className="flex items-start gap-[0.7rem] text-[1.9rem] font-semibold leading-tight">
         <BellRing className="mt-[0.15rem] h-[1.9rem] w-[1.9rem] shrink-0" aria-hidden />
-        <span>{popisMedvidka(u, dite)} volá sestru</span>
+        <span>{u.domov ? UPOZORNENI_Z_DOMOVA : `${popisMedvidka(u, dite)} volá sestru`}</span>
       </p>
-      <p className="line-clamp-2 text-[1.5rem] leading-snug">{popisNeboNahrada(u)}</p>
-      {u.eskalovano ? <p className="text-[1.4rem] font-semibold leading-snug">Nikdo zatím nejde. Vidí to i správce a všechna oddělení.</p> : null}
+      <p className="line-clamp-2 text-[1.5rem] leading-snug">{u.domov ? popisMedvidka(u) : popisNeboNahrada(u)}</p>
+      {u.eskalovano ? <p className="text-[1.4rem] font-semibold leading-snug">{u.domov ? 'Upozornění zatím nikdo nepřevzal.' : 'Nikdo zatím nejde.'} Vidí to i správce a všechna oddělení.</p> : null}
       <div className="mt-[0.2rem] flex flex-wrap items-center gap-x-[1.2rem] gap-y-[0.5rem]">
         {/* vlastní tlačítko: na červené kartě musí být bílé; fokus se na něj sám nikdy nepřesune */}
         <button
@@ -100,8 +101,8 @@ function Vola({ u, dite, dalsich }: { u: Upozorneni; dite: Device | undefined; d
             cervena ? 'bg-surface-1 text-danger-ink hover:bg-surface-2' : 'bg-accent text-accent-fg hover:bg-accent-hover',
           )}
         >
-          <DoorOpen className="h-[1.6rem] w-[1.6rem]" aria-hidden />
-          Jdu tam
+          <Ikona className="h-[1.6rem] w-[1.6rem]" aria-hidden />
+          {u.domov ? 'Přebírám' : 'Jdu tam'}
         </button>
         <span className="num text-[1.4rem]">
           {UROVEN_POPIS[u.uroven]}, čeká {jakDlouho(u.cas, ted)}
@@ -150,7 +151,7 @@ function ProsbaVelka({ u, dite, dalsich }: { u: Upozorneni; dite: Device | undef
 /** Vpravo dole: čekající přivolání, nebo kdo jde, nebo poslední upozornění vybraného medvídka. */
 export function KartaDole({ karta, zarizeni }: { karta: KartaUpozorneni; zarizeni: Device[] }) {
   const [vyresit, setVyresit] = useState<Upozorneni | null>(null);
-  const diteU = (u: Upozorneni) => zarizeni.find((d) => d.id === u.zarizeni);
+  const diteU = (u: Upozorneni) => u.domov ? undefined : zarizeni.find((d) => d.id === u.zarizeni);
 
   let obsah;
   if (karta.typ === 'vola') {
@@ -160,12 +161,12 @@ export function KartaDole({ karta, zarizeni }: { karta: KartaUpozorneni; zarizen
   } else if (karta.typ === 'jde') {
     const u = karta.u;
     obsah = (
-      <article aria-label="Přivolání sestry" className={cn(RAMECEK, 'border-ok')}>
+      <article aria-label={u.domov ? UPOZORNENI_Z_DOMOVA : 'Přivolání sestry'} className={cn(RAMECEK, 'border-ok')}>
         <p className="text-[1.9rem] font-semibold leading-tight text-ok-ink">
-          Jde: {u.jde_kdo ?? 'někdo ze sester'}
+          {u.domov ? 'Převzal/a' : 'Jde'}: {u.jde_kdo ?? u.prevzal ?? 'někdo ze sester'}
           {u.jde_cas ? `, ${kratce(u.jde_cas)}` : ''}
         </p>
-        <p className="line-clamp-2 text-[1.5rem] leading-snug">{popisNeboNahrada(u)}</p>
+        <p className="line-clamp-2 text-[1.5rem] leading-snug">{u.domov ? `Upozornění z domova – ${popisMedvidka(u)}` : popisNeboNahrada(u)}</p>
         <div>
           <Button size="lg" icon={<Check className="h-[1.5rem] w-[1.5rem]" />} className={velkeTlacitko} onClick={() => setVyresit(u)}>
             Vyřešeno

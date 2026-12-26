@@ -90,19 +90,20 @@ export function AlertsProvider({ children }: { children: ReactNode }) {
 
   // Karta v pozadí: blikající nadpis, ať je přivolání vidět i na jiné záložce
   const pocetPrivolani = privolani.length;
+  const zDomova = privolani.some((u) => u.domov);
   useEffect(() => {
     if (pocetPrivolani === 0) return;
     const puvodni = document.title;
     let zapnuto = false;
     const t = window.setInterval(() => {
       zapnuto = !zapnuto;
-      document.title = zapnuto ? `(${pocetPrivolani}) Volá sestru` : puvodni;
+      document.title = zapnuto ? `(${pocetPrivolani}) ${zDomova ? 'Naléhavé upozornění' : 'Volá sestru'}` : puvodni;
     }, 1000);
     return () => {
       window.clearInterval(t);
       document.title = puvodni;
     };
-  }, [pocetPrivolani]);
+  }, [pocetPrivolani, zDomova]);
 
   // FÁZE 8: notifikace jen u přivolání, prosby a důležitých/naléhavých. Informace a tiché duplikáty nic nedělají (jen seznam).
   // Přivolání a prosba mají vlastní zvuk a okno; důležitá/naléhavá poznámka jednou pípne a ukáže okno s popisem.
@@ -122,7 +123,7 @@ export function AlertsProvider({ children }: { children: ReactNode }) {
         return true;
       } catch (e) {
         // 409: někdo byl rychlejší. Snapshot ho za chvíli ukáže, tady jen vysvětlíme, proč tlačítko nezabralo.
-        toast.show({ tone: 'danger', text: e instanceof ApiChyba ? e.message : 'Nepodařilo se potvrdit „Jdu tam“. Zkuste to znovu.', durationMs: 10000 });
+        toast.show({ tone: 'danger', text: e instanceof ApiChyba ? e.message : 'Převzetí se nepodařilo potvrdit. Zkuste to znovu.', durationMs: 10000 });
         return false;
       }
     },

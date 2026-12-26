@@ -1,15 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, History, RefreshCw } from 'lucide-react';
 import type { HistoryEntry } from '@shared/schema';
-import { fieldByKey } from '@shared/fields';
+import { hodnotaPole, nazevPole } from './historieModel';
+import { useRole } from '../hooks/useRole';
 import { api, ApiChyba } from '../api';
 import { useLive } from '../hooks/useLive';
 import { Banner, Button, Card, EmptyState, PageHeader, Select } from '../ui';
 import { datumCas, denKlic, dlouheDatum, jenCas } from '../lib/format';
-
-function nazevPole(pole: string): string {
-  return fieldByKey(pole)?.stitek ?? pole;
-}
 
 function Hodnota({ text }: { text: string }) {
   if (text === '') return <span className="italic text-text-muted">prázdné</span>;
@@ -18,22 +15,35 @@ function Hodnota({ text }: { text: string }) {
 
 export default function Historie() {
   const { snapshot } = useLive();
+  const { spravce } = useRole();
+  const poradi = useRef(0);
   const [filtr, setFiltr] = useState('');
   const [zaznamy, setZaznamy] = useState<HistoryEntry[] | null>(null);
   const [chyba, setChyba] = useState<string | null>(null);
   const [nacitam, setNacitam] = useState(false);
 
   const nacist = useCallback(async () => {
+    const pokus = ++poradi.current;
     setNacitam(true);
     try {
-      setZaznamy(await api.historie(filtr || undefined));
+      const data = await api.historie(filtr || undefined);
+      if (pokus !== poradi.current) return;
+      setZaznamy(data);
       setChyba(null);
     } catch (e) {
+      if (pokus !== poradi.current) return;
       setChyba(e instanceof ApiChyba ? e.message : 'Historii se nepodařilo načíst.');
     } finally {
-      setNacitam(false);
+      if (pokus === poradi.current) setNacitam(false);
     }
   }, [filtr]);
+
+  function zmenitFiltr(value: string) {
+    ++poradi.current;
+    setZaznamy(null);
+    setChyba(null);
+    setFiltr(value);
+  }
 
   useEffect(() => {
     void nacist();
@@ -63,7 +73,7 @@ export default function Historie() {
 
   const moznosti = [
     ...(snapshot?.zarizeni ?? []).map((d) => ({ value: d.id, label: `${d.nazev} (${d.id})` })),
-    { value: 'nastaveni', label: 'Globální nastavení' },
+    ...(spravce ? [{ value: 'nastaveni', label: 'Nastavení Centra' }] : []),
   ];
 
   const dny = useMemo(() => {
@@ -81,7 +91,7 @@ export default function Historie() {
     <div className="flex flex-col gap-8">
       <PageHeader
         title="Historie změn"
-        description="Každá změna provedená v aplikaci: kdy, u kterého medvídka a co se změnilo. Hesla a klíče se nikdy nezobrazují."
+        description="Posledních 500 změn v aplikaci. Hesla a klíče zůstávají skryté."
         actions={
           <Button icon={<RefreshCw className={nacitam ? 'h-4 w-4 animate-spin' : 'h-4 w-4'} />} onClick={() => void nacist()}>
             Obnovit
@@ -90,10 +100,10 @@ export default function Historie() {
       />
 
       <div className="max-w-md">
-        <Select ariaLabel="Zobrazit změny jen u" value={filtr} onChange={setFiltr} options={moznosti} placeholder="Všechna zařízení" />
+        <Select ariaLabel="Filtrovat historii změn" value={filtr} onChange={zmenitFiltr} options={moznosti} placeholder={spravce ? 'Všechny změny' : 'Všechna zařízení'} />
       </div>
 
-      {chyba ? <Banner tone="danger" title="Historie se nenačetla">{chyba}</Banner> : null}
+      {chyba ? <Banner tone="danger" title={zaznamy ? 'Historie nemusí být aktuální' : 'Historie se nenačetla'}>{chyba}</Banner> : null}
 
       {zaznamy == null && !chyba ? (
         <p role="status" className="text-text-muted">Načítám historii…</p>
@@ -101,8 +111,8 @@ export default function Historie() {
         <EmptyState
           icon={<History className="h-6 w-6" />}
           title="Zatím žádné změny"
-          text={filtr ? 'U tohoto zařízení zatím nikdo nic neměnil.' : 'Jakmile něco upravíte v aplikaci, objeví se to tady.'}
-          action={filtr ? <Button onClick={() => setFiltr('')}>Zobrazit všechna zařízení</Button> : undefined}
+          text={filtr ? 'Pro tento výběr nejsou zaznamenané žádné změny.' : 'Po první úpravě se zde zobrazí záznam změny.'}
+          action={filtr ? <Button onClick={() => zmenitFiltr('')}>Zobrazit všechny změny</Button> : undefined}
         />
       ) : (
         <div className="flex flex-col gap-8">
@@ -117,16 +127,16 @@ export default function Historie() {
                     </time>
                     <div className="min-w-0 flex-1 basis-64">
                       <p className="text-sm text-text-muted">
-                        {z.zarizeni === 'nastaveni' ? 'Globální nastavení' : (nazvyZarizeni.get(z.zarizeni) ?? z.zarizeni)}
+                        {z.zarizeni === 'nastaveni' ? 'Nastavení Centra' : (nazvyZarizeni.get(z.zarizeni) ?? z.zarizeni)}
                       </p>
                       <p>
                         <span className="font-medium">{nazevPole(z.pole)}</span>
                       </p>
                     </div>
                     <p className="flex min-w-0 basis-72 flex-wrap items-center gap-2">
-                      <Hodnota text={z.stara} />
+                      <Hodnota text={hodnotaPole(z.pole, z.stara)} />
                       <ArrowRight className="h-4 w-4 shrink-0 text-text-muted" aria-label="změněno na" role="img" />
-                      <Hodnota text={z.nova} />
+                      <Hodnota text={hodnotaPole(z.pole, z.nova)} />
                     </p>
                   </li>
                 ))}

@@ -4,7 +4,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import {
-  KRATCE_MAX, Upozorneni, UROVEN_PORADI, vyssiUroven, type UpozorneniZaznam, type Uroven,
+  KRATCE_MAX, Upozorneni, UPOZORNENI_Z_DOMOVA, UROVEN_PORADI, vyssiUroven, type UpozorneniZaznam, type Uroven,
 } from '../../shared/udalosti.js';
 import { normalizujText } from '../ai/klasifikator.js';
 import { jakoRadky, nactiRadky, pridejRadek, zapisAtomicky } from '../events/soubory.js';
@@ -39,6 +39,8 @@ export const PRAH_PODOBNOSTI = 0.75;
 
 export interface Hlaseni {
   zarizeni: string;
+  /** Naléhavé hlášení ze zápůjčky domů, bez přepisu a vazby na dítě na oddělení. */
+  domov?: boolean;
   nazev_zarizeni: string;
   umisteni: string;
   cas: string;
@@ -121,8 +123,13 @@ export class KnihaUpozorneni {
     for (const radek of nactiRadky(soubor) as UpozorneniZaznam[]) {
       if (radek?.typ === 'nove') {
         const u = Upozorneni.safeParse(radek.upozorneni);
-        if (u.success) this.mapa.set(u.data.id, u.data);
-        else vadne++;
+        if (!u.success) { vadne++; continue; }
+        const zaznam = u.data;
+        // Původní verze zápůjček psala tuto přesnou šablonu bez příznaku. Samotné místo nestačí.
+        if (zaznam.domov == null && zaznam.umisteni === 'Doma' && zaznam.uroven === 'nalehave'
+          && zaznam.volat && zaznam.zdroj === 'medvidek' && zaznam.citace === ''
+          && zaznam.popis === 'Naléhavé upozornění ze zápůjčky domů') zaznam.domov = true;
+        this.mapa.set(zaznam.id, zaznam);
       } else if (radek?.typ === 'zmena') {
         const u = this.mapa.get(radek.id);
         if (u) this.mapa.set(u.id, pouzitZmenu(u, radek.zmena));
@@ -148,6 +155,15 @@ export class KnihaUpozorneni {
    * zvýší, ohlásí se znovu jako 'nove' (jen to v UI pípne) a ukáže se věta, která ji zvýšila.
    */
   nahlasit(h: Hlaseni): Upozorneni {
+    // Opakované zprávy ze zápůjčky rozlišuje služba Domov podle ID události.
+    // Šablona i medvídek mohou být stejné i pro různé rodiny. Nepoužívat přepis ani klasifikátor.
+    if (h.domov) {
+      return this.zalozit({
+        zarizeni: h.zarizeni, nazev_zarizeni: h.nazev_zarizeni, oddeleni: h.oddeleni ?? '',
+        domov: true, umisteni: 'Doma', cas: h.cas, uroven: 'nalehave', volat: true,
+        popis: UPOZORNENI_Z_DOMOVA, citace: '', zdroj: 'medvidek',
+      });
+    }
     const veta = klicVety(h.citace);
     const kdy = Date.parse(h.cas);
     // prosba je samostatná žádost (deka, pití…): nespojuje se s jiným upozorněním z rozhovoru, jen se stejnou větou
@@ -164,15 +180,9 @@ export class KnihaUpozorneni {
       };
       // krátký text hned (pravidla, jinak zkrácený popis): upozornění se kvůli němu nikdy nezdrží
       const { zPravidel, ...kratce } = kratceRychle(zaklad, jmeno);
-      const u = Upozorneni.parse({
-        ...zaklad, ...kratce,
-        id: `u-${randomBytes(8).toString('hex')}`, stav: 'nove', eskalovano: false, ponechat: false,
-      });
-      this.zapsat({ typ: 'nove', upozorneni: u });
-      this.mapa.set(u.id, u);
-      this.naZmenu('nove', { ...u });
+      const u = this.zalozit({ ...zaklad, ...kratce });
       if (!zPravidel) this.vylepsitKratce(u, jmeno);
-      return { ...u };
+      return u;
     }
 
     const zmena: Partial<Upozorneni> = {};
@@ -249,6 +259,16 @@ export class KnihaUpozorneni {
     while (this.naPozadi.size) await Promise.all(this.naPozadi);
   }
 
+  private zalozit(udaje: Omit<Upozorneni, 'id' | 'stav' | 'eskalovano' | 'ponechat'>): Upozorneni {
+    const u = Upozorneni.parse({
+      ...udaje, id: `u-${randomBytes(8).toString('hex')}`, stav: 'nove', eskalovano: false, ponechat: false,
+    });
+    this.zapsat({ typ: 'nove', upozorneni: u });
+    this.mapa.set(u.id, u);
+    this.naZmenu('nove', { ...u });
+    return { ...u };
+  }
+
   private obsah(u: Upozorneni) {
     let o = this.spojene.get(u.id);
     if (!o) {
@@ -260,7 +280,7 @@ export class KnihaUpozorneni {
 
   private najdiKVete(h: Hlaseni, veta: string, kdy: number, jenNevyrizene = false): Upozorneni | undefined {
     return [...this.mapa.values()].reverse().find((u) =>
-      u.zarizeni === h.zarizeni
+      !u.domov && u.zarizeni === h.zarizeni
       && (!jenNevyrizene || jeNevyrizene(u))
       && Math.min(Math.abs(Date.parse(u.cas) - kdy), Math.abs(this.obsah(u).posledni - kdy)) <= OKNO_SPOJENI_MS
       && this.obsah(u).vety.has(veta)
@@ -272,7 +292,7 @@ export class KnihaUpozorneni {
   private najdiPodobny(h: Hlaseni, kdy: number, jenNevyrizene = false): Upozorneni | undefined {
     if (!h.popis.trim()) return undefined;
     return [...this.mapa.values()].reverse().find((u) =>
-      u.zarizeni === h.zarizeni
+      !u.domov && u.zarizeni === h.zarizeni
       // prosba se slučuje jen s prosbou: jinak by vzkaz pro rodiče/kartu převzal cizí (důvěrný) popis
       && Boolean(u.prosba) === Boolean(h.prosba)
       && (!jenNevyrizene || jeNevyrizene(u))
@@ -285,7 +305,7 @@ export class KnihaUpozorneni {
     const od = h.konverzaceOd;
     if (od === undefined) return undefined;
     return seradit([...this.mapa.values()].filter((u) =>
-      u.zarizeni === h.zarizeni && (jenNevyrizene ? jeNevyrizene(u) : u.stav === 'nove')
+      !u.domov && u.zarizeni === h.zarizeni && (jenNevyrizene ? jeNevyrizene(u) : u.stav === 'nove')
       && this.obsah(u).posledni >= od
       && Math.abs(kdy - this.obsah(u).posledni) <= TICHO_V_ROZHOVORU_MS))[0];
   }

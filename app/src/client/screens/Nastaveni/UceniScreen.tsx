@@ -326,11 +326,11 @@ export default function UceniScreen() {
       setVlastniNavrh(null);
       setLekceZmeneny(false);
       if (predchozi !== null && predchozi !== s.navrh) {
-        toast.undo('Návrh je přegenerovaný a nahradil vaše úpravy.', () => setVlastniNavrh(predchozi));
+        toast.undo('Nový návrh nahradil vaše úpravy.', () => setVlastniNavrh(predchozi));
       }
-      setHlaseni({ tone: 'ok', text: 'Návrh je přegenerovaný ze zapnutých lekcí. Medvídkům zatím nic nešlo.' });
+      setHlaseni({ tone: 'ok', text: 'Nový návrh vychází ze zapnutých lekcí. Medvídci ho dostanou až po schválení.' });
     } catch (e) {
-      setHlaseni({ tone: 'danger', text: zpravaChyby(e, 'Návrh se nepodařilo přegenerovat.') });
+      setHlaseni({ tone: 'danger', text: zpravaChyby(e, 'Nový návrh se nepodařilo vytvořit.') });
     } finally {
       setAkce(null);
     }
@@ -357,10 +357,10 @@ export default function UceniScreen() {
       await nacist();
       toast.show({
         tone: 'ok',
-        text: r.pridano ? `Přidáno ${r.pridano} ${sklonuj(r.pridano, 'ukázkové hodnocení', 'ukázková hodnocení', 'ukázkových hodnocení')}.` : 'Demo data už jsou, nic se nepřidalo.',
+        text: r.pridano ? `Přidáno ${r.pridano} ${sklonuj(r.pridano, 'ukázkové hodnocení', 'ukázková hodnocení', 'ukázkových hodnocení')}.` : 'Ukázková hodnocení už byla přidána.',
       });
     } catch (e) {
-      toast.show({ tone: 'danger', text: zpravaChyby(e, 'Demo data se nepodařilo naplnit.'), durationMs: 10000 });
+      toast.show({ tone: 'danger', text: zpravaChyby(e, 'Ukázková hodnocení se nepodařilo přidat.'), durationMs: 10000 });
     } finally {
       setAkce(null);
     }
@@ -432,15 +432,13 @@ export default function UceniScreen() {
         <EmptyState
           icon={<GraduationCap className="h-5 w-5" />}
           title="Hugo se zatím nic nenaučil"
-          text="Hugo se učí po každém „Odepnout pacienta“: rozhovor se bez jmen vyhodnotí a z opakujících se zkušeností vzniknou lekce."
+          text="Lekce vznikají z opakovaných zkušeností v hodnocení rozhovorů. Po dalších návštěvách zvolte „Obnovit“."
           action={
-            spravce ? (
+            spravce && 'demo' in stav && stav.demo === true ? (
               <Button variant="primary" icon={<Database className="h-4 w-4" />} loading={akce === 'demo'} onClick={() => void naplnitDemo()}>
-                Naplnit demo data
+                Přidat ukázková hodnocení
               </Button>
-            ) : (
-              <p className="text-sm text-text-muted">Demo data může naplnit správce.</p>
-            )
+            ) : null
           }
         />
       ) : (
@@ -482,7 +480,7 @@ export default function UceniScreen() {
               </p>
             </div>
             {lekceZmeneny ? (
-              <Banner tone="info">Lekce se změnily. Návrh se sám nepřepíše, stiskněte Přegenerovat.</Banner>
+              <Banner tone="info">Lekce se změnily. Pro aktualizaci návrhu zvolte „Vytvořit nový návrh“.</Banner>
             ) : null}
             <div className="flex flex-col gap-1.5">
               <label htmlFor={navrhId} className="font-medium">Text pro medvídky</label>
@@ -502,7 +500,7 @@ export default function UceniScreen() {
                   // staré potvrzení („Verze N schválena…“) by k rozepsanému textu už neplatilo
                   setHlaseni(null);
                 }}
-                placeholder={spravce ? 'Zatím prázdné. Stiskněte Přegenerovat, nebo napište rady ručně.' : 'Zatím prázdné.'}
+                placeholder={spravce ? 'Napište rady nebo zvolte „Vytvořit nový návrh“.' : 'Zatím prázdné.'}
                 className={cn(CONTROL_BASE, controlBorder(ukazChybu), 'resize-y py-2 leading-relaxed', !spravce && 'bg-surface-2')}
               />
               <p id={pocitadloId} className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
@@ -535,12 +533,12 @@ export default function UceniScreen() {
                 disabled={!spravce || (akce !== null && akce !== 'pregenerovat')}
                 onClick={() => void pregenerovat()}
               >
-                Přegenerovat
+                Vytvořit nový návrh
               </Button>
               {upraveny && spravce ? (
                 <Button variant="ghost" disabled={akce !== null} onClick={() => setVlastniNavrh(null)}>Zahodit úpravy</Button>
               ) : null}
-              {!spravce ? <span className="text-sm text-text-muted">Přegenerovat a schválit smí jen správce.</span> : null}
+              {!spravce ? <span className="text-sm text-text-muted">Nový návrh může vytvořit a schválit jen správce.</span> : null}
             </div>
             <p
               role="status"

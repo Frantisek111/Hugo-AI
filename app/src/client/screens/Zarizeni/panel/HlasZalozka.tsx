@@ -130,7 +130,7 @@ export function HlasZalozka({ device, settings }: HlasZalozkaProps) {
             {formular.hlas_vlastni ? (
               <>
                 {!seznam?.klic && seznam ? (
-                  <Banner tone="warn" title="ElevenLabs není nastavený">Přidejte ELEVENLABS_API_KEY do app/.env a restartujte server.</Banner>
+                  <Banner tone="warn" title="Chybí klíč ElevenLabs">V obecném nastavení v části „Klíče a hesla“ doplňte klíč ElevenLabs.</Banner>
                 ) : null}
                 {chybaSeznamu ? <Banner tone="danger">{chybaSeznamu}</Banner> : null}
                 <Field label="Hlas medvídka">
@@ -151,7 +151,7 @@ export function HlasZalozka({ device, settings }: HlasZalozkaProps) {
                     min={0.7}
                     max={1.2}
                     step={0.05}
-                    ariaLabel="Rychlost hlasu medvídka"
+                    ariaLabel="Rychlost řeči"
                     valueText={rychlostText(formular.VOICE_SPEED)}
                   />
                 </Field>

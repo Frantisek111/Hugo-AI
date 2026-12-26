@@ -69,6 +69,7 @@ public final class CentrumActivity extends Activity {
     @SuppressLint({"SetJavaScriptEnabled", "JavascriptInterface"})
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         origin = ServerAddress.read(this);
         if (origin.isEmpty()) {
             goToSetup();
@@ -88,6 +89,7 @@ public final class CentrumActivity extends Activity {
         root = new FrameLayout(this);
         root.setBackgroundColor(Color.rgb(248, 241, 232));
         web = new WebView(this);
+        web.setSaveEnabled(false);
         web.setBackgroundColor(Color.TRANSPARENT);
         root.addView(web, new FrameLayout.LayoutParams(-1, -1));
         root.setOnApplyWindowInsetsListener((view, insets) -> {
@@ -133,7 +135,12 @@ public final class CentrumActivity extends Activity {
             }
 
             @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
-                lokalni = url == null || !ServerAddress.sameOrigin(origin, url);
+                if (lokalni && "about:blank".equals(url)) return;
+                lokalni = false;
+                if (!ServerAddress.sameOrigin(origin, url)) {
+                    view.stopLoading();
+                    chybaSpojeni();
+                }
             }
 
             @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
@@ -159,7 +166,7 @@ public final class CentrumActivity extends Activity {
 
     /** Zjistí, jestli centrum má mobilní rozhraní, a otevře ho. Mezitím ukazuje „Připojuji“. */
     private void nacist() {
-        mistniStranka("Připojuji se k centru", origin.replaceFirst("^https?://", ""), false);
+        mistniStranka("Připojuji se k centru", origin, false);
         new Thread(() -> {
             Boolean ma = maMobilniRozhrani();
             main.post(() -> {
@@ -200,26 +207,26 @@ public final class CentrumActivity extends Activity {
     private void chybaSpojeni() {
         if (isFinishing() || web == null) return;
         mistniStranka("Centrum není dostupné",
-            "Telefon se nespojil s " + origin.replaceFirst("^https?://", "") + ". Zkontrolujte, že je ve Wi-Fi oddělení a že počítač s HUGO Centrem běží.", true);
+            "Telefon se nespojil s " + origin + ". Zkontrolujte, že je ve Wi-Fi oddělení a že počítač s HUGO Centrem běží.", true);
     }
 
     /** Vlastní stránka místo systémového dialogu: stejný vzhled jako aplikace, tlačítka přes most. */
     private void mistniStranka(String nadpis, String text, boolean chyba) {
         lokalni = true;
         String tlacitka = chyba
-            ? "<button class=p onclick='HugoAndroid.retry()'>Zkusit znovu</button><button onclick='HugoAndroid.changeServer()'>Změnit adresu centra</button>"
+            ? "<button class=p onclick='HugoAndroid.retry()'>Zkusit znovu</button><button onclick='HugoAndroid.changeServer()'>Odhlásit z telefonu a obnovit připojení</button>"
             : "<div class=t aria-hidden=true></div>";
         String html = "<!doctype html><html lang=cs><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
             + "<style>:root{color-scheme:light dark;--bg:#f8f1e8;--card:#fffcf8;--ink:#2a1a3b;--mut:#5e4e6b;--teal:#6548c7;--on:#fff;--rule:#cdbfb3}"
             + "@media(prefers-color-scheme:dark){:root{--bg:#1b1225;--card:#261a33;--ink:#f6eee4;--mut:#c9bccf;--teal:#b7a3f3;--on:#21123a;--rule:#4c3d5e}}"
             + "body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif;min-height:100vh;display:flex;flex-direction:column;padding:48px 20px 24px;box-sizing:border-box;gap:12px}"
-            + "h1{font-size:28px;line-height:1.1;margin:0;letter-spacing:-.02em}p{margin:0;color:var(--mut)}"
+            + "h1{font-size:28px;line-height:1.1;margin:0;letter-spacing:-.02em}p{margin:0;color:var(--mut);overflow-wrap:anywhere}"
             + ".k{display:flex;flex-direction:column;gap:8px;margin-top:auto}button{min-height:56px;border-radius:14px;border:1px solid var(--rule);background:var(--card);color:var(--ink);font:600 17px system-ui}"
             + "button.p{background:var(--teal);border-color:var(--teal);color:var(--on)}"
             + ".t{width:28px;height:28px;border-radius:50%;border:4px solid var(--teal);border-right-color:transparent;animation:r .9s linear infinite;margin:24px 0}"
             + "@keyframes r{to{transform:rotate(360deg)}}@media(prefers-reduced-motion:reduce){.t{animation:none}}"
             + "</style></head><body><h1>" + esc(nadpis) + "</h1><p>" + esc(text) + "</p><div class=k>" + tlacitka + "</div></body></html>";
-        web.loadDataWithBaseURL(null, html, "text/html", "utf-8", null);
+        web.loadDataWithBaseURL("about:blank", html, "text/html", "utf-8", "about:blank");
     }
 
     private static String esc(String s) {
@@ -305,6 +312,11 @@ public final class CentrumActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        if (web == null) return;
+        if (!origin.equals(ServerAddress.read(this))) {
+            goToSetup();
+            return;
+        }
         visible = true;
         VolaniService.setVisible(true);
         awake(chceBdit);
@@ -336,10 +348,15 @@ public final class CentrumActivity extends Activity {
      */
     private final class Most {
         private void naHlavnim(Runnable r) {
+            naHlavnim(false, r);
+        }
+
+        private void naHlavnim(boolean iChybovaStranka, Runnable r) {
             main.post(() -> {
                 if (web == null) return;
                 String url = web.getUrl();
-                if (lokalni || (url != null && ServerAddress.sameOrigin(origin, url))) r.run();
+                if (ServerAddress.sameOrigin(origin, url)
+                    || (iChybovaStranka && lokalni && "about:blank".equals(url))) r.run();
             });
         }
 
@@ -365,11 +382,11 @@ public final class CentrumActivity extends Activity {
         }
 
         @JavascriptInterface public void changeServer() {
-            naHlavnim(CentrumActivity.this::resetServer);
+            naHlavnim(true, CentrumActivity.this::resetServer);
         }
 
         @JavascriptInterface public void retry() {
-            naHlavnim(CentrumActivity.this::nacist);
+            naHlavnim(true, CentrumActivity.this::nacist);
         }
 
         @JavascriptInterface public String serverAddress() {

@@ -1,5 +1,6 @@
 package cz.hugo.centrum;
 
+import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
@@ -12,20 +13,33 @@ import org.json.JSONObject;
 
 @CapacitorPlugin(name = "HugoServer")
 public final class ServerPlugin extends Plugin {
+    @PluginMethod public void configuration(PluginCall call) {
+        JSObject config = new JSObject();
+        config.put("origin", BuildConfig.HUGO_MOBIL_ORIGIN);
+        config.put("localTest", ServerAddress.localTest());
+        call.resolve(config);
+    }
+
     @PluginMethod public void connect(PluginCall call) {
         final String origin;
         try {
             origin = ServerAddress.parse(call.getString("address"));
         } catch (IllegalArgumentException error) {
-            call.reject("Zadejte platnou adresu HTTPS nebo místní adresu IPv4.");
+            call.reject("Použijte adresu Centra schválenou správcem.");
             return;
         }
         bridge.execute(() -> {
             try {
                 probe(origin);
-                ServerAddress.save(getContext(), origin);
-                call.resolve();
-                getActivity().runOnUiThread(() -> ((MainActivity) getActivity()).openCentrum());
+                MainActivity activity = (MainActivity) getActivity();
+                activity.runOnUiThread(() -> {
+                    if (activity.isFinishing() || activity.isDestroyed()) return;
+                    ServerAddress.activate(activity, origin, () -> {
+                        if (activity.isFinishing() || activity.isDestroyed()) return;
+                        call.resolve();
+                        activity.openCentrum();
+                    });
+                });
             } catch (Exception error) {
                 call.reject("Centrum na této adrese neodpovědělo. Zkontrolujte adresu a síť oddělení.");
             }

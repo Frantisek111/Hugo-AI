@@ -1,12 +1,27 @@
 import { describe, expect, it } from 'vitest';
 import type { Upozorneni } from '@shared/udalosti';
-import { aktivniProsby, cekajiciPrivolani, hladinaZvuku, jeMekkaProsba, probihajiciPrivolani } from './privolani';
+import { aktivniProsby, cekajiciPrivolani, hladinaZvuku, jeMekkaProsba, popisMedvidka, probihajiciPrivolani } from './privolani';
+import { textUpozorneni } from './text';
 import { stitekChyby } from '../components/ChybaMedvidka';
 import { hodnoceniOdpovedi } from '../screens/Detail/Rozhovory/ConversationPanel';
 
 const u = (z: Partial<Upozorneni>): Upozorneni => ({
   id: z.id ?? 'u1', zarizeni: 'hugo-01', nazev_zarizeni: 'Bruno', umisteni: 'pokoj 12', cas: '2026-11-28T10:00:00.000Z',
   uroven: 'info', popis: 'p', citace: 'je mi zima', zdroj: 'medvidek', stav: 'nove', volat: true, eskalovano: false, ponechat: false, ...z,
+});
+
+it('zápůjčka zachová hlasitý alarm a nesmí ukázat místo ani dítě z další návštěvy', () => {
+  const doma = u({ domov: true, uroven: 'nalehave', kratce: 'Starší text' });
+  const dite = { CHILD_NAME: 'Ema', CHILD_AGE: '7' };
+  expect(popisMedvidka(doma, dite)).toBe('Medvídek Bruno');
+  expect(textUpozorneni(doma)).toBe('Naléhavé upozornění z domova');
+  expect(popisMedvidka({ ...doma, domov: undefined }, dite)).toBe('Medvídek Bruno (pokoj 12, Ema, 7 let)');
+  for (const zamceno of [true, false]) {
+    expect(hladinaZvuku(cekajiciPrivolani([doma], zamceno))).toBe('nalehave');
+    expect(hladinaZvuku(cekajiciPrivolani([{ ...doma, eskalovano: true }], zamceno))).toBe('eskalace');
+    expect(probihajiciPrivolani([{ ...doma, stav: 'jde' }], zamceno)).toHaveLength(1);
+    expect(hladinaZvuku(cekajiciPrivolani([{ ...doma, stav: 'jde' }], zamceno))).toBeNull();
+  }
 });
 
 describe('FÁZE 6: prosba dítěte', () => {

@@ -115,7 +115,7 @@ function UzivatelDialog({ uzivatel, open, oddeleni, onClose, onUlozeno }: Uzivat
         {role === 'sestra' ? (
           <fieldset className="flex flex-col gap-1.5">
             <legend className="font-medium">Oddělení</legend>
-            <p className="text-sm text-text-muted">Sestra vidí jen medvídky a přivolání těchto oddělení. Může jich být víc.</p>
+            <p className="text-sm text-text-muted">Vyberte jedno nebo více oddělení. Sestra vidí jejich medvídky a přivolání. Naléhavá přivolání po zesílení vidí všechna oddělení.</p>
             {oddeleni.length === 0 ? (
               <p className="text-warn-ink">Nejdřív přidejte oddělení v Nastavení → Obecné → Oddělení.</p>
             ) : (
@@ -136,7 +136,7 @@ function UzivatelDialog({ uzivatel, open, oddeleni, onClose, onUlozeno }: Uzivat
 
         {nove ? (
           <Field label="PIN pro rychlé odemknutí (nepovinné)" help="Čtyři číslice. Uživatel si ho může nastavit nebo změnit i sám." error={chyby.pin ?? (pin && !Pin.safeParse(pin).success ? 'PIN jsou 4 číslice' : undefined)}>
-            <TextInput value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))} inputMode="numeric" autoComplete="off" className="w-32" />
+            <TextInput type="password" maxLength={4} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))} inputMode="numeric" autoComplete="new-password" className="w-32" />
           </Field>
         ) : null}
         {chyby.server ? <p role="alert" className="font-medium text-danger-ink">{chyby.server}</p> : null}
@@ -199,7 +199,7 @@ function UzivateleSeznam() {
         <>
           <span className="font-medium">{u.jmeno}</span>
           {u.id === ja?.id ? <span className="ml-2 text-text-muted">(vy)</span> : null}
-          {u.musi_zmenit_heslo ? <span className="mt-0.5 block text-sm text-warn-ink">Čeká na první přihlášení</span> : null}
+          {u.musi_zmenit_heslo ? <span className="mt-0.5 block text-sm text-warn-ink">Čeká na změnu dočasného hesla</span> : null}
         </>
       ),
     },
@@ -223,7 +223,7 @@ function UzivateleSeznam() {
           {u.aktivni ? (
             <>
               {/* vlastní heslo správce mění sám v menu; server reset sebe sama odmítá (409) */}
-              {u.id !== ja?.id ? <Button icon={<KeyRound className="h-4 w-4" />} onClick={() => setAkce({ druh: 'reset', u })} aria-label={`Resetovat heslo: ${u.jmeno}`}>Reset hesla</Button> : null}
+              {u.id !== ja?.id ? <Button icon={<KeyRound className="h-4 w-4" />} onClick={() => setAkce({ druh: 'reset', u })} aria-label={`Vystavit dočasné heslo: ${u.jmeno}`}>Vystavit dočasné heslo</Button> : null}
               <Button
                 variant="ghost"
                 icon={<UserMinus className="h-4 w-4" />}
@@ -308,13 +308,13 @@ function UzivateleSeznam() {
         open={akce != null}
         danger={akce?.druh === 'deaktivovat'}
         busy={busy}
-        title={akce?.druh === 'reset' ? 'Resetovat heslo' : 'Deaktivovat uživatele'}
+        title={akce?.druh === 'reset' ? 'Vystavit dočasné heslo' : 'Deaktivovat uživatele'}
         text={
           akce?.druh === 'reset'
             ? `${akce.u.jmeno} dostane nové dočasné heslo a při dalším přihlášení si zvolí vlastní. Staré heslo přestane platit a otevřené relace skončí.`
             : `${akce?.u.jmeno ?? ''} se nebude moct přihlásit a otevřené relace skončí hned. Záznam o uživateli zůstane kvůli historii.`
         }
-        confirmLabel={akce?.druh === 'reset' ? 'Resetovat heslo' : 'Deaktivovat'}
+        confirmLabel={akce?.druh === 'reset' ? 'Vystavit dočasné heslo' : 'Deaktivovat'}
         onConfirm={() => void provestAkci()}
         onCancel={() => setAkce(null)}
       />

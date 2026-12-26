@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ArrowLeftRight, LockKeyhole, LockKeyholeOpen } from 'lucide-react';
 import { OsobniCislo, ROLE_POPIS } from '@shared/ucty';
-import { ApiChyba } from '../api';
 import { Button, Field, TextInput } from '../ui';
 import { blokovatAplikaci } from '../ui/overlay';
 import { HesloPole, Stranka } from './prvky';
@@ -62,7 +61,7 @@ function Odemknout({ onPrepnout }: { onPrepnout: () => void }) {
       await ucet.odemknout(heslem ? { heslo: hodnota } : { pin: hodnota });
     } catch (e) {
       setKod('');
-      setChyba(e instanceof ApiChyba && (e.status === 429 || e.status === 0) ? e.message : heslem ? 'Heslo nesedí.' : 'PIN nesedí.');
+      setChyba(textChyby(e, 'Odemknutí se nezdařilo. Zkuste to znovu.'));
       setBusy(false);
     }
   }

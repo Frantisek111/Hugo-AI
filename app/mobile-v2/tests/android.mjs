@@ -27,11 +27,49 @@ async function obrazovka(page, jmeno) {
 }
 
 for (const edice of ['mobile', 'mobile-v2']) {
+  test(edice + ' • provozní adresa pouze z Androidu a opakování při výpadku', async t => {
+    const page = await telefon(t);
+    const origin = 'https://centrum.detska.nemocnice.test:8443';
+    await page.addInitScript(origin => {
+      window.pokusy = [];
+      window.Capacitor = { nativePromise: async (plugin, metoda, telo) => {
+        window.pokusy.push([metoda, telo]);
+        if (metoda === 'configuration') return { origin, localTest: false };
+        throw new Error('Network failed');
+      }};
+    }, origin);
+    await page.goto(new URL('../../' + edice + '/www/index.html', import.meta.url).href);
+    const tl = page.getByRole('button', { name: 'Ověřit a připojit' });
+    await expect(page.locator('#provozni-adresa')).toHaveText(origin);
+    await expect(page.locator('#server')).toBeHidden();
+    await expect(page.locator('#test')).toBeHidden();
+    await expect(page.locator('#test-info')).toBeHidden();
+    await obrazovka(page, edice + '-provoz');
+    for (const zla of ['http://192.168.0.5:5173', 'https://jinde.test', origin + '/cesta']) {
+      await page.locator('#server').evaluate((e, adresa) => { e.value = adresa; }, zla);
+      await tl.click();
+      await expect(page.getByRole('alert')).toContainText('správce');
+    }
+    await page.locator('#server').evaluate((e, adresa) => { e.value = adresa; }, origin);
+    await tl.click();
+    await expect(page.getByRole('alert')).toContainText('Wi-Fi');
+    await tl.click();
+    assert.deepEqual(await page.evaluate(() => window.pokusy), [
+      ['configuration', {}], ['connect', { address: origin }], ['connect', { address: origin }],
+    ]);
+    await page.evaluate(() => { delete window.Capacitor; });
+    await tl.click();
+    await expect(page.getByRole('alert')).toContainText('Android');
+  });
+
   test(edice + ' • ověření adresy, chyba a opakování bez změny HTTPS', async t => {
     const page = await telefon(t);
     await page.addInitScript(() => {
       window.pokusy = [];
       window.Capacitor = { nativePromise: (plugin, metoda, telo) => {
+        if (metoda === 'configuration') return Promise.resolve({
+          origin: 'https://centrum.detska.nemocnice.test:8443', localTest: true,
+        });
         if (plugin === 'HugoServer' && metoda === 'connect') {
           window.pokusy.push(telo.address);
           return new Promise((ok, chyba) => {
@@ -60,8 +98,7 @@ for (const edice of ['mobile', 'mobile-v2']) {
       [' 192.168.0.5 ', 'http://192.168.0.5:5173'],
       ['172.31.0.1:5193', 'http://172.31.0.1:5193'],
       ['http://10.0.0.1:80/', 'http://10.0.0.1'],
-      ['https://Centrum.test/', 'https://centrum.test'],
-      ['https://192.168.10.8:8443', 'https://192.168.10.8:8443'],
+      ['https://Centrum.detska.nemocnice.test:8443/', 'https://centrum.detska.nemocnice.test:8443'],
     ]) {
       await pole.fill(vstup);
       if (adresa.startsWith('http:')) await expect(page.locator('#target')).toContainText(adresa);
@@ -77,8 +114,8 @@ for (const edice of ['mobile', 'mobile-v2']) {
     }
     await obrazovka(page, edice + '-chyba');
     await odeslat.click();
-    assert.equal(await page.evaluate(() => window.pokusy.length), 6);
-    assert.equal(await page.evaluate(() => window.pokusy.at(-1)), 'https://192.168.10.8:8443');
+    assert.equal(await page.evaluate(() => window.pokusy.length), 5);
+    assert.equal(await page.evaluate(() => window.pokusy.at(-1)), 'https://centrum.detska.nemocnice.test:8443');
     await page.evaluate(() => window.uspech());
     await expect(page.locator('#progress')).toContainText('Otevírám');
     await expect(odeslat).toBeDisabled();
@@ -386,7 +423,10 @@ test('Stav připojení, upozornění a nastavení Androidu používají české 
   const { page, snapshot } = await oddeleni(t);
   const adresa = 'https://centrum.detska.nemocnice.test:8443';
   await page.evaluate(url => {
-    window.HugoAndroid = { notificationState: () => 'povoleno', serverAddress: () => url };
+    window.HugoAndroid = {
+      notificationState: () => 'povoleno', serverAddress: () => url,
+      changeServer: () => { window.obnoveno = true; },
+    };
   }, adresa);
   await snapshot({ ...zive, spojeni: {}, zarizeni: [{ ...zvire, mac: 'test' }] });
   await expect(page.getByRole('link', { name: /Bruno.*Odpojený/ })).toBeVisible();
@@ -395,9 +435,15 @@ test('Stav připojení, upozornění a nastavení Androidu používají české 
   await expect(page.getByText('Žádná upozornění')).toBeVisible();
   await page.getByRole('link', { name: 'Já' }).click();
   await expect(page.getByRole('button', { name: /Oznámení Androidu.*Povolená/ })).toBeVisible();
-  await expect(page.getByRole('button', { name: /Změnit centrum/ })).toContainText(adresa);
+  const obnova = page.getByRole('button', { name: /Odhlásit a obnovit připojení/ });
+  await expect(obnova).toContainText(adresa);
   await expect(page.locator('body')).not.toContainText(/\b(online|offline|demo|npm)\b/i);
   await obrazovka(page, 'nastaveni');
+  const odhlaseni = page.waitForRequest('**/api/ucet/odhlasit');
+  await obnova.click();
+  await odhlaseni;
+  await page.waitForFunction(() => window.obnoveno);
+  await expect(page.getByRole('button', { name: /Obnovit připojení/ })).toContainText('Zruší přihlášení v telefonu.');
 });
 
 test('Po zamčení během prvního přihlášení je možné nejdřív odemknout', async t => {

@@ -42,7 +42,7 @@ export function zkontrolovatNavrh(text: string): KontrolaNavrhu {
   const znaku = t.length;
   const odrazek = pocetOdrazek(t);
   let chyba: string | null = null;
-  if (!znaku) chyba = 'Návrh je prázdný. Přegenerujte ho nebo napište rady ručně.';
+  if (!znaku) chyba = 'Návrh je prázdný. Vytvořte nový návrh nebo napište rady ručně.';
   else if (znaku > LEKCE_MAX) chyba = `Návrh je delší než ${LEKCE_MAX} znaků, medvídek by ho nepřijal celý. Zkraťte ho.`;
   else if (odrazek > MAX_ODRAZEK) chyba = `Návrh má víc než ${MAX_ODRAZEK} odrážek. Některé spojte nebo smažte.`;
   return { znaku, odrazek, chyba };

@@ -41,7 +41,7 @@ export function FirmwareSekce() {
   async function nahrat(soubor: File | undefined) {
     if (!soubor) return;
     if (!soubor.name.toLowerCase().endsWith('.bin')) {
-      toast.show({ tone: 'warn', text: 'Vyberte zkompilovaný soubor s příponou .bin.' });
+      toast.show({ tone: 'warn', text: 'Vyberte soubor s příponou .bin.' });
       return;
     }
     if (soubor.size > MAX_BAJTU) {
@@ -112,10 +112,10 @@ export function FirmwareSekce() {
     <SettingsSection
       id="s-firmware-ota"
       title="Firmware"
-      description="Nahrajte zkompilovaný soubor .bin (v Arduino IDE: Sketch, Exportovat zkompilovaný binární soubor). Medvídek si ho stáhne přes Wi-Fi, ověří, nahraje a restartuje. Medvídka, který právě mluví s dítětem, se aktualizovat nedá."
+      description="Nahrajte soubor .bin s novou verzí programu pro medvídka. Při aktualizaci si ho medvídek stáhne přes Wi-Fi a restartuje se. Během rozhovoru aktualizaci nelze spustit."
     >
       <div className="flex flex-wrap items-center gap-3">
-        <input ref={vstup} id="firmware-soubor" type="file" accept=".bin" className="sr-only" onChange={(e) => void nahrat(e.target.files?.[0])} />
+        <input ref={vstup} id="firmware-soubor" type="file" accept=".bin" hidden aria-label="Soubor s firmwarem" onChange={(e) => void nahrat(e.target.files?.[0])} />
         <Button icon={<Upload className="h-4 w-4" />} loading={nahravam} onClick={() => vstup.current?.click()}>
           Nahrát soubor .bin
         </Button>
@@ -129,7 +129,7 @@ export function FirmwareSekce() {
       ) : soubory && soubory.length === 0 ? (
         <p className="text-text-muted">Zatím není nahraný žádný firmware. Nahrajte první soubor .bin.</p>
       ) : soubory ? (
-        <ul className="divide-y divide-border rounded-lg border border-border" aria-label="Nahrané firmwary">
+        <ul className="divide-y divide-border rounded-lg border border-border" aria-label="Nahrané soubory firmwaru">
           {soubory.map((s) => (
             <li key={s.soubor} className="flex flex-wrap items-center gap-x-6 gap-y-1 px-4 py-2.5">
               <label className="flex min-w-0 flex-1 basis-60 cursor-pointer items-center gap-3">
@@ -171,7 +171,7 @@ export function FirmwareSekce() {
                     <p className="text-text-muted num">Firmware {p.spojeni?.fw ?? (p.device.firmware_verze || '—')}</p>
                   </div>
                   <StatusDot tone={p.tone} text={p.vRozhovoru ? 'V rozhovoru' : stavVeVete(p, now)} />
-                  <Button disabled={!muze} loading={busy === p.device.id} onClick={() => void aktualizovat(p.device.id, p.device.nazev)}>
+                  <Button aria-label={`Aktualizovat – ${p.device.nazev}`} disabled={!muze} loading={busy === p.device.id} onClick={() => void aktualizovat(p.device.id, p.device.nazev)}>
                     Aktualizovat
                   </Button>
                 </li>

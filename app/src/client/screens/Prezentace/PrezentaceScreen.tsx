@@ -46,7 +46,8 @@ export default function PrezentaceScreen() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const { snapshot } = useLive();
-  const { vsechna, privolani } = useAlerts();
+  const { vsechna, privolani, probihajici, prosby } = useAlerts();
+  const [skrytePrevzeti, setSkrytePrevzeti] = useState<string>();
   const { zamceno } = useUcet();
   const zarizeni = useZarizeni(snapshot);
   const zvolene = params.get(PARAM) ?? '';
@@ -71,7 +72,7 @@ export default function PrezentaceScreen() {
     if (!snapshot) return;
     const r = novaPrivolani(snapshot.upozorneni, videne.current);
     videne.current = r.videne;
-    const u = r.nova[0];
+    const u = r.nova.find((nova) => !nova.domov);
     if (u) {
       // jen medvídek a místnost: dítě na červené ploše být nemusí a na zamčené obrazovce nesmí
       setZablesk({ id: u.id, kdo: popisMedvidka(u) });
@@ -137,6 +138,21 @@ export default function PrezentaceScreen() {
     setParams(next, { replace: true, state: window.history.state?.usr });
   };
 
+  // Hlášení ze zápůjčky nikdy nepromítáme vedle údajů o současném dítěti. Při souběhu
+  // s oddělením zůstávají na obrazovce všechna čekající přivolání se samostatnými tlačítky.
+  if (zamceno || privolani.some((u) => u.domov)) return <PrivolaniOverlay />;
+  const prevzate = probihajici.find((u) => u.domov);
+  if (prevzate && prevzate.id !== skrytePrevzeti && !privolani.length && !prosby.length) {
+    return (
+      <main id="aplikace" className="flex min-h-dvh items-center justify-center bg-bg p-4 text-text">
+        <div className="flex w-full max-w-[52rem] flex-col gap-4">
+          <KartaDole karta={{ typ: 'jde', u: prevzate }} zarizeni={[]} />
+          <Button size="lg" onClick={() => setSkrytePrevzeti(prevzate.id)}>Zpět k prezentaci</Button>
+        </div>
+      </main>
+    );
+  }
+
   return (
     <>
       {/* id „aplikace“: okna, zámek i přivolání tuto vrstvu zablokují (inert), stejně jako zbytek aplikace */}
@@ -158,8 +174,6 @@ export default function PrezentaceScreen() {
         )}
       </div>
       {zablesk ? <Zablesk key={zablesk.id} kdo={zablesk.kdo} onKonec={() => setZablesk(null)} /> : null}
-      {/* Zámek obrazovky zakryje prezentaci: přivolání musí být vidět a zvonit i nad ním (bez údajů o dítěti, „Jdu tam“ přes PIN) */}
-      {zamceno ? <PrivolaniOverlay /> : null}
     </>
   );
 }

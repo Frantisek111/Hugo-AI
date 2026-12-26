@@ -2,16 +2,15 @@ import { useCallback, useEffect, useState } from 'react';
 import { Check, KeyRound, Plus, Trash2 } from 'lucide-react';
 import { wifiPassEnvKey, type Hlas, type TajnaHodnota, type WifiProfil } from '@shared/schema';
 import { api, ApiChyba } from '../api';
-import { Badge, Button, Field, IconButton, TextInput, useToast } from '../ui';
+import { Badge, Banner, Button, Field, IconButton, TextInput, useToast } from '../ui';
 
 /* ------------------------------------------------------------ tajné hodnoty */
 
 const POPIS_TAJNE: Record<string, { nazev: string; napoveda: string }> = {
-  ANTHROPIC_API_KEY: { nazev: 'Klíč Anthropic (Claude)', napoveda: 'Mozek medvídka a denní souhrny.' },
+  ANTHROPIC_API_KEY: { nazev: 'Klíč Anthropic (Claude)', napoveda: 'Odpovědi medvídka a denní souhrny.' },
   SONIOX_API_KEY: { nazev: 'Klíč Soniox', napoveda: 'Rozpoznávání řeči dítěte.' },
   ELEVENLABS_API_KEY: { nazev: 'Klíč ElevenLabs', napoveda: 'Hlas medvídka.' },
-  DEVICE_TOKEN: { nazev: 'Token medvídků', napoveda: 'Společné heslo, kterým se medvídci hlásí tomuto počítači.' },
-  STAFF_PIN: { nazev: 'PIN personálu', napoveda: 'Chrání přepisy rozhovorů, souhrny a upozornění.' },
+  DEVICE_TOKEN: { nazev: 'Přístupový klíč medvídků', napoveda: 'Společné heslo, kterým se medvídci hlásí tomuto počítači.' },
   NTFY_TOPIC: { nazev: 'Téma ntfy', napoveda: 'Tajný název kanálu pro oznámení na telefon.' },
 };
 
@@ -64,11 +63,12 @@ function TajnyRadek({ t, profily, onUlozeno }: { t: TajnaHodnota; profily: WifiP
           }}
         >
           <Field label={nazev} help={napoveda} error={chyba}>
-            <TextInput type="password" autoComplete="new-password" autoFocus value={hodnota} onChange={(e) => setHodnota(e.target.value)} placeholder="Vložte novou hodnotu" />
+            <TextInput type="password" autoComplete="new-password" disabled={busy} autoFocus value={hodnota} onChange={(e) => setHodnota(e.target.value)} placeholder="Vložte novou hodnotu" />
           </Field>
           <div className="flex flex-wrap gap-3">
-            <Button type="submit" variant="primary" loading={busy} icon={<Check className="h-4 w-4" />}>Uložit do .env</Button>
+            <Button type="submit" variant="primary" aria-label={`Uložit – ${nazev}`} loading={busy} icon={<Check className="h-4 w-4" />}>Uložit</Button>
             <Button
+              disabled={busy}
               onClick={() => {
                 setEditace(false);
                 setHodnota('');
@@ -87,11 +87,11 @@ function TajnyRadek({ t, profily, onUlozeno }: { t: TajnaHodnota; profily: WifiP
           </div>
           <div className="flex items-center gap-3">
             {t.nastaveno ? (
-              <code className="rounded-sm bg-surface-2 px-2.5 py-1.5 text-sm tabular-nums" aria-label={`Uloženo, začíná a končí ${t.maska}`}>{t.maska}</code>
+              <code className="rounded-sm bg-surface-2 px-2.5 py-1.5 text-sm tabular-nums"><span className="sr-only">Uloženo</span><span aria-hidden>{t.maska}</span></code>
             ) : (
               <Badge tone="warn">Není nastaveno</Badge>
             )}
-            <Button icon={<KeyRound className="h-4 w-4" />} onClick={() => setEditace(true)}>{t.nastaveno ? 'Změnit' : 'Nastavit'}</Button>
+            <Button aria-label={`${t.nastaveno ? 'Změnit' : 'Nastavit'} – ${nazev}`} icon={<KeyRound className="h-4 w-4" />} onClick={() => setEditace(true)}>{t.nastaveno ? 'Změnit' : 'Nastavit'}</Button>
           </div>
         </div>
       )}
@@ -105,7 +105,8 @@ export function TajneSeznam({ profily, verze }: { profily: WifiProfil[]; verze: 
 
   const nacist = useCallback(async () => {
     try {
-      setTajne(await api.tajne());
+      // Staré společné PINy už od zavedení osobních účtů nic neodemykají.
+      setTajne((await api.tajne()).filter((t) => t.klic !== 'STAFF_PIN' && t.klic !== 'TECH_PIN'));
       setChyba(null);
     } catch (e) {
       setChyba(e instanceof ApiChyba ? e.message : 'Klíče se nepodařilo načíst.');
@@ -117,7 +118,7 @@ export function TajneSeznam({ profily, verze }: { profily: WifiProfil[]; verze: 
     void nacist();
   }, [nacist, verze]);
 
-  if (chyba) return <p role="alert" className="font-medium text-danger-ink">{chyba}</p>;
+  if (chyba) return <Banner tone="danger" action={<Button onClick={() => void nacist()}>Zkusit znovu</Button>}>{chyba}</Banner>;
   if (!tajne) return <p role="status" className="text-text-muted">Načítám klíče…</p>;
   return (
     <ul className="divide-y divide-border">
@@ -138,10 +139,10 @@ export function WifiEditor({ value, onChange }: { value: WifiProfil[]; onChange:
       {value.map((p, i) => (
         <div key={i} className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto] sm:items-end">
           <Field label="Název profilu" help={i === 0 ? 'Podle něj vyberete síť u medvídka.' : undefined}>
-            <TextInput value={p.nazev} onChange={(e) => upravit(i, { nazev: e.target.value })} maxLength={40} placeholder="Například Nemocnice" />
+            <TextInput aria-label={`Název profilu ${i + 1}`} value={p.nazev} onChange={(e) => upravit(i, { nazev: e.target.value })} maxLength={40} placeholder="Například Nemocnice" />
           </Field>
           <Field label="Název sítě (SSID)" help={i === 0 ? 'Přesně tak, jak se síť jmenuje na telefonu.' : undefined}>
-            <TextInput value={p.ssid} onChange={(e) => upravit(i, { ssid: e.target.value })} maxLength={64} placeholder="Například FN-Pacienti" />
+            <TextInput aria-label={`Název sítě (SSID) pro profil ${p.nazev || i + 1}`} value={p.ssid} onChange={(e) => upravit(i, { ssid: e.target.value })} maxLength={64} placeholder="Například FN-Pacienti" />
           </Field>
           <IconButton label={`Odebrat profil ${p.nazev || i + 1}`} icon={<Trash2 className="h-5 w-5" />} variant="secondary" onClick={() => onChange(value.filter((_, j) => j !== i))} />
         </div>
@@ -176,14 +177,14 @@ export function HlasyEditor({ value, onChange }: { value: Hlas[]; onChange: (v: 
   const upravit = (i: number, patch: Partial<Hlas>) => onChange(value.map((h, j) => (j === i ? { ...h, ...patch } : h)));
   return (
     <div className="flex flex-col gap-3">
-      {value.length === 0 ? <p className="text-text-muted">Zatím žádný hlas. Přidejte alespoň jeden, jinak medvídek nebude mít čím mluvit.</p> : null}
+      {value.length === 0 ? <p className="text-text-muted">Seznam hlasů je prázdný. Přidejte hlas z knihovny ElevenLabs.</p> : null}
       {value.map((h, i) => (
         <div key={i} className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto] sm:items-end">
           <Field label="Název hlasu" help={i === 0 ? 'Jak hlas uvidíte ve výběru.' : undefined}>
-            <TextInput value={h.nazev} onChange={(e) => upravit(i, { nazev: e.target.value })} maxLength={40} placeholder="Například Denisa" />
+            <TextInput aria-label={`Název hlasu ${i + 1}`} value={h.nazev} onChange={(e) => upravit(i, { nazev: e.target.value })} maxLength={40} placeholder="Například Denisa" />
           </Field>
           <Field label="ID hlasu z ElevenLabs" help={i === 0 ? 'Dlouhý kód z knihovny hlasů na webu ElevenLabs.' : undefined}>
-            <TextInput value={h.id} onChange={(e) => upravit(i, { id: e.target.value })} maxLength={64} spellCheck={false} />
+            <TextInput aria-label={`ID hlasu z ElevenLabs – ${h.nazev || i + 1}`} value={h.id} onChange={(e) => upravit(i, { id: e.target.value })} maxLength={64} spellCheck={false} />
           </Field>
           <IconButton label={`Odebrat hlas ${h.nazev || i + 1}`} icon={<Trash2 className="h-5 w-5" />} variant="secondary" onClick={() => onChange(value.filter((_, j) => j !== i))} />
         </div>

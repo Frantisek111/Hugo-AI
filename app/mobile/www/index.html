@@ -12,22 +12,24 @@
       <header>
         <p class="brand"><img src="hugo-znak.svg" width="36" height="36" alt=""> Hugo AI</p>
         <h1 id="title">Připojit k Centru</h1>
-        <p>Na Wi-Fi oddělení zadejte adresu HTTPS od správce.</p>
+        <p>Připojte se k Wi-Fi oddělení a ověřte adresu se správcem.</p>
       </header>
+      <p id="test-info" hidden>Testovací aplikace. Používejte jen smyšlené údaje.</p>
       <form class="panel" novalidate>
         <label for="server">Adresa centra</label>
-        <input id="server" name="server" type="text" inputmode="url" autocomplete="off" spellcheck="false"
+        <output id="provozni-adresa" hidden></output>
+        <input id="server" hidden name="server" type="text" inputmode="url" autocomplete="off" spellcheck="false"
           autocapitalize="none" enterkeyhint="go" placeholder="https://centrum.nemocnice.cz" aria-describedby="address-help error" required>
-        <small id="address-help">Zadejte jen adresu a případný port, bez cesty a přihlašovacích údajů.</small>
+        <small id="address-help">Tato instalace se připojí jen k uvedenému Centru přes HTTPS.</small>
         <p id="target" hidden></p>
         <p id="error" role="alert" tabindex="-1" hidden></p>
-        <button type="submit">Ověřit a připojit</button>
+        <button type="submit" disabled>Ověřit a připojit</button>
         <p id="progress" role="status"></p>
       </form>
       <details class="panel help">
         <summary>Když se nedaří připojit</summary>
-        <p>Zkontrolujte Wi-Fi a adresu včetně portu. Ověřte se správcem, že je Centrum spuštěné a povoluje přístup z telefonu.</p>
-        <p>V testovací síti stačí místní IP adresa. Doplníme port 5173. Přenos přes HTTP není šifrovaný. Používejte jen smyšlené údaje.</p>
+        <p>Zkontrolujte Wi-Fi oddělení. Požádejte správce, aby ověřil dostupnost Centra, jeho adresu a certifikát.</p>
+        <p id="test" hidden>V testovací síti stačí místní IP adresa. Doplníme port 5173. Přenos přes HTTP není šifrovaný. Používejte jen smyšlené údaje.</p>
       </details>
     </main>
   </body>

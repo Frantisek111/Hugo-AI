@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Dnes } from '@shared/udalosti';
 import { api, ApiChyba } from '../../api';
+import { useRole } from '../../hooks/useRole';
 import { useLive, useSseEvent } from '../../hooks/useLive';
 import { useToast } from '../../ui';
 import { jeChybaKlice } from './model';
@@ -18,10 +19,11 @@ export interface ChybaKarty {
   souhrnZ: string | undefined;
 }
 
-const zpravaChyby = (e: unknown) => (e instanceof ApiChyba ? e.message : 'Něco se nepovedlo. Zkuste to znovu.');
+const zpravaChyby = (e: unknown) => (e instanceof ApiChyba ? e.message : 'Souhrn není dostupný. Zkuste to znovu.');
 
 export function useDnes(onOdhlasen: () => void) {
   const toast = useToast();
+  const { spravce } = useRole();
   const [data, setData] = useState<Dnes | null>(null);
   const [chyba, setChyba] = useState<string | null>(null);
   const [nacteno, setNacteno] = useState<Date | null>(null);
@@ -67,8 +69,8 @@ export function useDnes(onOdhlasen: () => void) {
   useEffect(() => {
     zije.current = true;
     void nacist();
-    // chybějící klíč poznáme dřív, než na to sestra narazí tlačítkem; když dotaz selže, ukáže se až chyba tlačítka
-    api.tajne().then(
+    // Přístup k nastavení klíčů má jen správce.
+    if (spravce) api.tajne().then(
       (t) => {
         if (zije.current) setBezKlice(t.some((x) => x.klic === 'ANTHROPIC_API_KEY' && !x.nastaveno));
       },
@@ -85,7 +87,7 @@ export function useDnes(onOdhlasen: () => void) {
       cekaOd.current = null;
       document.removeEventListener('visibilitychange', poProbuzeni);
     };
-  }, [nacist]);
+  }, [nacist, spravce]);
 
   useSseEvent('rozhovor', naplanovat);
   useSseEvent('upozorneni', naplanovat);
@@ -132,7 +134,7 @@ export function useDnes(onOdhlasen: () => void) {
         }
         if (jeChybaKlice(zpravaChyby(e))) setBezKlice(true);
         setChybyKaret((c) => ({ ...c, [id]: { text: zpravaChyby(e), souhrnZ } }));
-        toast.show({ tone: 'danger', text: `Souhrn se nepovedlo vytvořit: ${kdo}. ${zpravaChyby(e)}`, durationMs: 8000 });
+        toast.show({ tone: 'danger', text: `Souhrn pro dítě ${kdo} se nepodařilo vytvořit. Zkontrolujte přepis.`, durationMs: 8000 });
       } finally {
         if (zije.current)
           setGenerovane((s) => {

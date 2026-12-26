@@ -90,7 +90,7 @@ function PrihlaseniObrazovka() {
   }
 
   return (
-    <Stranka titulek="Přihlášení" popis="Přihlaste se osobním číslem a heslem. Při odchodu od počítače se obrazovka po 15 minutách sama zamkne.">
+    <Stranka titulek="Přihlášení" popis="Přihlaste se osobním číslem a heslem. Při odchodu obrazovku zamkněte. Po 15 minutách nečinnosti se zamkne automaticky.">
       {oznameni ? <Banner tone="warn" title={oznameni} /> : null}
       <form
         className="flex flex-col gap-4"
@@ -116,7 +116,7 @@ function PrihlaseniObrazovka() {
 function PovinnaZmenaHesla() {
   const { uzivatel } = useUcet();
   return (
-    <Stranka titulek="Nastavte si vlastní heslo" popis={`Přihlášen(a): ${uzivatel?.jmeno ?? ''}. Dočasné heslo platí jen pro první přihlášení. Zadejte ho a pak vymyslete nové.`}>
+    <Stranka titulek="Nastavte si vlastní heslo" popis={`Účet ${uzivatel?.jmeno ?? ''}. Zadejte dočasné heslo a zvolte si nové heslo.`}>
       <ZmenaHeslaForm starePopisek="Dočasné heslo" potvrzeni="Uložit heslo a pokračovat" />
       <div>
         <Button variant="ghost" onClick={() => void ucet.odhlasit()}>Odhlásit</Button>
@@ -135,7 +135,7 @@ function Nacitani({ nedostupny }: { nedostupny: boolean }) {
   return (
     <Stranka titulek={nedostupny ? 'Server neodpovídá' : 'Načítám'}>
       {nedostupny ? (
-        <EmptyState icon={<ServerOff className="h-5 w-5" />} title="HUGO Centrum se nepodařilo spojit" text="Zkontrolujte, že na tomto počítači běží HUGO Centrum. Stránka se připojí sama." />
+        <EmptyState icon={<ServerOff className="h-5 w-5" />} title="Spojení s HUGO Centrem se nezdařilo" text="Zkontrolujte připojení k síti a ověřte, zda HUGO Centrum běží. Stránka se připojí automaticky." />
       ) : (
         <SkeletonRows rows={3} columns={1} />
       )}
