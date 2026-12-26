@@ -2,6 +2,7 @@ package cz.hugo.centrum;
 
 import android.content.Context;
 import android.webkit.CookieManager;
+import android.webkit.WebStorage;
 import java.io.IOException;
 import java.net.HttpURLConnection;
 import java.net.URI;
@@ -10,20 +11,49 @@ final class ServerAddress {
     private static final String PREFS = "hugo_mobile";
     private static final String KEY = "server";
     private static final String KEY_NEDAVNE = "nedavne";
+    private static final String TRUSTED = "overena_adresa_v1";
     private static final String COOKIE_NAME = "hugo_relace=";
     static final String ACCOUNT = "/api/ucet/stav";
     static final String EVENTS = "/api/udalosti";
 
     private ServerAddress() {}
 
-    static String read(Context context) {
-        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, "");
+    static boolean localTest() {
+        return BuildConfig.DEBUG && BuildConfig.HUGO_LOCAL_TEST && BuildConfig.APPLICATION_ID.endsWith(".test");
     }
 
-    static void save(Context context, String origin) {
-        android.content.SharedPreferences.Editor e = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, origin);
+    /** Starší instalace mohla sdílet cookie mezi HTTP a HTTPS či mezi různými porty. */
+    static String read(Context context) {
+        android.content.SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        try {
+            String saved = prefs.getString(KEY, "");
+            if (saved.isEmpty()) return "";
+            String origin = parse(saved);
+            if (origin.equals(prefs.getString(TRUSTED, ""))) return origin;
+        } catch (IllegalArgumentException | ClassCastException invalid) {
+            // Po změně nemocnice nebo upgradu je nutné nové připojení.
+        }
+        prefs.edit().remove(KEY).remove(TRUSTED).apply();
+        return "";
+    }
+
+    /** Až po smazání staré relace smí WebView otevřít nově ověřenou adresu. */
+    static void activate(Context context, String input, Runnable open) {
+        String origin = parse(input);
+        WebStorage.getInstance().deleteAllData();
+        CookieManager cookies = CookieManager.getInstance();
+        cookies.removeAllCookies(removed -> {
+            cookies.flush();
+            save(context, origin);
+            open.run();
+        });
+    }
+
+    static void save(Context context, String input) {
+        String origin = input.isEmpty() ? "" : parse(input);
+        android.content.SharedPreferences.Editor e = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, origin).putString(TRUSTED, origin);
         if (!origin.isEmpty()) {
-            // nedávná centra (nejvýš 3): po „Změnit centrum“ se lze vrátit jedním klepnutím
+            // Nejvýše tři nedávné adresy pro testovací připojení.
             java.util.List<String> l = new java.util.ArrayList<>(nedavne(context));
             l.remove(origin);
             l.add(0, origin);
@@ -33,27 +63,39 @@ final class ServerAddress {
     }
 
     static java.util.List<String> nedavne(Context context) {
-        String s = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_NEDAVNE, "");
+        String s;
+        try {
+            s = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_NEDAVNE, "");
+        } catch (ClassCastException invalid) {
+            return java.util.Collections.emptyList();
+        }
         java.util.List<String> l = new java.util.ArrayList<>();
-        for (String r : s.split("\n")) if (!r.trim().isEmpty()) l.add(r.trim());
+        for (String r : s.split("\n")) {
+            try {
+                String origin = parse(r);
+                if (!l.contains(origin)) l.add(origin);
+            } catch (IllegalArgumentException invalid) {
+                // Ignorovat adresy dřívější instalace.
+            }
+        }
         return l;
     }
 
     static String parse(String input) {
-        URI uri = URI.create(input == null ? "" : input.trim());
-        String scheme = uri.getScheme();
+        String value = input == null ? "" : input.trim();
+        if (!value.matches("(?i)https?://[a-z0-9.-]+(?::[1-9][0-9]{0,4})?/?")) {
+            throw new IllegalArgumentException("Neplatná adresa Centra.");
+        }
+        URI uri = URI.create(value);
         String host = uri.getHost();
         int port = uri.getPort();
-        if (host == null || uri.getRawUserInfo() != null || uri.getRawQuery() != null
-                || uri.getRawFragment() != null || (!uri.getPath().isEmpty() && !"/".equals(uri.getPath()))
-                || port == 0 || port > 65535
-                || !("https".equalsIgnoreCase(scheme)
-                    || ("http".equalsIgnoreCase(scheme) && privateAddress(host)))) {
-            throw new IllegalArgumentException("Zadejte adresu HTTPS nebo místní adresu IPv4 oddělení.");
-        }
-        String lower = scheme.toLowerCase(java.util.Locale.ROOT);
-        boolean defaultPort = port == -1 || ("https".equals(lower) && port == 443) || ("http".equals(lower) && port == 80);
-        return lower + "://" + host.toLowerCase(java.util.Locale.ROOT) + (defaultPort ? "" : ":" + port);
+        if (host == null || port > 65535) throw new IllegalArgumentException("Neplatný název nebo port Centra.");
+        boolean secure = "https".equalsIgnoreCase(uri.getScheme());
+        boolean standard = port == -1 || port == (secure ? 443 : 80);
+        String origin = (secure ? "https://" : "http://") + host.toLowerCase(java.util.Locale.ROOT) + (standard ? "" : ":" + port);
+        if (secure && origin.equals(BuildConfig.HUGO_MOBIL_ORIGIN)) return origin;
+        if (!secure && localTest() && privateAddress(host)) return origin;
+        throw new IllegalArgumentException("Tato adresa není pro tuto instalaci povolená.");
     }
 
     private static boolean privateAddress(String host) {
@@ -71,6 +113,7 @@ final class ServerAddress {
 
     static boolean sameOrigin(String origin, String url) {
         try {
+            if (url == null || origin == null || url.indexOf('\\') >= 0) return false;
             URI candidate = URI.create(url);
             String authority = candidate.getRawAuthority();
             return authority != null && origin.equals(parse(candidate.getScheme() + "://" + authority));
@@ -80,7 +123,10 @@ final class ServerAddress {
     }
 
     static HttpURLConnection request(String origin, String path, int readTimeout) throws IOException {
-        HttpURLConnection connection = (HttpURLConnection) URI.create(origin + path).toURL().openConnection();
+        if (!ACCOUNT.equals(path) && !EVENTS.equals(path) && !"/mobile-v2/web/".equals(path)) {
+            throw new IllegalArgumentException("Neznámá cesta Centra.");
+        }
+        HttpURLConnection connection = (HttpURLConnection) URI.create(parse(origin) + path).toURL().openConnection();
         connection.setInstanceFollowRedirects(false);
         connection.setConnectTimeout(6000);
         connection.setReadTimeout(readTimeout);
@@ -90,7 +136,7 @@ final class ServerAddress {
     }
 
     static String sessionCookie(String origin) {
-        String cookies = CookieManager.getInstance().getCookie(origin + ACCOUNT);
+        String cookies = CookieManager.getInstance().getCookie(parse(origin) + ACCOUNT);
         if (cookies != null) {
             for (String part : cookies.split(";")) {
                 String cookie = part.trim();

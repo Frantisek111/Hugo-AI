@@ -3,6 +3,10 @@ import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSyn
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { nastaveniSestaveni } from './deployment.mjs';
+
+const testovaci = process.argv.includes('--local-test');
+const nastaveni = nastaveniSestaveni(process.env.HUGO_MOBIL_ORIGIN, testovaci);
 const mobile = fileURLToPath(new URL('../', import.meta.url));
 const android = path.join(mobile, 'android');
 const platform = path.join(android, 'app', 'src', 'main');
@@ -27,7 +31,7 @@ const strings = path.join(platform, 'res', 'values', 'strings.xml');
 const { appName } = JSON.parse(readFileSync(path.join(mobile, 'capacitor.config.json'), 'utf8'));
 writeFileSync(strings, readFileSync(strings, 'utf8').replace(
   /(<string name="(?:app_name|title_activity_main)">)[^<]*(<\/string>)/g,
-  (_match, open, close) => open + appName + close,
+  (_match, open, close) => open + appName + (testovaci ? ' (test)' : '') + close,
 ));
 const variables = path.join(android, 'variables.gradle');
 const androidVersions = readFileSync(variables, 'utf8');
@@ -40,6 +44,10 @@ writeFileSync(appGradle, readFileSync(appGradle, 'utf8')
   .replace('proguard-android.txt', 'proguard-android-optimize.txt')
   .replace(/^([ \t]*versionCode) \d+/m, '$1 3')
   .replace(/^([ \t]*versionName) "[^"]*"/m, '$1 "1.2"'));
+writeFileSync(path.join(android, 'app', 'hugo-deployment.gradle'), nastaveni);
+const pouzit = "apply from: 'hugo-deployment.gradle'";
+const gradle = readFileSync(appGradle, 'utf8');
+if (!gradle.includes(pouzit)) writeFileSync(appGradle, gradle.trimEnd() + '\n\n' + pouzit + '\n');
 copyFileSync(path.join(mobile, 'native', 'gradle.init'), path.join(android, 'hugo.init.gradle'));
 
 if (process.argv.includes('--build')) {

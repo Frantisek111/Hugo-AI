@@ -161,9 +161,12 @@ export default function JaScreen() {
           <section className="sekce" aria-label="Centrum">
             <h2>Centrum</h2>
             <div className="seznam">
-              <button type="button" className="radek-nastaveni" onClick={() => nativni.zmenitCentrum()}>
+              <button type="button" className="radek-nastaveni" onClick={async () => {
+                await ucet.odhlasit();
+                nativni.zmenitCentrum();
+              }}>
                 <Server aria-hidden />
-                <span>Změnit centrum<small>{nativni.adresa()}</small></span>
+                <span>Odhlásit a obnovit připojení<small>{nativni.adresa()}</small></span>
                 <ChevronRight className="chevron" aria-hidden />
               </button>
             </div>

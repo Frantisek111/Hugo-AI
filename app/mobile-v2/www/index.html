@@ -18,17 +18,19 @@
         <span aria-hidden="true">hugo</span>
       </div>
       <h1 id="title">Připojit k Centru</h1>
-      <p class="uvod">Připojte telefon k Wi-Fi oddělení a zadejte adresu HTTPS od správce.</p>
+      <p class="uvod">Připojte se k Wi-Fi oddělení a ověřte adresu se správcem.</p>
 
+      <p id="test-info" hidden>Testovací aplikace. Používejte jen smyšlené údaje.</p>
       <form class="blok" novalidate>
         <h2 class="sr">Ruční připojení</h2>
         <label for="server">Adresa centra</label>
-        <input id="server" name="server" inputmode="url" autocomplete="off" spellcheck="false"
+        <output id="provozni-adresa" hidden></output>
+        <input id="server" hidden name="server" inputmode="url" autocomplete="off" spellcheck="false"
           autocapitalize="none" enterkeyhint="go" placeholder="https://centrum.nemocnice.cz" aria-describedby="address-help error" required>
-        <p id="address-help" class="pomoc">Zadejte jen adresu a případný port, bez cesty a přihlašovacích údajů.</p>
+        <p id="address-help" class="pomoc">Tato instalace se připojí jen k uvedenému Centru přes HTTPS.</p>
         <p id="target" hidden></p>
         <p id="error" role="alert" tabindex="-1" hidden></p>
-        <button type="submit" class="primarni" id="pripojit">Ověřit a připojit</button>
+        <button type="submit" disabled class="primarni" id="pripojit">Ověřit a připojit</button>
         <p id="progress" class="pomoc" role="status"></p>
       </form>
 
@@ -37,7 +39,7 @@
         <ul id="nedavne" class="seznam"></ul>
       </section>
 
-      <details>
+      <details id="test" hidden>
         <summary>Testovací síť</summary>
         <div class="blok">
           <p class="pomoc">Hledání a spojení přes HTTP nejsou šifrované. Používejte jen smyšlené údaje. K samotné místní IP adrese doplníme port 5173.</p>

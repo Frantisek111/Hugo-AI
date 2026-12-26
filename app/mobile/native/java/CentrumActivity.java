@@ -57,6 +57,7 @@ public final class CentrumActivity extends Activity {
     @SuppressLint("SetJavaScriptEnabled")
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         origin = ServerAddress.read(this);
         if (origin.isEmpty()) {
             goToSetup();
@@ -65,6 +66,7 @@ public final class CentrumActivity extends Activity {
 
         FrameLayout root = new FrameLayout(this);
         web = new WebView(this);
+        web.setSaveEnabled(false);
         root.addView(web, new FrameLayout.LayoutParams(-1, -1));
         root.setOnApplyWindowInsetsListener((view, insets) -> {
             if (Build.VERSION.SDK_INT >= 30) {
@@ -102,6 +104,13 @@ public final class CentrumActivity extends Activity {
                     Collections.emptyMap(), new ByteArrayInputStream(new byte[0]));
             }
 
+            @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                if (!ServerAddress.sameOrigin(origin, url)) {
+                    view.stopLoading();
+                    showConnectionError();
+                }
+            }
+
             @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                 if (request.isForMainFrame()) showConnectionError();
             }
@@ -110,7 +119,8 @@ public final class CentrumActivity extends Activity {
                 if (request.isForMainFrame()) showConnectionError();
             }
         });
-        if (state == null || web.restoreState(state) == null) web.loadUrl(origin + "/");
+        // Po obnovení procesu nikdy nenačítat starou historii z jiného nasazení.
+        web.loadUrl(origin + "/");
     }
 
     private void awake(boolean on) {
@@ -122,9 +132,9 @@ public final class CentrumActivity extends Activity {
         if (isFinishing() || (connectionError != null && connectionError.isShowing())) return;
         connectionError = new AlertDialog.Builder(this)
             .setTitle("Centrum není dostupné")
-            .setMessage("Zkontrolujte připojení k síti oddělení a dostupnost serveru Hugo AI.")
+            .setMessage("Zkontrolujte připojení k síti oddělení a dostupnost Centra. Po odhlášení budete muset znovu ověřit připojení.")
             .setPositiveButton("Zkusit znovu", (dialog, which) -> web.loadUrl(origin + "/"))
-            .setNeutralButton("Změnit adresu", (dialog, which) -> resetServer())
+            .setNeutralButton("Odhlásit", (dialog, which) -> resetServer())
             .create();
         connectionError.show();
     }
@@ -143,6 +153,11 @@ public final class CentrumActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        if (web == null) return;
+        if (!origin.equals(ServerAddress.read(this))) {
+            goToSetup();
+            return;
+        }
         visible = true;
         VolaniService.setVisible(true);
         main.post(watchWebState);
@@ -156,19 +171,15 @@ public final class CentrumActivity extends Activity {
         super.onPause();
     }
 
-    @Override protected void onSaveInstanceState(Bundle state) {
-        if (web != null) web.saveState(state);
-        super.onSaveInstanceState(state);
-    }
-
     @Override public void onBackPressed() {
         if (web != null && web.canGoBack()) {
             web.goBack();
             return;
         }
         new AlertDialog.Builder(this).setTitle(R.string.app_name)
+            .setMessage("Na pozadí zůstane telefon připojený. Po odhlášení přestanou chodit přivolání.")
             .setNegativeButton("Zůstat", null)
-            .setNeutralButton("Změnit adresu", (dialog, which) -> resetServer())
+            .setNeutralButton("Odhlásit", (dialog, which) -> resetServer())
             .setPositiveButton("Na pozadí", (dialog, which) -> moveTaskToBack(true))
             .show();
     }

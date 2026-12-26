@@ -41,6 +41,7 @@ final class HledaniCentra {
     /** Adresy centra, které odpověděly a mají rozhraní pro telefon (např. http://192.168.1.50:5173). */
     static Vysledek najit(int cekatMs) {
         Vysledek v = new Vysledek();
+        if (!ServerAddress.localTest()) return v;
         Set<String> hostitele = new LinkedHashSet<>();
         try (DatagramSocket s = new DatagramSocket()) {
             s.setBroadcast(true);
@@ -63,7 +64,8 @@ final class HledaniCentra {
                     continue;
                 }
                 String host = hostZOdpovedi(new String(p.getData(), 0, p.getLength(), StandardCharsets.UTF_8));
-                if (host != null) hostitele.add(host);
+                if (host != null && host.equals(p.getAddress().getHostAddress())) hostitele.add(host);
+                if (hostitele.size() == 8) break;
             }
         } catch (Exception e) {
             return v;
