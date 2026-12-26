@@ -2,8 +2,8 @@
  * Socha (EKG): telefon leží v klidu 10 s (akcelerometr). Když je klid, kreslí se vlnky srdíčka, pohyb je zastaví.
  * Bez čidla (některé tablety, emulátor): drž prst na kroužku a nehýbej s ním.
  */
-import { useEffect, useRef, useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState, Pressable, View } from 'react-native';
 import { Accelerometer } from 'expo-sensors';
 import Svg, { Path, Rect } from 'react-native-svg';
 import { Maskot } from '../components/Maskot';
@@ -41,52 +41,63 @@ export function Socha({ onHotovo }: HraProps) {
   const [cas, setCas] = useState(0); // desetiny sekundy v klidu
   const [hybe, setHybe] = useState(false);
   const [prst, setPrst] = useState(false);
-  const posledni = useRef<{ x: number; y: number; z: number } | null>(null);
-  const hotovo = useRef(false);
+  const [vPopredi, setVPopredi] = useState(AppState.currentState === 'active');
+  const hotovo = cas >= CIL * 10;
 
   useEffect(() => {
-    Accelerometer.isAvailableAsync()
-      .then(setCidlo)
-      .catch(() => setCidlo(false));
+    const stav = AppState.addEventListener('change', (novy) => {
+      setVPopredi(novy === 'active');
+      if (novy !== 'active') setPrst(false);
+    });
+    return () => stav.remove();
   }, []);
 
-  const pridat = (klid: boolean) => {
-    if (hotovo.current) return;
+  const pridat = useCallback((klid: boolean) => {
     setHybe(!klid);
-    if (!klid) return;
-    setCas((c) => {
-      const n = c + 1;
-      if (n >= CIL * 10 && !hotovo.current) {
-        hotovo.current = true;
-        zahrat('ding');
-        void hmat.uspech();
-        setTimeout(onHotovo, 900);
-      }
-      return Math.min(n, CIL * 10);
-    });
-  };
+    if (klid) setCas((c) => Math.min(c + 1, CIL * 10));
+  }, []);
 
   useEffect(() => {
-    if (!cidlo) return;
-    Accelerometer.setUpdateInterval(KROK);
-    const s = Accelerometer.addListener((a) => {
-      const p = posledni.current;
-      posledni.current = a;
-      if (!p) return;
-      const zmena = Math.abs(a.x - p.x) + Math.abs(a.y - p.y) + Math.abs(a.z - p.z);
-      pridat(zmena < 0.05);
+    if (hotovo || !vPopredi) return;
+    let aktivni = true;
+    let s: ReturnType<typeof Accelerometer.addListener> | undefined;
+    let posledni: { x: number; y: number; z: number } | undefined;
+    void Accelerometer.isAvailableAsync().then((dostupne) => {
+      if (!aktivni) return;
+      setCidlo(dostupne);
+      if (!dostupne) return;
+      Accelerometer.setUpdateInterval(KROK);
+      s = Accelerometer.addListener((a) => {
+        if (!aktivni) return;
+        const p = posledni;
+        posledni = a;
+        if (!p) return;
+        const zmena = Math.abs(a.x - p.x) + Math.abs(a.y - p.y) + Math.abs(a.z - p.z);
+        pridat(zmena < 0.05);
+      });
+    }).catch(() => {
+      if (aktivni) setCidlo(false);
     });
-    return () => s.remove();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cidlo]);
+    return () => {
+      aktivni = false;
+      s?.remove();
+    };
+  }, [hotovo, pridat, vPopredi]);
 
   // náhradní režim: prst na kroužku
   useEffect(() => {
-    if (cidlo !== false || !prst) return;
+    if (cidlo !== false || !prst || hotovo || !vPopredi) return;
     const t = setInterval(() => pridat(true), KROK);
     return () => clearInterval(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cidlo, prst]);
+  }, [cidlo, prst, hotovo, pridat, vPopredi]);
+
+  useEffect(() => {
+    if (!hotovo || !vPopredi) return;
+    zahrat('ding');
+    void hmat.uspech();
+    const konec = setTimeout(onHotovo, 900);
+    return () => clearTimeout(konec);
+  }, [hotovo, onHotovo, vPopredi]);
 
   // pohyb = jemné upozornění (jednou za chvíli)
   const varovano = useRef(0);
@@ -125,7 +136,7 @@ export function Socha({ onHotovo }: HraProps) {
                   onPressIn={() => setPrst(true)}
                   onPressOut={() => {
                     setPrst(false);
-                    if (!hotovo.current) setHybe(true);
+                    if (!hotovo) setHybe(true);
                   }}
                   accessibilityLabel={cs.hry.sochaBezCidla}
                   style={{ marginTop: 26, width: 110, height: 110, borderRadius: 55, borderWidth: 4, borderColor: prst ? barvy.mint : barvy.lavLight, borderStyle: prst ? 'solid' : 'dashed', alignItems: 'center', justifyContent: 'center' }}
