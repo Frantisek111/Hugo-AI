@@ -93,6 +93,7 @@ export class SpravceSpojeni implements Link {
   private readonly casy: CasyLinky;
   private readonly now: () => number;
   private spoje = new Set<Spoj>();
+  private posledniZadost = -1;
   private readonly odparovani = new Set<string>();
   /** poslední známý stav spárovaných od startu serveru */
   private stavy = new Map<string, SpojeniZarizeni>();
@@ -165,6 +166,11 @@ export class SpravceSpojeni implements Link {
     const zaznam = this.parovani.podleMac(mac);
     spoj.mac = mac;
     const udaje = { fw: h.fw, ip: h.ip || ip, rssi: h.rssi };
+    // V průběhu rušení tokenu se nesmí pod stejnou vazbou otevřít další spojení.
+    if (zaznam && this.odparovani.has(zaznam.id)) {
+      this.odmitnoutSpoj(spoj, 'probíhá odpárování');
+      return;
+    }
     if (h.token && zaznam) {
       if (!this.parovani.overit(mac, h.token)) {
         console.warn(`Medvídek ${mac}: neplatný token, spojení odmítnuto.`);
@@ -176,7 +182,9 @@ export class SpravceSpojeni implements Link {
         return;
       }
     }
-    this.zaradit(spoj, { mac, ...udaje, od: new Date(this.now()).toISOString() });
+    // Znovupřipojení v téže milisekundě nesmí převzít schválení předchozí žádosti.
+    this.posledniZadost = Math.max(this.now(), this.posledniZadost + 1);
+    this.zaradit(spoj, { mac, ...udaje, od: new Date(this.posledniZadost).toISOString() });
   }
 
   private zaradit(spoj: Spoj, cekajici: CekajiciMedvidek): void {
@@ -528,37 +536,57 @@ export class SpravceSpojeni implements Link {
     if (this.d.f2.navstevy.aktivni(id) || (produkce() && d && (d.CHILD_NAME || d.CHILD_AGE || d.pamet.length || d.pas))) {
       throw new ChybaParovani(409, 'Před změnou párování vraťte medvídka a ověřte smazání paměti.');
     }
-    const ceka = this.spojeni(id)?.nepotvrzeno;
+    const stav = this.spojeni(id);
+    if (stav?.v_rozhovoru || (stav?.pripojeno && stav.stav !== 'klid')) {
+      throw new ChybaParovani(409, 'Počkejte, až bude medvídek v klidu.');
+    }
+    const ceka = stav?.nepotvrzeno;
     // Po ztrátě tokenu smíme obnovit spojení se stejným zařízením. Příkaz k vrácení zůstane uložený u MAC.
     if (ceka && !(obnova && ceka === 'vratit')) throw new ChybaParovani(409, 'Medvídek ještě nepotvrdil předchozí příkaz.');
   }
 
   parovat(zadost: ParovaniRequest): Device {
     const { mac, nazev, oddeleni, umisteni } = zadost;
-    const puvodniId = this.parovani.podleMac(mac)?.id;
-    if (puvodniId) this.overitVolneZarizeni(puvodniId, puvodniId === zadost.id);
-    if (zadost.id && zadost.id !== puvodniId) this.overitVolneZarizeni(zadost.id);
     const spoj = [...this.spoje].find((s) => s.faze === 'ceka' && s.mac === mac);
     if (!spoj?.cekajici) throw new ChybaParovani(404, 'Medvídek s touto adresou nečeká na spárování.');
+    if (spoj.cekajici.od !== zadost.ceka_od || (this.odmitnute.get(mac) ?? 0) > this.now()) {
+      throw new ChybaParovani(409, 'Žádost už není platná. Otevřete aktuální žádost.');
+    }
     if (zadost.id && !this.d.jadro.getDevice(zadost.id)) throw new ChybaParovani(404, 'Zařízení nebylo nalezeno.');
+    if (!oddeleni || !this.d.jadro.getSettings().oddeleni.includes(oddeleni)) {
+      throw new ChybaParovani(409, 'Vyberte oddělení z aktuálního seznamu.');
+    }
+    const puvodniId = this.parovani.podleMac(mac)?.id;
+    const puvodniMac = zadost.id ? this.parovani.macPodleId(zadost.id) : undefined;
+    if (puvodniId && puvodniId !== zadost.id) {
+      throw new ChybaParovani(409, 'Medvídek už patří jinému záznamu. Obnovte původní párování.');
+    }
+    if ((puvodniMac ?? '') !== zadost.puvodni_mac) {
+      throw new ChybaParovani(409, 'Párování se mezitím změnilo. Ověřte původní adresu MAC.');
+    }
+    if (zadost.id) {
+      this.overitVolneZarizeni(zadost.id, puvodniId === zadost.id);
+      if (this.pripojeno(zadost.id) || (puvodniMac && puvodniMac !== mac && this.cekaNaObnovu(puvodniMac))) {
+        throw new ChybaParovani(409, 'Původní medvídek je připojený nebo čeká na obnovení párování.');
+      }
+    }
 
     const id = zadost.id ?? this.d.jadro.pridejZarizeni({ nazev, oddeleni }).id;
     this.d.jadro.upravZarizeni(id, { mac, nazev, oddeleni, umisteni });
-    for (const jine of this.d.jadro.seznamZarizeni()) {
-      if (jine.id !== id && jine.mac === mac) this.d.jadro.upravZarizeni(jine.id, { mac: '' });
-    }
-    const { token, odebrane } = this.parovani.sparovat(mac, id);
-    if (puvodniId && puvodniId !== id) this.stavy.delete(puvodniId);
-    for (const s of this.spoje) {
-      if (s !== spoj && s.faze === 'sparovany' && odebrane.includes(s.mac)) this.odmitnoutSpoj(s, 'zařízení dostalo jiného medvídka');
-    }
+    const { token } = this.parovani.sparovat(mac, id);
+    if (puvodniMac !== mac) this.stavy.delete(id);
     this.odmitnute.delete(mac);
     this.pripojit(spoj, id, { typ: 'sparovano', token, id }, spoj.cekajici);
     return this.overlay([this.d.jadro.getDevice(id)!])[0];
   }
 
-  odmitnout(mac: string): boolean {
-    const spoje = [...this.spoje].filter((s) => s.faze === 'ceka' && s.mac === mac);
+  private cekaNaObnovu(mac: string): boolean {
+    return (this.odmitnute.get(mac) ?? 0) <= this.now()
+      && [...this.spoje].some((s) => s.faze === 'ceka' && s.mac === mac);
+  }
+
+  odmitnout(mac: string, od: string): boolean {
+    const spoje = [...this.spoje].filter((s) => s.faze === 'ceka' && s.mac === mac && s.cekajici?.od === od);
     if (!spoje.length) return false;
     this.odmitnute.set(mac, this.now() + SKRYT_ODMITNUTE_MS);
     for (const s of spoje) this.odmitnoutSpoj(s, 'odmítnuto technikem');
@@ -566,9 +594,12 @@ export class SpravceSpojeni implements Link {
   }
 
   /** zruší token; připojenému medvídkovi ho nejdřív přikáže smazat */
-  async odparovat(id: string): Promise<void> {
+  async odparovat(id: string, ocekavanaMac: string): Promise<void> {
     this.overitVolneZarizeni(id);
     const mac = this.parovani.macPodleId(id);
+    if (!mac || mac !== ocekavanaMac || this.cekaNaObnovu(mac)) {
+      throw new ChybaParovani(409, 'Párování se mezitím změnilo. Ověřte původní adresu MAC.');
+    }
     const spoj = this.aktivni(id);
     this.odparovani.add(id);
     this.d.jadro.notifyChange();
@@ -633,11 +664,11 @@ export class SpravceSpojeni implements Link {
       const mac = this.parovani.macPodleId(d.id);
       if (!this.aktivni(d.id) || !s) {
         const naposledy = s?.posledni_kontakt ?? (mac ? this.parovani.podleMac(mac)?.posledni_kontakt : undefined) ?? '';
-        return { ...d, stav: 'offline', aktivita: 'klid', baterie: null, posledni_aktivita: naposledy };
+        return { ...d, mac: mac ?? '', stav: 'offline', aktivita: 'klid', baterie: null, posledni_aktivita: naposledy };
       }
       const aktivita = s.stav === 'poslouchá' || s.stav === 'přemýšlí' || s.stav === 'mluví' ? s.stav : 'klid';
       return {
-        ...d, stav: s.stav === 'chyba' ? 'chyba' : 'online', aktivita, baterie: null,
+        ...d, mac: mac ?? '', stav: s.stav === 'chyba' ? 'chyba' : 'online', aktivita, baterie: null,
         firmware_verze: s.fw?.slice(0, 40) || d.firmware_verze, posledni_aktivita: s.posledni_kontakt ?? '',
       };
     });

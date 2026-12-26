@@ -335,6 +335,10 @@ export interface CekajiciMedvidek {
 /** POST /api/parovani (technik) */
 export interface ParovaniRequest {
   mac: string;
+  /** Identita připojení. Stejná MAC po novém přihlášení vyžaduje novou kontrolu. */
+  ceka_od: string;
+  /** Původní vazba v knize párování, prázdná pro nový nebo dosud nespárovaný záznam. */
+  puvodni_mac: string;
   /** spárovat s existujícím zařízením (např. hugo-01); bez něj vznikne nové */
   id?: string;
   nazev: string;

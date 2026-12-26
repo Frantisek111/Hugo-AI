@@ -147,7 +147,7 @@ describe('aktualizace medvídka (OTA)', () => {
     const m = await FalesnyMedvidek.pripoj(port);
     m.hello();
     await m.cekej('sparovani_ceka');
-    await t.sparovat({ mac: '24:58:7C:AB:12:34', id: 'hugo-01', nazev: 'B', oddeleni: '', umisteni: '' });
+    await t.sparovat({ mac: '24:58:7C:AB:12:34', id: 'hugo-01', nazev: 'B', oddeleni: 'Odběry', umisteni: '' });
     const { token } = await m.cekej('sparovano');
 
     const data = bin(70_000);

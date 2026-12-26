@@ -100,25 +100,81 @@ describe('hello a párování', () => {
     await m2.cekej('sparovani_ceka');
   });
 
-  it('spárování na zařízení, které už jiného medvídka má, starého odpojí a zneplatní', async () => {
+  it('výměna vyžaduje původní adresu, volný záznam a odpojeného medvídka', async () => {
     const t = await testovaciSpojeni();
     const prvni = await t.sparovany('hugo-01', MAC);
-    const druhy = await t.sparovany('hugo-01', MAC2);
-    expect((await prvni.m.cekej('odmitnuto')).typ).toBe('odmitnuto');
-    await prvni.m.zavreno;
+    const druhy = await t.pripoj();
+    druhy.hello({ mac: MAC2 });
+    await druhy.cekej('sparovani_ceka');
+    const udaje = { mac: MAC2, id: 'hugo-01', nazev: 'B', oddeleni: 'Odběry', umisteni: '' };
+    expect((await t.sparovat(udaje)).statusCode).toBe(409);
+    expect(t.spravce.overToken(prvni.token)).toBe('hugo-01');
+    await prvni.m.odpoj();
+    await az(() => !t.spravce.pripojeno('hugo-01'));
+    expect((await t.sparovat({ ...udaje, puvodni_mac: '' })).statusCode).toBe(409);
+    expect((await t.sparovat({ ...udaje, oddeleni: 'Neexistuje' })).statusCode).toBe(409);
+    expect(t.spravce.overToken(prvni.token)).toBe('hugo-01');
+    expect((await t.sparovat(udaje)).statusCode).toBe(200);
+    const novy = await druhy.cekej('sparovano');
     expect(t.spravce.overToken(prvni.token)).toBeNull();
-    expect(t.spravce.overToken(druhy.token)).toBe('hugo-01');
+    expect(t.spravce.overToken(novy.token)).toBe('hugo-01');
     expect(t.zarizeni.get('hugo-01')!.mac).toBe(MAC2);
   });
 
-  it('přesun medvídka na jiné zařízení smaže MAC u původního', async () => {
+  it('po ztrátě tokenu připouští pouze původní vazbu a zachová čekající smazání paměti', async () => {
     const t = await testovaciSpojeni();
     const { m, token } = await t.sparovany('hugo-01');
     await m.odpoj();
-    await t.sparovany('hugo-02');
-    expect(t.zarizeni.get('hugo-01')!.mac).toBe('');
-    expect(t.zarizeni.get('hugo-02')!.mac).toBe(MAC);
+    await az(() => !t.spravce.pripojeno('hugo-01'));
+    await t.spravce.prikaz('hugo-01', { prikaz: 'vratit' });
+    const novy = await t.pripoj();
+    novy.hello();
+    await novy.cekej('sparovani_ceka');
+    const udaje = { mac: MAC, nazev: 'B', oddeleni: 'Odběry', umisteni: '' };
+    expect((await t.sparovat(udaje)).statusCode).toBe(409);
+    expect((await t.sparovat({ ...udaje, id: 'hugo-02' })).statusCode).toBe(409);
+    expect(t.spravce.overToken(token)).toBe('hugo-01');
+    expect(t.zarizeni.get('hugo-02')!.mac).toBe('');
+    expect((await t.sparovat({ ...udaje, id: 'hugo-01' })).statusCode).toBe(200);
     expect(t.spravce.overToken(token)).toBeNull();
+    expect((await novy.cekej('prikaz')).prikaz).toBe('vratit');
+    expect(t.spravce.spojeni('hugo-01')?.nepotvrzeno).toBe('vratit');
+  });
+
+  it('dva požadavky téže MAC v jedné milisekundě nesdílejí schválení ani odmítnutí', async () => {
+    const t = await testovaciSpojeni();
+    const prvni = await t.pripoj();
+    prvni.hello();
+    await prvni.cekej('sparovani_ceka');
+    const { od } = snimek(t).cekajiciNaParovani[0];
+    const novy = await t.pripoj();
+    novy.hello();
+    await novy.cekej('sparovani_ceka');
+    const dalsi = snimek(t).cekajiciNaParovani[0];
+    expect(dalsi.od).not.toBe(od);
+    const udaje = { mac: MAC, nazev: 'B', oddeleni: 'EKG', umisteni: '', id: 'hugo-01' };
+    const bezKontroly = await t.api.inject({ method: 'POST', url: '/api/parovani', headers: t.hlavicky, payload: udaje });
+    expect(bezKontroly.statusCode).toBe(400);
+    expect((await t.sparovat({ ...udaje, ceka_od: od })).statusCode).toBe(409);
+    const odmitnuto = await t.api.inject({ method: 'DELETE', url: '/api/parovani/' + MAC, headers: t.hlavicky, payload: { od } });
+    expect(odmitnuto.statusCode).toBe(404);
+    expect(snimek(t).cekajiciNaParovani).toEqual([dalsi]);
+    expect((await t.sparovat(udaje)).statusCode).toBe(200);
+  });
+
+  it('po ruční změně YAML se v nabídce zobrazuje jen MAC z knihy párování', async () => {
+    const t = await testovaciSpojeni();
+    t.jadro.upravZarizeni('hugo-01', { mac: MAC2 });
+    expect(zarizeni(t).mac).toBe('');
+    const { m } = await t.sparovany();
+    t.jadro.upravZarizeni('hugo-01', { mac: MAC2 });
+    expect(zarizeni(t).mac).toBe(MAC);
+    await m.odpoj();
+    await az(() => !t.spravce.pripojeno('hugo-01'));
+    expect(zarizeni(t).mac).toBe(MAC);
+    const r = await t.api.inject({ method: 'POST', url: '/api/zarizeni/hugo-01/odparovat', headers: t.hlavicky, payload: { mac: MAC2 } });
+    expect(r.statusCode).toBe(409);
+    expect(zarizeni(t).mac).toBe(MAC);
   });
 
   it('stejný medvídek se připojí znovu → staré spojení se zavře', async () => {
@@ -136,7 +192,7 @@ describe('hello a párování', () => {
     const m = await t.pripoj();
     m.hello();
     await m.cekej('sparovani_ceka');
-    const r = await t.api.inject({ method: 'DELETE', url: `/api/parovani/${MAC}`, headers: t.hlavicky });
+    const r = await t.api.inject({ method: 'DELETE', url: `/api/parovani/${MAC}`, headers: t.hlavicky, payload: { od: snimek(t).cekajiciNaParovani[0].od } });
     expect(r.json()).toEqual({ ok: true });
     await m.cekej('odmitnuto');
     await m.zavreno;
@@ -168,15 +224,27 @@ describe('hello a párování', () => {
     const r = await t.sparovat({ mac: MAC, id: 'hugo-77', nazev: 'x', oddeleni: '', umisteni: '' });
     expect(r.statusCode).toBe(404);
     expect(r.json().chyba).toMatch(/Zařízení/);
-    expect((await t.api.inject({ method: 'DELETE', url: `/api/parovani/${MAC2}`, headers: t.hlavicky })).statusCode).toBe(404);
+    expect((await t.api.inject({ method: 'DELETE', url: `/api/parovani/${MAC2}`, headers: t.hlavicky, payload: { od: snimek(t).cekajiciNaParovani[0].od } })).statusCode).toBe(404);
   });
 
   it('odpárování pošle prikaz odparovat a token přestane platit (i offline)', async () => {
     const t = await testovaciSpojeni();
     const { m, token } = await t.sparovany();
-    const hotovo = t.api.inject({ method: 'POST', url: '/api/zarizeni/hugo-01/odparovat', headers: t.hlavicky });
+    const dotaz = { method: 'POST' as const, url: '/api/zarizeni/hugo-01/odparovat', headers: t.hlavicky, payload: { mac: MAC } };
+    expect((await t.api.inject(dotaz)).statusCode).toBe(409);
+    const stav = { typ: 'stav', hlasitost: 60, jas: 70, ram_kb: 150, uptime_s: 99, rssi: -61, ts: TS };
+    m.posli({ ...stav, stav: 'mluví', v_rozhovoru: true });
+    await az(() => t.spravce.spojeni('hugo-01')?.v_rozhovoru === true);
+    expect((await t.api.inject(dotaz)).statusCode).toBe(409);
+    m.posli({ ...stav, stav: 'klid', v_rozhovoru: false });
+    await az(() => t.spravce.spojeni('hugo-01')?.stav === 'klid');
+    const hotovo = t.api.inject(dotaz);
     const p = await m.cekej('prikaz');
     expect(p.prikaz).toBe('odparovat');
+    expect((await t.api.inject(dotaz)).statusCode).toBe(409);
+    const soubezny = await t.pripoj();
+    soubezny.hello({ token });
+    expect((await soubezny.cekej('odmitnuto')).duvod).toMatch(/odpárování/);
     m.posli({ typ: 'ack', id: p.id, ok: true });
     expect((await hotovo).json()).toEqual({ ok: true });
     expect(t.spravce.overToken(token)).toBeNull();
@@ -184,7 +252,8 @@ describe('hello a párování', () => {
     await m.zavreno;
     const offline = await t.sparovany('hugo-02');
     await offline.m.odpoj();
-    expect((await t.api.inject({ method: 'POST', url: '/api/zarizeni/hugo-02/odparovat', headers: t.hlavicky })).statusCode).toBe(200);
+    await az(() => !t.spravce.pripojeno('hugo-02'));
+    expect((await t.api.inject({ ...dotaz, url: '/api/zarizeni/hugo-02/odparovat' })).statusCode).toBe(200);
     expect(t.spravce.overToken(offline.token)).toBeNull();
   });
 });
@@ -597,7 +666,7 @@ describe('config a příkazy', () => {
 
     const po = await testovaciSpojeni({ dir: t.dir });
     expect(po.spravce.spojeni('hugo-01')?.nepotvrzeno).toBe('vratit');
-    const odparovat = await po.api.inject({ method: 'POST', url: '/api/zarizeni/hugo-01/odparovat', headers: po.hlavicky });
+    const odparovat = await po.api.inject({ method: 'POST', url: '/api/zarizeni/hugo-01/odparovat', headers: po.hlavicky, payload: { mac: MAC } });
     expect(odparovat.statusCode).toBe(409);
     const m2 = await po.pripoj();
     m2.hello({ token });

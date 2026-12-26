@@ -102,8 +102,8 @@ export const api = {
 
   /* FÁZE 3 – párování, vydání dítěti, příkazy, firmware (správce) */
   sparovat: (req: ParovaniRequest) => call<Device>('POST', '/api/parovani', req),
-  odmitnout: (mac: string) => call<{ ok: true }>('DELETE', `/api/parovani/${e(mac)}`),
-  odparovat: (id: string) => call<{ ok: true }>('POST', `/api/zarizeni/${e(id)}/odparovat`),
+  odmitnout: (mac: string, od: string) => call<{ ok: true }>('DELETE', `/api/parovani/${e(mac)}`, { od }),
+  odparovat: (id: string, mac: string) => call<{ ok: true }>('POST', `/api/zarizeni/${e(id)}/odparovat`, { mac }),
   /** FÁZE 5: jazyk dítěte jde ve „vydat“ (výchozí cs) */
   vydat: (id: string, req: VydatRequest & { jazyk?: Jazyk; navsteva?: string }) => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/vydat`, req),
   /** null znamená, že při otevření potvrzení neměl medvídek přiřazenou návštěvu. */

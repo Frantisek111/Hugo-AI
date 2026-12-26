@@ -85,6 +85,7 @@ export const zavritVse = async () => { for (const z of uklid.splice(0).reverse()
 
 export async function testovaciSpojeni(volby: Parameters<typeof testovaciFaze2>[0] & { casy?: Partial<CasyLinky> } = {}) {
   const t = testovaciFaze2(volby);
+  t.nastaveni.oddeleni = ['Odběry', 'EKG'];
   const spravce = new SpravceSpojeni({
     jadro: t.jadro, f2: t.f2, soubor: path.join(t.dir, 'parovani.json'), now: () => t.hodiny.ted,
     casy: { helloMs: 400, necinnostMs: 5000, ackMs: 300, ...volby.casy },
@@ -101,7 +102,13 @@ export async function testovaciSpojeni(volby: Parameters<typeof testovaciFaze2>[
 
   const ucty = testovaciUcty();
   const hlavicky = ucty.hlavicky('spravce');
-  const sparovat = (telo: Zprava) => api.inject({ method: 'POST', url: '/api/parovani', headers: hlavicky, payload: telo });
+  const sparovat = (telo: Zprava) => {
+    const ceka = hacky.snapshot().cekajiciNaParovani.find((c) => c.mac === telo.mac);
+    const puvodni = spravce.overlay([...t.zarizeni.values()]).find((d) => d.id === telo.id);
+    return api.inject({ method: 'POST', url: '/api/parovani', headers: hlavicky, payload: {
+      ceka_od: ceka?.od ?? new Date(t.hodiny.ted).toISOString(), puvodni_mac: puvodni?.mac ?? '', ...telo,
+    } });
+  };
 
   const pripoj = async () => {
     const m = await FalesnyMedvidek.pripoj(port);
