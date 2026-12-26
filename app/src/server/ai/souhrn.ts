@@ -1,9 +1,11 @@
+import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { Device } from '../../shared/schema.js';
 import { SouhrnDne, UROVEN_PORADI, type UlozenaUdalost, type Upozorneni } from '../../shared/udalosti.js';
 import { DATA_DIR } from '../paths.js';
+import { produkce } from '../podminky.js';
 import { getSecret } from '../secrets.js';
 import { denUdalosti } from '../statistiky.js';
 import { writeAtomic } from '../storage/atomic.js';
@@ -56,7 +58,7 @@ function clientFor(apiKey: string): Client {
     }) => Client;
   };
   return new Anthropic({
-    apiKey, baseURL: 'https://api.anthropic.com', maxRetries: 1, timeout: 30_000, logLevel: 'off', openTelemetry: false,
+    apiKey, baseURL: 'https://api.anthropic.com', maxRetries: 0, timeout: 30_000, logLevel: 'off', openTelemetry: false,
   });
 }
 
@@ -75,6 +77,25 @@ function readIfPresent(file: string): string | null {
 
 function replika(event: UlozenaUdalost): event is Replika {
   return event.typ === 'replika';
+}
+
+// Id repliky je pouze dvojice start a pořadí. Při výměně zařízení se může opakovat.
+function otisk(replies: Replika[]): string {
+  const hash = createHash('sha256');
+  for (const r of replies) hash.update(JSON.stringify([r.zarizeni, r.id, r.cas, r.prijato, r.kdo, r.text]));
+  return hash.digest('hex');
+}
+
+const nedostupny = () => produkce()
+  ? 'Automatické souhrny nejsou dostupné. Požádejte správce o kontrolu nastavení.'
+  : 'Souhrn není dostupný. Doplňte klíč Anthropic v Nastavení.';
+
+export function odpovidaPrepisu(alert: Upozorneni, rows: readonly UlozenaUdalost[]): boolean {
+  if (alert.domov) return false;
+  return rows.some((r) => r.zarizeni === alert.zarizeni && (
+    (r.typ === 'upozorneni' && r.cas === alert.cas && r.citace === alert.citace && r.popis === alert.popis)
+    || (r.typ === 'replika' && r.kdo === 'dite' && r.id === alert.replika_id && r.cas === alert.cas && r.text === alert.citace)
+  ));
 }
 
 function importantMoments(replies: Replika[], alerts: Upozorneni[]): Moment[] {
@@ -128,23 +149,26 @@ export class Souhrny {
   }
 
   transcript(id: string, den: string): UlozenaUdalost[] {
-    return this.readTranscript(id).filter((row) => denUdalosti(row.cas) === den);
+    return this.readTranscript(id).filter((row) => row.zarizeni === id && Number.isFinite(Date.parse(row.cas)) && denUdalosti(row.cas) === den);
   }
 
-  state(id: string, den: string, hasReplies: boolean) {
+  state(id: string, den: string, hasReplies: boolean, transcript?: UlozenaUdalost[]) {
     const key = this.key(id, den);
     let souhrn: SouhrnDne | null = null;
     const stored = hasReplies ? readIfPresent(path.join(this.folder, 'souhrny', key + '.json')) : null;
     if (stored) {
       try {
-        const parsed = SouhrnDne.safeParse(JSON.parse(stored));
-        if (parsed.success && parsed.data.zarizeni === id && parsed.data.den === den) souhrn = parsed.data;
+        const data = JSON.parse(stored);
+        const parsed = SouhrnDne.safeParse(data);
+        const replies = (transcript ?? this.transcript(id, den)).filter(replika);
+        if (parsed.success && parsed.data.zarizeni === id && parsed.data.den === den
+          && replies.length && data.otisk === otisk(replies)) souhrn = parsed.data;
       } catch {
         // Poškozený souhrn lze přegenerovat z přepisu.
       }
     }
     const chyba = hasReplies
-      ? this.errors.get(key) ?? (!this.getKey() ? 'Souhrn není dostupný. Doplňte klíč Anthropic v Nastavení.' : undefined)
+      ? this.errors.get(key) ?? (!this.getKey() ? nedostupny() : undefined)
       : undefined;
     return { souhrn, generuje_se: this.pending.has(key) || this.active.has(key), chyba };
   }
@@ -202,9 +226,10 @@ export class Souhrny {
     const replies = transcript.filter(replika);
     if (!replies.length) throw new StorageError(404, 'Pro tento den zatím nejsou žádné repliky.');
     const key = this.getKey();
-    if (!key) throw new StorageError(503, 'Souhrn není dostupný. Doplňte klíč Anthropic v Nastavení.');
+    if (!key) throw new StorageError(503, nedostupny());
 
     const client = this.getClient(key);
+    const puvodni = otisk(replies);
     const data = JSON.stringify(replies.map(({ kdo, text }) => ({ kdo, text })));
     for (let attempt = 0; attempt < 2; attempt++) {
       const response = await client.messages.create({
@@ -214,23 +239,22 @@ export class Souhrny {
         tool_choice: { type: 'auto', disable_parallel_tool_use: true },
         messages: [{ role: 'user', content: (attempt ? 'Použij nástroj ulozit_souhrn.\n' : '') + data }],
       });
-      if (!isCurrent()) throw new StorageError(409, 'Přepis se mezitím změnil. Zkuste souhrn přegenerovat.');
-      const content = contentSchema.safeParse(response.content.find((item) => item.type === 'tool_use' && item.name === tool)?.input);
-      if (!content.success || !content.data.souhrn.trim()) continue;
-      const current = this.transcript(id, den);
-      const currentById = new Map(current.map((event) => [event.id, event] as const));
-      if (transcript.some((event) => !currentById.has(event.id))) {
+      // Zkontrolovat i před opakováním dotazu. Původní přepis už nemusí být přístupný.
+      const currentReplies = this.transcript(id, den).filter(replika);
+      if (!isCurrent() || otisk(currentReplies) !== puvodni) {
         throw new StorageError(409, 'Přepis se mezitím změnil. Zkuste souhrn přegenerovat.');
       }
-      const currentReplies = replies.map((reply) => currentById.get(reply.id)!).filter(replika);
-      const alerts = this.getAlerts().filter((alert) => alert.zarizeni === id);
+      if (this.getKey() !== key) throw new StorageError(503, nedostupny());
+      const content = contentSchema.safeParse(response.content.find((item) => item.type === 'tool_use' && item.name === tool)?.input);
+      if (!content.success || !content.data.souhrn.trim()) continue;
+      const alerts = this.getAlerts().filter((alert) => alert.zarizeni === id && odpovidaPrepisu(alert, currentReplies));
       const summary = SouhrnDne.parse({
         ...content.data, zarizeni: id, den, model, vygenerovano: new Date().toISOString(),
         dulezite_momenty: importantMoments(currentReplies, alerts),
       });
       const folder = path.join(this.folder, 'souhrny', den);
       mkdirSync(folder, { recursive: true });
-      writeAtomic(path.join(folder, id + '.json'), JSON.stringify(summary, null, 2) + '\n');
+      writeAtomic(path.join(folder, id + '.json'), JSON.stringify({ ...summary, otisk: puvodni }, null, 2) + '\n');
       return summary;
     }
     throw new StorageError(502, 'Služba vrátila neplatný souhrn. Zkuste to znovu.');
