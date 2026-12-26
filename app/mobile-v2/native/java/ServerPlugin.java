@@ -11,26 +11,43 @@ import java.util.List;
 /** Úvodní obrazovka: najít centrum v síti, nedávné adresy a ověření zadané adresy. */
 @CapacitorPlugin(name = "HugoServer")
 public final class ServerPlugin extends Plugin {
+    @PluginMethod public void configuration(PluginCall call) {
+        JSObject config = new JSObject();
+        config.put("origin", BuildConfig.HUGO_MOBIL_ORIGIN);
+        config.put("localTest", ServerAddress.localTest());
+        call.resolve(config);
+    }
+
     @PluginMethod public void connect(PluginCall call) {
         final String origin;
         try {
             origin = ServerAddress.parse(call.getString("address"));
         } catch (IllegalArgumentException error) {
-            call.reject("Zadejte adresu, kterou vám dal správce, třeba http://192.168.1.50:5173. Mimo místní síť jen HTTPS.");
+            call.reject("Použijte adresu Centra schválenou správcem.");
             return;
         }
         bridge.execute(() -> {
             if (!HledaniCentra.odpovida(origin)) {
-                call.reject("Na adrese " + origin.replaceFirst("^https?://", "") + " HUGO Centrum neodpovědělo. Zkontrolujte, že je telefon ve Wi-Fi oddělení, že na počítači s centrem je v app/.env HUGO_MOBIL=1 (a centrum po změně restartované) a že firewall pouští port 5173.");
+                call.reject("Centrum neodpovídá. Zkontrolujte připojení k síti oddělení.");
                 return;
             }
-            ServerAddress.save(getContext(), origin);
-            call.resolve();
-            getActivity().runOnUiThread(() -> ((MainActivity) getActivity()).openCentrum());
+            MainActivity activity = (MainActivity) getActivity();
+            activity.runOnUiThread(() -> {
+                if (activity.isFinishing() || activity.isDestroyed()) return;
+                ServerAddress.activate(activity, origin, () -> {
+                    if (activity.isFinishing() || activity.isDestroyed()) return;
+                    call.resolve();
+                    activity.openCentrum();
+                });
+            });
         });
     }
 
     @PluginMethod public void discover(PluginCall call) {
+        if (!ServerAddress.localTest()) {
+            call.reject("Hledání v síti je dostupné jen v testovací aplikaci.");
+            return;
+        }
         bridge.execute(() -> {
             HledaniCentra.Vysledek nalezene = HledaniCentra.najit(2500);
             JSObject vysledek = new JSObject();

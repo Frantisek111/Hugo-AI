@@ -99,7 +99,7 @@ function PrihlaseniForm({ tlacitko = 'Přihlásit' }: { tlacitko?: string }) {
   );
 }
 
-/** Centrum, ke kterému se přihlašuje: vidět hned nad formulářem a jde změnit jedním klepnutím (jako v původní aplikaci). */
+/** Znovu ověřit adresu z instalace. Návrat na úvodní obrazovku vymaže místní přihlášení. */
 function CentrumRadek() {
   if (!nativni.dostupne()) return null;
   return (
@@ -107,10 +107,10 @@ function CentrumRadek() {
       <button type="button" className="radek-nastaveni" onClick={() => nativni.zmenitCentrum()}>
         <Server aria-hidden />
         <span>
-          Centrum
+          Obnovit připojení
           <small>{nativni.adresa()}</small>
+          <small>Zruší přihlášení v telefonu.</small>
         </span>
-        <span className="btn tiche male">Změnit</span>
       </button>
     </div>
   );

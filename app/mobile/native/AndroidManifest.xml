@@ -11,7 +11,9 @@
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/AppTheme"
-        android:usesCleartextTraffic="true">
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/hugo_prenos"
+        android:usesCleartextTraffic="${hugoCleartext}">
         <activity android:name=".MainActivity" android:exported="true" android:theme="@style/AppTheme.NoActionBar">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -21,7 +23,7 @@
         <activity android:name=".CentrumActivity" android:exported="false" android:launchMode="singleTop" android:theme="@style/AppTheme.NoActionBar" />
         <service android:name=".VolaniService" android:exported="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Live nurse call monitoring for the signed-in ward on a managed device" />
+                android:value="Sledování přivolání sestry z oddělení na spravovaném telefonu" />
         </service>
     </application>
 </manifest>

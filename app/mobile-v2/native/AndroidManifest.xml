@@ -15,7 +15,9 @@
         android:supportsRtl="true"
         android:theme="@style/HugoTema"
         android:enableOnBackInvokedCallback="true"
-        android:usesCleartextTraffic="true">
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/hugo_prenos"
+        android:usesCleartextTraffic="${hugoCleartext}">
         <activity android:name=".MainActivity" android:exported="true" android:theme="@style/HugoTema"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
@@ -29,7 +31,7 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation" />
         <service android:name=".VolaniService" android:exported="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Live nurse call monitoring for the signed-in ward on a managed device" />
+                android:value="Sledování přivolání sestry z oddělení na spravovaném telefonu" />
         </service>
     </application>
 </manifest>

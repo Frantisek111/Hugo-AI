@@ -67,7 +67,7 @@ public final class VolaniService extends Service {
 
     private void channel(String id, String name, int tone, long[] pattern) {
         NotificationChannel channel = new NotificationChannel(id, name, NotificationManager.IMPORTANCE_HIGH);
-        channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+        channel.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
         channel.setSound(RingtoneManager.getDefaultUri(tone),
             new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_EVENT).build());
         channel.enableVibration(true);
@@ -82,6 +82,10 @@ public final class VolaniService extends Service {
             .setContentIntent(openApp()).setOngoing(true).setShowWhen(false).build();
         startForeground(LINK_ID, persistent);
         String origin = ServerAddress.read(this);
+        if (origin.isEmpty()) {
+            stopSelf();
+            return START_NOT_STICKY;
+        }
         monitor = new Thread(() -> watch(origin), "hugo-nurse-calls");
         monitor.start();
         return START_NOT_STICKY;
@@ -90,8 +94,9 @@ public final class VolaniService extends Service {
     private void watch(String origin) {
         int pause = 800;
         while (!stopping.get() && !Thread.currentThread().isInterrupted()) {
-            String cookie = origin.isEmpty() ? "" : ServerAddress.sessionCookie(origin);
-            if (cookie.isEmpty() || !origin.equals(ServerAddress.read(this))) break;
+            if (!origin.equals(ServerAddress.read(this))) break;
+            String cookie = ServerAddress.sessionCookie(origin);
+            if (cookie.isEmpty()) break;
             try {
                 HttpURLConnection current = ServerAddress.request(origin, ServerAddress.EVENTS, 35_000);
                 connection = current;
@@ -163,7 +168,7 @@ public final class VolaniService extends Service {
         notifications.notify(CALL_ID, new Notification.Builder(this, urgent ? URGENT : NORMAL)
             .setSmallIcon(R.drawable.hugo_notification).setContentTitle(title)
             .setContentText("Otevřete Hugo AI a potvrďte přivolání.")
-            .setVisibility(Notification.VISIBILITY_PUBLIC).setCategory(Notification.CATEGORY_ALARM)
+            .setVisibility(Notification.VISIBILITY_PRIVATE).setCategory(Notification.CATEGORY_ALARM)
             .setContentIntent(openApp()).setOngoing(true).setAutoCancel(false).build());
     }
 

@@ -26,7 +26,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /**
  * Hlídá přivolání sestry, i když je aplikace na pozadí nebo je telefon zamčený.
  * Jedno spojení s centrem (SSE se stejnou relací jako WebView). Nic o dítěti se neukládá ani neukazuje:
- * oznámení nese jen medvídka a místnost, na zamčeném displeji jen obecnou výzvu.
+ * oznámení obsahuje jen pevnou výzvu i na odemčeném telefonu.
  */
 public final class VolaniService extends Service {
     private static final String LINK = "hugo-spojeni";
@@ -44,8 +44,8 @@ public final class VolaniService extends Service {
     private NotificationManager notifications;
     private volatile HttpURLConnection connection;
     private Thread monitor;
-    private Map<String, AlertStream.Hlaseni> previous = Collections.emptyMap();
-    private Map<String, AlertStream.Hlaseni> prosby = Collections.emptyMap();
+    private Map<String, Integer> previous = Collections.emptyMap();
+    private Map<String, Integer> prosby = Collections.emptyMap();
     private volatile boolean pripojeno;
     private final Runnable repeat = new Runnable() {
         @Override public void run() {
@@ -115,6 +115,10 @@ public final class VolaniService extends Service {
         if (monitor != null) return START_NOT_STICKY;
         startForeground(LINK_ID, persistent(false));
         String origin = ServerAddress.read(this);
+        if (origin.isEmpty()) {
+            stopSelf();
+            return START_NOT_STICKY;
+        }
         monitor = new Thread(() -> watch(origin), "hugo-nurse-calls");
         monitor.start();
         return START_NOT_STICKY;
@@ -124,7 +128,7 @@ public final class VolaniService extends Service {
         return new Notification.Builder(this, LINK).setSmallIcon(R.drawable.hugo_notification)
             .setColor(TEAL)
             .setContentTitle(ok ? "Hlídám přivolání" : "Připojuji se k centru")
-            .setContentText(ok ? "Přivolání přijdou i se zamčeným telefonem." : "Přivolání přijdou, až se telefon spojí s centrem.")
+            .setContentText(ok ? "Telefon je připojený k Centru." : "Čekám na spojení s Centrem.")
             .setContentIntent(openApp(35)).setOngoing(true).setShowWhen(false).build();
     }
 
@@ -137,8 +141,9 @@ public final class VolaniService extends Service {
     private void watch(String origin) {
         int pause = 800;
         while (!stopping.get() && !Thread.currentThread().isInterrupted()) {
-            String cookie = origin.isEmpty() ? "" : ServerAddress.sessionCookie(origin);
-            if (cookie.isEmpty() || !origin.equals(ServerAddress.read(this))) break;
+            if (!origin.equals(ServerAddress.read(this))) break;
+            String cookie = ServerAddress.sessionCookie(origin);
+            if (cookie.isEmpty()) break;
             try {
                 HttpURLConnection current = ServerAddress.request(origin, ServerAddress.EVENTS, 35_000);
                 connection = current;
@@ -177,12 +182,12 @@ public final class VolaniService extends Service {
         return PendingIntent.getActivity(this, code, reopen, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     }
 
-    private void publish(Map<String, AlertStream.Hlaseni> calls, Map<String, AlertStream.Hlaseni> requests) {
+    private void publish(Map<String, Integer> calls, Map<String, Integer> requests) {
         if (stopping.get()) return;
         boolean newlyUrgent = false;
-        for (Map.Entry<String, AlertStream.Hlaseni> e : calls.entrySet()) {
-            AlertStream.Hlaseni pred = previous.get(e.getKey());
-            if (pred == null || e.getValue().uroven > pred.uroven) newlyUrgent = true;
+        for (Map.Entry<String, Integer> e : calls.entrySet()) {
+            Integer pred = previous.get(e.getKey());
+            if (pred == null || e.getValue() > pred) newlyUrgent = true;
         }
         boolean novaProsba = false;
         for (String id : requests.keySet()) if (!prosby.containsKey(id)) novaProsba = true;
@@ -211,7 +216,7 @@ public final class VolaniService extends Service {
     }
 
     private boolean isUrgent() {
-        for (AlertStream.Hlaseni h : previous.values()) if (h.uroven >= 2) return true;
+        for (Integer h : previous.values()) if (h >= 2) return true;
         return false;
     }
 
@@ -224,9 +229,9 @@ public final class VolaniService extends Service {
 
     private String zobrazenePrivolani = "";
 
-    private static String podpis(Map<String, AlertStream.Hlaseni> m) {
+    private static String podpis(Map<String, Integer> m) {
         StringBuilder s = new StringBuilder();
-        for (Map.Entry<String, AlertStream.Hlaseni> e : m.entrySet()) s.append(e.getKey()).append(':').append(e.getValue().uroven).append('|');
+        for (Map.Entry<String, Integer> e : m.entrySet()) s.append(e.getKey()).append(':').append(e.getValue()).append('|');
         return s.toString();
     }
 
@@ -238,11 +243,8 @@ public final class VolaniService extends Service {
         if (previous.isEmpty()) return;
         zobrazenePrivolani = podpis(previous);
         boolean urgent = isUrgent();
-        AlertStream.Hlaseni prvni = previous.values().iterator().next();
-        int pocet = previous.size();
-        String title = (urgent ? "Naléhavé: " : "") + (pocet == 1 ? prvni.kde() + " volá sestru" : pocet + " medvídci volají sestru");
-        String text = pocet == 1 ? "Klepněte a potvrďte „Jdu tam“." : "Nejdéle čeká " + prvni.kde() + ". Klepněte a potvrďte „Jdu tam“.";
-        // na zamčeném displeji bez podrobností: místnost tam neuvidí nikdo cizí
+        String title = urgent ? "Naléhavé přivolání sestry" : "Přivolání sestry";
+        String text = "Otevřete HUGO a potvrďte „Jdu tam“.";
         Notification verejne = new Notification.Builder(this, urgent ? URGENT : NORMAL)
             .setSmallIcon(R.drawable.hugo_notification).setColor(urgent ? RED : TEAL)
             .setContentTitle(urgent ? "Naléhavé přivolání sestry" : "Přivolání sestry")
@@ -262,13 +264,11 @@ public final class VolaniService extends Service {
 
     private void notifyProsba() {
         if (prosby.isEmpty()) return;
-        AlertStream.Hlaseni prvni = prosby.values().iterator().next();
-        int pocet = prosby.size();
         Notification verejne = new Notification.Builder(this, PROSBA).setSmallIcon(R.drawable.hugo_notification).setColor(TEAL)
             .setContentTitle("Dítě o něco prosí").setContentText("Odemkněte telefon a otevřete HUGO.").build();
         notifications.notify(PROSBA_ID, new Notification.Builder(this, PROSBA)
             .setSmallIcon(R.drawable.hugo_notification).setColor(TEAL)
-            .setContentTitle(pocet == 1 ? "Dítě prosí: " + prvni.kde() : pocet + " děti o něco prosí")
+            .setContentTitle("Prosba dítěte")
             .setContentText("Klepněte a potvrďte „Vyřizuji“.")
             .setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(verejne)
             .setCategory(Notification.CATEGORY_MESSAGE)

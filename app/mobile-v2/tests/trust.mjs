@@ -1,0 +1,114 @@
+// Z app/ spusťte node --test mobile-v2/tests/trust.mjs s javac a java z JDK 21 na PATH.
+import { test } from 'node:test';
+import { strict as assert } from 'node:assert';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+// Jen rozhraní používaná třídou ServerAddress. Při zkoušce se nečtou žádné soubory ani cookies telefonu.
+const makety = {
+  'BuildConfig.java': `package cz.hugo.centrum;
+    class BuildConfig {
+      static String HUGO_MOBIL_ORIGIN, APPLICATION_ID = "cz.hugo.centrum";
+      static boolean DEBUG, HUGO_LOCAL_TEST;
+    }`,
+  'Context.java': `package android.content;
+    public class Context {
+      public static final int MODE_PRIVATE = 0;
+      private final SharedPreferences data = new SharedPreferences();
+      public SharedPreferences getSharedPreferences(String name, int mode) { return data; }
+    }`,
+  'SharedPreferences.java': `package android.content;
+    public class SharedPreferences {
+      private final java.util.Map<String,String> values = new java.util.HashMap<>();
+      public String getString(String key, String fallback) { return values.getOrDefault(key, fallback); }
+      public Editor edit() { return new Editor(); }
+      public class Editor {
+        public Editor putString(String key, String value) { values.put(key, value); return this; }
+        public Editor remove(String key) { values.remove(key); return this; }
+        public void apply() {}
+      }
+    }`,
+  'WebStorage.java': `package android.webkit;
+    public class WebStorage {
+      public static boolean deleted;
+      public static WebStorage getInstance() { return new WebStorage(); }
+      public void deleteAllData() { deleted = true; }
+    }`,
+  'CookieManager.java': `package android.webkit;
+    public class CookieManager {
+      public static int reads;
+      public static boolean flushed;
+      private static java.util.function.Consumer<Boolean> action;
+      public static CookieManager getInstance() { return new CookieManager(); }
+      public String getCookie(String url) { reads++; return "jine=1; hugo_relace=test"; }
+      public void removeAllCookies(java.util.function.Consumer<Boolean> callback) { action = callback; }
+      public void flush() { flushed = true; }
+      public static void finish() { action.accept(true); }
+    }`,
+};
+
+for (const edice of ['mobile', 'mobile-v2']) {
+  const cesta = soubor => fileURLToPath(new URL('../../' + edice + '/' + soubor, import.meta.url));
+  const precist = soubor => readFileSync(cesta('native/' + soubor), 'utf8');
+  test(edice + ' • sestavení vyžaduje jedinou adresu HTTPS, místní síť jen pro ladění', async () => {
+    const { mobilniAdresa, nastaveniSestaveni } = await import('../../' + edice + '/scripts/deployment.mjs');
+    for (const adresa of [undefined, '', 'http://10.0.0.1', 'https://localhost', 'https://a.localhost',
+      'https://0.0.0.0', 'https://127.0.0.2', 'https://127.domena.test', ' https://a.test', 'https://192.168.01.2', 'https://[::1]', 'https://*.test',
+      'https://a.test/p', 'https://a.test?', 'https://a.test/#', 'https://a@b.test',
+      'https://a.test:0', 'https://a.test:65536', 'https://a.test,https://b.test']) {
+      assert.throws(() => nastaveniSestaveni(adresa, false), /HUGO_MOBIL_ORIGIN/);
+    }
+    assert.equal(mobilniAdresa('https://Centrum.Nemocnice.test:443/'), 'https://centrum.nemocnice.test');
+    assert.equal(mobilniAdresa('https://192.168.10.8:8443'), 'https://192.168.10.8:8443');
+    const provoz = nastaveniSestaveni('https://centrum.test', false);
+    assert.match(provoz, /hugoCleartext = 'false'/);
+    assert.doesNotMatch(provoz, /hugoCleartext = 'true'/);
+    const ladeni = nastaveniSestaveni('', true);
+    assert.match(ladeni, /debug \{[\s\S]*applicationIdSuffix '\.test'[\s\S]*hugoCleartext = 'true'/);
+    assert.match(ladeni, /withBuildType\('release'\).*variant.enable = false/);
+  });
+
+  test(edice + ' • Java ověřuje adresu, uloženou relaci, přesměrování a čtení cookie', () => {
+    const tmp = mkdtempSync(join(tmpdir(), 'hugo-test-'));
+    try {
+      const soubory = Object.entries(makety).map(([nazev, zdroj]) => {
+        const soubor = join(tmp, nazev);
+        writeFileSync(soubor, zdroj);
+        return soubor;
+      });
+      execFileSync('javac', ['-encoding', 'UTF-8', '-d', tmp, ...soubory, cesta('native/java/ServerAddress.java'),
+        fileURLToPath(new URL('ServerAddressTest.java', import.meta.url))]);
+      execFileSync('java', ['-ea', '-cp', tmp, 'cz.hugo.centrum.ServerAddressTest', edice]);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test(edice + ' • nastavení soukromí a zachování naléhavých přivolání ve zdrojích', () => {
+    const manifest = precist('AndroidManifest.xml');
+    assert.match(manifest, /android:allowBackup="false"/);
+    assert.match(manifest, /android:fullBackupContent="false"/);
+    assert.match(manifest, /android:dataExtractionRules="@xml\/hugo_prenos"/);
+    assert.match(manifest, /usesCleartextTraffic="\$\{hugoCleartext\}"/);
+    const pravidla = precist('res/xml/hugo_prenos.xml');
+    for (const sekce of ['device-transfer', 'cloud-backup']) {
+      assert(pravidla.split('<' + sekce + '>')[1].split('</' + sekce + '>')[0].includes('domain="sharedpref" path="."'));
+    }
+    const okno = precist('java/CentrumActivity.java');
+    assert.match(okno, /WindowManager.LayoutParams.FLAG_SECURE/);
+    assert.doesNotMatch(okno, /web\.(saveState|restoreState)|setShowWhenLocked|\.proceed\(/);
+    assert.match(okno, /shouldOverrideUrlLoading[\s\S]*?ServerAddress.sameOrigin/);
+    assert.match(okno, /shouldInterceptRequest[\s\S]*?ServerAddress.sameOrigin/);
+    const sluzba = precist('java/VolaniService.java');
+    assert.match(sluzba, /ServerAddress.request\(origin, ServerAddress.EVENTS/);
+    assert.match(sluzba, /TYPE_ALARM/);
+    assert.doesNotMatch(sluzba + precist('java/AlertStream.java'), /nazev_zarizeni|umisteni|citace|CHILD_NAME|\.kde\(/);
+    if (edice === 'mobile-v2') {
+      assert.match(sluzba, /setFullScreenIntent/);
+      assert.match(precist('java/HledaniCentra.java'), /if \(!ServerAddress.localTest\(\)\) return v;/);
+    }
+  });
+}

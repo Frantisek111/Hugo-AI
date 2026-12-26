@@ -11,32 +11,13 @@ import org.json.JSONObject;
 /**
  * Čte živý proud /api/udalosti (SSE) a drží, co má telefon na pozadí ohlásit:
  *   přivolání (volat, stav nove; úroveň 1 běžné, 2 naléhavé, 3 eskalované) a měkké prosby dětí (deka, pití).
- * Do oznámení jde jen medvídek a místnost, nikdy slova ani jméno dítěte (může se ukázat na zamčeném displeji).
+ * Ukládá jen číslo úrovně pro každé ID. Názvy zařízení ani místností do oznámení nepatří.
  */
 final class AlertStream {
-    static final class Hlaseni {
-        final int uroven;
-        final boolean prosba;
-        final String medvidek;
-        final String mistnost;
+    interface Listener { void changed(Map<String, Integer> privolani, Map<String, Integer> prosby); }
 
-        Hlaseni(int uroven, boolean prosba, String medvidek, String mistnost) {
-            this.uroven = uroven;
-            this.prosba = prosba;
-            this.medvidek = medvidek;
-            this.mistnost = mistnost;
-        }
-
-        String kde() {
-            String nazev = medvidek.replaceFirst("(?i)^medv[ií]dek\\s+", "");
-            return mistnost.isEmpty() ? nazev : nazev + ", " + mistnost;
-        }
-    }
-
-    interface Listener { void changed(Map<String, Hlaseni> privolani, Map<String, Hlaseni> prosby); }
-
-    private final Map<String, Hlaseni> privolani = new LinkedHashMap<>();
-    private final Map<String, Hlaseni> prosby = new LinkedHashMap<>();
+    private final Map<String, Integer> privolani = new LinkedHashMap<>();
+    private final Map<String, Integer> prosby = new LinkedHashMap<>();
     private boolean locked;
 
     void listen(BufferedReader reader, Listener listener) throws IOException {
@@ -86,11 +67,11 @@ final class AlertStream {
         // měkká prosba = stejné pravidlo jako v aplikaci (privolani.ts: jeMekkaProsba); na zamčené relaci je to přivolání
         boolean soft = !locked && prosba && !urgent && !escalated;
         boolean ceka = "nove".equals(alert.optString("stav"));
-        Hlaseni h = new Hlaseni(escalated ? 3 : urgent ? 2 : 1, prosba, alert.optString("nazev_zarizeni", "Medvídek"), alert.optString("umisteni", ""));
+        int uroven = escalated ? 3 : urgent ? 2 : 1;
         privolani.remove(id);
         prosby.remove(id);
         if (!ceka) return;
-        if (soft) prosby.put(id, h);
-        else if (calls) privolani.put(id, h);
+        if (soft) prosby.put(id, uroven);
+        else if (calls) privolani.put(id, uroven);
     }
 }
