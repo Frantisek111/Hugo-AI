@@ -1,10 +1,11 @@
 import type { ReactNode } from 'react';
-import { detiText, stavVeVete, videnoText, vysetreniText, type PohledZarizeni } from '../../lib/zarizeni';
+import { detiText, lzeVydat, stavVeVete, videnoText, vysetreniText, type PohledZarizeni } from '../../lib/zarizeni';
 import { Card, StatusDot, cn } from '../../ui';
 import { ChybaMedvidka } from '../../components/ChybaMedvidka';
 
 export interface MrizkaProps {
   pohledy: PohledZarizeni[];
+  pripojeno: boolean;
   now: number;
   vybraneId: string | null;
   onOtevrit: (p: PohledZarizeni) => void;
@@ -12,7 +13,7 @@ export interface MrizkaProps {
 }
 
 /** Kompaktní mřížka: totéž co řádek tabulky. Název otevře panel, akce jsou na jedno kliknutí. */
-export function Mrizka({ pohledy, now, vybraneId, onOtevrit, akce }: MrizkaProps) {
+export function Mrizka({ pohledy, pripojeno, now, vybraneId, onOtevrit, akce }: MrizkaProps) {
   return (
     <ul className="grid grid-cols-1 gap-3 lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
       {pohledy.map((p) => (
@@ -29,7 +30,8 @@ export function Mrizka({ pohledy, now, vybraneId, onOtevrit, akce }: MrizkaProps
                 <span className="text-text-muted">{p.device.umisteni || '—'}</span>
               </span>
               <span><StatusDot tone={p.tone} text={stavVeVete(p, now)} /><ChybaMedvidka id={p.device.id} /></span>
-              <span>{p.vydan ? `${detiText(p.device)}, ${vysetreniText(p.device)}` : 'Volný'}</span>
+              {p.vydan ? <span>{detiText(p.device)}, {vysetreniText(p.device)}</span>
+                : pripojeno && lzeVydat(p) ? <span>Volný</span> : null}
               <span className="text-text-muted">
                 Naposledy viděno: <time>{videnoText(p, now)}</time>. Baterie: <span className="num">{p.device.baterie === null ? '—' : `${p.device.baterie} %`}</span>
               </span>

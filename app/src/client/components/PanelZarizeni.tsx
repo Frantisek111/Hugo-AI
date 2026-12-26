@@ -93,7 +93,9 @@ export function PanelZarizeni(props: PanelZarizeniProps) {
 
 function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { pohled: PohledZarizeni; open: boolean }) {
   const { device } = pohled;
-  const { snapshot } = useLive();
+  const { snapshot, spojeni } = useLive();
+  const pripojeno = spojeni === 'pripojeno' && !!snapshot && !snapshot.zamceno;
+  const vNabidce = volni.some((p) => p.device.id === device.id && p.device.oddeleni === device.oddeleni);
   const { vsechna } = useAlerts();
   const { technik } = useRole();
   const toast = useToast();
@@ -123,6 +125,7 @@ function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { poh
     if (!open) {
       discard.current();
       setFocusInvalid(false);
+      setVydat(false);
     }
   }, [open]);
 
@@ -210,8 +213,9 @@ function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { poh
             </p>
             <RadkoveAkce
               pohled={pohled}
+              pripojeno={pripojeno}
               technik={technik}
-              onVydat={() => setVydat(true)}
+              onVydat={vNabidce ? () => setVydat(true) : undefined}
               onVratit={() => setVratit(true)}
               onFirmware={() => setFirmware(true)}
               onVysetreni={() => prepnout('vysetreni')}
@@ -289,7 +293,7 @@ function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { poh
       </SidePanel>
 
       {/* Okna jsou vedle panelu, ne v něm: Escape v nich nesmí zavřít i panel. */}
-      <VydatDialog open={vydat} onClose={() => setVydat(false)} zarizeni={device} volni={volni} />
+      <VydatDialog open={open && vydat} onClose={() => setVydat(false)} zarizeni={device} volni={pripojeno ? volni : []} />
       <VratitDialog pohled={vratit ? pohled : null} onClose={() => setVratit(false)} />
       <FirmwareDialog pohled={firmware ? pohled : null} onClose={() => setFirmware(false)} />
       <ConfirmDialog
