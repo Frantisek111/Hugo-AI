@@ -109,16 +109,10 @@ export function nacistCinnosti(filtr: FiltrCinnosti = {}, limit = 5000, soubor =
   return out;
 }
 
-/** Některé tabulkové procesory při importu přeskočí mezery a neviditelné znaky.
- * Uvozovky, oddělovače a konce řádků řeší společná csvTabulka. */
-function bezVzorce(hodnota: string | number) {
-  return typeof hodnota === 'string' && /^[\s\p{Cc}\p{Cf}]*[=+@\-＝＋＠－]/u.test(hodnota) ? `'${hodnota}` : hodnota;
-}
-
 /** CSV pro Excel: UTF-8 s BOM, středník, CRLF. */
 export function cinnostiCsv(zaznamy: ZaznamCinnosti[]): string {
   return csvTabulka(
     ['Čas', 'Uživatel', 'Akce', 'Popis', 'Medvídek', 'Reakce (s)'],
-    zaznamy.map((z) => [z.cas, z.uzivatel?.jmeno ?? '', z.akce, verejnyPopis(z), z.zarizeni ?? '', z.reakce_s ?? ''].map(bezVzorce)),
+    zaznamy.map((z) => [z.cas, z.uzivatel?.jmeno ?? '', z.akce, verejnyPopis(z), z.zarizeni ?? '', z.reakce_s ?? '']),
   );
 }

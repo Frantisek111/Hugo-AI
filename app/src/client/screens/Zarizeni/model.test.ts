@@ -61,6 +61,12 @@ describe('filtry', () => {
   });
   it('volný je jen připojený medvídek bez dítěte', () => {
     expect(odpovidaStavu(pohled(), 'volny')).toBe(true);
+    expect(odpovidaStavu(pohled(), 'volny', false)).toBe(false);
+    expect(odpovidaStavu(pohled(), '', false)).toBe(true);
+    expect(odpovidaStavu(pohled({ stav: null }), 'volny')).toBe(false);
+    expect(odpovidaStavu(pohled({ v_rozhovoru: true }), 'volny')).toBe(false);
+    expect(odpovidaStavu(pohled({ stav: 'mluví' }), 'volny')).toBe(false);
+    expect(odpovidaStavu(pohled({ stav: 'mluví' }), 'v_rozhovoru')).toBe(true);
     expect(odpovidaStavu(pohled({}, { CHILD_NAME: 'Anička' }), 'volny')).toBe(false);
     expect(odpovidaStavu(pohled({ pripojeno: false }), 'volny')).toBe(false);
   });

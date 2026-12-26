@@ -4,17 +4,17 @@ import { LayoutGrid, Link2, Rows3, Search, SearchX, ServerOff, WifiOff } from 'l
 import { PanelZarizeni } from '../../components/PanelZarizeni';
 import { sloupceZarizeni } from '../../components/sloupceZarizeni';
 import { VydatDialog } from '../../components/VydatDialog';
-import { useLive } from '../../hooks/useLive';
 import { useOddeleni } from '../../hooks/useOddeleni';
 import { usePohledy } from '../../hooks/usePohledy';
 import { useRole } from '../../hooks/useRole';
 import { sklonuj } from '../../lib/format';
 import type { PohledZarizeni } from '../../lib/zarizeni';
-import { Banner, Button, EmptyState, IconButton, PageHeader, Select, SkeletonRows, Table, TextInput, cn, seraditRadky, useShortcuts, useToast, type SortState } from '../../ui';
+import { Banner, Button, EmptyState, IconButton, PageHeader, Select, SkeletonRows, Table, TextInput, cn, seraditRadky, useShortcuts, type SortState } from '../../ui';
 import { FirmwareDialog } from './FirmwareDialog';
 import { Mrizka } from './Mrizka';
 import { FILTRY_STAVU, odpovidaHledani, odpovidaStavu } from './model';
 import { RadkoveAkce } from './RadkoveAkce';
+import { blokujeZkratku, useVydani } from './useVydani';
 import { VratitDialog } from './VratitDialog';
 
 const KLIC_ZOBRAZENI = 'hugo-zarizeni-zobrazeni';
@@ -29,24 +29,15 @@ function ulozenaMrizka(): boolean {
   }
 }
 
-/** id medvídka v řádku nebo dlaždici, ve které je právě fokus */
-function idPodFokusem(): string | null {
-  const obal = document.activeElement?.closest('tr, [data-karta]');
-  return obal?.querySelector('[data-zarizeni]')?.getAttribute('data-zarizeni') ?? null;
-}
-
 /** Zařízení: řaditelná tabulka všech medvídků (nebo kompaktní mřížka). Klik na řádek otevře boční panel. */
 export default function ZarizeniScreen() {
   const { nacteno, pohledy, vse, now, snapshot } = usePohledy();
-  const { spojeni } = useLive();
   const { oddeleni, nastavit: nastavitOddeleni } = useOddeleni();
   const { technik } = useRole();
-  const toast = useToast();
   const [params, setParams] = useSearchParams();
   const [sort, setSort] = useState<SortState | null>({ id: 'stav', dir: 'asc' });
   const [mrizka, setMrizka] = useState(ulozenaMrizka);
   // dialogy drží id, ne objekt: stav medvídka se v nich musí měnit živě
-  const [vydat, setVydat] = useState<{ id: string | null } | null>(null);
   const [vratitId, setVratitId] = useState<string | null>(null);
   const [firmwareId, setFirmwareId] = useState<string | null>(null);
   const hledatRef = useRef<HTMLInputElement>(null);
@@ -58,7 +49,7 @@ export default function ZarizeniScreen() {
   const podleId = (id: string | null | undefined) => (id ? (vse.find((p) => p.device.id === id) ?? null) : null);
   // otevřený panel nezávisí na filtru oddělení, aby se s rozdělanými úpravami sám nezavřel
   const otevreny = podleId(otevreneId);
-  const volni = pohledy.filter((p) => p.stav === 'online' && !p.vydan);
+  const { spojeni, pripojeno, volni, duvod, vydat, dialog } = useVydani(pohledy, otevreny);
 
   function upravitAdresu(zmeny: Record<string, string>, nahradit: boolean) {
     const next = new URLSearchParams(params);
@@ -83,33 +74,23 @@ export default function ZarizeniScreen() {
 
   useShortcuts({
     '/': (e) => {
-      if (document.querySelector('dialog[open]')) return;
+      if (blokujeZkratku()) return;
       e.preventDefault();
       hledatRef.current?.focus();
-    },
-    n: (e) => {
-      // nad otevřeným panelem smí N otevřít Vydat; nad jiným oknem nedělá nic
-      if (document.querySelectorAll('dialog[open]').length > (otevreny ? 1 : 0)) return;
-      e.preventDefault();
-      const cil = otevreny ?? podleId(idPodFokusem());
-      if (cil?.vydan) {
-        toast.show({ tone: 'info', text: `${cil.device.nazev} je u dítěte. Nejdřív ho vraťte.` });
-        return;
-      }
-      setVydat({ id: cil?.device.id ?? null });
     },
   });
 
   const viditelne = useMemo(
-    () => pohledy.filter((p) => odpovidaStavu(p, stavF) && odpovidaHledani(p, hledat)),
-    [pohledy, hledat, stavF],
+    () => pohledy.filter((p) => odpovidaStavu(p, stavF, pripojeno) && odpovidaHledani(p, hledat)),
+    [pohledy, hledat, stavF, pripojeno],
   );
 
   const akce = (p: PohledZarizeni, className?: string) => (
     <RadkoveAkce
       pohled={p}
       technik={technik}
-      onVydat={(x) => setVydat({ id: x.device.id })}
+      pripojeno={pripojeno}
+      onVydat={vydat}
       onVratit={(x) => setVratitId(x.device.id)}
       onFirmware={(x) => setFirmwareId(x.device.id)}
       onVysetreni={(x) => upravitAdresu({ zarizeni: x.device.id, tab: 'vysetreni' }, false)}
@@ -148,8 +129,9 @@ export default function ZarizeniScreen() {
     <div className="flex flex-col gap-4">
       <PageHeader
         title="Zařízení"
+        description={nacteno && pohledy.length > 0 ? duvod : undefined}
         actions={
-          <Button variant="primary" onClick={() => setVydat({ id: null })} title="Zkratka: N">
+          <Button variant="primary" disabled={!!duvod} onClick={() => vydat(null)} title={duvod ?? 'Zkratka: N'}>
             Vydat dítěti
           </Button>
         }
@@ -203,7 +185,7 @@ export default function ZarizeniScreen() {
               action={<Button onClick={() => upravitAdresu({ q: '', stav: '' }, true)}>Zrušit filtry</Button>}
             />
           ) : mrizka ? (
-            <Mrizka pohledy={radky} now={now} vybraneId={otevreneId} onOtevrit={otevritPanel} akce={akce} />
+            <Mrizka pohledy={radky} pripojeno={pripojeno} now={now} vybraneId={otevreneId} onOtevrit={otevritPanel} akce={akce} />
           ) : (
             <Table
               columns={sloupce}
@@ -223,7 +205,7 @@ export default function ZarizeniScreen() {
       ) : null}
 
       <PanelZarizeni pohled={otevreny} now={now} onClose={zavritPanel} volni={volni} />
-      <VydatDialog open={vydat != null} onClose={() => setVydat(null)} zarizeni={podleId(vydat?.id)?.device ?? null} volni={volni} />
+      <VydatDialog {...dialog} />
       <VratitDialog pohled={podleId(vratitId)} onClose={() => setVratitId(null)} />
       <FirmwareDialog pohled={podleId(firmwareId)} onClose={() => setFirmwareId(null)} />
     </div>

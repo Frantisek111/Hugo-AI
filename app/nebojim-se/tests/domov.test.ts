@@ -9,7 +9,7 @@ import { dokoncitKrok, nacist, ziskat } from '../src/store/store';
 const server = 'https://centrum.test';
 const prihlaseni = (token = 'test-doma') => Response.json({ token, ucet: { id: '1', jmeno: 'Ada', dite: 'Ema' } });
 const medvidek = {
-  zapujcka: { od: '2026-01-01', do: '2026-01-15' }, nazev: 'Hugo doma',
+  zapujcka: { od: '2026-01-01T10:00:00.123Z', do: '2026-01-15' }, nazev: 'Hugo doma',
   online: true, mluvi: false, baterie: 50, posledni_rozhovor: null,
 };
 const n = { hlasitost: 50, jas: 75, jazyk: 'cs', hlas: '', hlasy: [], online: true };
@@ -31,6 +31,7 @@ const prihlasit = async () => {
   await aktivovat(server, 'ABC234', '123456');
   await krok();
   posledni().onopen?.();
+  posledni().prijmout({ typ: 'stav', medvidek });
 };
 
 beforeEach(() => {
@@ -79,7 +80,7 @@ test('starší uložené zprávy a jména po načtení zmizí, postup a přihlá
   assert.equal(stavDomova().odemceno, true);
 });
 
-test('Najít posílá platný JSON a změny hlasitosti i jasu putují v jednom požadavku', async () => {
+test('hledání i společná změna hlasitosti a jasu patří k zobrazené zápůjčce', async () => {
   sit((url, init) => {
     if (url.endsWith('/najit')) return Response.json({ ok: true, online: true });
     if (init.method === 'PUT') return Response.json({ ...n, ...JSON.parse(String(init.body)) });
@@ -87,12 +88,103 @@ test('Najít posílá platný JSON a změny hlasitosti i jasu putují v jednom p
   });
   await prihlasit();
   assert.equal((await najit()).ok, true);
-  assert.equal(dotazy.at(-1)?.init.body, '{}');
+  assert.deepEqual(JSON.parse(String(dotazy.at(-1)?.init.body)), { od: medvidek.zapujcka.od });
   assert.equal(new Headers(dotazy.at(-1)?.init.headers).get('content-type'), 'application/json');
   await ulozitNastaveni({ hlasitost: 35, jas: 40 });
   assert.equal(dotazy.filter((d) => d.init.method === 'PUT').length, 1);
+  assert.deepEqual(JSON.parse(String(dotazy.at(-1)?.init.body)), { hlasitost: 35, jas: 40, od: medvidek.zapujcka.od });
   assert.equal(stavDomova().nastaveni?.hlasitost, 35);
   assert.equal(stavDomova().nastaveni?.jas, 40);
+});
+
+test('odmítnutý příkaz obnoví novou zápůjčku stejné rodiny bez opakování změn', async () => {
+  const dalsi = { ...medvidek, zapujcka: { od: '2026-03-01T08:30:00.000Z', do: '2026-03-15' } };
+  let zmena = false;
+  sit((url, init) => {
+    if (init.method === 'PUT') {
+      zmena = true;
+      return Response.json({}, { status: 409 });
+    }
+    if (zmena && url.endsWith('/medvidek')) return Response.json(dalsi);
+    return odpoved(url);
+  });
+  await prihlasit();
+  await assert.rejects(ulozitNastaveni({ jas: 20 }), { status: 409 });
+  await krok();
+  assert.equal(stavDomova().medvidek?.zapujcka.od, dalsi.zapujcka.od);
+  assert.equal(stavDomova().nastaveni?.jas, n.jas);
+  assert.equal(dotazy.filter((d) => d.init.method === 'PUT').length, 1);
+  await najit();
+  assert.deepEqual(JSON.parse(String(dotazy.at(-1)?.init.body)), { od: dalsi.zapujcka.od });
+});
+
+test('konec zápůjčky mezi načtením stavu a nastavení skryje ovládání, účet zůstane', async () => {
+  let skoncila = false;
+  sit((url) => skoncila && url.endsWith('/nastaveni') ? Response.json({}, { status: 409 }) : odpoved(url));
+  await prihlasit();
+  skoncila = true;
+  await obnovit();
+  assert.equal(stavDomova().medvidek, null);
+  assert.equal(stavDomova().nastaveni, null);
+  assert.equal(stavDomova().chyba, null);
+  assert.equal(stavDomova().odemceno, true);
+  assert.equal(klicenka.size, 1);
+});
+
+test('výpadek pozastaví ovládání a pozdní odpovědi nesmí přepsat další zápůjčku', async () => {
+  const ulozeni = zpozdeni();
+  const hledani = zpozdeni();
+  const nove = zpozdeni();
+  let dalsi = false;
+  const druhy = { ...medvidek, zapujcka: { od: '2026-02-01T08:00:00.000Z', do: '2026-02-15' } };
+  sit((url, init) => {
+    if (init.method === 'PUT') return ulozeni.ceka;
+    if (url.endsWith('/najit')) return hledani.ceka;
+    if (dalsi && url.endsWith('/medvidek')) return Response.json(druhy);
+    if (dalsi && url.endsWith('/nastaveni')) return nove.ceka;
+    return odpoved(url);
+  });
+  await prihlasit();
+  const ulozit = ulozitNastaveni({ jas: 40 });
+  const najdi = najit();
+  posledni().close(1012);
+  const pocet = dotazy.length;
+  await assert.rejects(najit(), { status: 0 });
+  await assert.rejects(ulozitNastaveni({ jas: 30 }), { status: 0 });
+  assert.equal(dotazy.length, pocet);
+  dalsi = true;
+  const obnoveni = obnovit();
+  await krok();
+  assert.equal(stavDomova().nastaveni, null);
+  nove.vyresit(Response.json({ ...n, jas: 80 }));
+  await obnoveni;
+  posledni().onopen?.();
+  posledni().prijmout({ typ: 'ping' });
+  assert.equal(stavDomova().spojeni, 'obnovuji');
+  await assert.rejects(najit(), { status: 0 });
+  posledni().prijmout({ typ: 'stav', medvidek: druhy });
+  assert.equal(stavDomova().spojeni, 'ano');
+  ulozeni.vyresit(Response.json({ ...n, jas: 40 }));
+  await assert.rejects(ulozit);
+  hledani.vyresit(Response.json({}, { status: 409 }));
+  await assert.rejects(najdi, { status: 409 });
+  assert.equal(stavDomova().medvidek?.zapujcka.od, druhy.zapujcka.od);
+  assert.equal(stavDomova().nastaveni?.jas, 80);
+});
+
+test('po vrácení dorazí do schránky i potvrzení a zmizí nastavení', async () => {
+  let vraceno = false;
+  sit((url) => {
+    if (vraceno && url.endsWith('/medvidek')) return Response.json({ zapujcka: null });
+    if (vraceno && url.endsWith('/upozorneni')) return Response.json([{ ...polozka, typ: 'zapujcka', nalehave: false }]);
+    return odpoved(url);
+  });
+  await prihlasit();
+  vraceno = true;
+  posledni().prijmout({ typ: 'stav', medvidek: null });
+  assert.equal(stavDomova().nastaveni, null);
+  await krok();
+  assert.equal(stavDomova().schranka[0]?.typ, 'zapujcka');
 });
 
 test('bez podpory Hugo domů není blokovaná návštěva ani příprava a cizí chybový text se nezobrazí', async () => {

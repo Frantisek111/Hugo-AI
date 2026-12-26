@@ -1,7 +1,7 @@
 /**
  * Graf „před vs. po“: dva sloupce vedle sebe pro každé dítě, osa 0 až 5. Ručně kreslené SVG.
  * Osa Y stojí, sloupce se při mnoha dětech posouvají do strany. Hodnoty čte bublina (myš i klávesnice:
- * Tab do grafu, šipky mezi dětmi) a tabulka pod grafem; číslo u sloupce má jen nula, ať se neplete s chybějící hodnotou.
+ * Tab do grafu, šipky mezi návštěvami). Zobrazené číslo odlišuje nulu od chybějící hodnoty.
  */
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { PROCEDURA_POPIS, type Procedura } from '@shared/schema';
@@ -10,12 +10,12 @@ import { cn } from '../../ui';
 import { cestaSloupce, cislo, dvaRadky, kdy, sirkaSkupiny } from './model';
 
 const VYSKA_PLOCHY = 240;
-const NAD = 16;
+const NAD = 20;
 const POD = 46;
 const VYSKA = NAD + VYSKA_PLOCHY + POD;
 const OSA_SIRKA = 52;
 const SLOUPEC = 22;
-const MEZERA = 2;
+const MEZERA = 6;
 const BUBLINA_SIRKA = 208;
 const HODNOTY = [0, 1, 2, 3, 4, 5];
 const y = (h: number) => NAD + VYSKA_PLOCHY - (h / 5) * VYSKA_PLOCHY;
@@ -53,13 +53,19 @@ function Sloupec({ x, h, trida }: { x: number; h: number | null; trida: string }
       </>
     );
   }
-  return <path d={cestaSloupce(x, y(h), SLOUPEC, y(0) - y(h))} className={trida} />;
+  return (
+    <>
+      <path d={cestaSloupce(x, y(h), SLOUPEC, y(0) - y(h))} className={trida} />
+      <text x={stred} y={y(h) - 6} textAnchor="middle" className="num fill-text text-[12px] font-medium">{cislo(h)}</text>
+    </>
+  );
 }
 
 export function Graf({ radky }: { radky: VysledkyRadek[] | SkupinaVysetreni[] }) {
   const posuvnik = useRef<HTMLDivElement>(null);
   const skupiny = useRef<(SVGGElement | null)[]>([]);
   const [dostupna, setDostupna] = useState(600);
+  const detail = useRef<HTMLDivElement>(null);
   const [aktivni, setAktivni] = useState<number | null>(null);
   const [fokusIndex, setFokusIndex] = useState<number | null>(null);
   const [klavesou, setKlavesou] = useState<number | null>(null);
@@ -104,9 +110,23 @@ export function Graf({ radky }: { radky: VysledkyRadek[] | SkupinaVysetreni[] })
   }
 
   const bublina = aktivni != null ? radky[aktivni] : undefined;
-  // bublina leží vedle čteného dítěte (vpravo, u pravého okraje vlevo), ať nezakryje jeho sloupce
-  const vpravo = aktivni == null ? 0 : (aktivni + 1) * skupina;
-  const bublinaX = aktivni == null ? 0 : vpravo + BUBLINA_SIRKA <= sirka ? vpravo : Math.max(0, aktivni * skupina - BUBLINA_SIRKA);
+  // Na telefonu omezíme bublinu na viditelnou část grafu. Posuv nepřekresluje všechna měření.
+  const sirkaBubliny = Math.min(BUBLINA_SIRKA, dostupna);
+  useLayoutEffect(() => {
+    const el = posuvnik.current;
+    const okno = detail.current;
+    if (!el || !okno || aktivni == null) return;
+    const vpravo = (aktivni + 1) * skupina;
+    const umistit = () => {
+      const od = el.scrollLeft;
+      const doX = od + dostupna - sirkaBubliny;
+      const vedle = vpravo <= doX ? vpravo : vpravo - skupina - sirkaBubliny;
+      okno.style.left = `${Math.max(od, Math.min(vedle, doX))}px`;
+    };
+    umistit();
+    el.addEventListener('scroll', umistit);
+    return () => el.removeEventListener('scroll', umistit);
+  }, [aktivni, skupina, dostupna, sirkaBubliny]);
 
   return (
     <div className="flex">
@@ -160,7 +180,7 @@ export function Graf({ radky }: { radky: VysledkyRadek[] | SkupinaVysetreni[] })
             })}
           </svg>
           {bublina ? (
-            <div aria-hidden className="pointer-events-none absolute top-0 z-10 rounded border border-border bg-surface-1 px-3 py-2 text-sm shadow-float" style={{ left: bublinaX, width: BUBLINA_SIRKA }}>
+            <div ref={detail} aria-hidden className="pointer-events-none absolute top-0 z-10 rounded border border-border bg-surface-1 px-3 py-2 text-sm shadow-float print:hidden" style={{ width: sirkaBubliny }}>
               <p className="break-words font-semibold">{'pocet' in bublina ? nazevVysetreni(bublina.vysetreni) : bublina.popisek}</p>
               <p className="text-text-muted">{'pocet' in bublina
                 ? <>Počet vyšetření: <span className="num">{bublina.pocet}</span></>

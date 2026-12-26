@@ -1,13 +1,13 @@
-/** Stránka Výsledky: čistá logika (texty čísel, data grafu). Průměry počítá server, tady se nic nedopočítává. */
+/** Stránka Výsledky: popisky, počty vyšetření a data grafu. Průměry počítá server. */
 import type { Snapshot } from '@shared/schema';
 import type { Vysledky, VysledkyRadek } from '@shared/vysetreni';
 import { bodu, jeStrach } from '../../vysetreni/model';
 
 export type Obdobi = Vysledky['obdobi'];
 export const OBDOBI: { id: Obdobi; label: string }[] = [
-  { id: 'den', label: 'Den' },
-  { id: 'tyden', label: 'Týden' },
-  { id: 'mesic', label: 'Měsíc' },
+  { id: 'den', label: 'Dnes' },
+  { id: 'tyden', label: '7 dní' },
+  { id: 'mesic', label: '30 dní' },
   { id: 'vse', label: 'Vše' },
 ];
 export const jeObdobi = (v: string | null): v is Obdobi => OBDOBI.some((o) => o.id === v);
@@ -21,14 +21,26 @@ export const bodyText = (n: number) => `${jednoMisto.format(n)} ${Number.isInteg
 /** Hlavní číslo stránky. Zvýšení strachu se nesmí tvářit jako snížení. */
 export function snizeni(v: Pick<Vysledky, 'snizeni_body' | 'snizeni_procent'>): { nadpis: string; hodnota: string; doplnek: string } {
   const { snizeni_body: body, snizeni_procent: procent } = v;
-  if (body == null) return { nadpis: 'Snížení strachu', hodnota: '—', doplnek: 'Zatím chybí vyšetření se strachem před i po.' };
-  if (body === 0) return { nadpis: 'Změna strachu', hodnota: 'beze změny', doplnek: 'Průměr před a po je stejný.' };
+  if (body == null) return { nadpis: 'Změna strachu', hodnota: '—', doplnek: 'Chybí dvojice hodnocení.' };
+  if (body === 0) return { nadpis: 'Změna strachu', hodnota: 'beze změny', doplnek: 'Po zaokrouhlení jsou průměry stejné.' };
   const nadpis = body > 0 ? 'Snížení strachu' : 'Zvýšení strachu';
   return {
     nadpis,
     hodnota: `o ${bodyText(Math.abs(body))}`,
-    doplnek: procent == null ? 'V průměru na jedno vyšetření.' : `V průměru o ${jednoMisto.format(Math.abs(procent))} % ${body > 0 ? 'méně' : 'více'} než před vyšetřením.`,
+    doplnek: !procent ? 'Rozdíl mezi průměry.' : `Po vyšetření děti uváděly v průměru o ${jednoMisto.format(Math.abs(procent))} % ${body > 0 ? 'méně' : 'více'} bodů než před ním.`,
   };
+}
+
+/** Porovnáváme dvě odpovědi v téže návštěvě. Nula je hodnocení, chybějící odpověď není nula. */
+export function rozdeleni(radky: VysledkyRadek[]) {
+  const pocty = { nizsi: 0, stejne: 0, vyssi: 0, neuplne: 0 };
+  for (const { pred, po } of radky) {
+    if (!jeStrach(pred) || !jeStrach(po)) pocty.neuplne++;
+    else if (po < pred) pocty.nizsi++;
+    else if (po > pred) pocty.vyssi++;
+    else pocty.stejne++;
+  }
+  return pocty;
 }
 
 /** Sloupec „Změna“ v tabulce: o kolik se strach pohnul. Slovy, ať znaménko nemate. */
@@ -38,7 +50,7 @@ export function zmenaText(pred: number | null, po: number | null): string {
   return `${pred > po ? 'klesl' : 'stoupl'} o ${Math.abs(pred - po)}`;
 }
 
-/** Do grafu jdou děti s aspoň jednou hodnotou, od nejstaršího vyšetření (čte se zleva doprava). */
+/** Do grafu jdou návštěvy s aspoň jednou hodnotou, od nejstaršího vyšetření. */
 export function dataGrafu(radky: VysledkyRadek[]): VysledkyRadek[] {
   return radky.filter((r) => jeStrach(r.pred) || jeStrach(r.po)).sort((a, b) => a.cas.localeCompare(b.cas));
 }
@@ -66,7 +78,7 @@ export function cestaSloupce(x: number, y: number, sirka: number, vyska: number,
   return `M${x} ${y + vyska}V${y + r}Q${x} ${y} ${x + r} ${y}H${x + sirka - r}Q${x + sirka} ${y} ${x + sirka} ${y + r}V${y + vyska}Z`;
 }
 
-const datumCasKratce = new Intl.DateTimeFormat('cs-CZ', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
+const datumCasKratce = new Intl.DateTimeFormat('cs-CZ', { day: 'numeric', month: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 export function kdy(iso: string): string {
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? '—' : datumCasKratce.format(d);
@@ -74,8 +86,8 @@ export function kdy(iso: string): string {
 
 /** Změní se, když se u aktivní návštěvy pohne strach, souhrn nebo začne a skončí: pak se výsledky načtou znovu. */
 export function podpisNavstev(navstevy: Snapshot['navstevy']): string {
-  return Object.values(navstevy ?? {})
-    .map((n) => `${n.id}:${n.strach.pred ?? ''}:${n.strach.po ?? ''}:${n.souhrn?.cas ?? ''}:${n.konec ?? ''}`)
-    .sort()
-    .join('|');
+  return JSON.stringify(Object.values(navstevy ?? {}).map((n) => [
+    n.id, n.oddeleni, n.vysetreni, n.jazyk, n.dite_jmeno, n.dite_vek, n.anonymizovano,
+    n.strach?.pred, n.strach?.po, n.souhrn?.cas, n.konec,
+  ]));
 }

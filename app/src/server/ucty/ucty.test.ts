@@ -6,12 +6,13 @@ import os from 'node:os';
 import path from 'node:path';
 import bcrypt from 'bcryptjs';
 import Fastify, { type FastifyInstance } from 'fastify';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { ZaznamCinnosti } from '../../shared/ucty.js';
 import { zapsatCinnost } from '../audit.js';
 import { registerFaze2 } from '../events/hooks.js';
 import { davka, START, testovaciFaze2, udalost } from '../events/testovaci-jadro.js';
 import * as mobil from '../mobil.js';
+import { overInstalaci } from '../provoz/predStartem.js';
 import { diagnostikaRoutes } from '../routes/diagnostika.js';
 import { dnesRoutes } from '../routes/dnes.js';
 import { exportRoutes } from '../routes/export.js';
@@ -28,6 +29,7 @@ import { requireSpravce, uzivatelZRelace } from './pristup.js';
 import { MAX_RELACE_MS, ZAMEK_MS } from './relace.js';
 import { uctyRoutes } from './routes.js';
 import { SluzbaUctu } from './sluzba.js';
+import { POSKOZENO, type Uzivatel } from './uloziste.js';
 
 // živé spojení čte globální úložiště: dvě zařízení na dvou odděleních, jen v paměti
 const sklad = vi.hoisted(() => ({ posluchaci: new Set<() => void>(), zarizeni: [] as any[] }));
@@ -243,6 +245,114 @@ describe('první spuštění', () => {
     expect(fs.readFileSync(soubor, 'utf8')).not.toContain(SPRAVCE.heslo);
     expect(new SluzbaUctu({ soubor, zapsat: () => {} }).stav(undefined).prvniSpusteni).toBe(false);
   }, 20_000);
+});
+
+describe('obnova účtů', () => {
+  const spravce: Uzivatel = {
+    id: 'puvodni-id', osobni_cislo: 'Archiv-1', jmeno: 'Zkušební správce', role: 'spravce', oddeleni: [],
+    aktivni: true, musi_zmenit_heslo: true, vytvoreno: '2025-01-01', posledni_prihlaseni: null,
+    heslo_hash: bcrypt.hashSync(SPRAVCE.heslo, 4), pin_hash: null,
+  };
+  const sestra: Uzivatel = { ...spravce, id: 'dalsi-id', osobni_cislo: 'Archiv-2', role: 'sestra', oddeleni: ['EKG'] };
+
+  function priprav() {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hugo-obnova-uctu-'));
+    onTestFinished(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const soubor = path.join(dir, 'uzivatele.json');
+    const audit = path.join(dir, 'audit.jsonl');
+    const spust = () => new SluzbaUctu({ soubor, cost: 4, zapsat: (z) => zapsatCinnost(z, audit) });
+    return { dir, soubor, audit, spust };
+  }
+
+  it.each([
+    ['prázdný seznam', []],
+    ['stejné ID u správce a sestry', [spravce, { ...sestra, id: spravce.id }]],
+    ['stejné osobní číslo u deaktivovaného účtu', [spravce, { ...sestra, osobni_cislo: ' ARCHIV-1 ', aktivni: false }]],
+    ['neúplný druhý záznam', [spravce, { id: sestra.id }]],
+    ['prázdné osobní číslo', [{ ...spravce, osobni_cislo: '   ' }]],
+    ['prázdný identifikátor', [{ ...spravce, id: ' ' }]],
+    ['jediný správce bez údaje pro ověření hesla', [{ ...spravce, heslo_hash: ' ' }]],
+    ['osobní číslo mimo rozsah přihlášení', [{ ...spravce, osobni_cislo: 'x'.repeat(61) }]],
+    ['samotná sestra', [sestra]],
+    ['pouze deaktivovaný správce', [sestra, { ...spravce, aktivni: false }]],
+  ] as const)('odmítne %s bez vrácení účtů, změny souboru nebo vypsání hodnot', async (_, ucty) => {
+    const { soubor, audit, spust } = priprav();
+    const obsah = JSON.stringify(ucty);
+    fs.writeFileSync(soubor, obsah);
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const app = Fastify();
+      apps.push(app);
+      const sluzba = await spustitUcty(app, spust());
+      expect(sluzba.seznam()).toEqual([]);
+      const stav = await app.inject('/api/ucet/stav');
+      expect(stav.statusCode).toBe(200);
+      expect(stav.json()).toEqual({ prvniSpusteni: false, uzivatel: null, zamceno: false });
+      for (const [url, payload] of [
+        ['/api/ucet/prvni-spravce', SPRAVCE],
+        ['/api/ucet/prihlasit', { osobni_cislo: spravce.osobni_cislo, heslo: SPRAVCE.heslo }],
+      ] as const) {
+        const r = await app.inject({ method: 'POST', url, payload });
+        expect(r.statusCode).toBe(503);
+        expect(r.json()).toEqual({ chyba: POSKOZENO });
+        expect(r.headers['set-cookie']).toBeUndefined();
+      }
+      expect(POSKOZENO).toContain('ověřené zálohy');
+      expect(log).toHaveBeenCalledTimes(1);
+      const vystup = JSON.stringify([log.mock.calls, POSKOZENO]);
+      for (const udaj of [spravce.id, spravce.osobni_cislo, spravce.jmeno, spravce.heslo_hash, soubor]) {
+        expect(vystup).not.toContain(udaj);
+      }
+      expect(fs.readFileSync(soubor, 'utf8')).toBe(obsah);
+      expect(fs.existsSync(audit)).toBe(false);
+    } finally { log.mockRestore(); }
+  });
+
+  it('ponechá historické osobní číslo, dočasné heslo a deaktivovaný účet', async () => {
+    const { soubor, spust } = priprav();
+    const stary = { ...spravce, osobni_cislo: 'A' };
+    const puvodni = [stary, { ...sestra, aktivni: false }];
+    fs.writeFileSync(soubor, JSON.stringify(puvodni));
+    const sluzba = spust();
+    expect(sluzba.seznam()).toHaveLength(2);
+    expect(JSON.parse(fs.readFileSync(soubor, 'utf8'))).toEqual(puvodni);
+    const { stav } = await sluzba.prihlasit('a', SPRAVCE.heslo);
+    expect(stav.uzivatel).toMatchObject({ osobni_cislo: 'A', role: 'spravce', musi_zmenit_heslo: true });
+    expect(spust().seznam()).toHaveLength(2);
+  });
+
+  it('nepřepíše soubor, který se objeví po otevření průvodce', async () => {
+    const { soubor, spust } = priprav();
+    const sluzba = spust();
+    expect(sluzba.stav(undefined).prvniSpusteni).toBe(true);
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      fs.writeFileSync(soubor, '[]');
+      await expect(sluzba.prvniSpravce(SPRAVCE)).rejects.toMatchObject({ statusCode: 503 });
+      expect(sluzba.stav(undefined).prvniSpusteni).toBe(false);
+      expect(fs.readFileSync(soubor, 'utf8')).toBe('[]');
+    } finally { log.mockRestore(); }
+  });
+
+  it('neúspěšné přihlášení před nastavením nezablokuje první spuštění po restartu', async () => {
+    const { dir, audit, spust } = priprav();
+    fs.writeFileSync(path.join(dir, 'nastaveni.yaml'), '{}');
+    fs.writeFileSync(path.join(dir, 'zarizeni.yaml'), 'zarizeni: []');
+    const sluzba = spust();
+    const porovnani = vi.spyOn(bcrypt, 'compare');
+    try {
+      for (let i = 0; i < 5; i++) await expect(sluzba.prihlasit('X1', 'x')).rejects.toMatchObject({ statusCode: 401 });
+      await expect(sluzba.prihlasit('X1', 'x')).rejects.toMatchObject({ statusCode: 429 });
+      expect(porovnani).toHaveBeenCalledTimes(5);
+    } finally { porovnani.mockRestore(); }
+    expect(fs.existsSync(audit)).toBe(false);
+    expect(overInstalaci(dir, dir).ucty).toBe(false);
+    const poRestartu = spust();
+    expect(poRestartu.stav(undefined).prvniSpusteni).toBe(true);
+    await poRestartu.prvniSpravce(SPRAVCE);
+    await expect(poRestartu.prihlasit('X1', 'x')).rejects.toMatchObject({ statusCode: 401 });
+    expect(fs.readFileSync(audit, 'utf8')).toContain('prihlaseni_neuspesne');
+  });
 });
 
 describe('přihlášení', () => {
