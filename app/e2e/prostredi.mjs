@@ -1,6 +1,6 @@
 /**
  * Prostředí pro Playwright E2E: vlastní dočasná data (nikdy skutečná data oddělení), prázdný .env (žádné klíče,
- * žádné volání Clauda ani ElevenLabs), vlastní porty (API 8797, web 5193, medvídci 3021) a jeden simulovaný medvídek.
+ * žádné volání Clauda ani ElevenLabs), vlastní místní porty (viz porty.mjs) a jeden simulovaný medvídek.
  * Spouští ho playwright.config.ts (webServer); při ukončení zabije celý strom procesů.
  */
 import { spawn, execFileSync } from 'node:child_process';
@@ -8,9 +8,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { PORTY, overitPorty } from './porty.mjs';
 
 const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-export const PORTY = { api: 8797, web: 5193, brana: 3021 };
+await overitPorty(PORTY);
 
 // V jednom počítači může běžet víc testů najednou. Uklidíme jen vlastní složku.
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'hugo-e2e-'));

@@ -1,8 +1,11 @@
 import { defineConfig, devices } from '@playwright/test';
+import { PORTY } from './e2e/porty.mjs';
+
+const web = `http://127.0.0.1:${PORTY.web}`;
 
 /**
  * E2E (npm run e2e): celý průchod sestry Vydat → kroky vyšetření → Vrátit na obrazovce Medvídci.
- * Běží v izolovaném prostředí (e2e/prostredi.mjs): dočasná data, bez klíčů, porty 8797 / 5193 / 3021, simulovaný medvídek.
+ * Běží v izolovaném prostředí (e2e/prostredi.mjs): dočasná data, bez klíčů, vlastní porty dle e2e/porty.mjs, simulovaný medvídek.
  * Skutečná data oddělení a běžící HUGO Centrum (8787 / 5173 / 3001) se nedotkne.
  */
 export default defineConfig({
@@ -15,9 +18,9 @@ export default defineConfig({
   workers: 1,
   retries: 0,
   reporter: [['list']],
-  outputDir: 'e2e/vysledky',
+  outputDir: 'e2e/vysledky/playwright',
   use: {
-    baseURL: 'http://127.0.0.1:5193',
+    baseURL: web,
     locale: 'cs-CZ',
     launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || undefined },
     trace: 'retain-on-failure',
@@ -26,7 +29,7 @@ export default defineConfig({
   projects: [{ name: 'tablet', use: { ...devices['Desktop Chrome'], viewport: { width: 1180, height: 820 }, hasTouch: true } }],
   webServer: {
     command: 'node e2e/prostredi.mjs',
-    url: 'http://127.0.0.1:5193',
+    port: PORTY.web,
     reuseExistingServer: false,
     gracefulShutdown: { signal: 'SIGTERM', timeout: 5000 },
     timeout: 120_000,

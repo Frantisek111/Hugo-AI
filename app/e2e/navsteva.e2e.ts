@@ -3,7 +3,7 @@
  * aniž by opustil obrazovku Medvídci. Plus: menu sestry má 4 položky, správce vidí ⚙.
  */
 import { expect, test, type Page } from '@playwright/test';
-import { MEDVIDEK, SESTRA, SPRAVCE, pripravit } from './pomocnici';
+import { MEDVIDEK, SESTRA, SPRAVCE, WEB, pripravit } from './pomocnici';
 
 test.beforeAll(async () => {
   await pripravit();
@@ -41,7 +41,7 @@ test('správce: ⚙ vpravo nahoře s Dnes, Historie, Zařízení, Prezentace, Na
 
 test('sestra: Vydat → kroky odběru od přípravy po hotovo → Odepnout pacienta, pořád na obrazovce Medvídci', async ({ page }) => {
   await prihlasit(page, SESTRA);
-  const naMedvidcich = () => expect(page).toHaveURL(/127\.0\.0\.1:5193\/(\?.*)?$/);
+  const naMedvidcich = () => expect(page).toHaveURL(url => url.origin === WEB && url.pathname === '/' && !url.hash);
 
   // Vydat z dlaždice volného medvídka
   await page.getByRole('button', { name: `Vydat: ${MEDVIDEK.nazev}` }).click();

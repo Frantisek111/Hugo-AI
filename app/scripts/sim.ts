@@ -558,14 +558,14 @@ class FalesnyMedvidek {
 
 /* ----------------------------------------------------------------- běh */
 console.log(`Simulátor HUGO. Počet medvídků ${POCET}, rychlost ${RYCHLOST}×, server ${SERVER}`);
-console.log('Rozhovor spustíte v aplikaci tlačítkem „Vydat dítěti“ se „začít hned“ (nebo spusťte simulátor s --hned). Konec: Ctrl+C.');
+console.log('Rozhovor spustíte v Centru tlačítkem „Vydat a začít“ nebo volbou --hned při spuštění simulátoru. Simulaci ukončíte pomocí Ctrl+C.');
 process.on('SIGINT', () => { console.log('\nKonec simulace.'); process.exit(0); });
 console.log('Tlačítko K2 (další krok vyšetření): napište „k2“ a Enter (první medvídek s dítětem), nebo „k2 hugo-02“.');
 readline.createInterface({ input: process.stdin }).on('line', (radek) => {
   const [prikaz, kdo] = radek.trim().split(/\s+/);
   if (prikaz?.toLowerCase() !== 'k2') return;
   const m = kdo ? medvidci.find((x) => x.jmenoId === kdo) : medvidci.find((x) => x.maDite);
-  if (!m) { console.log('K2: žádný medvídek s dítětem (nejdřív „Vydat dítěti“).'); return; }
+  if (!m) { console.log('Žádný medvídek nemá přiřazené dítě. Nejdřív v Centru vydejte medvídka.'); return; }
   m.dalsiKrok();
 });
 for (let i = 0; i < POCET; i++) {
