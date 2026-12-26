@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Play, RefreshCw, Save, Square } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import type { HlasEleven, SeznamHlasu } from '@shared/hlas';
+import { detailyHlasu } from './hlasModel';
+import { sklonuj } from '../../lib/format';
+import type { SeznamHlasu } from '@shared/hlas';
 import { api, ApiChyba } from '../../api';
 import { useLive } from '../../hooks/useLive';
 import { useRole } from '../../hooks/useRole';
@@ -11,10 +13,6 @@ function rychlostText(rychlost: number): string {
   return `${rychlost.toLocaleString('cs-CZ', { minimumFractionDigits: 1, maximumFractionDigits: 2 })}×`;
 }
 
-function detailyHlasu(hlas: HlasEleven): string {
-  return [hlas.pohlavi, hlas.vek, hlas.prizvuk, hlas.popis].filter(Boolean).join(' · ');
-}
-
 /** Nastavení → Hlas Huga: správa hlasů ElevenLabs a výchozí hlas každého oddělení. */
 export default function HlasScreen() {
   const { spravce } = useRole();
@@ -22,6 +20,7 @@ export default function HlasScreen() {
   const toast = useToast();
   const [seznam, setSeznam] = useState<SeznamHlasu | null>(null);
   const [chyba, setChyba] = useState('');
+  const [chybaUlozeni, setChybaUlozeni] = useState('');
   const [nacitam, setNacitam] = useState(false);
   const [oddeleni, setOddeleni] = useState('');
   const [hlasId, setHlasId] = useState('');
@@ -38,7 +37,9 @@ export default function HlasScreen() {
     setNacitam(true);
     setChyba('');
     try {
-      setSeznam(await api.hlasy());
+      const seznamHlasu = await api.hlasy();
+      if (seznamHlasu.chyba) setChyba('Služba ElevenLabs nevrátila seznam hlasů. Zkontrolujte připojení a obnovte seznam.');
+      setSeznam(seznamHlasu);
     } catch (e) {
       setChyba(e instanceof ApiChyba ? e.message : 'Seznam hlasů se nepodařilo načíst.');
     } finally {
@@ -64,6 +65,7 @@ export default function HlasScreen() {
   function vybratOddeleni(next: string) {
     if (!settings) return;
     const ulozene = settings.hlas_oddeleni[next];
+    setChybaUlozeni('');
     setOddeleni(next);
     setHlasId(ulozene?.voice_id ?? settings.vychozi.VOICE_ID);
     setRychlost(ulozene?.rychlost ?? settings.vychozi.VOICE_SPEED);
@@ -73,6 +75,7 @@ export default function HlasScreen() {
 
   async function ulozit() {
     if (!oddeleni || !hlasId || ukladam) return;
+    setChybaUlozeni('');
     setUkladam(true);
     setUlozeno(false);
     try {
@@ -81,7 +84,7 @@ export default function HlasScreen() {
       setUlozeno(true);
       toast.show({ tone: 'ok', text: `Výchozí hlas pro oddělení ${oddeleni} je uložený.` });
     } catch (e) {
-      setChyba(e instanceof ApiChyba ? e.message : 'Výchozí hlas se nepodařilo uložit.');
+      setChybaUlozeni(e instanceof ApiChyba ? e.message : 'Výchozí hlas se nepodařilo uložit.');
     } finally {
       setUkladam(false);
     }
@@ -129,6 +132,7 @@ export default function HlasScreen() {
   const wardOptions = settings?.oddeleni.map((name) => ({ value: name, label: name })) ?? [];
   const hlasOptions = hlasy.map((voice) => ({ value: voice.voice_id, label: voice.jmeno }));
   const fallbackName = settings?.hlasy.find((hlas) => hlas.id === hlasId)?.nazev;
+  const overeno = seznam?.klic && !chyba && !nacitam;
   const hasVoice = hlasy.some((hlas) => hlas.voice_id === hlasId);
 
   return (
@@ -143,11 +147,11 @@ export default function HlasScreen() {
         </div>
 
         {!seznam?.klic && seznam ? (
-          <Banner tone="warn" title="ElevenLabs není nastavený">
-            Přidejte ELEVENLABS_API_KEY do souboru app/.env a restartujte server.
+          <Banner tone="warn" title="Chybí klíč ElevenLabs">
+            V obecném nastavení v části „Klíče a hesla“ doplňte klíč ElevenLabs. Poté obnovte seznam hlasů.
           </Banner>
         ) : null}
-        {chyba ? <Banner tone="danger" title="Hlas se nepodařilo načíst">{chyba}</Banner> : null}
+        {chyba ? <Banner tone="danger" title="Seznam hlasů není dostupný">{chyba}</Banner> : null}
 
         {!settings ? (
           <Skeleton className="h-24 w-full" />
@@ -160,14 +164,14 @@ export default function HlasScreen() {
         ) : (
           <div className="grid gap-4 sm:grid-cols-[minmax(12rem,0.7fr)_minmax(14rem,1.3fr)] sm:items-end">
             <Field label="Oddělení" help="Výchozí hlas platí pro medvídky bez vlastního nastavení.">
-              <Select value={oddeleni} options={wardOptions} onChange={vybratOddeleni} />
+              <Select disabled={ukladam} value={oddeleni} options={wardOptions} onChange={vybratOddeleni} />
             </Field>
-            <Field label="Hlas oddělení" help={fallbackName ? `Původní hlas: ${fallbackName}` : undefined}>
+            <Field label="Hlas oddělení">
               <Select
                 value={hlasId}
-                options={hasVoice || !hlasId ? hlasOptions : [{ value: hlasId, label: `Aktuální hlas (${hlasId}), není v účtu` }, ...hlasOptions]}
+                options={hasVoice || !hlasId ? hlasOptions : [{ value: hlasId, label: fallbackName || `Aktuální hlas (${hlasId})` }, ...hlasOptions]}
                 onChange={(value) => { setHlasId(value); setZmeneno(true); setUlozeno(false); }}
-                disabled={!seznam?.klic || hlasOptions.length === 0}
+                disabled={ukladam || !overeno || hlasOptions.length === 0}
                 placeholder="Vyberte hlas"
               />
             </Field>
@@ -183,17 +187,18 @@ export default function HlasScreen() {
                 min={0.7}
                 max={1.2}
                 step={0.05}
-                ariaLabel="Rychlost hlasu Huga"
+                ariaLabel="Rychlost řeči"
                 valueText={rychlostText(rychlost)}
-                disabled={!oddeleni}
+                disabled={!oddeleni || !overeno || ukladam || !hasVoice}
               />
             </Field>
             <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
-              <Button variant="primary" icon={<Save className="h-4 w-4" />} loading={ukladam} disabled={!oddeleni || !hasVoice || !zmeneno} onClick={() => void ulozit()}>
+              <Button variant="primary" icon={<Save className="h-4 w-4" />} loading={ukladam} disabled={!oddeleni || !overeno || !hasVoice || !zmeneno} onClick={() => void ulozit()}>
                 Uložit hlas oddělení
               </Button>
+              {chybaUlozeni ? <p role="alert" className="text-danger-ink">{chybaUlozeni}</p> : null}
               {ulozeno ? <Badge tone="ok">Uloženo</Badge> : null}
-              {hlasId && seznam?.klic && !hasVoice ? <Badge tone="warn">Aktuální hlas není v účtu</Badge> : null}
+              {hlasId && overeno && !hasVoice ? <Badge tone="warn">Aktuální hlas není v účtu</Badge> : null}
             </div>
           </div>
         )}
@@ -210,11 +215,11 @@ export default function HlasScreen() {
             <h2 id="hlasovy-seznam-title" className="text-lg font-semibold">Hlasy v účtu ElevenLabs</h2>
             <p className="mt-1 text-sm text-text-muted">Anglický náhled poskytuje ElevenLabs. Česká ukázka se vytvoří na serveru a uloží do mezipaměti.</p>
           </div>
-          <span className="num text-sm text-text-muted">{hlasy.length} hlasů</span>
+          <span className="num text-sm text-text-muted">{overeno ? `${hlasy.length} ${sklonuj(hlasy.length, 'hlas', 'hlasy', 'hlasů')}` : null}</span>
         </div>
         {nacitam && !seznam ? (
           <div className="space-y-3 p-5"><Skeleton className="h-8 w-full" /><Skeleton className="h-8 w-full" /><Skeleton className="h-8 w-full" /></div>
-        ) : hlasy.length === 0 ? (
+        ) : chyba ? null : hlasy.length === 0 ? (
           <div className="p-5">
             <EmptyState
               title="Zatím tu nejsou žádné hlasy"
@@ -246,19 +251,19 @@ export default function HlasScreen() {
                           {hlas.preview_url ? (
                             <Button
                               icon={prehrava === english ? <Square className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-                              aria-label={`${prehrava === english ? 'Zastavit' : 'Přehrát'} anglickou ukázku: ${hlas.jmeno}`}
+                              aria-label={`${prehrava === english ? 'Zastavit' : 'Přehrát'} anglicky – ${hlas.jmeno}`}
                               onClick={() => void prehrat(english, hlas.preview_url!)}
                             >
-                              {prehrava === english ? 'Zastavit' : 'Ukázka (EN)'}
+                              {prehrava === english ? 'Zastavit' : 'Přehrát anglicky'}
                             </Button>
                           ) : <span className="self-center text-text-muted">Anglická ukázka není k dispozici.</span>}
                           <Button
                             icon={prehrava === czech ? <Square className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-                            aria-label={`${prehrava === czech ? 'Zastavit' : 'Přehrát'} českou ukázku: ${hlas.jmeno}`}
+                            aria-label={`${prehrava === czech ? 'Zastavit' : 'Přehrát'} česky – ${hlas.jmeno}`}
                             disabled={!seznam?.klic}
                             onClick={() => void prehrat(czech, api.ukazkaHlasuUrl(hlas.voice_id))}
                           >
-                            {prehrava === czech ? 'Zastavit' : 'Vyzkoušet česky'}
+                            {prehrava === czech ? 'Zastavit' : 'Přehrát česky'}
                           </Button>
                         </div>
                       </td>

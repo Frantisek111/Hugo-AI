@@ -289,7 +289,7 @@ export function NastaveniMedvidka({ pohled, now, settings, draft, technik, onUlo
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
             <div className="min-w-0 flex-1 basis-60">
               <p className="font-medium">Odpárovat</p>
-              <p className="text-sm text-text-muted">Medvídek zapomene token. Znovu se připojí až po spárování.</p>
+              <p className="text-sm text-text-muted">Medvídek se odpojí. Připojit ho bude možné až po novém spárování.</p>
             </div>
             <Button icon={<Eraser className="h-4 w-4" />} onClick={onOdparovat}>Odpárovat</Button>
           </div>

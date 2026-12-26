@@ -7,7 +7,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from
 import { PROCEDURA_POPIS, type Procedura } from '@shared/schema';
 import type { VysledkyRadek } from '@shared/vysetreni';
 import { cn } from '../../ui';
-import { cestaSloupce, dvaRadky, kdy, sirkaSkupiny } from './model';
+import { cestaSloupce, cislo, dvaRadky, kdy, sirkaSkupiny } from './model';
 
 const VYSKA_PLOCHY = 240;
 const NAD = 16;
@@ -21,7 +21,15 @@ const HODNOTY = [0, 1, 2, 3, 4, 5];
 const y = (h: number) => NAD + VYSKA_PLOCHY - (h / 5) * VYSKA_PLOCHY;
 
 export const nazevVysetreni = (k: string) => PROCEDURA_POPIS[k as Procedura] ?? k;
-const hodnota = (h: number | null) => (h == null ? 'nezměřeno' : String(h));
+const hodnota = (h: number | null) => (h == null ? 'nezměřeno' : cislo(h));
+
+/** Jeden sloupcový pár patří buď konkrétní návštěvě, nebo skupině vyšetření bez vlastního data. */
+export type SkupinaVysetreni = Pick<VysledkyRadek, 'vysetreni' | 'pred' | 'po' | 'popisek'> & { pocet: number };
+type RadekGrafu = VysledkyRadek | SkupinaVysetreni;
+const klic = (r: RadekGrafu) => 'navsteva' in r ? r.navsteva : r.vysetreni;
+const popis = (r: RadekGrafu) => 'pocet' in r
+  ? `${nazevVysetreni(r.vysetreni)}, počet vyšetření ${r.pocet}, průměrný strach`
+  : `${r.popisek}, ${nazevVysetreni(r.vysetreni)}, ${kdy(r.cas)}, strach`;
 
 export function Legenda() {
   return (
@@ -48,7 +56,7 @@ function Sloupec({ x, h, trida }: { x: number; h: number | null; trida: string }
   return <path d={cestaSloupce(x, y(h), SLOUPEC, y(0) - y(h))} className={trida} />;
 }
 
-export function Graf({ radky }: { radky: VysledkyRadek[] }) {
+export function Graf({ radky }: { radky: VysledkyRadek[] | SkupinaVysetreni[] }) {
   const posuvnik = useRef<HTMLDivElement>(null);
   const skupiny = useRef<(SVGGElement | null)[]>([]);
   const [dostupna, setDostupna] = useState(600);
@@ -70,7 +78,10 @@ export function Graf({ radky }: { radky: VysledkyRadek[] }) {
   const skupina = sirkaSkupiny(dostupna, radky.length);
   const sirka = Math.max(skupina * radky.length, dostupna);
   const maxZnaku = Math.floor((skupina - 6) / 7);
-  const posledni = radky[radky.length - 1]?.navsteva;
+  const posledni = radky.length ? klic(radky[radky.length - 1]) : null;
+  const nazev = radky.length && 'pocet' in radky[0]
+    ? 'Průměrný strach před vyšetřením a po něm. Šipkami procházíte druhy vyšetření.'
+    : 'Strach před vyšetřením a po něm. Šipkami procházíte návštěvy seřazené od nejstarší.';
 
   // při mnoha dětech je hned vidět nejnovější (vpravo)
   useEffect(() => {
@@ -109,7 +120,7 @@ export function Graf({ radky }: { radky: VysledkyRadek[] }) {
       </svg>
       <div ref={posuvnik} className="min-w-0 flex-1 overflow-x-auto overflow-y-hidden">
         <div className="relative" style={{ width: sirka }} onPointerLeave={() => setAktivni(klavesou)}>
-          <svg width={sirka} height={VYSKA} role="group" aria-label={`Sloupcový graf: strach před a po vyšetření, ${radky.length} dětí od nejstaršího. Šipkami procházíte jednotlivé děti.`} className="block">
+          <svg width={sirka} height={VYSKA} role="group" aria-label={nazev} className="block">
             {HODNOTY.map((h) => (
               <line key={h} x1={0} x2={sirka} y1={y(h) + 0.5} y2={y(h) + 0.5} className={h === 0 ? 'stroke-border-strong' : 'stroke-border'} aria-hidden />
             ))}
@@ -119,11 +130,11 @@ export function Graf({ radky }: { radky: VysledkyRadek[] }) {
               const [prvni, druhy] = dvaRadky(r.popisek, maxZnaku);
               return (
                 <g
-                  key={r.navsteva}
+                  key={klic(r)}
                   ref={(el) => { skupiny.current[i] = el; }}
                   role="img"
                   tabIndex={i === naTabulatoru ? 0 : -1}
-                  aria-label={`${r.popisek}, ${nazevVysetreni(r.vysetreni)}, ${kdy(r.cas)}: strach před ${hodnota(r.pred)}, po ${hodnota(r.po)}`}
+                  aria-label={`${popis(r)} před ${hodnota(r.pred)}, po ${hodnota(r.po)}`}
                   onFocus={() => { setFokusIndex(i); setKlavesou(i); setAktivni(i); }}
                   onBlur={() => { setKlavesou(null); setAktivni(null); }}
                   onPointerEnter={() => setAktivni(i)}
@@ -150,8 +161,10 @@ export function Graf({ radky }: { radky: VysledkyRadek[] }) {
           </svg>
           {bublina ? (
             <div aria-hidden className="pointer-events-none absolute top-0 z-10 rounded border border-border bg-surface-1 px-3 py-2 text-sm shadow-float" style={{ left: bublinaX, width: BUBLINA_SIRKA }}>
-              <p className="truncate font-semibold">{bublina.popisek}</p>
-              <p className="truncate text-text-muted">{nazevVysetreni(bublina.vysetreni)}, <span className="num">{kdy(bublina.cas)}</span></p>
+              <p className="break-words font-semibold">{'pocet' in bublina ? nazevVysetreni(bublina.vysetreni) : bublina.popisek}</p>
+              <p className="text-text-muted">{'pocet' in bublina
+                ? <>Počet vyšetření: <span className="num">{bublina.pocet}</span></>
+                : <>{nazevVysetreni(bublina.vysetreni)}, <span className="num">{kdy(bublina.cas)}</span></>}</p>
               <p className="mt-1 flex items-center gap-2"><span className="h-[3px] w-3 bg-graf-pred" /><strong className="num">{hodnota(bublina.pred)}</strong><span className="text-text-muted">před</span></p>
               <p className="flex items-center gap-2"><span className="h-[3px] w-3 bg-graf-po" /><strong className="num">{hodnota(bublina.po)}</strong><span className="text-text-muted">po</span></p>
             </div>

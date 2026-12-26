@@ -3,6 +3,7 @@ import { FIELDS, fieldsFor, type FieldMeta } from '@shared/fields';
 import { FirmwareConfig, type Device, type FirmwareKey, type Settings } from '@shared/schema';
 import { api, ApiChyba } from '../api';
 import { useToast, TabPanel, Tabs } from '../ui';
+import { chybaPole } from '../ui/overeni';
 import { SettingsSection } from './SettingsSection';
 import { FieldControl } from './FieldControl';
 
@@ -27,13 +28,6 @@ function normalizovat(meta: FieldMeta, input: Value): unknown {
   if (typeof input === 'number') return input;
   const t = String(input).trim().replace(',', '.');
   return /^-?(?:\d+(?:\.\d*)?|\.\d+)$/.test(t) ? Number(t) : undefined;
-}
-
-function zpravaChyby(issue: { code: string; message: string } | undefined): string {
-  if (!issue) return 'Zkontrolujte hodnotu pole.';
-  if (issue.code === 'invalid_type') return 'Zadejte číslo.';
-  if (issue.code === 'invalid_enum_value') return 'Vyberte platnou možnost.';
-  return issue.message;
 }
 
 const polePro = (id: (typeof CASTI)[number]['id']): FieldMeta[] => (id === 'hlavni' ? hlavniPole : fieldsFor(id));
@@ -63,12 +57,12 @@ export function DefaultsEditor({ settings }: { settings: Settings }) {
     const parsed = normalizovat(meta, zmeny[k] as Value);
     const r = FirmwareConfig.shape[k].safeParse(parsed);
     if (r.success) novaHodnota[k] = r.data;
-    else chyby[k] = zpravaChyby(r.error.issues[0]);
+    else chyby[k] = k === 'CHILD_AGE' ? 'Zadejte věk od 0 do 18 let nebo nechte pole prázdné.' : chybaPole(r.error.issues[0]);
   }
-  const maChyby = dirtyKeys.some((k) => chyby[k]);
+  const chybnePole = ukladane.find((f) => chyby[f.klic] && dirtyKeys.includes(f.klic as FirmwareKey));
 
   async function ulozit() {
-    if (!dirtyKeys.length || maChyby) return;
+    if (!dirtyKeys.length || chybnePole || saving) return;
     setSaving(true);
     setServerChyba(null);
     try {
@@ -88,10 +82,11 @@ export function DefaultsEditor({ settings }: { settings: Settings }) {
     <SettingsSection
       id="s-vychozi"
       title="Výchozí nastavení medvídků"
-      description="Tyto hodnoty dostane každý nový medvídek. Slouží také jako cíl tlačítka „Výchozí“ u každého nastavení v detailu."
+      description="Platí pro nové medvídky. U stávajícího medvídka je použijete tlačítkem „Výchozí“ v jeho nastavení."
       dirty={dirtyKeys.length > 0}
       saving={saving}
-      error={serverChyba}
+      invalid={Boolean(chybnePole)}
+      error={chybnePole ? `Před uložením opravte pole „${chybnePole.stitek}“ v části „${CASTI.find((c) => c.id === chybnePole.zalozka)?.label}“.` : serverChyba}
       onReset={() => {
         setZmeny({});
         setPoleChyby({});
@@ -109,7 +104,11 @@ export function DefaultsEditor({ settings }: { settings: Settings }) {
               settings={settings}
               value={(zmeny[meta.klic as FirmwareKey] ?? settings.vychozi[meta.klic as FirmwareKey]) as Value}
               error={chyby[meta.klic]}
-              onChange={(v) => setZmeny((z) => ({ ...z, [meta.klic as FirmwareKey]: v }))}
+              onChange={(v) => {
+                setServerChyba(null);
+                setPoleChyby(({ [meta.klic]: _, ...ostatni }) => ostatni);
+                setZmeny((z) => ({ ...z, [meta.klic as FirmwareKey]: v }));
+              }}
             />
           ))}
         </TabPanel>

@@ -1,4 +1,6 @@
 import { useState, type ReactNode } from 'react';
+import type { ZodIssue } from 'zod';
+import { chybaPole } from '../ui/overeni';
 import { Eye, EyeOff } from 'lucide-react';
 import { Znacka } from '../components/Logo';
 import { Card, Field, TextInput, cn, type TextInputProps } from '../ui';
@@ -45,8 +47,8 @@ export function HesloPole({ label, help, error, value, onChange, autoComplete, a
         <button
           type="button"
           onClick={() => setViditelne((v) => !v)}
-          aria-pressed={viditelne}
-          className="inline-flex min-h-6 items-center gap-1.5 rounded text-sm text-text-muted hover:text-text coarse:min-h-11"
+          aria-label={`${viditelne ? 'Skrýt' : 'Zobrazit'} – ${label}`}
+          className="inline-flex min-h-9 items-center gap-1.5 rounded text-sm text-text-muted hover:text-text coarse:min-h-11"
         >
           {viditelne ? <EyeOff className="h-4 w-4" aria-hidden /> : <Eye className="h-4 w-4" aria-hidden />}
           {viditelne ? 'Skrýt' : 'Zobrazit'}
@@ -59,11 +61,11 @@ export function HesloPole({ label, help, error, value, onChange, autoComplete, a
 }
 
 /** Zod chyby → { pole: zpráva } (první zpráva u každého pole). */
-export function chybyPoli(issues: { path: PropertyKey[]; message: string }[]): Record<string, string> {
+export function chybyPoli(issues: ZodIssue[]): Record<string, string> {
   const out: Record<string, string> = {};
   for (const i of issues) {
     const k = String(i.path[0] ?? '');
-    if (k && !out[k]) out[k] = i.message;
+    if (k && !out[k]) out[k] = chybaPole(i);
   }
   return out;
 }

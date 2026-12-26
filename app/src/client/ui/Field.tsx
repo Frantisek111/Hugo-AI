@@ -3,6 +3,7 @@ import { cn } from './cn';
 
 export interface FieldCtx {
   id: string;
+  label: string;
   /** id nápovědy a chyby pro aria-describedby */
   describedBy?: string;
   invalid: boolean;
@@ -38,7 +39,7 @@ export function Field({ label, help, error, htmlFor, action, children, className
   const describedBy = [help ? helpId : '', error ? errId : ''].filter(Boolean).join(' ') || undefined;
 
   return (
-    <Ctx.Provider value={{ id, describedBy, invalid: Boolean(error) }}>
+    <Ctx.Provider value={{ id, label, describedBy, invalid: Boolean(error) }}>
       <div className={cn('flex flex-col gap-1.5', className)}>
         <div className="flex min-h-6 items-center justify-between gap-3">
           <label htmlFor={id} className="font-medium">{label}</label>

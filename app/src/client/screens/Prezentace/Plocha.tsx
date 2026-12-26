@@ -96,8 +96,8 @@ export function Plocha({ pohled, celaObrazovka, onCelaObrazovka, onZmenit, onUko
             <Prepis key={id} vety={vety} jmenoDitete={jmeno} />
           ) : (
             <div className="flex flex-1 flex-col items-center justify-center gap-[0.6rem] rounded-lg border border-dashed border-border-strong p-[2rem] text-center">
-              <p className="text-[1.9rem] font-semibold">{prepis.udalosti || prepis.chyba ? 'Rozhovor ještě nezačal' : 'Načítám rozhovor'}</p>
-              <p className="text-text-muted">Jakmile dítě a Hugo promluví, jejich věty se tu objeví.</p>
+              <p className="text-[1.9rem] font-semibold">{prepis.chyba ? 'Přepis není dostupný' : prepis.udalosti ? 'Rozhovor ještě nezačal' : 'Načítám rozhovor'}</p>
+              {!prepis.chyba ? <p className="text-text-muted">Jakmile dítě a Hugo promluví, jejich věty se tu objeví.</p> : null}
             </div>
           )}
           {prepis.chyba ? <Hlaseni chyba>{prepis.chyba}</Hlaseni> : null}
