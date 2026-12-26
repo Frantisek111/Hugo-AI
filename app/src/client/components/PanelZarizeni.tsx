@@ -4,7 +4,7 @@ import { Eraser } from 'lucide-react';
 import { FIELDS, ZALOZKY, type Zalozka } from '@shared/fields';
 import { api, ApiChyba } from '../api';
 import { useAlerts } from '../alerts/AlertsProvider';
-import { jenVSeznamu } from '../alerts/privolani';
+import { jenVSeznamu, mimoNavstevu } from '../alerts/privolani';
 import { useDeviceDraft } from '../hooks/useDeviceDraft';
 import { useLive } from '../hooks/useLive';
 import { useRole } from '../hooks/useRole';
@@ -109,7 +109,7 @@ function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { poh
   const [focusInvalid, setFocusInvalid] = useState(false);
   const content = useRef<HTMLDivElement>(null);
   const orientation = useSectionOrientation();
-  const tichaInfo = vsechna.some((u) => u.zarizeni === device.id && u.stav === 'nove' && u.uroven === 'info' && jenVSeznamu(u));
+  const tichaInfo = vsechna.some((u) => !mimoNavstevu(u) && u.zarizeni === device.id && u.stav === 'nove' && u.uroven === 'info' && jenVSeznamu(u));
 
   const dirty = open && draft.count > 0;
   const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && klicPanelu(currentLocation) !== klicPanelu(nextLocation));

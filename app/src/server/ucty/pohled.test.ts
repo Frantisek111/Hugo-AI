@@ -4,6 +4,16 @@ import type { Snapshot } from '../../shared/schema.js';
 import type { UzivatelVerejny } from '../../shared/ucty.js';
 import { testovaciFaze2 } from '../events/testovaci-jadro.js';
 import { snapshotProPohled } from './pohled.js';
+import { vidiUpozorneni } from './pristup.js';
+
+it('dřívější zpráva bez oddělení nepřevezme přístup nového oddělení', () => {
+  const sestra = { role: 'sestra' as const, oddeleni: ['Odběry'] };
+  const zprava = { predchozi: true };
+  expect(vidiUpozorneni(sestra, zprava, 'Odběry')).toBe(false);
+  expect(vidiUpozorneni(sestra, { ...zprava, oddeleni: 'Odběry' }, 'ORL')).toBe(true);
+  expect(vidiUpozorneni(sestra, { ...zprava, oddeleni: 'ORL' }, 'Odběry')).toBe(false);
+  expect(vidiUpozorneni(sestra, { ...zprava, eskalovano_cas: new Date().toISOString() }, 'ORL')).toBe(true);
+});
 
 it('ani zamčený správce nedostane plán, FHIR, PAS, diagnostiku či zprávu dítěte', () => {
   const t = testovaciFaze2();

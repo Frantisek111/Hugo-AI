@@ -41,6 +41,8 @@ export interface Hlaseni {
   zarizeni: string;
   /** Naléhavé hlášení ze zápůjčky domů, bez přepisu a vazby na dítě na oddělení. */
   domov?: boolean;
+  /** Opožděná naléhavá zpráva z předchozí návštěvy. */
+  predchozi?: boolean;
   nazev_zarizeni: string;
   umisteni: string;
   cas: string;
@@ -118,6 +120,7 @@ export class KnihaUpozorneni {
     private readonly now: () => number,
     private readonly naZmenu: (akce: Akce, u: Upozorneni) => void,
     private readonly kratceNaPozadi?: KratceNaPozadi,
+    private readonly predani: (id: string) => number = () => 0,
   ) {
     let vadne = 0;
     for (const radek of nactiRadky(soubor) as UpozorneniZaznam[]) {
@@ -129,10 +132,20 @@ export class KnihaUpozorneni {
         if (zaznam.domov == null && zaznam.umisteni === 'Doma' && zaznam.uroven === 'nalehave'
           && zaznam.volat && zaznam.zdroj === 'medvidek' && zaznam.citace === ''
           && zaznam.popis === 'Naléhavé upozornění ze zápůjčky domů') zaznam.domov = true;
+        // Zápis zive.json může předběhnout úklid upozorneni.jsonl. Staré záznamy bez čísla nelze
+        // po předání bezpečně přiřadit podle času, zvlášť když obě děti mluvily ve stejné sekundě.
+        if (!zaznam.domov && (zaznam.predchozi || (radek.predani ?? 0) !== this.predani(zaznam.zarizeni))) {
+          zaznam.predchozi = true;
+          delete zaznam.replika_id;
+        }
         this.mapa.set(zaznam.id, zaznam);
       } else if (radek?.typ === 'zmena') {
         const u = this.mapa.get(radek.id);
-        if (u) this.mapa.set(u.id, pouzitZmenu(u, radek.zmena));
+        if (u) {
+          const dalsi = pouzitZmenu(u, radek.zmena);
+          if (u.predchozi) delete dalsi.replika_id;
+          this.mapa.set(u.id, dalsi);
+        }
       } else if (radek?.typ === 'smazano') {
         this.mapa.delete(radek.id);
       }
@@ -162,6 +175,16 @@ export class KnihaUpozorneni {
         zarizeni: h.zarizeni, nazev_zarizeni: h.nazev_zarizeni, oddeleni: h.oddeleni ?? '',
         domov: true, umisteni: 'Doma', cas: h.cas, uroven: 'nalehave', volat: true,
         popis: UPOZORNENI_Z_DOMOVA, citace: '', zdroj: 'medvidek',
+      });
+    }
+    if (h.predchozi) {
+      // U opožděné výzvy už neznáme původní dítě. Nevytváříme vazbu ani na přepis, ani na nový pokoj.
+      return this.zalozit({
+        zarizeni: h.zarizeni, nazev_zarizeni: h.nazev_zarizeni, oddeleni: h.oddeleni ?? '',
+        predchozi: true, umisteni: '', cas: h.cas, uroven: h.uroven, volat: vychoziVolat(h),
+        // Přímé varování z medvídka má vlastní znění. Pozdní klasifikace už nesmí vracet slova ani zdůvodnění.
+        popis: h.zdroj === 'medvidek' && h.popis ? h.popis : 'Naléhavé upozornění z předchozího rozhovoru.',
+        citace: h.zdroj === 'medvidek' ? h.citace : '', zdroj: h.zdroj,
       });
     }
     const veta = klicVety(h.citace);
@@ -242,10 +265,13 @@ export class KnihaUpozorneni {
     if (!this.kratceNaPozadi) return;
     const puvodni = u.kratce;
     const prace = Promise.resolve()
-      .then(() => this.kratceNaPozadi!({ ...u }, jmeno))
+      .then(() => {
+        const ted = this.mapa.get(u.id);
+        return ted && !ted.predchozi && ted.kratce === puvodni ? this.kratceNaPozadi!({ ...u }, jmeno) : null;
+      })
       .then((r) => {
         const ted = this.mapa.get(u.id);
-        if (!r || !ted || ted.kratce !== puvodni || r.kratce.length > KRATCE_MAX) return;
+        if (!r || !ted || ted.predchozi || ted.kratce !== puvodni || r.kratce.length > KRATCE_MAX) return;
         if (r.kratce === ted.kratce && r.ikona === ted.ikona) return;
         this.zmenit(u.id, { kratce: r.kratce, ikona: r.ikona });
       })
@@ -263,7 +289,7 @@ export class KnihaUpozorneni {
     const u = Upozorneni.parse({
       ...udaje, id: `u-${randomBytes(8).toString('hex')}`, stav: 'nove', eskalovano: false, ponechat: false,
     });
-    this.zapsat({ typ: 'nove', upozorneni: u });
+    this.zapsat(this.zaznam(u));
     this.mapa.set(u.id, u);
     this.naZmenu('nove', { ...u });
     return { ...u };
@@ -280,7 +306,7 @@ export class KnihaUpozorneni {
 
   private najdiKVete(h: Hlaseni, veta: string, kdy: number, jenNevyrizene = false): Upozorneni | undefined {
     return [...this.mapa.values()].reverse().find((u) =>
-      !u.domov && u.zarizeni === h.zarizeni
+      !u.domov && !u.predchozi && u.zarizeni === h.zarizeni
       && (!jenNevyrizene || jeNevyrizene(u))
       && Math.min(Math.abs(Date.parse(u.cas) - kdy), Math.abs(this.obsah(u).posledni - kdy)) <= OKNO_SPOJENI_MS
       && this.obsah(u).vety.has(veta)
@@ -292,7 +318,7 @@ export class KnihaUpozorneni {
   private najdiPodobny(h: Hlaseni, kdy: number, jenNevyrizene = false): Upozorneni | undefined {
     if (!h.popis.trim()) return undefined;
     return [...this.mapa.values()].reverse().find((u) =>
-      !u.domov && u.zarizeni === h.zarizeni
+      !u.domov && !u.predchozi && u.zarizeni === h.zarizeni
       // prosba se slučuje jen s prosbou: jinak by vzkaz pro rodiče/kartu převzal cizí (důvěrný) popis
       && Boolean(u.prosba) === Boolean(h.prosba)
       && (!jenNevyrizene || jeNevyrizene(u))
@@ -305,7 +331,7 @@ export class KnihaUpozorneni {
     const od = h.konverzaceOd;
     if (od === undefined) return undefined;
     return seradit([...this.mapa.values()].filter((u) =>
-      !u.domov && u.zarizeni === h.zarizeni && (jenNevyrizene ? jeNevyrizene(u) : u.stav === 'nove')
+      !u.domov && !u.predchozi && u.zarizeni === h.zarizeni && (jenNevyrizene ? jeNevyrizene(u) : u.stav === 'nove')
       && this.obsah(u).posledni >= od
       && Math.abs(kdy - this.obsah(u).posledni) <= TICHO_V_ROZHOVORU_MS))[0];
   }
@@ -313,7 +339,8 @@ export class KnihaUpozorneni {
   prevzit(id: string, jmeno: string): Upozorneni | undefined {
     const u = this.mapa.get(id);
     if (!u) return undefined;
-    if (u.stav === 'prevzato') return { ...u };
+    // Starší klient nesmí přepsat odpověď z nového klienta ani odvolat ochranu aktivního přivolání.
+    if (u.stav !== 'nove') return { ...u };
     return this.zmenit(id, { stav: 'prevzato', prevzal: jmeno, prevzato_cas: new Date(this.now()).toISOString() });
   }
 
@@ -359,17 +386,36 @@ export class KnihaUpozorneni {
       .map((u) => this.zmenit(u.id, { eskalovano: true }));
   }
 
-  /** smaže vybraná upozornění; chráněná nikdy, ani když je filtr vybere */
-  smazat(filtr: (u: Upozorneni) => boolean): number {
-    const pryc = [...this.mapa.values()].filter((u) => !jeChranene(u) && filtr(u));
-    if (!pryc.length) return 0;
-    const zustanou = [...this.mapa.values()].filter((u) => !pryc.includes(u));
-    zapisAtomicky(this.soubor, jakoRadky(zustanou.map((u): UpozorneniZaznam => ({ typ: 'nove', upozorneni: u }))));
+  private zaznam(u: Upozorneni): UpozorneniZaznam {
+    // Pořadí zůstává na serveru. Do klientů patří pouze příznak dřívějšího hlášení.
+    return { typ: 'nove', upozorneni: u, ...(!u.domov && !u.predchozi ? { predani: this.predani(u.zarizeni) } : {}) };
+  }
+
+  /** Všechny výzvy od předaného medvídka odpojíme od živé karty, i kdyby se úklid souboru nezdařil. */
+  poPredani(id: string): void {
+    let zmeneno = false;
+    for (const u of this.mapa.values()) {
+      if (u.zarizeni !== id || u.domov || u.predchozi) continue;
+      const oddelene = { ...u, predchozi: true };
+      delete oddelene.replika_id;
+      this.mapa.set(u.id, oddelene);
+      this.spojene.delete(u.id);
+      zmeneno = true;
+    }
+    this.smazat((u) => u.zarizeni === id, zmeneno);
+  }
+
+  /** Smaže vybraná upozornění. Chráněná zůstanou včetně času pro eskalaci. */
+  smazat(filtr: (u: Upozorneni) => boolean, prepsat = false): number {
+    const pryc = new Set([...this.mapa.values()].filter((u) => !jeChranene(u) && filtr(u)));
+    if (!pryc.size && !prepsat) return 0;
+    const zustanou = [...this.mapa.values()].filter((u) => !pryc.has(u));
+    zapisAtomicky(this.soubor, jakoRadky(zustanou.map((u) => this.zaznam(u))));
     for (const u of pryc) {
       this.mapa.delete(u.id);
       this.spojene.delete(u.id);
     }
-    return pryc.length;
+    return pryc.size;
   }
 
   private zmenit(id: string, zmena: Partial<Upozorneni>, akce: Akce = 'zmena'): Upozorneni {

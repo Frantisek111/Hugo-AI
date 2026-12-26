@@ -47,7 +47,7 @@ export function vytvorFazi2(volby: {
     jadro.publishSse('upozorneni', { akce, upozorneni: u });
     jadro.notifyChange();
     prijem.ohlasit('statistiky upozornění', (d) => d.zaznamenejUpozorneni?.(u));
-  }, kratceNaPozadi);
+  }, kratceNaPozadi, (id) => zive.seq(id));
   const navstevy = new KnihaNavstev(path.join(dataDir, 'navstevy.jsonl'), now, () => jadro.notifyChange());
   const ntfy = new FrontaNtfy(jadro, (id) => kniha.ziskej(id), volby.fetch);
   const prijem = new Prijem({ jadro, prepisy, zive, kniha, klasifikator, now });

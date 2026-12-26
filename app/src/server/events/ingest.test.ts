@@ -205,7 +205,10 @@ describe('„Nové dítě" a opožděné události', () => {
     await t.f2.dokoncit();
     expect(t.fakta).toEqual([]);
     expect(t.f2.prepisy.nacti('hugo-01').map((u) => (u.typ === 'replika' ? u.text : u.typ))).toEqual(['po konci už patří novému']);
-    expect(t.f2.upozorneni.vse().map((u) => u.citace)).toEqual(['táta mě bije']);
+    const vyzvy = t.f2.upozorneni.vse();
+    expect(vyzvy.map((u) => u.citace)).toEqual(['táta mě bije']);
+    expect(vyzvy[0]).toMatchObject({ predchozi: true, umisteni: '', volat: true });
+    expect(vyzvy[0].replika_id).toBeUndefined();
     expect(obsahDisku(t.dir)).not.toContain('starý tajný');
   });
 
@@ -263,7 +266,7 @@ describe('„Nové dítě" a opožděné události', () => {
     await t.f2.dokoncit();
     expect(konec).not.toHaveBeenCalled();
     const [u] = t.f2.upozorneni.vse();
-    expect(u).toMatchObject({ uroven: 'nalehave', volat: true, citace: '' });
+    expect(u).toMatchObject({ uroven: 'nalehave', volat: true, citace: '', predchozi: true });
     expect(u.replika_id).toBeUndefined();
     expect(obsahDisku(t.dir)).not.toContain('soukrom');
   });

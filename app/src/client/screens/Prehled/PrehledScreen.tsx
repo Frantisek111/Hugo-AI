@@ -4,12 +4,13 @@ import { ChevronRight, Link2, UserRoundPlus, WifiOff } from 'lucide-react';
 import { UROVEN_POPIS, type CekajiciMedvidek, type Uroven } from '@shared/udalosti';
 import type { Navsteva } from '@shared/vysetreni';
 import { useAlerts } from '../../alerts/AlertsProvider';
-import { jenVSeznamu } from '../../alerts/privolani';
+import { jenVSeznamu, mimoNavstevu, popisMedvidka } from '../../alerts/privolani';
 import { ikonaKomponenta, textUpozorneni } from '../../alerts/text';
 import { PanelZarizeni } from '../../components/PanelZarizeni';
 import { ParovaniDialog } from '../../components/ParovaniDialog';
 import { sloupceZarizeni } from '../../components/sloupceZarizeni';
 import { VydatDialog } from '../../components/VydatDialog';
+import { useOddeleni } from '../../hooks/useOddeleni';
 import { usePohledy } from '../../hooks/usePohledy';
 import { useRole } from '../../hooks/useRole';
 import { detiText, duvodNedostupnosti, lzeVydat, videnoText, vysetreniText, type PohledZarizeni } from '../../lib/zarizeni';
@@ -81,6 +82,7 @@ function MobilniMedvidci({ rows, now, otevrit, vydat, navstevy, tiche }: {
 export default function PrehledScreen() {
   const { nacteno, pohledy, now, snapshot } = usePohledy();
   const { nova, vsechna } = useAlerts();
+  const { oddeleni } = useOddeleni();
   const { technik } = useRole();
   const { key } = useLocation();
   const [params, setParams] = useSearchParams();
@@ -123,9 +125,9 @@ export default function PrehledScreen() {
 
   const nepreverzata = useMemo(() => {
     const ids = new Set(pohledy.map((p) => p.device.id));
-    return nova.filter((u) => ids.size === 0 || ids.has(u.zarizeni)).sort((a, b) => PORADI[a.uroven] - PORADI[b.uroven] || b.cas.localeCompare(a.cas));
-  }, [nova, pohledy]);
-  const tiche = useMemo(() => new Set(vsechna.filter((u) => u.stav === 'nove' && u.uroven === 'info' && jenVSeznamu(u)).map((u) => u.zarizeni)), [vsechna]);
+    return nova.filter((u) => !oddeleni || (u.oddeleni ? u.oddeleni === oddeleni : !mimoNavstevu(u) && ids.has(u.zarizeni))).sort((a, b) => PORADI[a.uroven] - PORADI[b.uroven] || b.cas.localeCompare(a.cas));
+  }, [nova, pohledy, oddeleni]);
+  const tiche = useMemo(() => new Set(vsechna.filter((u) => !mimoNavstevu(u) && u.stav === 'nove' && u.uroven === 'info' && jenVSeznamu(u)).map((u) => u.zarizeni)), [vsechna]);
 
   if (cil === 'dnes') return <Navigate to="/dnes" replace />;
 
@@ -206,7 +208,7 @@ export default function PrehledScreen() {
               <li key={u.id}>
                 <Link to="/upozorneni" className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2.5 hover:bg-surface-2 coarse:py-3">
                   <Badge tone={TON[u.uroven]}>{UROVEN_POPIS[u.uroven]}</Badge>
-                  <span className="font-medium">{u.nazev_zarizeni}{u.umisteni ? `, ${u.umisteni}` : ''}</span>
+                  <span className="font-medium">{mimoNavstevu(u) ? popisMedvidka(u) : [u.nazev_zarizeni, u.umisteni].filter(Boolean).join(', ')}</span>
                   <span className="flex min-w-0 flex-1 items-center gap-2">
                     {Ikona ? <Ikona aria-hidden className="h-4 w-4 shrink-0 text-text-muted" /> : null}
                     <span className="truncate">{textUpozorneni(u)}</span>

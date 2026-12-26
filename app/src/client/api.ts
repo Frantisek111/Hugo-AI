@@ -89,7 +89,7 @@ export const api = {
   otevritSlozku: () => call<{ ok: true }>('POST', '/api/system/otevrit-slozku'),
 
   /* FÁZE 2 – upozornění a rozhovory (vyžadují přihlášení) */
-  upozorneni: () => call<Upozorneni[]>('GET', '/api/upozorneni'),
+  upozorneni: (signal?: AbortSignal) => call<Upozorneni[]>('GET', '/api/upozorneni', undefined, signal),
   /** FÁZE 4: „Jdu tam“ a „Vyřešeno“ podepisuje server přihlášeným uživatelem */
   jduTam: (id: string) => call<Upozorneni>('POST', `/api/upozorneni/${e(id)}/jdu`),
   vyreseno: (id: string, poznamka?: string) => call<Upozorneni>('POST', `/api/upozorneni/${e(id)}/vyreseno`, poznamka?.trim() ? { poznamka: poznamka.trim() } : {}),

@@ -15,8 +15,9 @@ const u = (z: Partial<Upozorneni>): Upozorneni => ({
 const ODBER: readonly Krok[] = ['priprava', 'gumicka', 'dezinfekce', 'vpich', 'hotovo'];
 
 describe('Medvídci: upozornění na kartě', () => {
-  it('nikdy nespojí domácí hlášení a návštěvu na oddělení', () => {
-    expect(upozorneniKarty([u({ domov: true, prosba: true })], 'hugo-01')).toEqual({ prosby: [], dulezite: [], info: [] });
+  it.each([{ domov: true }, { predchozi: true }])('nikdy nepřiřadí hlášení z domova ani z dřívější návštěvy aktuálnímu dítěti (%#)', (puvod) => {
+    const ostatni = [u({ ...puvod, prosba: true }), u({ ...puvod, uroven: 'dulezite' }), u(puvod)];
+    expect(upozorneniKarty(ostatni, 'hugo-01')).toEqual({ prosby: [], dulezite: [], info: [] });
   });
 
   it('čekající smazání odliší od potvrzení klidu i po odpojení', () => {

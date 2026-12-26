@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { BellOff, Check, CircleAlert, DoorOpen, Hand, Info, MessageSquareText, OctagonAlert, Pin, type LucideIcon } from 'lucide-react';
 import { UROVEN_POPIS, type Uroven, type Upozorneni } from '@shared/udalosti';
 import { api, ApiChyba } from '../../api';
 import { VyreseniDialog } from '../../alerts/PrivolaniOverlay';
 import { seraditUpozorneni, useAlerts } from '../../alerts/AlertsProvider';
-import { cekaNaPrevzeti, jeMekkaProsba, jeVCesta, jePrivolani, jenVSeznamu } from '../../alerts/privolani';
+import { useSeznamUpozorneni } from '../../alerts/useSeznamUpozorneni';
+import { cekaNaPrevzeti, mimoNavstevu, popisMedvidka, jeMekkaProsba, jeVCesta, jePrivolani, jenVSeznamu } from '../../alerts/privolani';
 import { ikonaKomponenta, textUpozorneni } from '../../alerts/text';
 import { jenCas, relativniCas } from '../../lib/format';
 import { Badge, Banner, Button, EmptyState, PageHeader, Switch, cn, useToast, type Tone } from '../../ui';
@@ -37,7 +38,7 @@ function Polozka({ u, onZmena, onVyresit }: { u: Upozorneni; onZmena: () => void
   const [busy, setBusy] = useState(false);
   const privolani = jePrivolani(u);
   const jde = jeVCesta(u);
-  const Prevzeti = u.domov ? Hand : DoorOpen;
+  const Prevzeti = mimoNavstevu(u) ? Hand : DoorOpen;
   const jdeCas = u.jde_cas ?? u.prevzato_cas;
   // krátký text velkým, plné znění (popis, vzkaz, citace) pod ním: nic se nemaže
   const text = textUpozorneni(u);
@@ -79,8 +80,8 @@ function Polozka({ u, onZmena, onVyresit }: { u: Upozorneni; onZmena: () => void
         <Badge tone={privolani ? 'neutral' : 'ok'}>{u.domov ? 'Zápůjčka domů' : privolani ? 'Přivolání sestry' : 'Poznámka bez přivolání'}</Badge>
         {u.eskalovano && u.stav === 'nove' ? <Badge tone="danger">Čeká příliš dlouho</Badge> : null}
         <h3 className="text-lg">
-          {u.nazev_zarizeni}
-          {!u.domov && u.umisteni ? <span className="font-normal text-text-muted">, {u.umisteni}</span> : null}
+          {u.predchozi ? popisMedvidka(u) : u.nazev_zarizeni}
+          {!mimoNavstevu(u) && u.umisteni ? <span className="font-normal text-text-muted">, {u.umisteni}</span> : null}
         </h3>
         <time dateTime={u.cas} title={new Date(u.cas).toLocaleString('cs-CZ')} className="ml-auto text-sm text-text-muted">
           {jenCas(u.cas)} ({relativniCas(u.cas)})
@@ -101,7 +102,7 @@ function Polozka({ u, onZmena, onVyresit }: { u: Upozorneni; onZmena: () => void
       <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-border pt-4">
         {u.stav === 'nove' ? (
           privolani ? (
-            <Button variant={u.uroven === 'nalehave' ? 'danger' : 'primary'} loading={busy} icon={<Prevzeti className="h-4 w-4" />} onClick={() => void jit()}>{u.domov ? 'Přebírám' : 'Jdu tam'}</Button>
+            <Button variant={u.uroven === 'nalehave' ? 'danger' : 'primary'} loading={busy} icon={<Prevzeti className="h-4 w-4" />} onClick={() => void jit()}>{mimoNavstevu(u) ? 'Přebírám' : 'Jdu tam'}</Button>
           ) : (
             <Button loading={busy} icon={<Check className="h-4 w-4" />} onClick={() => void prectene()}>Označit jako přečtené</Button>
           )
@@ -109,7 +110,7 @@ function Polozka({ u, onZmena, onVyresit }: { u: Upozorneni; onZmena: () => void
           <>
             <p className="inline-flex items-center gap-2 text-ok-ink">
               <Prevzeti className="h-5 w-5" aria-hidden />
-              {u.domov ? 'Převzal/a' : 'Jde'}: <strong>{u.jde_kdo ?? u.prevzal ?? 'někdo ze sester'}</strong>
+              {mimoNavstevu(u) ? 'Převzal/a' : 'Jde'}: <strong>{u.jde_kdo ?? u.prevzal ?? 'někdo ze sester'}</strong>
               {jdeCas ? `, ${hodiny(jdeCas)}` : ''}
             </p>
             <Button variant="primary" icon={<Check className="h-4 w-4" />} onClick={() => onVyresit(u)}>Vyřešeno</Button>
@@ -119,7 +120,7 @@ function Polozka({ u, onZmena, onVyresit }: { u: Upozorneni; onZmena: () => void
             <Check className="h-5 w-5" aria-hidden />
             {privolani ? 'Vyřešil(a)' : 'Přečetl(a)'} <strong>{u.vyreseno_kdo ?? 'někdo ze sester'}</strong>
             {u.vyreseno_cas ? `, ${hodiny(u.vyreseno_cas)}` : ''}
-            {u.jde_kdo ? <span className="text-text-muted">({u.domov ? 'převzal/a' : 'šel(a)'}: {u.jde_kdo})</span> : null}
+            {u.jde_kdo ? <span className="text-text-muted">({mimoNavstevu(u) ? 'převzal/a' : 'šel(a)'}: {u.jde_kdo})</span> : null}
             {u.poznamka ? <span className="basis-full text-text">Poznámka: {u.poznamka}</span> : null}
           </p>
         )}
@@ -127,7 +128,7 @@ function Polozka({ u, onZmena, onVyresit }: { u: Upozorneni; onZmena: () => void
           <Switch checked={u.ponechat} onChange={(v) => void prepnoutPonechat(v)}>
             <span className="inline-flex items-center gap-1.5"><Pin className="h-4 w-4" aria-hidden />Ponechat pro hlášení</span>
           </Switch>
-          {!u.domov && <Link to={`/zarizeni/${encodeURIComponent(u.zarizeni)}/rozhovory`} className="inline-flex min-h-9 coarse:min-h-11 items-center gap-2 rounded font-medium text-accent underline underline-offset-4">
+          {!mimoNavstevu(u) && <Link to={`/zarizeni/${encodeURIComponent(u.zarizeni)}/rozhovory`} className="inline-flex min-h-9 coarse:min-h-11 items-center gap-2 rounded font-medium text-accent underline underline-offset-4">
             <MessageSquareText className="h-4 w-4" aria-hidden />
             Rozhovor
           </Link>}
@@ -139,30 +140,11 @@ function Polozka({ u, onZmena, onVyresit }: { u: Upozorneni; onZmena: () => void
 
 function Seznam() {
   const { vsechna } = useAlerts();
-  const [seznam, setSeznam] = useState<Upozorneni[] | null>(null);
-  const [chyba, setChyba] = useState<string | null>(null);
+  const { seznam, chyba, nacist } = useSeznamUpozorneni(vsechna, seraditUpozorneni);
   const [vyresit, setVyresit] = useState<Upozorneni | null>(null);
+  const vybrane = seznam?.find((u) => u.id === vyresit?.id && jeVCesta(u)) ?? null;
 
-  // Změní se, kdykoli přibude nebo se změní nějaké upozornění ve snapshotu: seznam se pak načte znovu.
-  // FÁZE 11: i kratce – lepší krátký text od Clauda přijde až po vzniku jako změna
-  const podpis = vsechna.map((u) => `${u.id}:${u.stav}:${u.ponechat}:${u.eskalovano}:${u.opakovani}:${u.kratce ?? ''}`).join('|');
-
-  const nacist = useCallback(async () => {
-    try {
-      setSeznam(seraditUpozorneni(await api.upozorneni()));
-      setChyba(null);
-    } catch (e) {
-      // 401 a 423 řeší brána účtu (přihlášení, zámek); tady se nic neukazuje
-      if (e instanceof ApiChyba && (e.status === 401 || e.status === 423)) return;
-      setChyba(e instanceof ApiChyba ? e.message : 'Upozornění se nepodařilo načíst.');
-    }
-  }, []);
-
-  useEffect(() => {
-    void nacist();
-  }, [nacist, podpis]);
-
-  if (chyba) return <Banner tone="danger" title="Seznam se nenačetl">{chyba}</Banner>;
+  if (chyba) return <Banner tone="danger" title="Seznam se nenačetl"><p>{chyba}</p><Button className="mt-2" onClick={nacist}>Načíst znovu</Button></Banner>;
   if (!seznam) return <p role="status" className="text-text-muted">Načítám upozornění…</p>;
   if (seznam.length === 0) {
     return (
@@ -187,13 +169,13 @@ function Seznam() {
     ) : null;
   return (
     <div className="flex flex-col gap-8">
-      {cekaji.length === 0 ? <Banner tone="ok" title="Nic nečeká na reakci" /> : null}
+      {cekaji.length === 0 && bezi.length === 0 ? <Banner tone="ok" title="Nic nečeká na reakci" /> : null}
       {sekce('u-cekaji', 'Čekají na reakci', cekaji)}
-      {sekce('u-bezi', bezi.some((u) => u.domov) ? 'Převzatá upozornění' : 'Někdo už jde', bezi)}
+      {sekce('u-bezi', bezi.some(mimoNavstevu) ? 'Převzatá upozornění' : 'Někdo už jde', bezi)}
       {sekce('u-info', 'Informace bez převzetí', informace)}
       {sekce('u-hotova', 'Vyřešená a přečtená', hotova)}
       <VyreseniDialog
-        u={vyresit}
+        u={vybrane}
         onClose={() => {
           setVyresit(null);
           void nacist();

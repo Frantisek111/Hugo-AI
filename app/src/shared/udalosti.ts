@@ -145,6 +145,8 @@ export const Upozorneni = z.object({
   zarizeni: z.string(),
   /** Upozornění ze zápůjčky domů. Patří k původní zápůjčce, nikdy k aktuální návštěvě zařízení. */
   domov: z.boolean().optional(),
+  /** Ponechané nebo opožděné hlášení z doby před posledním předáním medvídka. */
+  predchozi: z.boolean().optional(),
   nazev_zarizeni: z.string(),
   umisteni: z.string(),
   cas: z.string(),
@@ -204,7 +206,7 @@ export type Upozorneni = z.infer<typeof Upozorneni>;
 
 /** data/upozorneni.jsonl – jen append; stav se skládá přehráním řádků. */
 export type UpozorneniZaznam =
-  | { typ: 'nove'; upozorneni: Upozorneni }
+  | { typ: 'nove'; upozorneni: Upozorneni; predani?: number }
   | { typ: 'zmena'; id: string; cas: string; zmena: Partial<Upozorneni> }
   | { typ: 'smazano'; id: string; cas: string };
 

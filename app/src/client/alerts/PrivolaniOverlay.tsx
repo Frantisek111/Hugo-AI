@@ -8,7 +8,7 @@ import { textChyby, ucet, useUcet } from '../ucty/ucet';
 import { Badge, Button, Dialog, Field, TextInput, cn } from '../ui';
 import { blokovatAplikaci } from '../ui/overlay';
 import { useAlerts } from './AlertsProvider';
-import { jakDlouho, popisMedvidka } from './privolani';
+import { jakDlouho, mimoNavstevu, popisMedvidka } from './privolani';
 import { ikonaKomponenta, textUpozorneni } from './text';
 
 /** Čas „teď“, který se každou sekundu obnoví (čekací doba a eskalace se mají hýbat před očima). */
@@ -37,12 +37,12 @@ function KartaPrivolani({ u, prvni }: { u: Upozorneni; prvni: boolean }) {
   const popisId = useId();
 
   // Zamčená obrazovka nesmí ukázat dítě, i kdyby ho server omylem poslal
-  const zarizeni = zamceno || u.domov ? null : snapshot?.zarizeni.find((d) => d.id === u.zarizeni);
+  const zarizeni = zamceno || mimoNavstevu(u) ? null : snapshot?.zarizeni.find((d) => d.id === u.zarizeni);
   const naleh = u.uroven === 'nalehave' || u.eskalovano;
   const [heslem, setHeslem] = useState(false);
   const jePin = uzivatel?.ma_pin && !heslem;
   // FÁZE 11: velkým krátký text („Chce deku, je mu zima“), plný popis menším pod ním (nic se neztratí)
-  const Potvrdit = u.domov ? Hand : DoorOpen;
+  const Potvrdit = mimoNavstevu(u) ? Hand : DoorOpen;
   const text = textUpozorneni(u);
   const plny = u.popis?.trim() && u.popis.trim() !== text ? u.popis.trim() : '';
   const Ikona = ikonaKomponenta(u);
@@ -99,9 +99,10 @@ function KartaPrivolani({ u, prvni }: { u: Upozorneni; prvni: boolean }) {
       </div>
 
       <h2 id={popisId} tabIndex={-1} data-prvni={prvni || undefined} className="mt-3 text-2xl font-semibold leading-tight outline-none sm:text-3xl">
-        {u.domov ? <>{text}<span className="mt-1 block break-words text-xl">{popisMedvidka(u)}</span></> : `${popisMedvidka(u, zarizeni)} volá sestru`}
+        {mimoNavstevu(u) ? <>{u.domov ? text : 'Přivolání sestry'}<span className="mt-1 block break-words text-xl">{popisMedvidka(u)}</span></> : `${popisMedvidka(u, zarizeni)} volá sestru`}
       </h2>
 
+      {u.predchozi ? <p className="mt-2 text-base font-medium">Ověřte původní místo. Medvídek už může být jinde.</p> : null}
       {u.domov ? (
         <p className="mt-3 text-lg text-text-muted">Po převzetí ostatní uvidí, kdo upozornění řeší.</p>
       ) : zamceno ? (
@@ -116,7 +117,7 @@ function KartaPrivolani({ u, prvni }: { u: Upozorneni; prvni: boolean }) {
           {plny ? <p className="mt-2 break-words text-text-muted">{plny}</p> : null}
         </>
       )}
-      {u.eskalovano ? <p className="mt-3 font-medium text-danger-ink">{u.domov ? 'Upozornění zatím nikdo nepřevzal. Vidí ho i správce a všechna oddělení.' : 'Nikdo zatím nejde. Přivolání vidí i správce a všechna oddělení.'}</p> : null}
+      {u.eskalovano ? <p className="mt-3 font-medium text-danger-ink">{mimoNavstevu(u) ? 'Upozornění zatím nikdo nepřevzal. Vidí ho i správce a všechna oddělení.' : 'Nikdo zatím nejde. Přivolání vidí i správce a všechna oddělení.'}</p> : null}
 
       <div className="mt-5">
         {overuji ? (
@@ -133,7 +134,7 @@ function KartaPrivolani({ u, prvni }: { u: Upozorneni; prvni: boolean }) {
                 autoFocus
               />
             </Field>
-            <Button type="submit" aria-describedby={popisId} variant={naleh ? 'danger' : 'primary'} size="lg" loading={busy} icon={<Potvrdit className="h-5 w-5" />}>{u.domov ? 'Potvrdit převzetí' : 'Potvrdit a jít'}</Button>
+            <Button type="submit" aria-describedby={popisId} variant={naleh ? 'danger' : 'primary'} size="lg" loading={busy} icon={<Potvrdit className="h-5 w-5" />}>{mimoNavstevu(u) ? 'Potvrdit převzetí' : 'Potvrdit a jít'}</Button>
             {uzivatel?.ma_pin ? (
               <Button size="lg" disabled={busy} onClick={() => { setHeslem(!heslem); setKod(''); setChyba(undefined); }}>
                 {jePin ? 'Použít heslo' : 'Použít PIN'}
@@ -151,10 +152,10 @@ function KartaPrivolani({ u, prvni }: { u: Upozorneni; prvni: boolean }) {
             className="min-h-14 w-full text-lg sm:w-auto sm:min-w-[16rem] coarse:min-h-16"
             onClick={() => { if (prilisBrzy()) return; if (zamceno) setOveruji(true); else void jit(); }}
           >
-            {u.domov ? 'Přebírám' : 'Jdu tam'}
+            {mimoNavstevu(u) ? 'Přebírám' : 'Jdu tam'}
           </Button>
         )}
-        {zamceno && !overuji ? <p className="mt-2 text-text-muted">Obrazovka je zamčená. {u.domov ? 'Převzetí' : '„Jdu tam“'} potvrdíte {jePin ? 'PINem' : 'heslem'}.</p> : null}
+        {zamceno && !overuji ? <p className="mt-2 text-text-muted">Obrazovka je zamčená. {mimoNavstevu(u) ? 'Převzetí' : '„Jdu tam“'} potvrdíte {jePin ? 'PINem' : 'heslem'}.</p> : null}
       </div>
     </article>
   );
@@ -222,11 +223,11 @@ export function PrivolaniOverlay() {
         <div className="flex items-center gap-3">
           <BellRing className="h-7 w-7 shrink-0" aria-hidden />
           <h1 id="privolani-nadpis" className="text-2xl font-semibold">
-            {privolani.some((u) => u.domov) ? `Čeká na převzetí (${privolani.length})` : privolani.length === 1 ? 'Medvídek volá sestru' : `Medvídci volají sestru (${privolani.length})`}
+            {privolani.some(mimoNavstevu) ? `Čeká na převzetí (${privolani.length})` : privolani.length === 1 ? 'Medvídek volá sestru' : `Medvídci volají sestru (${privolani.length})`}
           </h1>
         </div>
         {privolani.map((u, i) => (
-          <KartaPrivolani key={u.id} u={u} prvni={i === 0} />
+          <KartaPrivolani key={`${u.id}:${mimoNavstevu(u)}`} u={u} prvni={i === 0} />
         ))}
         {zvuk === 'zablokovano' ? (
           <p role="status" className={cn('flex items-center gap-2 font-medium', naleh && 'text-danger-fg')}>
@@ -327,19 +328,19 @@ export function PrubehPrivolani() {
       {/* Průsvitné stavové barvy karet potřebují neprůhledný podklad nad obsahem stránky. */}
       <div ref={koren} data-prubeh-privolani className="sticky top-0 z-40 bg-surface-1 max-md:max-h-[32dvh] max-md:overflow-y-auto max-md:overscroll-contain">
         {prosby.map((u) => (
-          <ProsbaKarta key={u.id} u={u} zarizeni={snapshot?.zarizeni.find((d) => d.id === u.zarizeni)} onVyresit={() => setVyresit(u.id)} />
+          <ProsbaKarta key={u.id} u={u} zarizeni={mimoNavstevu(u) ? undefined : snapshot?.zarizeni.find((d) => d.id === u.zarizeni)} onVyresit={() => setVyresit(u.id)} />
         ))}
         <div role="status">
         {probihajici.map((u) => {
-          const zarizeni = zamceno || u.domov ? null : snapshot?.zarizeni.find((d) => d.id === u.zarizeni);
-          const Ikona = u.domov ? Hand : DoorOpen;
+          const zarizeni = zamceno || mimoNavstevu(u) ? null : snapshot?.zarizeni.find((d) => d.id === u.zarizeni);
+          const Ikona = mimoNavstevu(u) ? Hand : DoorOpen;
           return (
             <div key={u.id} className="border-b border-ok/30 bg-ok/15 text-ok-ink">
               <div className="mx-auto flex max-w-page flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2 sm:px-6">
                 <Ikona className="hidden h-5 w-5 shrink-0 sm:block" aria-hidden />
                 <p className="min-w-0 flex-1 basis-72 break-words">
-                  <strong>{u.domov ? 'Převzal/a' : 'Jde'}: {u.jde_kdo ?? u.prevzal ?? 'někdo ze sester'}{u.jde_cas ? `, ${jenCas(u.jde_cas).slice(0, 5)}` : ''}.</strong>{' '}
-                  {u.domov ? `${textUpozorneni(u)} – ${popisMedvidka(u)}` : <>{popisMedvidka(u, zarizeni)} volal sestru{zamceno ? '.' : `: ${textUpozorneni(u)}`}</>}
+                  <strong>{mimoNavstevu(u) ? 'Převzal/a' : 'Jde'}: {u.jde_kdo ?? u.prevzal ?? 'někdo ze sester'}{u.jde_cas ? `, ${jenCas(u.jde_cas).slice(0, 5)}` : ''}.</strong>{' '}
+                  {u.domov ? `${textUpozorneni(u)} – ${popisMedvidka(u)}` : u.predchozi ? popisMedvidka(u) : <>{popisMedvidka(u, zarizeni)} volal sestru{zamceno ? '.' : `: ${textUpozorneni(u)}`}</>}
                 </p>
                 {zamceno ? (
                   <span>Po odemknutí obrazovky potvrdíte „Vyřešeno“.</span>

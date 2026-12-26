@@ -117,10 +117,12 @@ export function vidiOddeleni(u: Pick<UzivatelVerejny, 'role' | 'oddeleni'>, odde
  */
 export function vidiUpozorneni(
   u: Pick<UzivatelVerejny, 'role' | 'oddeleni'>,
-  upozorneni: Pick<Upozorneni, 'oddeleni' | 'eskalovano_cas'>,
+  upozorneni: Pick<Upozorneni, 'oddeleni' | 'eskalovano_cas' | 'domov' | 'predchozi'>,
   oddeleniZarizeni: string | undefined,
 ): boolean {
-  return !!upozorneni.eskalovano_cas || vidiOddeleni(u, upozorneni.oddeleni ?? oddeleniZarizeni);
+  // Po předání nelze podle nového umístění zjistit, kdo smí číst starou zprávu.
+  const puvodni = upozorneni.oddeleni ?? (upozorneni.predchozi || upozorneni.domov ? undefined : oddeleniZarizeni);
+  return !!upozorneni.eskalovano_cas || vidiOddeleni(u, puvodni);
 }
 
 /* ------------------------------------------------------- záznam činností */

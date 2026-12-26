@@ -132,3 +132,62 @@ test('zámek zruší rozepsanou poznámku i fokus vyřízení, trvající přivo
   await vyresit.click();
   await expect(okno.getByLabel('Poznámka')).toHaveValue('');
 });
+
+for (const mobil of [false, true]) {
+  test(`dřívější přivolání zůstane oddělené od dalšího dítěte (${mobil ? 'telefon' : 'počítač'})`, async ({ page }) => {
+    await prihlasitUI(page, SESTRA);
+    await expect(page.getByRole('heading', { level: 1, name: 'Medvídci' })).toBeVisible();
+    if (mobil) await page.setViewportSize({ width: 320, height: 640 });
+    const hlaseni = {
+      id: 'zkouska-stare', zarizeni: medvidek, nazev_zarizeni: 'Bruno', umisteni: 'pokoj 8', cas: new Date().toISOString(),
+      uroven: 'nalehave', popis: 'Přijďte na kontrolu', citace: '', zdroj: 'medvidek', stav: 'jde', volat: true,
+      jde_kdo: 'Sestra', eskalovano: false, ponechat: false,
+    };
+    let predano = false;
+    await page.route('**/api/upozorneni', (r) => r.fulfill({ json: [{ ...hlaseni, predchozi: predano }] }));
+    await page.addInitScript((u) => {
+      let zmena = 0;
+      window.EventSource = class extends EventSource {
+        constructor(url: string | URL, options?: EventSourceInit) {
+          super(url, options);
+          let data: string;
+          this.addEventListener('snapshot', (e) => {
+            data = (e as MessageEvent).data;
+            const obsah = JSON.parse(data);
+            const d = obsah.zarizeni.find((z: { id: string }) => z.id === u.zarizeni);
+            if (d) Object.assign(d, { CHILD_NAME: zmena ? 'Anežka' : 'Anička', CHILD_AGE: '7', umisteni: zmena ? 'pokoj 9' : 'pokoj 8' });
+            obsah.upozorneni = [{ ...u, predchozi: zmena > 0, stav: zmena === 2 ? 'nove' : 'jde' }];
+            Object.defineProperty(e, 'data', { value: JSON.stringify(obsah) });
+          });
+          window.addEventListener('zkusebni-predani', () => {
+            zmena++;
+            if (data) this.dispatchEvent(new MessageEvent('snapshot', { data }));
+          });
+        }
+      };
+    }, hlaseni);
+
+    await page.goto(mobil ? '/mobile-v2/web/#/upozorneni' : '/upozorneni');
+    const pruh = page.locator(mobil ? 'section.pruh.jde' : '[data-prubeh-privolani]');
+    const radek = page.getByRole('listitem').filter({ hasText: 'Přijďte na kontrolu' });
+    const rozhovor = radek.getByRole('link', { name: /rozhovor/i });
+    await expect(pruh).toContainText('Anička');
+    await expect(rozhovor).toBeVisible();
+    predano = true;
+    await page.evaluate(() => window.dispatchEvent(new Event('zkusebni-predani')));
+    for (const misto of [pruh, radek]) {
+      await expect(misto).toContainText('Dřívější návštěva');
+      await expect(misto).toContainText('původně pokoj 8');
+      await expect(misto).not.toContainText(/Anežka|Anička|7 let|pokoj 9/);
+      await expect(misto.getByRole('button', { name: 'Vyřešeno' })).toBeVisible();
+    }
+    await expect(rozhovor).toHaveCount(0);
+    await page.evaluate(() => window.dispatchEvent(new Event('zkusebni-predani')));
+    const volani = page.getByRole('alertdialog');
+    await expect(volani).toContainText('Dřívější návštěva');
+    await expect(volani).toContainText('Přijďte na kontrolu');
+    await expect(volani).not.toContainText(/Anežka|Anička|7 let|pokoj 9/);
+    await expect(volani.getByRole('button', { name: 'Přebírám' })).toBeVisible();
+    expect(await volani.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  });
+}

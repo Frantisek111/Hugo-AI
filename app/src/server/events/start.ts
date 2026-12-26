@@ -51,7 +51,7 @@ export async function spustitFazi2(app: FastifyInstance) {
   const jenMistne = jenMistniBrana(env);
   const f2 = vytvorFazi2({ dataDir: DATA_DIR, jadro });
   // Stejný medvídek může postupně sloužit doma i na oddělení. Události rodiny nepatří k nové návštěvě.
-  const nemocnicniUpozorneni = () => f2.getUpozorneni().filter((u) => !u.domov);
+  const nemocnicniUpozorneni = () => f2.getUpozorneni().filter((u) => !u.domov && !u.predchozi);
   f2.registrujDalsi({ zaznamenej, zaznamenejUpozorneni, onRozhovorKonec, zrusSouhrn });
   const verejnaUrl = () => rodicUrl || (primo
     ? `http://${jenMistne ? '127.0.0.1' : [...adresyTohotoPocitace()][0] ?? 'localhost'}:${getSettings().brana.port}` : '');

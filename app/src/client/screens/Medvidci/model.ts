@@ -5,7 +5,7 @@
 import type { UlozenaUdalost, Upozorneni } from '@shared/udalosti';
 import { KROK_POPIS, krokyPro, type Krok } from '@shared/protokol';
 import type { Navsteva } from '@shared/vysetreni';
-import { jeMekkaProsba, jePrivolani, jenVSeznamu, jeVCesta } from '../../alerts/privolani';
+import { jeMekkaProsba, jePrivolani, jenVSeznamu, jeVCesta, mimoNavstevu } from '../../alerts/privolani';
 import { sklonuj } from '../../lib/format';
 import { CEKA_NA_POTVRZENI, lzeVydat, probihaRozhovor, type PohledZarizeni } from '../../lib/zarizeni';
 import type { DotTone } from '../../ui';
@@ -51,7 +51,7 @@ const cekajiciPrvni = (a: Upozorneni, b: Upozorneni) =>
 export function upozorneniKarty(vsechna: readonly Upozorneni[], zarizeni: string, zamceno = false): UpozorneniKarty {
   const out: UpozorneniKarty = { prosby: [], dulezite: [], info: [] };
   for (const u of vsechna) {
-    if (u.domov || u.zarizeni !== zarizeni || u.stav === 'vyreseno') continue;
+    if (mimoNavstevu(u) || u.zarizeni !== zarizeni || u.stav === 'vyreseno') continue;
     const aktivni = u.stav === 'nove' || jeVCesta(u);
     if (jeMekkaProsba(u, zamceno)) {
       if (aktivni) out.prosby.push(u);

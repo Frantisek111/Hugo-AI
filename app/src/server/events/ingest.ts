@@ -92,6 +92,7 @@ export class Prijem {
 
         if (u.typ === 'upozorneni' && (!predchozi || u.uroven === 'nalehave')) {
           this.nahlasit(zarizeni, {
+            ...(predchozi ? { predchozi: true } : {}),
             cas: u.cas, uroven: u.uroven, popis: u.popis, citace: u.citace, zdroj: 'medvidek', volat: u.volat,
             ...(u.prosba ? { prosba: true, vzkaz: u.vzkaz ?? '' } : {}),
             replika_id: predchozi ? undefined : this.d.prepisy.najdiRepliku(id, u.citace, kdy, OKNO_SPOJENI_MS),
@@ -150,7 +151,7 @@ export class Prijem {
     if (uzPredchozi || !aktualni()) {
       // Naléhavou výzvu zachováme bez slov předchozího dítěte, odkazu na repliku a odůvodnění modelu.
       if (vysledek.uroven === 'nalehave') this.nahlasit(zarizeni, {
-        cas: u.cas, uroven: 'nalehave', popis: 'Naléhavé upozornění z předchozího rozhovoru.', citace: '', zdroj: 'klasifikator',
+        predchozi: true, cas: u.cas, uroven: 'nalehave', popis: '', citace: '', zdroj: 'klasifikator',
       });
       return;
     }
@@ -167,6 +168,7 @@ export class Prijem {
       ...h, zarizeni: zarizeni.id, nazev_zarizeni: zarizeni.nazev, umisteni: zarizeni.umisteni, oddeleni: zarizeni.oddeleni,
       jmeno_ditete: zarizeni.CHILD_NAME, // jen aby se jméno nedostalo do krátkého textu; neukládá se
     });
+    if (u.predchozi) return;
     // každá replika dostane úroveň své věty; replika z upozornění jeho úroveň, jen když jde o tutéž větu
     const oznaceni = new Map<string, Hlaseni['uroven']>();
     if (h.replika_id) oznaceni.set(h.replika_id, h.uroven);
