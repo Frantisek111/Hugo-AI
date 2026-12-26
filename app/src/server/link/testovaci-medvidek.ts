@@ -83,11 +83,12 @@ export async function az(podminka: () => boolean, popis = 'podmínka', limit = 2
 const uklid: (() => Promise<unknown>)[] = [];
 export const zavritVse = async () => { for (const z of uklid.splice(0).reverse()) await z(); };
 
-export async function testovaciSpojeni(volby: Parameters<typeof testovaciFaze2>[0] & { casy?: Partial<CasyLinky> } = {}) {
+export async function testovaciSpojeni(volby: Parameters<typeof testovaciFaze2>[0] & { casy?: Partial<CasyLinky>; predAktualizaci?: () => void } = {}) {
   const t = testovaciFaze2(volby);
   t.nastaveni.oddeleni = ['Odběry', 'EKG'];
   const spravce = new SpravceSpojeni({
     jadro: t.jadro, f2: t.f2, soubor: path.join(t.dir, 'parovani.json'), now: () => t.hodiny.ted,
+    predAktualizaci: volby.predAktualizaci,
     casy: { helloMs: 400, necinnostMs: 5000, ackMs: 300, ...volby.casy },
   });
   const brana: FastifyInstance = vytvorBranu({ naSpojeni: (ws, ip, mistni) => spravce.prijmout(ws, ip, mistni) });

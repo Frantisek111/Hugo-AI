@@ -13,7 +13,7 @@ npm ci --include=dev
 npm run build
 ```
 
-Zkontrolujte, že oba příkazy uspěly. Na počítači ponechte celou aplikaci včetně `src`, `node_modules`, `relay/cesty.json` a `dist`. Do `dist` neukládejte data, klíče, zálohy ani odkazy do jiných složek.
+Zkontrolujte, že oba příkazy uspěly. Na počítači ponechte celou aplikaci včetně `src`, `node_modules`, `relay/cesty.json`, `firmware-ref/config.h.reference` a `dist`. Do `dist` neukládejte data, klíče, zálohy ani odkazy do jiných složek.
 
 ## Běžné spuštění
 
@@ -22,6 +22,8 @@ Ve Windows spusťte `app\start.bat`. Na ostatních systémech nebo v příkazov�
 Na počítači Centra otevřete [HUGO Centrum](http://127.0.0.1:8787/). Pokud jste změnili `HUGO_API_PORT`, použijte port uvedený při spuštění. Vytvořte prvního správce přímo na počítači Centra. Založte samostatné účty pro personál a přidělte jim oddělení. Správa zůstává dostupná pouze na tomto počítači.
 
 Příkaz `npm run dev` spouští vývojový server. Při zapnutém `HUGO_MOBIL` může zpřístupnit vývojové rozhraní na portu 5173 po HTTP. Používejte jej pouze na oddělené testovací síti se smyšlenými údaji.
+
+Ponechte `HUGO_OTA=0`. Bezdrátový přenos obrazu ve starším protokolu používá HTTP. Před případnou údržbou prostudujte [přípravu firmwaru a ověření medvídka](FIRMWARE.md).
 
 ## Nemocniční systém
 

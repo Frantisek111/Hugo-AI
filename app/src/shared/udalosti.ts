@@ -387,7 +387,7 @@ export interface FirmwareSoubor {
   soubor: string;
   velikost: number;
   /** Bez otisku konkrétní verze nelze obraz smazat ani odeslat. */
-  sha256?: string;
+  sha256: string;
   md5: string;
   nahrano: string;
 }

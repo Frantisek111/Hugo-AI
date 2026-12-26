@@ -138,7 +138,7 @@ export function RadkoveAkce({ pohled, pripojeno, technik, onVydat, onVratit, onF
       {vydan && onVysetreni ? <VysetreniTlacitko pohled={pohled} onVysetreni={onVysetreni} /> : null}
       <NajitTlacitko pohled={pohled} />
       <Hlasitost pohled={pohled} />
-      {technik ? (
+      {technik && (pohled.spojeni?.ota_revize || pohled.spojeni?.nepotvrzeno === 'ota') ? (
         <span className="inline-flex flex-wrap items-center gap-x-2">
           <Button
             icon={<Download className="h-4 w-4" />}

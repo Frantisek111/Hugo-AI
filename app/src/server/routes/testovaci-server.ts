@@ -12,6 +12,7 @@ import { KnihaNavstev } from '../vysetreni/kniha.js';
 import type { VyberPacienta } from '../iris/vyber.js';
 import { navstevyRoutes } from '../vysetreni/routes.js';
 import { exportRoutes } from './export.js';
+import type { PredaniFirmwaru } from '../firmware/predani.js';
 import { firmwareRoutes } from './firmware.js';
 import { nastaveniRoutes } from './nastaveni.js';
 import { zarizeniRoutes } from './zarizeni.js';
@@ -77,7 +78,7 @@ export function falesnyLink(): FalesnyLink {
   return l;
 }
 
-export async function testovaciServer(volby: { tajne?: Record<string, string>; volny?: boolean; vyberPacienta?: VyberPacienta } = {}) {
+export async function testovaciServer(volby: { tajne?: Record<string, string>; volny?: boolean; predani?: PredaniFirmwaru; vyberPacienta?: VyberPacienta } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hugo-api-'));
   const soubory = { settings: path.join(dir, 'nastaveni.yaml'), devices: path.join(dir, 'zarizeni.yaml') };
   fs.copyFileSync(NASTAVENI_VZOR, soubory.settings);
@@ -107,7 +108,7 @@ export async function testovaciServer(volby: { tajne?: Record<string, string>; v
   await app.register(nastaveniRoutes, { store });
   await app.register(exportRoutes, { store });
   await app.register(firmwareRoutes, {
-    store, link, slozka: slozkaFirmware, adresaProMedvidka: async () => '192.168.1.50', portBrany: () => 3001,
+    predani: volby.predani, slozka: slozkaFirmware, adresaProMedvidka: async () => '192.168.1.50', portBrany: () => 3001,
     historie: (z) => { historie.push(...z); },
   });
 

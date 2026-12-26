@@ -73,6 +73,12 @@ test('první instalace načte vzory bez založení dat a účtů', (t) => {
   assert.ok(!fs.existsSync(cesta('.env')));
 });
 
+test('výslovné povolení firmwaru ohlásí riziko, jinou volbu odmítne bez výpisu hodnoty', (t) => {
+  const { spust } = priprav(t);
+  assert.match(spust(0, { HUGO_OTA: '1' }), /POZOR.*HUGO_OTA.*nešifrovaný/);
+  assert.match(spust(1, { HUGO_OTA: soukrome }), /CHYBA.*HUGO_OTA/);
+});
+
 test('běžný provoz s nastavením služby má správnou přednost voleb', (t) => {
   const { spust, vloz } = priprav(t);
   vloz('sluzba.env', 'HUGO_API_PORT=3001\nHUGO_BEAR_LAN=0\nANTHROPIC_API_KEY=' + soukrome);

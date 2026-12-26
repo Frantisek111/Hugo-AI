@@ -25,7 +25,7 @@ it('ani zamčený správce nedostane plán, FHIR, PAS, diagnostiku či zprávu d
       nastaveni: { ...t.nastaveni, wifi_profily: [{ nazev: tajne, ssid: tajne }] },
       chybySouboru: [{ zprava: tajne }], demo: false, cas: '', pinNastaven: false,
       navstevy: { [d.id]: { plan: { text: tajne }, fhir_patient: tajne, priprava: [{ krok: tajne }], fhir_stav: { chyba: tajne } } },
-      spojeni: { [d.id]: { posledni_chyba: { zprava: tajne } } }, zive: { [d.id]: { chyba: tajne } },
+      spojeni: { [d.id]: { posledni_chyba: { zprava: tajne }, ota_revize: 'potvrzení', nepotvrzeno: 'ota' } }, zive: { [d.id]: { chyba: tajne } },
       upozorneni: [{ zarizeni: d.id, umisteni: d.umisteni, uroven: 'nalehave', popis: tajne, citace: tajne, kratce: tajne, prosba: true, vzkaz: tajne }],
     } as unknown as Snapshot;
     const uzivatel = { role: 'spravce', oddeleni: [] } as unknown as UzivatelVerejny;
@@ -34,6 +34,12 @@ it('ani zamčený správce nedostane plán, FHIR, PAS, diagnostiku či zprávu d
     const hlaseni = { ...s, upozorneni: s.upozorneni.map((u) => ({ ...u, prosba: false })) };
     expect(JSON.stringify(snapshotProPohled(hlaseni, { uzivatel, zamceno: true }))).not.toContain(tajne);
     expect(zamek.zarizeni[0].pas).toBe(false);
+    expect(zamek.spojeni).toEqual({});
+    const sestra = { ...uzivatel, role: 'sestra' as const, oddeleni: [d.oddeleni] };
+    const bezSpravy = snapshotProPohled(s, { uzivatel: sestra, zamceno: false }).spojeni?.[d.id];
+    expect(bezSpravy?.nepotvrzeno).toBe('ota');
+    expect(bezSpravy).not.toHaveProperty('ota_revize');
+    expect(snapshotProPohled(s, { uzivatel, zamceno: false }).spojeni?.[d.id].ota_revize).toBe('potvrzení');
     expect(zamek.upozorneni).toMatchObject([{ umisteni: d.umisteni, uroven: 'nalehave', citace: '' }]);
     expect(snapshotProPohled(s, { uzivatel, zamceno: false }).navstevy?.[d.id].fhir_patient).toBe(tajne);
   } finally { rmSync(t.dir, { recursive: true, force: true }); }

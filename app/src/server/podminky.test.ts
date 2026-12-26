@@ -5,10 +5,17 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { testovaciFaze2 } from './events/testovaci-jadro.js';
 import { bezpecnaUrl, nactiIrisConfig } from './iris/config.js';
 import { vytvoritIris } from './iris/index.js';
-import { adresaRodicu, demoPovoleno, jenMistniBrana, proSluzby } from './podminky.js';
+import { adresaRodicu, demoPovoleno, jenMistniBrana, povolenaOta, proSluzby } from './podminky.js';
 import * as secrets from './secrets.js';
 import { Uceni } from './uceni/index.js';
 import { testovaciUcty } from './ucty/testovaci.js';
+
+it('aktualizaci firmwaru nepovolí ukázka, LAN ani jiná hodnota než přesná jednička', () => {
+  expect(povolenaOta({ HUGO_BEAR_LAN: '1', HUGO_DEMO: '1' })).toBe(false);
+  expect(povolenaOta({ HUGO_OTA: '0' })).toBe(false);
+  expect(povolenaOta({ HUGO_OTA: '1' })).toBe(true);
+  expect(() => povolenaOta({ HUGO_OTA: 'ano' })).toThrow(/HUGO_OTA/);
+});
 
 const produkce = () => vi.stubEnv('NODE_ENV', 'production');
 afterEach(() => {

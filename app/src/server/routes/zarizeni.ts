@@ -97,7 +97,7 @@ export const zarizeniRoutes: FastifyPluginAsync<Partial<ZavislostiZarizeni>> = a
   function overitPrikaz(id: string, navsteva: string | null | undefined, vraceni = false) {
     overitNavstevu(navstevy.aktivni(id)?.id, navsteva);
     const ceka = link.spojeni(id)?.nepotvrzeno;
-    if (predavani.has(id) || (ceka && (!vraceni || ceka === 'odparovat'))) {
+    if (predavani.has(id) || (ceka && !(vraceni && (ceka === 'vydat' || ceka === 'vratit')))) {
       throw new StorageError(409, 'Počkejte, až medvídek potvrdí předchozí příkaz.');
     }
   }

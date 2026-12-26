@@ -23,7 +23,13 @@ async function port() {
 
 export async function spustit(t, navic = {}, { restart, priprav, ukazka = false } = {}) {
   const data = restart?.data ?? await mkdtemp(path.join(tmpdir(), 'hugo-provoz-'));
-  if (!restart) t.after(() => rm(data, { force: true, recursive: true }));
+  // Node spouští t.after v pořadí registrace. Adresář musí existovat až do vypnutí
+  // posledního procesu včetně jeho sledování souborů a zápisu při odpojení zařízení.
+  const uklid = restart?.uklid ?? new Set();
+  if (!restart) t.after(async () => {
+    try { await Promise.all([...uklid].map((zavrit) => zavrit())); }
+    finally { await rm(data, { force: true, recursive: true }); }
+  });
   const brana = restart?.portBrany ?? await port();
   let api = await port();
   while (brana === api) api = await port();
@@ -58,11 +64,11 @@ export async function spustit(t, navic = {}, { restart, priprav, ukazka = false 
       if (kod !== null) assert.equal(kod, 0, log);
     }
   };
-  t.after(ukoncit);
+  uklid.add(ukoncit);
   for (let i = 0; i < 300; i++) {
     if (proces.exitCode !== null || log.includes('HUGO Centrum běží na')) break;
     await cekat(100);
   }
   if (proces.exitCode !== null) { await konec; zavreno = true; }
-  return { data, portBrany: brana, api: 'http://' + host + ':' + api, brana: 'http://' + host + ':' + brana, ukoncit, log: () => log, kod: proces.exitCode };
+  return { data, uklid, portBrany: brana, api: 'http://' + host + ':' + api, brana: 'http://' + host + ':' + brana, ukoncit, log: () => log, kod: proces.exitCode };
 }

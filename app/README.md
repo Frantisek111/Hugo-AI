@@ -140,11 +140,7 @@ a znovu čeká na spárování. Nespárovaná nebo neplatně přihlášená spoj
 
 ## 5. Aktualizace firmwaru přes Wi-Fi (OTA)
 
-1. V Arduino IDE **Sketch → Export Compiled Binary** vytvoří `hugo_arduino.ino.bin`.
-2. Technik: **Nastavení → Technik → Firmware → Nahrát** (max. 3 MB). Aplikace spočítá MD5.
-3. **Aktualizovat** u jednoho medvídka (boční panel) nebo **Aktualizovat všechny**. Medvídek si soubor stáhne ze serveru se svým
-   tokenem, ověří ho, nahraje, restartuje se a ohlásí novou verzi.
-4. Medvídek, který právě mluví s dítětem, se **nikdy neaktualizuje** (tlačítko je vypnuté a medvídek by příkaz stejně odmítl).
+Ponechte `HUGO_OTA=0`, dokud není připravená oddělená servisní síť a ověřený obraz pro konkrétní desku. Při údržbě správce v nastavení porovná SHA-256 a vybere konkrétního volného medvídka podle adresy MAC. Přijetí příkazu nezaručuje úspěšnou instalaci. Před dalším použitím ověřte restart, verzi a prázdný profil podle [pokynů pro přípravu firmwaru](docs/FIRMWARE.md).
 
 ## 6. Upozornění pro personál
 

@@ -23,6 +23,7 @@ const JEN_SPRAVCE: Volani[] = [
   ['GET', '/api/zarizeni/hugo-01/config'],
   ['POST', '/api/zarizeni/hugo-01/zapsat-firmware'],
   ['GET', '/api/firmware'],
+  ['GET', '/api/firmware/prehled'],
   ['POST', '/api/firmware'],
   ['DELETE', '/api/firmware/hugo.bin'],
   ['POST', '/api/zarizeni/hugo-01/ota', { soubor: 'hugo.bin' }],

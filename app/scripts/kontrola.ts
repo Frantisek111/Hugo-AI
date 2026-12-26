@@ -5,7 +5,7 @@ import { parse } from 'dotenv';
 import YAML from 'yaml';
 import { chybyVydani, overInstalaci, pripravProvoz } from '../src/server/provoz/predStartem.js';
 import { Settings } from '../src/shared/schema.js';
-import { adresaRodicu, ChybaProvozu, jenMistniBrana, proSluzby, type Prostredi } from '../src/server/podminky.js';
+import { adresaRodicu, ChybaProvozu, jenMistniBrana, povolenaOta, proSluzby, type Prostredi } from '../src/server/podminky.js';
 import { adresaOddeleni } from '../src/server/mobil.js';
 import { nactiIrisConfig, overitOddeleniIris } from '../src/server/iris/config.js';
 
@@ -38,6 +38,16 @@ function pripojeni(env: Prostredi, cfg: Settings | undefined) {
     sluzby.push('brána v síti');
     pozor.push('HUGO_BEAR_LAN povoluje nešifrovanou bránu. Oddělte síť medvídků a omezte přístup firewallem.');
   } else if (env.HUGO_BEAR_LAN === '1') pozor.push('HUGO_LOCAL_ONLY omezuje bránu na tento počítač i při zapnutém HUGO_BEAR_LAN.');
+
+  try {
+    if (povolenaOta(env)) {
+      sluzby.push('aktualizace firmwaru');
+      pozor.push('HUGO_OTA umožňuje nešifrovaný přenos firmwaru. Ověřte obraz i cílové zařízení v oddělené servisní síti. Po údržbě volbu vypněte a restartujte Centrum.');
+    }
+  } catch (e) {
+    if (!(e instanceof ChybaProvozu)) throw e;
+    chyby.push(e.message);
+  }
 
   if (adresaOddeleni()) sluzby.push('telefony přes HTTPS');
   else if (process.env.HUGO_MOBIL === '1') pozor.push('Přístup z telefonů zůstane vypnutý. Zadejte v HUGO_MOBIL_ORIGIN jednu adresu HTTPS bez cesty.');

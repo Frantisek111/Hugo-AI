@@ -15,8 +15,8 @@ export interface Odberatel {
 }
 
 export interface Relace {
-  /** neveřejný klíč relace pro server (není to token z cookie) */
-  readonly id: string;
+  /** Neveřejný klíč pro požadavky v jednom odemčení. Přihlašovací cookie má vlastní token. */
+  id: string;
   readonly uzivatelId: string;
   readonly vytvoreno: number;
   posledniAktivita: number;
@@ -73,6 +73,8 @@ export class SpravaRelaci {
   }
 
   odemknout(r: Relace): void {
+    // Starý výběr dítěte ani rozpracovaná žádost o aktualizaci po odemčení nepokračují.
+    if (r.zamceno) r.id = randomBytes(9).toString('base64url');
     r.zamceno = false;
     r.spatnePiny = 0;
     r.posledniAktivita = this.now();
