@@ -27,19 +27,22 @@ type MistoVolani = Pick<Navsteva, 'nazev_zarizeni' | 'oddeleni' | 'umisteni'>;
 
 interface Zaznam {
   navsteva: Navsteva;
+  /** Citlivá vazba na původní nabídku FHIR. Nikdy není součástí výstupu Navsteva. */
+  vazba?: string;
   bezVydani: boolean;
   /** kdy se v návštěvě naposledy něco stalo (ms) */
   posledni: number;
 }
 
 type Radek =
-  | { typ: 'nova'; navsteva: Navsteva; bez_vydani?: boolean; posledni?: string }
+  | { typ: 'nova'; navsteva: Navsteva; vazba?: string; bez_vydani?: boolean; posledni?: string }
   | { typ: 'zmena'; id: string; cas: string; zmena: Partial<Navsteva> };
 
 const iso = (ms: number) => new Date(ms).toISOString();
 const zacatek = (z: Zaznam) => Date.parse(z.navsteva.zacatek);
 const naRadek = (z: Zaznam): Radek => ({
   typ: 'nova', navsteva: z.navsteva, ...(z.bezVydani ? { bez_vydani: true } : {}), posledni: iso(z.posledni),
+  ...(z.vazba && z.navsteva.fhir_patient && !z.navsteva.anonymizovano ? { vazba: z.vazba } : {}),
 });
 // anonymní statistika zůstává: vyšetření, strach, počet připravených kroků, jestli byl plán (bez jeho textu)
 const doRetence = (n: Navsteva): Navsteva => {
@@ -69,6 +72,8 @@ export function stavNavstevy(n: Pick<Navsteva, 'konec' | 'zarizeni' | 'faze_aktu
 }
 
 export class KnihaNavstev {
+  /** Starší či importované řádky s neoprávněnou vazbou přepíšeme při nejbližší údržbě. */
+  private docistitVazby = false;
   /** v pořadí vzniku */
   private readonly zaznamy = new Map<string, Zaznam>();
   /** id zařízení → id jeho probíhající návštěvy */
@@ -115,12 +120,27 @@ export class KnihaNavstev {
   }
 
   private prehrat(r: Partial<Radek> | null): void {
+    const data = r?.typ === 'nova' ? r.navsteva : r?.typ === 'zmena' ? r.zmena : undefined;
+    if (data && typeof data === 'object' && 'vazba' in data) {
+      delete data.vazba;
+      this.docistitVazby = true;
+    }
     if (r?.typ === 'nova' && r.navsteva?.id) {
       const posledni = Date.parse(r.posledni ?? r.navsteva.zacatek);
-      this.zaradit({ navsteva: r.navsteva, bezVydani: !!r.bez_vydani, posledni });
+      const vazba = r.navsteva.fhir_patient && !r.navsteva.anonymizovano && typeof r.vazba === 'string' && r.vazba
+        ? r.vazba : undefined;
+      if (r.vazba !== vazba) this.docistitVazby = true;
+      this.zaradit({ navsteva: r.navsteva, vazba, bezVydani: !!r.bez_vydani, posledni });
     } else if (r?.typ === 'zmena' && r.id && r.zmena) {
+      if ('vazba' in r) this.docistitVazby = true;
       const z = this.zaznamy.get(r.id);
-      if (z) this.pouzit(z, r.zmena, Date.parse(r.cas ?? ''));
+      if (!z) return;
+      const pacient = z.navsteva.fhir_patient;
+      this.pouzit(z, r.zmena, Date.parse(r.cas ?? ''));
+      if (z.vazba && (z.navsteva.anonymizovano || z.navsteva.fhir_patient !== pacient)) {
+        delete z.vazba;
+        this.docistitVazby = true;
+      }
     }
   }
 
@@ -149,10 +169,10 @@ export class KnihaNavstev {
     this.priZmene();
   }
 
-  private zalozit(udaje: VydaniNavstevy, kdy: number, bezVydani: boolean): Zaznam {
+  private zalozit(udaje: VydaniNavstevy, kdy: number, bezVydani: boolean, vazba?: string): Zaznam {
     const { zarizeni, nazev_zarizeni, oddeleni, umisteni, vysetreni, jazyk, dite_jmeno, dite_vek, fhir_patient } = udaje;
     const z: Zaznam = {
-      bezVydani, posledni: kdy,
+      bezVydani, posledni: kdy, vazba: fhir_patient && !bezVydani ? vazba : undefined,
       navsteva: {
         id: randomUUID(), zarizeni, nazev_zarizeni, oddeleni, umisteni, vysetreni, jazyk, dite_jmeno, dite_vek,
         zacatek: iso(kdy), konec: null, faze_aktualni: null, casova_osa: [], strach: { pred: null, po: null, behem: [] },
@@ -207,7 +227,7 @@ export class KnihaNavstev {
   /* --------------------------------------------------------------- aplikace */
 
   /** „Vydat dítěti": ukončí předchozí návštěvu a založí novou */
-  vydat(udaje: VydaniNavstevy, cekajici?: string): Navsteva {
+  vydat(udaje: VydaniNavstevy, cekajici?: string, vazba?: string): Navsteva {
     // FÁZE 9: návštěva založená dopředu dostane medvídka; příprava a plán z domova zůstávají
     const z = cekajici ? this.zaznamy.get(cekajici) : undefined;
     const chyba = cekajici === undefined ? undefined : chybaPrirazeni(z?.navsteva, udaje);
@@ -218,16 +238,16 @@ export class KnihaNavstev {
       this.zmenit(z, { zarizeni, nazev_zarizeni, umisteni, jazyk, zacatek: iso(this.now()) }, this.now());
       return this.vystup(z);
     }
-    return this.vystup(this.zalozit(udaje, this.now(), false));
+    return this.vystup(this.zalozit(udaje, this.now(), false, vazba));
   }
 
   /* --------------------------------------------------------------- FÁZE 9 */
 
   /** návštěva založená dopředu, ještě bez medvídka (rodič se připravuje doma) */
-  naplanovat(nova: NovaNavsteva): Navsteva {
+  naplanovat(nova: NovaNavsteva, vazba?: string): Navsteva {
     const kdy = this.now();
     const z: Zaznam = {
-      bezVydani: false, posledni: kdy,
+      bezVydani: false, posledni: kdy, vazba: nova.fhir_patient ? vazba : undefined,
       navsteva: {
         id: randomUUID(), zarizeni: '', nazev_zarizeni: '', oddeleni: nova.oddeleni, umisteni: '', vysetreni: nova.vysetreni,
         jazyk: 'cs', dite_jmeno: nova.jmeno, dite_vek: nova.vek, zacatek: iso(kdy), konec: null, faze_aktualni: null,
@@ -245,6 +265,12 @@ export class KnihaNavstev {
   podleId(id: string): Navsteva | undefined {
     const z = this.zaznamy.get(id);
     return z && this.vystup(z);
+  }
+
+  /** Interní kontrola totožnosti. Vydání čekající návštěvy vazbu nikdy nedoplňuje ani nemění. */
+  vazba(idNavstevy: string): string | undefined {
+    const z = this.zaznamy.get(idNavstevy);
+    return z?.navsteva.fhir_patient && !z.navsteva.anonymizovano ? z.vazba : undefined;
   }
 
   /** „Uzavřít“: čekající i probíhající; medvídka vrací sestra zvlášť */
@@ -313,7 +339,8 @@ export class KnihaNavstev {
   upravit(zarizeni: string, uprava: UpravaNavstevy): void {
     const z = this.zaznamAktivni(zarizeni);
     if (!z) return;
-    const zmeny = Object.entries(uprava).filter(([k, v]) => v !== undefined && Reflect.get(z.navsteva, k) !== v);
+    const zmeny = Object.entries(uprava).filter(([k, v]) =>
+      k !== 'vazba' && v !== undefined && Reflect.get(z.navsteva, k) !== v);
     if (zmeny.length) this.zmenit(z, Object.fromEntries(zmeny), this.now());
   }
 
@@ -402,11 +429,15 @@ export class KnihaNavstev {
     const stare = [...this.zaznamy.values()]
       .filter(({ navsteva: n }) => n.konec !== null && Date.parse(n.konec) <= hranice
         && (!n.anonymizovano || n.fhir_patient || n.umisteni || n.planovano || n.dite_jmeno || n.dite_vek || n.plan?.text || n.souhrn));
-    if (!stare.length) return;
+    if (!stare.length && !this.docistitVazby) return;
     const anonymni = new Map(stare.map((z) => [z, doRetence(z.navsteva)]));
     zapisAtomicky(this.soubor, jakoRadky([...this.zaznamy.values()]
       .map((z) => naRadek({ ...z, navsteva: anonymni.get(z) ?? z.navsteva }))));
-    for (const [z, navsteva] of anonymni) z.navsteva = navsteva;
+    for (const [z, navsteva] of anonymni) {
+      z.navsteva = navsteva;
+      delete z.vazba;
+    }
+    this.docistitVazby = false;
     this.priZmene();
   }
 }

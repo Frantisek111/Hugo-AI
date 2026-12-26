@@ -25,6 +25,71 @@ function nova(soubor = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'hugo-nav
 }
 const za = (t: ReturnType<typeof nova>, ms: number) => { t.hodiny.ted += ms; return t.hodiny.ted; };
 
+describe('Soukromá vazba návštěvy na pacienta', () => {
+  const plan = { jmeno: 'Ema', vek: '6', vysetreni: 'odber', oddeleni: 'Odběry' } as const;
+  const pacient = { ...EMA, fhir_patient: 'p-123' };
+
+  it('přežije restart a předání bez přepsání, nevstoupí do žádného výstupu a končí přesně při retenci', () => {
+    const t = nova();
+    const ceka = t.kniha.naplanovat({ ...plan, fhir_patient: pacient.fhir_patient }, 'puvodni-otisk');
+    const poRestartu = t.znovu();
+    expect(poRestartu.vazba(ceka.id)).toBe('puvodni-otisk');
+    expect(() => poRestartu.vydat({ ...pacient, fhir_patient: 'jiny' }, ceka.id)).toThrow(/neshodují/);
+    const vydana = poRestartu.vydat(pacient, ceka.id, 'podstrceny-otisk');
+    const kniha = t.znovu();
+    expect(kniha.vazba(vydana.id)).toBe('puvodni-otisk');
+    const oprava = { umisteni: 'pokoj 3', vazba: 'podstrceny-otisk' };
+    kniha.upravit(EMA.zarizeni, oprava);
+    expect(t.disk()).not.toContain('podstrceny-otisk');
+    const vystupy = [ceka, vydana, kniha.aktivni(EMA.zarizeni), kniha.aktivniVsechny(), kniha.vse(),
+      kniha.podleId(ceka.id), kniha.uzavrit(ceka.id)];
+    expect(JSON.stringify(vystupy)).not.toMatch(/vazba|otisk/);
+    const prima = kniha.vydat(pacient, undefined, 'dalsi-otisk');
+    expect(JSON.stringify(prima)).not.toMatch(/vazba|otisk/);
+    za(t, HODINA - 1);
+    kniha.udrzba(1);
+    expect(kniha.vazba(ceka.id)).toBe('puvodni-otisk');
+    za(t, 1);
+    kniha.udrzba(1);
+    expect(kniha.vazba(ceka.id)).toBeUndefined();
+    expect(t.disk()).not.toContain('puvodni-otisk');
+    expect(t.znovu().vazba(ceka.id)).toBeUndefined();
+    expect(t.znovu().vazba(prima.id)).toBe('dalsi-otisk');
+    kniha.ukoncit(EMA.zarizeni);
+    kniha.udrzba(0);
+    expect(t.disk()).not.toMatch(/vazba|otisk/);
+  });
+
+  it('nepřipojí vazbu k místní návštěvě ani dodatečně při vydání starší návštěvy', () => {
+    const t = nova();
+    const mistni = t.kniha.naplanovat(plan, 'nepatri-sem');
+    const vydana = t.kniha.vydat(EMA, undefined, 'nepatri-sem');
+    const stara = t.kniha.naplanovat({ ...plan, fhir_patient: pacient.fhir_patient });
+    const kniha = t.znovu();
+    expect(kniha.vydat(pacient, stara.id, 'nepatri-sem')).toMatchObject({ id: stara.id, zarizeni: EMA.zarizeni });
+    for (const id of [mistni.id, vydana.id, stara.id, 'nezname']) expect(kniha.vazba(id)).toBeUndefined();
+    expect(t.disk()).not.toMatch(/vazba|nepatri-sem/);
+  });
+
+  it('skryje a při údržbě odstraní i vazbu importovanou do již anonymní návštěvy', () => {
+    const t = nova();
+    const n = t.kniha.vydat(pacient, undefined, 'puvodni-otisk');
+    t.kniha.uzavrit(n.id);
+    t.kniha.udrzba(0);
+    const radek = JSON.parse(t.disk());
+    radek.vazba = 'zbyly-otisk';
+    radek.navsteva.vazba = 'vnoreny-otisk';
+    const zmena = { typ: 'zmena', id: n.id, zmena: { vazba: 'chybny-otisk' } };
+    fs.writeFileSync(t.soubor, [radek, zmena].map((r) => JSON.stringify(r)).join('\n') + '\n');
+    const kniha = t.znovu();
+    expect(kniha.vazba(n.id)).toBeUndefined();
+    expect(JSON.stringify(kniha.vse())).not.toMatch(/vazba|otisk/);
+    kniha.udrzba(24);
+    expect(t.disk()).not.toMatch(/vazba|otisk/);
+    expect(t.znovu().podleId(n.id)?.anonymizovano).toBe(true);
+  });
+});
+
 describe('návštěva', () => {
   it('čekárna doplní pozvánky jen k čekajícím a po vydání už návštěvu nenabízí', () => {
     const { kniha, znovu } = nova();

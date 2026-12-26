@@ -9,6 +9,69 @@ const cfg = { zapnuto: true, oddeleni: 'Odběry' };
 const dite: PacientFhir = { id: 'p-123', jmeno: 'Tereza', vek: 7, narozeni: null, jazyk: 'cs', vracejici: false };
 const udaje = { fhir_patient: dite.id, jmeno: dite.jmeno, vek: '7', vysetreni: 'odber' };
 
+describe('Soukromá vazba na původní záznam FHIR', () => {
+  const zdroj = { ...cfg, fhirUrl: 'https://nemocnice.example/fhir/r4', user: 'ucet', pass: 'test-heslo' };
+  const pacient = { ...dite, narozeni: '2019-01-01' };
+  const overit = (v: VyberPacienta) => v.overit('s', pacient.id, pacient.jmeno, '7', cfg.oddeleni);
+
+  it('váže se k jedné nabídce, nezveřejní ji a neprodlužuje platnost relace', () => {
+    let cas = 0;
+    const vyber = new VyberPacienta(zdroj, () => cas);
+    expect(vyber.nabidnout('s', [pacient])).toEqual([{ ...pacient, oddeleni: cfg.oddeleni }]);
+    const prvni = overit(vyber);
+    expect(prvni).toBeTruthy();
+    for (const udaj of [pacient.id, pacient.jmeno, pacient.narozeni, zdroj.fhirUrl, zdroj.user, zdroj.pass, cfg.oddeleni]) {
+      expect(prvni).not.toContain(udaj);
+    }
+    expect(overit(vyber)).toBe(prvni);
+    vyber.nabidnout('s', [pacient]);
+    expect(overit(vyber)).not.toBe(prvni);
+    cas += 15 * 60_000;
+    expect(() => overit(vyber)).toThrow(/ověřit/);
+    expect(vyber.souhlasi(prvni, pacient.id, pacient)).toBe(true);
+    expect(() => vyber.overitCteni('s', pacient)).toThrow(/ověřit/);
+  });
+
+  it('před čtením vyžaduje stejný zdroj, režim, oddělení a ID, po čtení i přesné datum, jméno a věk', () => {
+    const nastaveni = { ...zdroj };
+    const vyber = new VyberPacienta(nastaveni);
+    vyber.nabidnout('s', [pacient]);
+    const vazba = overit(vyber);
+    nastaveni.fhirUrl += '/jiny';
+    expect(vyber.nabidnut('s', pacient.id)).toBe(false);
+    expect(() => overit(vyber)).toThrow(/ověřit/);
+    for (const zmena of [nastaveni, { zapnuto: false }, { demo: true }, { oddeleni: 'EKG' }, { oddeleni: undefined }]) {
+      expect(new VyberPacienta({ ...zdroj, ...zmena }).souhlasi(vazba, pacient.id)).toBe(false);
+    }
+    const poZmeneHesla = { ...zdroj, demo: false, pass: 'nove-heslo', user: 'jiny-ucet' };
+    const znovu = new VyberPacienta(poZmeneHesla);
+    expect(znovu.souhlasi(vazba, pacient.id)).toBe(true);
+    expect(znovu.souhlasi(vazba, 'jine-id')).toBe(false);
+    expect(znovu.souhlasi(vazba, pacient.id, pacient)).toBe(true);
+    for (const zmena of [{ id: 'jine-id' }, { narozeni: '2019-01-02' }, { narozeni: null },
+      { jmeno: 'Tereza-Marie' }, { vek: 8 }, { oddeleni: 'EKG' }]) {
+      expect(znovu.souhlasi(vazba, pacient.id, { ...pacient, ...zmena })).toBe(false);
+    }
+    for (const spatna of [undefined, '', 'v1.', vazba + 'x', vazba?.replace(/^v1/, 'v2'), vazba?.replace(/\.[a-f0-9]{64}\./, '.' + '0'.repeat(64) + '.')]) {
+      expect(znovu.souhlasi(spatna, pacient.id)).toBe(false);
+    }
+    expect(znovu.nabidnut('s', pacient.id)).toBe(false);
+  });
+
+  it('bez adresy nebo dne narození neumí návštěva potvrdit shodu', () => {
+    const neuplny = new VyberPacienta(cfg);
+    neuplny.nabidnout('s', [pacient]);
+    expect(overit(neuplny)).toBeUndefined();
+    const vyber = new VyberPacienta(zdroj);
+    vyber.nabidnout('s', [dite]);
+    expect(overit(vyber)).toBeUndefined();
+    expect(vyber.souhlasi(undefined, pacient.id, pacient)).toBe(false);
+    vyber.nabidnout('s', [pacient]);
+    expect(vyber.nabidnout('s', [{ ...pacient, narozeni: '2019-02-29' }])).toEqual([]);
+    expect(() => overit(vyber)).toThrow(/ověřit/);
+  });
+});
+
 describe('Výběr z nemocničního systému', () => {
   it('platí ve stejné relaci jen pro zobrazené údaje, oddělení a omezenou dobu', () => {
     let cas = 0;
