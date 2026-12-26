@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { wifiPassEnvKey, type Device, type FirmwareConfig, type FirmwareKey, type Settings } from '../../shared/schema.js';
+import { FirmwareConfig, wifiPassEnvKey, type Device, type FirmwareKey, type Settings } from '../../shared/schema.js';
+import { produkce, proSluzby } from '../podminky.js';
 import { describeSecret } from '../secrets.js';
 
 const reference = readFileSync(new URL('../../../firmware-ref/config.h.reference', import.meta.url), 'utf8')
@@ -25,13 +26,23 @@ const sketchKeys = Object.keys(sketchDefaults) as SketchKey[];
 const floats = new Set<FirmwareKey>(['VOICE_SPEED', 'BARGE_FACTOR', 'SONIOX_SENSITIVITY']);
 const defines = /^([ \t]*#[ \t]*define[ \t]+([A-Z0-9_]+)[ \t]+)([^\r\n]*)/gm;
 const credential = /(?:TOKEN|SECRET|PASSWORD|PASS(?:_|$)|PSK(?:_|$)|(?:^|_)KEY(?:_|$)|CREDENTIAL)/;
+const sketchTitle = 'Chování rozhovoru (přepisuje výchozí hodnoty ve sketchi)';
+const bridgeTitle = 'Spojení s HUGO Centrem';
+const heading = (title: string) => `// ======= ${title} =======`;
 const tokens = /"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\/\/|\/\*/g;
 
 export function sketchOverrides(device: Device): SketchKey[] {
   return sketchKeys.filter((key) => device[key] !== sketchDefaults[key]);
 }
 
-export function firmwareSecrets(device: Device, settings: Settings, secrets: Secrets) {
+/** Společná hranice pro JSON i C++. Profil návštěvy zůstává jen v Centru. */
+export function firmwareConfig(device: Device): FirmwareConfig {
+  const config = FirmwareConfig.parse(device);
+  return produkce() ? { ...config, CHILD_NAME: '', CHILD_AGE: '' } : config;
+}
+
+export function firmwareSecrets(device: Device, settings: Settings, env: Secrets) {
+  const secrets = proSluzby(env);
   const profile = settings.wifi_profily.find((entry) => entry.nazev === device.wifi_profil);
   const apiKeys = ['ANTHROPIC_API_KEY', 'SONIOX_API_KEY', 'ELEVENLABS_API_KEY'] as const;
   const pairs: [string, string][] = [
@@ -59,7 +70,31 @@ function literal(key: string, value: number | string): string {
 }
 
 const section = (title: string, values: [string, string | number][]) =>
-  `\n// ======= ${title} =======\n${values.map(([key, value]) => `#define ${key.padEnd(22)} ${literal(key, value)}\n`).join('')}`;
+  `\n${heading(title)}\n${values.map(([key, value]) => `#define ${key.padEnd(22)} ${literal(key, value)}\n`).join('')}`;
+
+// Záloha je přesná kopie. Neznámé komentáře, direktivy nebo další makra mohou
+// obsahovat starý profil i mimo CHILD_*. Nezkoušíme obecně parsovat C++.
+const fixedLines = new Set([
+  ...reference.split('\n').filter((line) => !line.startsWith('#define')),
+  heading(sketchTitle), heading(bridgeTitle),
+]);
+const knownKeys = new Set([
+  ...Object.keys(FirmwareConfig.shape), ...Array.from(reference.matchAll(defines), (m) => m[2]),
+  'APP_URL', 'DEVICE_ID', 'DEVICE_TOKEN',
+]);
+
+export function safeForBackup(template: string): boolean {
+  const seen = new Set<string>();
+  return template.split(/\r?\n/).every((line) => {
+    if (fixedLines.has(line)) return true;
+    const match = /^#define[ \t]+([A-Z0-9_]+)[ \t]+("(?:[^"\\\x00-\x1f]|\\(?:["\\]|[0-7]{3}))*"|-?\d+(?:\.\d+)?f?)$/.exec(line);
+    if (!match) return false;
+    const [, key, value] = match;
+    if (!knownKeys.has(key) || seen.has(key)) return false;
+    seen.add(key);
+    return (key !== 'CHILD_NAME' && key !== 'CHILD_AGE') || value === '""';
+  });
+}
 
 function valueAndComment(body: string): [string, string] {
   const comment = Array.from(body.matchAll(tokens)).find(([token]) => token === '//' || token === '/*');
@@ -74,7 +109,12 @@ export function generateConfigH(
   const { ssid, values } = firmwareSecrets(device, settings, secrets);
   const protectedValues = Object.fromEntries(Object.entries(values).map(([key, value]) =>
     [key, mask ? describeSecret(key, value).maska : value]));
-  const config: FirmwareConfig = device;
+  const config = firmwareConfig(device);
+  const lineEnd = template.includes('\r\n') ? '\r\n' : '\n';
+  // Staré config.h může obsahovat údaje dítěte i v komentáři, víceřádkovém
+  // makru nebo zakomentované kopii. V produkci přebíráme jen konce řádků.
+  const production = produkce();
+  const source = production ? reference.replace(/\n/g, lineEnd) : template;
   const bridge: [string, string][] = [
     ['APP_URL', settings.brana.app_url], ['DEVICE_ID', device.id], ['DEVICE_TOKEN', protectedValues.DEVICE_TOKEN],
   ];
@@ -88,9 +128,10 @@ export function generateConfigH(
   if (mask) for (const value of Object.values(values)) remember(value);
   const seen = new Set<string>();
   let extra = '';
-  const output = template.replace(defines, (line, prefix: string, key: string, body: string) => {
+  const output = source.replace(defines, (line, prefix: string, key: string, body: string) => {
     seen.add(key);
     const known = Object.hasOwn(replacements, key);
+    if (production && known) return prefix + literal(key, replacements[key]);
     if (!known && !(mask && credential.test(key))) return line;
     const [value, suffix] = valueAndComment(body);
     if (mask && (Object.hasOwn(values, key) || credential.test(key))) {
@@ -106,11 +147,10 @@ export function generateConfigH(
 
   const overrides = sketchOverrides(device).filter((key) => !seen.has(key));
   if (overrides.length) {
-    extra += section('Chování rozhovoru (přepisuje výchozí hodnoty ve sketchi)', overrides.map((key) => [key, device[key]]));
+    extra += section(sketchTitle, overrides.map((key) => [key, device[key]]));
   }
   const missing = settings.brana.app_url ? bridge.filter(([key]) => !seen.has(key)) : [];
-  if (missing.length) extra += section('Spojení s HUGO Centrem', missing);
-  const lineEnd = template.includes('\r\n') ? '\r\n' : '\n';
+  if (missing.length) extra += section(bridgeTitle, missing);
   let result = output;
   if (extra) result += (output.endsWith('\n') ? '' : lineEnd) + extra.replace(/\n/g, lineEnd);
   for (const value of Array.from(redact).sort((left, right) => right.length - left.length)) {
