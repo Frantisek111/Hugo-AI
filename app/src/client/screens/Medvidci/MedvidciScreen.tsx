@@ -74,7 +74,7 @@ function MedvidciOddeleni() {
   };
   useShortcuts({
     n: (e) => {
-      if (document.querySelector('[role="dialog"], [role="menu"]')) return;
+      if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"], dialog[open]')) return;
       e.preventDefault();
       vydat(null);
     },

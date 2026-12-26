@@ -17,7 +17,7 @@ interface Cekarna {
   obnovit: () => void;
   pridat: (n: Navsteva) => void;
   vyradit: (id: string) => void;
-  pozvanka: (id: string, vyprsi: string | null) => void;
+  pozvanka: (id: string, udaje: Navsteva['rodic']) => void;
 }
 
 const Kontext = createContext<Cekarna | null>(null);
@@ -77,10 +77,8 @@ export function CekarnaProvider({ children }: { children: ReactNode }) {
         setSeznam((stare) => stare?.filter((x) => x.id !== id) ?? null);
         obnovit();
       },
-      pozvanka: (id, vyprsi) => {
-        setSeznam((stare) => stare?.map((n) => n.id === id
-          ? { ...n, rodic: vyprsi ? { pozvan: true, pripojen: false, vyprsi } : undefined }
-          : n) ?? null);
+      pozvanka: (id, rodic) => {
+        setSeznam((stare) => stare?.map((n) => n.id === id ? { ...n, rodic } : n) ?? null);
         obnovit();
       },
     };

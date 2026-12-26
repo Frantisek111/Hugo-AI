@@ -9,7 +9,8 @@ describe('vývojový server UI', () => {
   it('nesleduje datovou složku ani dočasné soubory', async () => {
     const config = await resolveConfig({ configFile: 'vite.config.ts' }, 'serve');
     const data = fileURLToPath(new URL('../../data', import.meta.url)).replaceAll('\\', '/');
-    expect(config.server.watch?.ignored).toEqual(expect.arrayContaining([data, `${data}/**`, '**/*.tmp']));
+    const vysledky = fileURLToPath(new URL('../../e2e/vysledky', import.meta.url)).replaceAll('\\', '/');
+    expect(config.server.watch?.ignored).toEqual(expect.arrayContaining([data, `${data}/**`, vysledky, `${vysledky}/**`, '**/*.tmp']));
     expect(config.server.watch?.ignored).not.toContain('**/data/**');
   });
 

@@ -18,6 +18,7 @@ const API_PORT = Number(process.env.HUGO_API_PORT ?? env.HUGO_API_PORT ?? 8787);
 const mobil = ['1', 'true', 'ano'].includes((env.HUGO_MOBIL ?? process.env.HUGO_MOBIL ?? '').trim().toLowerCase());
 const cesta = (soubor: string) => fileURLToPath(new URL(soubor, import.meta.url));
 const data = cesta('./data').replaceAll('\\', '/');
+const vysledky = cesta('./e2e/vysledky').replaceAll('\\', '/');
 
 /** API vidí jako protějšek proxy. Místní adresu smí použít jen požadavek z tohoto počítače. */
 export function pristupPresProxy(host: string, protistrana: string | undefined, mistni: string | undefined, mobilni: boolean): boolean {
@@ -49,7 +50,8 @@ export default defineConfig({
     // Data aplikace klient nepotřebuje. Na Windows by sledování souboru, který server právě zapisuje
     // (první spuštění ze vzoru, ukládání), shodilo Vite chybou EBUSY a s ním celé `npm run dev`.
     // Jen data tohoto balíčku. I samotný projekt může ležet v nadřazené složce jménem data.
-    watch: { ignored: [data, `${data}/**`, '**/*.tmp', '**/.sim-tokeny.json'] },
+    // HTML uložené v záznamu Playwrightu by během testu obnovilo stránku se zadanými údaji.
+    watch: { ignored: [data, `${data}/**`, vysledky, `${vysledky}/**`, '**/*.tmp', '**/.sim-tokeny.json'] },
     proxy: {
       '/api': {
         target: `http://127.0.0.1:${API_PORT}`,

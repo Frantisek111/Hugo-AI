@@ -20,6 +20,8 @@ export interface HandlerRodicu {
 }
 
 const Pripojeni = z.object({ kod: z.string().max(20) }).strict();
+const Zruseni = z.object({ revize: z.string().uuid() }).strict();
+const Pozvani = z.object({ revize: Zruseni.shape.revize.nullable().default(null) }).strict();
 const Priprava = z.object({
   plan: z.string().trim().max(PLAN_MAX).optional(),
   pripraveno: z.array(z.string().max(20)).max(10).optional(),
@@ -143,12 +145,14 @@ export function vytvoritRodice(d: ZavislostiRodicu) {
     });
     app.post<{ Params: { id: string } }>('/api/navstevy/:id/rodic', async (request) => {
       vlastni(request, request.params.id);
+      sluzba.overitPozvanku(request.params.id, validBody(Pozvani, request.body ?? {}).revize);
       const p = sluzba.pozvat(request.params.id);
       zaznamenatCinnost(request, { akce: 'nastaveni_zmeneno', popis: 'Pozvánka rodiče vytvořena' });
       return p;
     });
     app.delete<{ Params: { id: string } }>('/api/navstevy/:id/rodic', async (request) => {
       vlastni(request, request.params.id);
+      sluzba.overitPozvanku(request.params.id, validBody(Zruseni, request.body).revize);
       sluzba.zneplatnit(request.params.id);
       zaznamenatCinnost(request, { akce: 'nastaveni_zmeneno', popis: 'Pozvánka rodiče zneplatněna' });
       return { ok: true };

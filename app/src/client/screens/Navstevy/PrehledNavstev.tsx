@@ -78,7 +78,7 @@ export function PrehledNavstev({ seznam, volni, ted, vydat, sprava }: Vlastnosti
               )}
               {sprava && (
                 <>
-                  <PozvatRodice key={n.id} navsteva={n} onZmena={(vyprsi) => { if (ceka) pozvanka(n.id, vyprsi); }} />
+                  <PozvatRodice key={n.id} navsteva={n} onZmena={(udaje) => { if (ceka) pozvanka(n.id, udaje); }} />
                   {ceka && <Button variant="ghost" disabled={!spojeno || Boolean(chyba)} onClick={() => sprava.uzavrit(n)}>Uzavřít</Button>}
                 </>
               )}

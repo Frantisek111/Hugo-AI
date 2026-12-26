@@ -6,7 +6,7 @@ export function Hledat({ hodnota, zmenit, popis }: { hodnota: string; zmenit: (t
   const pole = useRef<HTMLInputElement>(null);
   useShortcuts({
     '/': (e) => {
-      if (document.querySelector('[role="dialog"], [role="menu"]')) return;
+      if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"], dialog[open]')) return;
       e.preventDefault();
       pole.current?.select();
       pole.current?.focus();

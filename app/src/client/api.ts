@@ -122,8 +122,8 @@ export const api = {
   navstevy: {
     seznam: (stav: StavNavstevy, signal?: AbortSignal) => call<Navsteva[]>('GET', `/api/navstevy?stav=${e(stav)}`, undefined, signal),
     nova: (req: NovaNavsteva) => call<Navsteva>('POST', '/api/navstevy', req),
-    pozvat: (id: string) => call<PozvankaRodice>('POST', `/api/navstevy/${e(id)}/rodic`),
-    zneplatnit: (id: string) => call<{ ok: boolean }>('DELETE', `/api/navstevy/${e(id)}/rodic`),
+    pozvat: (id: string, revize: string | null, signal?: AbortSignal) => call<PozvankaRodice>('POST', `/api/navstevy/${e(id)}/rodic`, { revize }, signal),
+    zneplatnit: (id: string, revize: string, signal?: AbortSignal) => call<{ ok: boolean }>('DELETE', `/api/navstevy/${e(id)}/rodic`, { revize }, signal),
     uzavrit: (id: string) => call<Navsteva>('POST', `/api/navstevy/${e(id)}/uzavrit`),
   },
   /* FÁZE 5 – Výsledky */

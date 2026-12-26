@@ -62,7 +62,7 @@ export interface Navsteva {
   planovano?: string | null;
   priprava?: import('./rodic').PripravaKrok[];
   plan?: import('./rodic').PlanDitete | null;
-  rodic?: { pozvan: boolean; pripojen: boolean; vyprsi: string | null };
+  rodic?: { pozvan: boolean; pripojen: boolean; vyprsi: string | null; revize?: string };
   /** FÁZE 7: propojené dítě v IRIS (FHIR Patient id) a stav zápisu do FHIR */
   fhir_patient?: string;
   fhir_stav?: import('./iris').FhirStav;
