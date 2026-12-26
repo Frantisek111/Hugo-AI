@@ -1,4 +1,4 @@
-# HUGO Centrum pro Android (verze 2.1)
+# HUGO Centrum pro Android (verze 2.2)
 
 Kopie aplikace z `app/mobile` předělaná pro telefon. Sestra má v kapse pager a ovladač medvídků: přivolání přes celou
 obrazovku, medvídky oddělení, vyšetření krok za krokem, předání a přepis. První verze v `app/mobile` dál otevírá webové rozhraní Centra pro počítač.
@@ -69,6 +69,19 @@ akce byly useknuté a texty radily klávesové zkratky. Teď:
 
 ## Sestavení a nasazení
 
-Postupujte podle [společných pokynů pro obě verze](../mobile/README.md#sestavení-obou-verzí-pro-správce) ve složce `app/mobile-v2`. Při vývoji v testovací síti použijte `npm run android:sync -- --local-test`. Pro provoz nastavte adresu HTTPS shodnou s adresou serveru a spusťte `npm run android:sync` bez testovacího přepínače. Příkaz `npm run apk` sestaví pouze ladicí variantu. Dřívější soubor `release/HUGO-Centrum-2.1.apk` neobsahuje aktuální změny.
+Použijte celý repozitář a [společný postup přípravy a předání obou edic](../mobile/README.md#sestavení-obou-verzí-pro-správce). V kořeni zvolte složku `app/mobile-v2`. Po přípravě závislostí, JDK 21, Android SDK 36 a místní mezipaměti Gradle zadejte v PowerShellu skutečnou adresu serveru a poslední kód z evidence nemocnice. Uvedené hodnoty jsou příklady.
+
+```powershell
+$env:HUGO_MOBIL_ORIGIN = 'https://centrum.nemocnice.example:8443'
+$env:HUGO_ANDROID_LAST_VERSION_CODE = '5'
+npm run android:sync
+npm run apk:release
+```
+
+Tato edice používá verzi 2.2 a kód 7. Obě edice mají stejné ID `cz.hugo.centrum`. Při aktualizaci musí být nový kód vyšší než všechny dříve nasazené kódy tohoto balíčku a musí navazovat podpis. Dřívější `release/HUGO-Centrum-2.1.apk` má kód 5 a zapnuté ladění. Pro nasazení ho nepoužívejte.
+
+Úspěšný příkaz vypíše SHA-256 a cestu k nepodepsané APK `android/hugo-release-XXXXXX/outputs/apk/release/app-release-unsigned.apk`. Ověřte údaje a soubor předejte k podpisu nemocnici podle společného postupu. Při chybě nic nepředávejte. Příkaz `npm run apk` vytváří ladicí verzi pro vývoj. Jen v oddělené testovací síti se smyšlenými údaji použijte `npm run apk -- --local-test`. Testovací aplikace má ID `cz.hugo.centrum.test` a označení **(test)**.
+
+Zkouška `node --test mobile-v2/tests/release.mjs` ze složky `app` ověřuje obě edice pomocí náhrad nástrojů. Skutečné sestavení, podpis a aktualizaci na telefonu je nutné ověřit zvlášť.
 
 Před pilotním provozem ověřte na stejné adrese přihlášení, mobilní rozhraní `/mobile-v2/web/`, živé spojení a [kontroly na skutečném zařízení](../mobile/README.md#kontroly-před-pilotním-provozem). Správa uživatelů, párování, firmware, IRIS a Profil pro Huga zůstávají na počítači.
