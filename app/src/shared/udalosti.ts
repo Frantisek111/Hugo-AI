@@ -38,6 +38,7 @@ export const Uroven = z.enum(UROVNE);
 export type Uroven = z.infer<typeof Uroven>;
 export const UROVEN_PORADI: Record<Uroven, number> = { info: 1, dulezite: 2, nalehave: 3 };
 export const UROVEN_POPIS: Record<Uroven, string> = { info: 'Informace', dulezite: 'Důležité', nalehave: 'Naléhavé' };
+export const UPOZORNENI_Z_DOMOVA = 'Naléhavé upozornění z domova';
 export const vyssiUroven = (a: Uroven, b: Uroven): Uroven => (UROVEN_PORADI[a] >= UROVEN_PORADI[b] ? a : b);
 
 /* ------------------------------------------- události z firmwaru (POST) */
@@ -142,6 +143,8 @@ export type IkonaUpozorneni = (typeof IKONY_UPOZORNENI)[number];
 export const Upozorneni = z.object({
   id: z.string(),
   zarizeni: z.string(),
+  /** Upozornění ze zápůjčky domů. Patří k původní zápůjčce, nikdy k aktuální návštěvě zařízení. */
+  domov: z.boolean().optional(),
   nazev_zarizeni: z.string(),
   umisteni: z.string(),
   cas: z.string(),
@@ -167,7 +170,7 @@ export const Upozorneni = z.object({
   volat: z.boolean().optional(),
   /** oddělení zařízení v okamžiku vzniku (pro filtrování sester) */
   oddeleni: z.string().optional(),
-  /** „Jdu tam“ */
+  /** Převzetí upozornění („Jdu tam“ na oddělení, „Přebírám“ u zápůjčky domů). */
   jde_kdo: z.string().optional(),
   jde_cas: z.string().optional(),
   /** „Vyřešeno“ (+ volitelná poznámka) */

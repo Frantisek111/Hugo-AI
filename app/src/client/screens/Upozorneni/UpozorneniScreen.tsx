@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BellOff, Check, CircleAlert, DoorOpen, Info, MessageSquareText, OctagonAlert, Pin, type LucideIcon } from 'lucide-react';
+import { BellOff, Check, CircleAlert, DoorOpen, Hand, Info, MessageSquareText, OctagonAlert, Pin, type LucideIcon } from 'lucide-react';
 import { UROVEN_POPIS, type Uroven, type Upozorneni } from '@shared/udalosti';
 import { api, ApiChyba } from '../../api';
 import { VyreseniDialog } from '../../alerts/PrivolaniOverlay';
@@ -37,12 +37,13 @@ function Polozka({ u, onZmena, onVyresit }: { u: Upozorneni; onZmena: () => void
   const [busy, setBusy] = useState(false);
   const privolani = jePrivolani(u);
   const jde = jeVCesta(u);
+  const Prevzeti = u.domov ? Hand : DoorOpen;
   const jdeCas = u.jde_cas ?? u.prevzato_cas;
   // krátký text velkým, plné znění (popis, vzkaz, citace) pod ním: nic se nemaže
   const text = textUpozorneni(u);
   const Ikona = ikonaKomponenta(u) ?? UROVEN_IKONA[u.uroven];
-  const popis = u.popis?.trim() && u.popis.trim() !== text ? u.popis.trim() : '';
-  const vzkaz = u.vzkaz?.trim() && u.vzkaz.trim() !== text && u.vzkaz.trim() !== popis ? u.vzkaz.trim() : '';
+  const popis = !u.domov && u.popis?.trim() && u.popis.trim() !== text ? u.popis.trim() : '';
+  const vzkaz = !u.domov && u.vzkaz?.trim() && u.vzkaz.trim() !== text && u.vzkaz.trim() !== popis ? u.vzkaz.trim() : '';
 
   async function jit() {
     setBusy(true);
@@ -75,11 +76,11 @@ function Polozka({ u, onZmena, onVyresit }: { u: Upozorneni; onZmena: () => void
         {/* FÁZE 8: tiché položky – bez zvuku a okna, jen pro přehled */}
         {jenVSeznamu(u) ? <Badge tone="neutral">{u.potlaceno ? 'Opakování, bez notifikace' : 'Tichá informace'}</Badge> : null}
         {u.prosba ? <Badge tone="warn">Dítě prosí</Badge> : null}
-        <Badge tone={privolani ? 'neutral' : 'ok'}>{privolani ? 'Přivolání sestry' : 'Poznámka bez přivolání'}</Badge>
+        <Badge tone={privolani ? 'neutral' : 'ok'}>{u.domov ? 'Zápůjčka domů' : privolani ? 'Přivolání sestry' : 'Poznámka bez přivolání'}</Badge>
         {u.eskalovano && u.stav === 'nove' ? <Badge tone="danger">Čeká příliš dlouho</Badge> : null}
         <h3 className="text-lg">
           {u.nazev_zarizeni}
-          {u.umisteni ? <span className="font-normal text-text-muted">, {u.umisteni}</span> : null}
+          {!u.domov && u.umisteni ? <span className="font-normal text-text-muted">, {u.umisteni}</span> : null}
         </h3>
         <time dateTime={u.cas} title={new Date(u.cas).toLocaleString('cs-CZ')} className="ml-auto text-sm text-text-muted">
           {jenCas(u.cas)} ({relativniCas(u.cas)})
@@ -92,23 +93,23 @@ function Polozka({ u, onZmena, onVyresit }: { u: Upozorneni; onZmena: () => void
       </p>
       {popis ? <p className="mt-2">{popis}</p> : null}
       {vzkaz ? <p className="mt-2">Vzkaz: {vzkaz}</p> : null}
-      {u.citace ? <blockquote className="mt-3 border-l-4 border-border-strong pl-3 text-lg">„{u.citace}“</blockquote> : null}
+      {!u.domov && u.citace ? <blockquote className="mt-3 border-l-4 border-border-strong pl-3 text-lg">„{u.citace}“</blockquote> : null}
       <p className="mt-3 text-sm text-text-muted">
-        {ZDROJ[u.zdroj]}.{u.duvod ? ` ${u.duvod}` : ''}
+        {ZDROJ[u.zdroj]}.{!u.domov && u.duvod ? ` ${u.duvod}` : ''}
       </p>
 
       <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-border pt-4">
         {u.stav === 'nove' ? (
           privolani ? (
-            <Button variant={u.uroven === 'nalehave' ? 'danger' : 'primary'} loading={busy} icon={<DoorOpen className="h-4 w-4" />} onClick={() => void jit()}>Jdu tam</Button>
+            <Button variant={u.uroven === 'nalehave' ? 'danger' : 'primary'} loading={busy} icon={<Prevzeti className="h-4 w-4" />} onClick={() => void jit()}>{u.domov ? 'Přebírám' : 'Jdu tam'}</Button>
           ) : (
             <Button loading={busy} icon={<Check className="h-4 w-4" />} onClick={() => void prectene()}>Označit jako přečtené</Button>
           )
         ) : jde ? (
           <>
             <p className="inline-flex items-center gap-2 text-ok-ink">
-              <DoorOpen className="h-5 w-5" aria-hidden />
-              Jde: <strong>{u.jde_kdo ?? u.prevzal ?? 'někdo ze sester'}</strong>
+              <Prevzeti className="h-5 w-5" aria-hidden />
+              {u.domov ? 'Převzal/a' : 'Jde'}: <strong>{u.jde_kdo ?? u.prevzal ?? 'někdo ze sester'}</strong>
               {jdeCas ? `, ${hodiny(jdeCas)}` : ''}
             </p>
             <Button variant="primary" icon={<Check className="h-4 w-4" />} onClick={() => onVyresit(u)}>Vyřešeno</Button>
@@ -118,7 +119,7 @@ function Polozka({ u, onZmena, onVyresit }: { u: Upozorneni; onZmena: () => void
             <Check className="h-5 w-5" aria-hidden />
             {privolani ? 'Vyřešil(a)' : 'Přečetl(a)'} <strong>{u.vyreseno_kdo ?? 'někdo ze sester'}</strong>
             {u.vyreseno_cas ? `, ${hodiny(u.vyreseno_cas)}` : ''}
-            {u.jde_kdo ? <span className="text-text-muted">(šel(a): {u.jde_kdo})</span> : null}
+            {u.jde_kdo ? <span className="text-text-muted">({u.domov ? 'převzal/a' : 'šel(a)'}: {u.jde_kdo})</span> : null}
             {u.poznamka ? <span className="basis-full text-text">Poznámka: {u.poznamka}</span> : null}
           </p>
         )}
@@ -126,10 +127,10 @@ function Polozka({ u, onZmena, onVyresit }: { u: Upozorneni; onZmena: () => void
           <Switch checked={u.ponechat} onChange={(v) => void prepnoutPonechat(v)}>
             <span className="inline-flex items-center gap-1.5"><Pin className="h-4 w-4" aria-hidden />Ponechat pro hlášení</span>
           </Switch>
-          <Link to={`/zarizeni/${encodeURIComponent(u.zarizeni)}/rozhovory`} className="inline-flex min-h-9 coarse:min-h-11 items-center gap-2 rounded font-medium text-accent underline underline-offset-4">
+          {!u.domov && <Link to={`/zarizeni/${encodeURIComponent(u.zarizeni)}/rozhovory`} className="inline-flex min-h-9 coarse:min-h-11 items-center gap-2 rounded font-medium text-accent underline underline-offset-4">
             <MessageSquareText className="h-4 w-4" aria-hidden />
             Rozhovor
-          </Link>
+          </Link>}
         </div>
       </div>
     </li>
@@ -168,7 +169,7 @@ function Seznam() {
       <EmptyState
         icon={<BellOff className="h-6 w-6" />}
         title="Žádná upozornění"
-        text="Když medvídek zaznamená něco, co má personál vědět, objeví se to tady. Dokud se tak nestane, je všechno v pořádku."
+        text="Když medvídek zaznamená něco, co má personál vědět, objeví se to tady."
       />
     );
   }
@@ -188,7 +189,7 @@ function Seznam() {
     <div className="flex flex-col gap-8">
       {cekaji.length === 0 ? <Banner tone="ok" title="Nic nečeká na reakci" /> : null}
       {sekce('u-cekaji', 'Čekají na reakci', cekaji)}
-      {sekce('u-bezi', 'Někdo už jde', bezi)}
+      {sekce('u-bezi', bezi.some((u) => u.domov) ? 'Převzatá upozornění' : 'Někdo už jde', bezi)}
       {sekce('u-info', 'Informace bez převzetí', informace)}
       {sekce('u-hotova', 'Vyřešená a přečtená', hotova)}
       <VyreseniDialog
@@ -207,7 +208,7 @@ export default function UpozorneniScreen() {
     <div className="flex flex-col gap-8">
       <PageHeader
         title="Upozornění"
-        description="Přivolání sestry a poznámky z rozhovorů s dětmi. Přivolání se ukazují přes celou obrazovku, poznámky jen tady. Je to citlivý obsah jen pro zdravotnický personál."
+        description="Přivolání na oddělení, naléhavá upozornění z domova a poznámky z rozhovorů. Údaje jsou určené jen zdravotnickému personálu."
       />
       <Seznam />
     </div>

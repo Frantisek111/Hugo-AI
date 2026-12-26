@@ -2,6 +2,67 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { davka, START, testovaciFaze2, udalost } from '../events/testovaci-jadro.js';
+import { upozorneniProPohled } from '../ucty/pohled.js';
+import { testovaciUcty } from '../ucty/testovaci.js';
+import { verejny } from '../ucty/uloziste.js';
+
+describe('naléhavé upozornění z domova', () => {
+  const hlaseni = {
+    zarizeni: 'hugo-01', nazev_zarizeni: 'Bruno', oddeleni: 'Odběry', umisteni: 'Doma',
+    cas: new Date(START).toISOString(), uroven: 'nalehave', popis: 'Naléhavé upozornění z domova',
+    citace: '', zdroj: 'medvidek', volat: true,
+  } as const;
+
+  it('neukládá soukromé podrobnosti a po restartu jde převzít i vyřešit', async () => {
+    const kratceNaPozadi = vi.fn(async () => null);
+    const t = testovaciFaze2({ kratceNaPozadi });
+    const u = t.f2.upozorneni.nahlasit({
+      ...hlaseni, domov: true, citace: 'soukromá citace', replika_id: 'text', duvod: 'soukromý důvod',
+      umisteni: 'pokoj 3', popis: 'soukromý popis', prosba: true, vzkaz: 'soukromý vzkaz',
+    });
+    await t.f2.dokoncit();
+    expect(kratceNaPozadi).not.toHaveBeenCalled();
+    expect(u).toMatchObject({ domov: true, volat: true, citace: '', umisteni: 'Doma', popis: hlaseni.popis });
+    expect(fs.readFileSync(path.join(t.dir, 'upozorneni.jsonl'), 'utf8')).not.toMatch(/soukrom|pokoj 3|replika_id/);
+    const poRestartu = testovaciFaze2({ dir: t.dir });
+    poRestartu.hodiny.ted += 21_000;
+    const kniha = poRestartu.f2.upozorneni;
+    expect(kniha.eskalovatVolani()).toMatchObject([{ id: u.id, domov: true, eskalovano: true }]);
+    const uzivatel = verejny(testovaciUcty().uzivatel('sestra', ['EKG']));
+    const zamcene = upozorneniProPohled(kniha.ziskej(u.id)!, { uzivatel, zamceno: true }, 'EKG');
+    expect(zamcene).toMatchObject({ domov: true, popis: '', citace: '' });
+    expect(kniha.jdu(u.id, 'Jana')?.u).toMatchObject({ domov: true, stav: 'jde', jde_kdo: 'Jana' });
+    expect(kniha.jdu(u.id, 'Eva')?.uz).toBe(true);
+    expect(kniha.smazat(() => true)).toBe(0);
+    kniha.vyreseno(u.id, 'Jana');
+    expect(testovaciFaze2({ dir: t.dir }).f2.upozorneni.ziskej(u.id)).toMatchObject({ domov: true, stav: 'vyreseno', jde_kdo: 'Jana' });
+  });
+
+  it.each([
+    { citace: '', popis: hlaseni.popis },
+    { citace: 'Jiná věta', popis: hlaseni.popis + '!' },
+    { citace: 'Jiná věta', popis: 'Něco jiného', konverzaceOd: START - 1000 },
+  ])('stejná věta, podobnost ani začátek rozhovoru nepřipojí hlášení z oddělení %o', (zmena) => {
+    const t = testovaciFaze2();
+    const doma = t.f2.upozorneni.nahlasit({ ...hlaseni, domov: true });
+    const kniha = testovaciFaze2({ dir: t.dir }).f2.upozorneni;
+    const naOddeleni = kniha.nahlasit({ ...hlaseni, ...zmena });
+    expect(naOddeleni.domov).toBeUndefined();
+    expect(naOddeleni.id).not.toBe(doma.id);
+    const dalsi = kniha.nahlasit({ ...hlaseni, domov: true, cas: new Date(START + 1000).toISOString() });
+    expect(dalsi.id).not.toBe(naOddeleni.id);
+    expect(kniha.vse()).toHaveLength(3);
+  });
+
+  it('starší zápůjčku rozpozná jen podle celé šablony, nikoli podle názvu místnosti', () => {
+    const t = testovaciFaze2();
+    const stare = t.f2.upozorneni.nahlasit({ ...hlaseni, popis: 'Naléhavé upozornění ze zápůjčky domů' });
+    const jine = t.f2.upozorneni.nahlasit({ ...hlaseni, popis: 'Přivolání na oddělení' });
+    const kniha = testovaciFaze2({ dir: t.dir }).f2.upozorneni;
+    expect(kniha.ziskej(stare.id)?.domov).toBe(true);
+    expect(kniha.ziskej(jine.id)?.domov).toBeUndefined();
+  });
+});
 
 const S = 1000;
 const dite = (text: string, ted = START) => udalost({ typ: 'replika', kdo: 'dite', text }, ted);
