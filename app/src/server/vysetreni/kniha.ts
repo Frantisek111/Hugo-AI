@@ -357,9 +357,10 @@ export class KnihaNavstev {
     return Object.fromEntries([...this.probihajici.keys()].map((id) => [id, this.aktivni(id)!]));
   }
 
-  /** všechny návštěvy, nejnovější první */
-  vse(): Navsteva[] {
+  /** Na pravidelný dotaz čekárny nekopírujeme ani neřadíme uzavřenou historii. */
+  vse(stav?: StavNavstevy): Navsteva[] {
     return [...this.zaznamy.values()].reverse()
+      .filter((z) => !stav || stavNavstevy(z.navsteva) === stav)
       .map((z) => this.vystup(z))
       .sort((a, b) => b.zacatek.localeCompare(a.zacatek));
   }

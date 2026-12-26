@@ -26,6 +26,19 @@ function nova(soubor = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'hugo-nav
 const za = (t: ReturnType<typeof nova>, ms: number) => { t.hodiny.ted += ms; return t.hodiny.ted; };
 
 describe('návštěva', () => {
+  it('čekárna doplní pozvánky jen k čekajícím a po vydání už návštěvu nenabízí', () => {
+    const { kniha, znovu } = nova();
+    kniha.vydat({ ...EMA, zarizeni: 'hugo-02' });
+    const n = kniha.naplanovat({ jmeno: 'Ema', vek: '6', vysetreni: 'odber', oddeleni: 'Odběry' });
+    const dotazy: string[] = [];
+    kniha.nastavInfoRodic((id) => { dotazy.push(id); return undefined; });
+    expect(kniha.vse('ceka').map((v) => v.id)).toEqual([n.id]);
+    expect(dotazy).toEqual([n.id]);
+    kniha.vydat(EMA, n.id);
+    expect(kniha.vse('ceka')).toEqual([]);
+    expect(znovu().vse('probiha')).toHaveLength(2);
+  });
+
   it('vydání založí aktivní návštěvu s dítětem, jazykem a vyšetřením', () => {
     const t = nova();
     const n = t.kniha.vydat({ ...EMA, jazyk: 'uk', vysetreni: 'ekg' });

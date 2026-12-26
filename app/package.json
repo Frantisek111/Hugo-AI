@@ -11,6 +11,7 @@
     "build": "tsc -p tsconfig.json --noEmit && vite build",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
+    "kontrola": "node --import tsx scripts/kontrola.ts",
     "start": "tsx src/server/produkce.ts",
     "sim": "tsx scripts/sim.ts",
     "demo-rodic": "tsx scripts/demo-rodic.ts",

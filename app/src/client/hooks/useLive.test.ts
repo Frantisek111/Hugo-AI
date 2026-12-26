@@ -43,6 +43,28 @@ afterEach(() => {
 });
 
 describe('hlídání živého spojení', () => {
+  it('po výpadku nabídne akce až po novém snímku, otevření a ping nestačí', async () => {
+    const s = posledni();
+    s.onerror!();
+    expect(useLive().spojeni).toBe('pripojuji');
+    s.onopen!();
+    s.posli('ping');
+    expect(useLive()).toEqual({ snapshot: { zarizeni: [] }, spojeni: 'pripojuji' });
+    s.posli('snapshot', { zarizeni: ['hugo-01'] });
+    expect(useLive()).toEqual({ snapshot: { zarizeni: ['hugo-01'] }, spojeni: 'pripojeno' });
+  });
+
+  it('pokud chodí jen ping, vyžádá si snímek novým připojením', async () => {
+    const s = posledni();
+    s.onerror!();
+    s.onopen!();
+    await vi.advanceTimersByTimeAsync(25_000);
+    s.posli('ping');
+    await vi.advanceTimersByTimeAsync(11_000);
+    expect(s.zavreno).toBe(true);
+    expect(useLive().spojeni).toBe('odpojeno');
+  });
+
   it('po změně účtu ignoruje zprávy, chyby i ping z původního zdroje', async () => {
     const { resetLive, useSseEvent, nastavitNaKonecSpojeni } = await import('./useLive');
     const stary = posledni();

@@ -178,6 +178,16 @@ describe('GET /api/navstevy a /api/vysledky', () => {
     return s;
   }
 
+  it('čekárna neobsahuje návštěvy cizího oddělení ani ty s přiděleným medvídkem', async () => {
+    const s = await sDaty();
+    const n = { jmeno: 'Iva', vek: '8', vysetreni: 'odber', oddeleni: 'Odběry' } as const;
+    s.navstevy.naplanovat(n);
+    s.navstevy.naplanovat({ ...n, jmeno: 'Jakub', oddeleni: 'EKG' });
+    const odpoved = await get(s, '/api/navstevy?stav=ceka', cizi(s));
+    expect(odpoved.json()).toMatchObject([{ dite_jmeno: 'Jakub', stav: 'ceka' }]);
+    expect(odpoved.headers['cache-control']).toBe('no-store');
+  });
+
   it('správce vidí vše, sestra jen svá oddělení; nejnovější první', async () => {
     const s = await sDaty();
     const vse = (await get(s, '/api/navstevy', s.spravce)).json();
