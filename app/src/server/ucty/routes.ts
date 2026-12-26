@@ -1,7 +1,7 @@
 /** /api/ucet/*, /api/uzivatele* a /api/zaznam-cinnosti (tabulka cest v shared/ucty.ts). */
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { Heslo, NovyUzivatel, Pin, PrvniSpravce, UpravaUzivatele, type ZaznamCinnosti } from '../../shared/ucty.js';
+import { Heslo, NovyUzivatel, Pin, PrvniSpravce, UpravaUzivatele } from '../../shared/ucty.js';
 import { AUDIT_SOUBOR, cinnostiCsv, nacistCinnosti, type FiltrCinnosti } from '../audit.js';
 import { requireLocalRequest, sendApiError } from '../routes/stav.js';
 import {
@@ -57,15 +57,6 @@ function mez(hodnota: string | undefined, konecDne: boolean): string | undefined
   if (Number.isNaN(cas.getTime())) throw new ChybaUctu(400, 'Neplatné datum.');
   return cas.toISOString();
 }
-
-/** Excel by buňku začínající =, +, -, @ spustil jako vzorec (jména a popisy píšou lidé) */
-const bezVzorce = (s: string) => (/^[=+\-@\t\r]/.test(s) ? `'${s}` : s);
-export const proCsv = (zaznamy: ZaznamCinnosti[]) => zaznamy.map((z) => ({
-  ...z,
-  popis: bezVzorce(z.popis),
-  uzivatel: z.uzivatel && { ...z.uzivatel, jmeno: bezVzorce(z.uzivatel.jmeno) },
-  zarizeni: z.zarizeni === undefined ? undefined : bezVzorce(z.zarizeni),
-}));
 
 export const uctyRoutes = (sluzba: SluzbaUctu, volby: { auditSoubor?: string } = {}): FastifyPluginAsync => async (app) => {
   app.setErrorHandler((error, _request, reply) => {
@@ -158,6 +149,6 @@ export const uctyRoutes = (sluzba: SluzbaUctu, volby: { auditSoubor?: string } =
     return reply.type('text/csv; charset=utf-8')
       .header('X-Content-Type-Options', 'nosniff')
       .header('Content-Disposition', 'attachment; filename="zaznam-cinnosti.csv"')
-      .send(cinnostiCsv(proCsv(zaznamy)));
+      .send(cinnostiCsv(zaznamy));
   });
 };
