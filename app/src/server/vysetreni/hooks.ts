@@ -15,7 +15,7 @@ export type Navstevy = {
 let impl: Navstevy = { vydat: () => undefined, ukoncit: () => {}, upravit: () => {}, aktivni: () => undefined, podleId: () => undefined };
 
 export const navstevy: Navstevy = {
-  vydat: (v, cekajici) => impl.vydat(v, cekajici),
+  vydat: (...args) => impl.vydat(...args),
   ukoncit: (id) => impl.ukoncit(id),
   upravit: (id, z) => impl.upravit(id, z),
   aktivni: (id) => impl.aktivni(id),

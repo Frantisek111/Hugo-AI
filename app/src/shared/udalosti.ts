@@ -360,6 +360,8 @@ export interface VydatRequest {
   jazyk?: 'cs' | 'uk' | 'en' | 'sk' | 'auto';
   /** FÁZE 7: dítě z nemocničního systému (FHIR Patient id) */
   fhir_patient?: string;
+  /** Nová volba z nemocničního systému. Při převzetí návštěvy se používá pouze její původní vazba. */
+  fhir_vyber?: string;
   /** FÁZE 7: Profil pro HUGO schválený sestrou (≤ 2500 znaků), jde medvídkovi jako kontext */
   kontext?: string;
   /** FÁZE 9: id čekající návštěvy (založené dopředu), ke které se medvídek vydává */
@@ -387,7 +389,7 @@ export interface FirmwareSoubor {
   soubor: string;
   velikost: number;
   /** Bez otisku konkrétní verze nelze obraz smazat ani odeslat. */
-  sha256?: string;
+  sha256: string;
   md5: string;
   nahrano: string;
 }

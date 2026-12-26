@@ -105,7 +105,7 @@ async function server() {
   await app.register(parovaniRoutes, { spravce: {} as any, pristup: requireSpravce });
   await app.register(nastaveniRoutes, { store });
   await app.register(exportRoutes, { store });
-  await app.register(firmwareRoutes, { store, link, slozka: path.join(dir, 'firmware'), adresaProMedvidka: () => undefined, portBrany: () => 3001, historie: () => {} });
+  await app.register(firmwareRoutes, { slozka: path.join(dir, 'firmware'), adresaProMedvidka: () => undefined, portBrany: () => 3001, historie: () => {} });
   await app.register(dnesRoutes, { getUpozorneni: f2.f2.getUpozorneni, nactiPrepis: (id) => f2.f2.prepisy.nacti(id) });
   /** cesta, na které někdo zapomněl kontrolu */
   app.get('/api/zapomenuta', async () => ({ tajne: true }));

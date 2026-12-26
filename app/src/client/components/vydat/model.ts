@@ -30,7 +30,7 @@ export function textKroku(krok: Krok): string {
 
 /** Odkud dítě je: ručně zadané, z nemocničního systému (IRIS, FHIR Patient id), nebo čekající návštěva (id). */
 /** navsteva.fhir: návštěva založená s dítětem z IRIS → stejný Profil pro Huga a vazba na pacienta jako u výběru z IRIS */
-export type Zdroj = { typ: 'nove' } | { typ: 'iris'; id: string; narozeni?: string } | { typ: 'navsteva'; id: string; fhir?: string };
+export type Zdroj = { typ: 'nove' } | { typ: 'iris'; id: string; narozeni?: string; fhir_vyber?: string } | { typ: 'navsteva'; id: string; fhir?: string };
 
 /** id pacienta v nemocničním systému (IRIS FHIR), je-li dítě odtud */
 export function pacientIris(z: Zdroj): string | undefined {
@@ -81,7 +81,11 @@ function jazykZ(text: string | undefined): Jazyk {
 /** Výběr dítěte z IRIS: jméno, věk, jazyk a dnešní vyšetření (je-li známé), profil se načte znovu. */
 export function zPacienta(f: Formular, p: PacientFhir): Formular {
   const vysetreni = PROCEDURY.find((typ) => typ === p.vysetreni_dnes) ?? '';
-  return { ...f, zdroj: { typ: 'iris', id: p.id, ...(p.narozeni ? { narozeni: p.narozeni } : {}) }, jmeno: p.jmeno, vek: p.vek != null ? String(p.vek) : '', jazyk: jazykZ(p.jazyk), vysetreni, profil: '', profilSchvalen: false, pas: false };
+  return {
+    ...f, zdroj: { typ: 'iris', id: p.id, fhir_vyber: p.fhir_vyber, ...(p.narozeni ? { narozeni: p.narozeni } : {}) },
+    jmeno: p.jmeno, vek: p.vek != null ? String(p.vek) : '', jazyk: jazykZ(p.jazyk), vysetreni,
+    profil: '', profilSchvalen: false, pas: false,
+  };
 }
 
 /** Výběr čekající návštěvy: údaje jsou dané návštěvou včetně možnosti „Bez vyšetření“. */
@@ -164,6 +168,7 @@ export function teloVydani(f: Formular): VydatRequest {
     jazyk: f.jazyk,
     pas: f.pas,
     ...(pacientIris(f.zdroj) ? { fhir_patient: pacientIris(f.zdroj) } : {}),
+    ...(f.zdroj.typ === 'iris' && f.zdroj.fhir_vyber ? { fhir_vyber: f.zdroj.fhir_vyber } : {}),
     ...(profil && !cekaNaSchvaleni(f) ? { kontext: profil } : {}),
     ...(f.zdroj.typ === 'navsteva' ? { navsteva: f.zdroj.id } : {}),
   };
@@ -244,8 +249,8 @@ export function polozkyDeti(cekajici: readonly Navsteva[], pacienti: readonly Pa
     puvod: 'Čekající návštěva',
   }));
   const deti = pacienti.map((p): PolozkaDitete => ({
-    klic: `iris:${p.id}`,
-    zdroj: { typ: 'iris', id: p.id },
+    klic: klicZdroje({ typ: 'iris', id: p.id, fhir_vyber: p.fhir_vyber }),
+    zdroj: { typ: 'iris', id: p.id, fhir_vyber: p.fhir_vyber },
     jmeno: p.jmeno,
     vek: p.vek != null ? String(p.vek) : '',
     doplnek: [
@@ -267,5 +272,6 @@ export function filtrovatDeti(polozky: readonly PolozkaDitete[], hledat: string,
 }
 
 export function klicZdroje(z: Zdroj): string {
+  if (z.typ === 'iris' && z.fhir_vyber) return `iris:${z.id}:${z.fhir_vyber}`;
   return z.typ === 'nove' ? 'nove' : `${z.typ}:${z.id}`;
 }

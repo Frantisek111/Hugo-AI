@@ -73,6 +73,12 @@ test('první instalace načte vzory bez založení dat a účtů', (t) => {
   assert.ok(!fs.existsSync(cesta('.env')));
 });
 
+test('výslovné povolení firmwaru ohlásí riziko, jinou volbu odmítne bez výpisu hodnoty', (t) => {
+  const { spust } = priprav(t);
+  assert.match(spust(0, { HUGO_OTA: '1' }), /POZOR.*HUGO_OTA.*nešifrovaný/);
+  assert.match(spust(1, { HUGO_OTA: soukrome }), /CHYBA.*HUGO_OTA/);
+});
+
 test('běžný provoz s nastavením služby má správnou přednost voleb', (t) => {
   const { spust, vloz } = priprav(t);
   vloz('sluzba.env', 'HUGO_API_PORT=3001\nHUGO_BEAR_LAN=0\nANTHROPIC_API_KEY=' + soukrome);
@@ -102,14 +108,16 @@ test('obě chybějící rozhraní a shodné porty ohlásí najednou', (t) => {
 
 test('služba SQL nevyhrazuje port 47811, ale Centrum a brána jej nesmějí sdílet', (t) => {
   const { spust, vloz } = priprav(t);
-  const iris = { IRIS_ENABLED: '1', IRIS_ODDELENI: 'Ultrazvuk', IRIS_USER: soukrome, IRIS_PASS: soukrome };
+  const iris = { IRIS_ENABLED: '1', IRIS_FHIR_URL: 'https://test.example/r4', IRIS_ODDELENI: 'Ultrazvuk', IRIS_USER: soukrome, IRIS_PASS: soukrome };
   const centrum = { ...iris, HUGO_API_PORT: '47811' };
   const over = (env: Record<string, string>) => {
     const text = spust(0, env);
-    assert.match(text, /Povolená připojení.*IRIS/);
+    assert.match(text, /Povolená připojení.*IRIS \(pouze čtení\)/);
     assert.doesNotMatch(text, /POZOR|CHYBA/);
   };
   over(centrum);
+  assert.match(spust(1, { ...iris, IRIS_ODDELENI: soukrome }), /CHYBA.*IRIS_ODDELENI/);
+  assert.match(spust(1, { ...iris, IRIS_FHIR_URL: '' }), /CHYBA.*IRIS_FHIR_URL/);
   over({ ...iris, IRIS_SQL_PORT: '47811' });
   vloz('data/nastaveni.yaml', vzor.replace('port: 3001', 'port: 47811'));
   over(iris);
@@ -170,7 +178,7 @@ test('povolená připojení shrne bez volání služeb, adres, jmen a klíčů',
     HUGO_AI_ALLOWED: '1', ELEVENLABS_API_KEY: soukrome, HUGO_BEAR_LAN: '1', HUGO_NTFY: '1', NTFY_TOPIC: soukrome,
     HUGO_MOBIL: '1', HUGO_MOBIL_ORIGIN: 'https://telefon.example:8443',
     RODIC_URL: 'https://rodice.example', RELAY_URL: 'wss://rodice.example/tunel', RELAY_TOKEN: soukrome.repeat(4),
-    IRIS_ENABLED: '1', IRIS_ODDELENI: soukrome, IRIS_USER: soukrome, IRIS_PASS: soukrome,
+    IRIS_ENABLED: '1', IRIS_FHIR_URL: 'https://test.example/r4', IRIS_ODDELENI: soukrome, IRIS_USER: soukrome, IRIS_PASS: soukrome,
   });
   assert.match(text, /brána v síti.*telefony přes HTTPS.*tunel pro rodiče.*IRIS.*externí AI.*ntfy/);
   assert.doesNotMatch(text, /\.example|IRIS_ODDELENI/);

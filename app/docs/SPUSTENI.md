@@ -13,7 +13,7 @@ npm ci --include=dev
 npm run build
 ```
 
-Zkontrolujte, že oba příkazy uspěly. Na počítači ponechte celou aplikaci včetně `src`, `node_modules`, `relay/cesty.json` a `dist`. Do `dist` neukládejte data, klíče, zálohy ani odkazy do jiných složek.
+Zkontrolujte, že oba příkazy uspěly. Na počítači ponechte celou aplikaci včetně `src`, `node_modules`, `relay/cesty.json`, `firmware-ref/config.h.reference` a `dist`. Do `dist` neukládejte data, klíče, zálohy ani odkazy do jiných složek.
 
 ## Běžné spuštění
 
@@ -22,6 +22,22 @@ Ve Windows spusťte `app\start.bat`. Na ostatních systémech nebo v příkazov�
 Na počítači Centra otevřete [HUGO Centrum](http://127.0.0.1:8787/). Pokud jste změnili `HUGO_API_PORT`, použijte port uvedený při spuštění. Vytvořte prvního správce přímo na počítači Centra. Založte samostatné účty pro personál a přidělte jim oddělení. Správa zůstává dostupná pouze na tomto počítači.
 
 Příkaz `npm run dev` spouští vývojový server. Při zapnutém `HUGO_MOBIL` může zpřístupnit vývojové rozhraní na portu 5173 po HTTP. Používejte jej pouze na oddělené testovací síti se smyšlenými údaji.
+
+Ponechte `HUGO_OTA=0`. Bezdrátový přenos obrazu ve starším protokolu používá HTTP. Před případnou údržbou prostudujte [přípravu firmwaru a ověření medvídka](FIRMWARE.md).
+
+## Nemocniční systém
+
+Bez propojení ponechte `IRIS_ENABLED=0`. Personál může zadat návštěvu ručně. Pokud pracoviště povolilo čtení ze systému InterSystems IRIS for Health, nejprve ověřte postup na jeho zkušebním serveru se smyšlenými údaji.
+
+1. Vyžádejte si vyhrazený účet a službu FHIR R4 s přístupem omezeným na jedno oddělení. Omezení musí platit i při vyhledávání a načítání souvisejících záznamů na straně nemocničního systému. Účet potřebuje čtení a vyhledávání. Oprávnění k vytváření a změnám záznamů mu nepřidělujte.
+2. V souboru `.env` zadejte přesný název oddělení ze seznamu Centra do `IRIS_ODDELENI`, adresu služby HTTPS bez přihlašovacích údajů a parametrů do `IRIS_FHIR_URL`, účet do `IRIS_USER` a jeho heslo do `IRIS_PASS`. Nastavte `IRIS_ENABLED=1` a `HUGO_DEMO=0`. Po změně restartujte Centrum. Nemocniční připojení nespouští SQL ani vektorové vyhledávání.
+3. V **Nastavení → Integrace** zkontrolujte označení **Pouze čtení**, název oddělení a adresu. **Otestovat spojení** ověří odpověď služby na dotaz `GET metadata`. Samostatně vyzkoušejte hledání podle křestního jména a data narození, předchozí návštěvy i odmítnutí přístupu uživatele jiného oddělení. Hledání používá `POST Patient/_search`. Jméno a datum se odesílají v těle požadavku. Zkontrolujte také nastavení protokolů a přístup k nim na nemocniční straně.
+
+Při každém spuštění musí `IRIS_ODDELENI` odpovídat oddělení v nastavení. Chcete-li oddělení přejmenovat nebo odebrat, nejdřív vypněte propojení pomocí `IRIS_ENABLED=0` a restartujte Centrum. Po změně ověřte, ke kterým záznamům má účet přístup. Pro případné obnovení propojení použijte nový název a zopakujte zkoušku.
+
+Centrum při tomto nastavení neodesílá návštěvy, hodnocení, prosby, přivolání ani souhrny do FHIR. Při aktualizaci může ve staré datové složce zůstat `fhir-fronta.json` a `fhir-mapa.json`. Centrum tyto soubory neotevírá ani nedoručí dřívější požadavky. Obsah mohou tvořit osobní údaje. S pověřenou osobou nejprve zkontrolujte skutečný stav dřívějších přenosů a rozhodněte o dalším uložení podle pravidel pracoviště. Nepřesouvejte soubory do ukázky.
+
+[Místní ukázka](../iris/README.md) vyžaduje samostatnou vývojovou instalaci a smyšlené údaje. V nemocnici ji nezapínejte.
 
 ## Volitelný přístup z telefonů po HTTPS
 

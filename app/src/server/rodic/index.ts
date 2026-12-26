@@ -34,6 +34,7 @@ export const NovaNav = z.object({
   oddeleni: z.string().trim().min(1).max(80),
   cas: z.string().datetime({ offset: true }).optional(),
   fhir_patient: z.string().trim().regex(/^(?!\.{1,2}$)[A-Za-z0-9\-.]{1,64}$/, 'Neplatný identifikátor pacienta.').optional(),
+  fhir_vyber: z.string().uuid().optional(),
 }).strict();
 
 export function vytvoritRodice(d: ZavislostiRodicu & { vyberPacienta?: VyberPacienta }) {
@@ -137,14 +138,17 @@ export function vytvoritRodice(d: ZavislostiRodicu & { vyberPacienta?: VyberPaci
     };
 
     app.post('/api/navstevy', async (request) => {
-      const nova = validBody(NovaNav, request.body);
+      const { fhir_vyber, ...nova } = validBody(NovaNav, request.body);
       if (!vidiOddeleni(request.uzivatel!, nova.oddeleni)) throw new ChybaRodice(403, BEZ_OPRAVNENI);
       if (d.oddeleni && !d.oddeleni().includes(nova.oddeleni)) throw new ChybaRodice(400, 'Vyberte existující oddělení.');
+      if (fhir_vyber && !nova.fhir_patient) throw new ChybaRodice(409, 'Vyberte dítě znovu v nemocničním systému.');
+      let vazba: string | undefined;
       if (nova.fhir_patient) {
         if (!d.vyberPacienta) throw new ChybaRodice(409, 'Nemocniční systém není připojen.');
-        d.vyberPacienta.overit(request.relaceId, nova.fhir_patient, nova.jmeno, nova.vek, nova.oddeleni);
+        vazba = d.vyberPacienta.vybrat(request.relaceId, nova.fhir_patient, fhir_vyber, nova.jmeno, nova.vek, nova.oddeleni);
       }
-      const n = d.kniha.naplanovat(nova);
+      const n = d.kniha.naplanovat(nova, vazba);
+      if (nova.fhir_patient) d.vyberPacienta!.zapomenout(request.relaceId, nova.fhir_patient);
       zaznamenatCinnost(request, { akce: 'vydat', popis: `Naplánovaná návštěva (${nova.oddeleni})` });
       return n;
     });

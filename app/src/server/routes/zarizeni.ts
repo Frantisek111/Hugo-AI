@@ -54,6 +54,7 @@ const Vydani = z.object({
   jazyk: z.enum(JAZYKY).default('cs'),
   /** FÁZE 7: dítě z nemocničního systému a Profil pro HUGO schválený sestrou */
   fhir_patient: z.string().trim().regex(/^(?!\.{1,2}$)[A-Za-z0-9\-.]{1,64}$/, 'Neplatný identifikátor pacienta.').optional(),
+  fhir_vyber: z.string().uuid().optional(),
   kontext: z.string().trim().max(KONTEXT_MAX, `Nejvýše ${KONTEXT_MAX} znaků.`).optional(),
   /** FÁZE 9: id návštěvy založené dopředu (příprava doma, plán) */
   navsteva: z.string().uuid().optional(),
@@ -97,7 +98,7 @@ export const zarizeniRoutes: FastifyPluginAsync<Partial<ZavislostiZarizeni>> = a
   function overitPrikaz(id: string, navsteva: string | null | undefined, vraceni = false) {
     overitNavstevu(navstevy.aktivni(id)?.id, navsteva);
     const ceka = link.spojeni(id)?.nepotvrzeno;
-    if (predavani.has(id) || (ceka && (!vraceni || ceka === 'odparovat'))) {
+    if (predavani.has(id) || (ceka && !(vraceni && (ceka === 'vydat' || ceka === 'vratit')))) {
       throw new StorageError(409, 'Počkejte, až medvídek potvrdí předchozí příkaz.');
     }
   }
@@ -190,7 +191,7 @@ export const zarizeniRoutes: FastifyPluginAsync<Partial<ZavislostiZarizeni>> = a
 
   app.post<{ Params: { id: string } }>('/api/zarizeni/:id/vydat', async (request) => {
     const { id } = request.params;
-    const { jmeno, vek, vysetreni, umisteni, zacit, jazyk, fhir_patient: zTela, kontext, navsteva, pas = false } = validBody(Vydani, request.body);
+    const { jmeno, vek, vysetreni, umisteni, zacit, jazyk, fhir_patient: zTela, fhir_vyber, kontext, navsteva, pas = false } = validBody(Vydani, request.body);
     const cekajici = navsteva ? navstevy.podleId(navsteva) : undefined;
     if (cekajici && !vidiOddeleni(request.uzivatel!, cekajici.oddeleni)) throw new StorageError(403, BEZ_OPRAVNENI);
     const pred = store.requireDevice(id);
@@ -200,9 +201,11 @@ export const zarizeniRoutes: FastifyPluginAsync<Partial<ZavislostiZarizeni>> = a
     };
     const chyba = navsteva ? chybaPrirazeni(cekajici, udaje) : undefined;
     if (chyba) throw new StorageError(409, chyba);
+    if (fhir_vyber && (!zTela || navsteva)) throw new StorageError(409, 'Vyberte dítě znovu v nemocničním systému.');
+    let vazbaPacienta: string | undefined;
     if (!navsteva && zTela) {
       if (!volby.vyberPacienta) throw new StorageError(409, 'Nemocniční systém není připojen.');
-      volby.vyberPacienta.overit(request.relaceId, zTela, jmeno, vek, pred.oddeleni);
+      vazbaPacienta = volby.vyberPacienta.vybrat(request.relaceId, zTela, fhir_vyber, jmeno, vek, pred.oddeleni);
     }
     if (obsazeny(pred) || navstevy.aktivni(id)) {
       throw new StorageError(409, 'Medvídek už není volný. Zkontrolujte návštěvu a před dalším vydáním ho vraťte.');
@@ -223,11 +226,12 @@ export const zarizeniRoutes: FastifyPluginAsync<Partial<ZavislostiZarizeni>> = a
     const vydane = store.patch(id, { CHILD_NAME: jmeno, CHILD_AGE: vek, PROCEDURE: vysetreni, jazyk, pas, pamet: [], ...(umisteni === undefined ? {} : { umisteni }) });
     // Zápisy jsou synchronní. Při chybě knihy obnovíme původní YAML dřív, než odejde příkaz nebo změna.
     try {
-      navstevy.vydat(udaje, navsteva);
+      navstevy.vydat(udaje, navsteva, vazbaPacienta);
     } catch (e) {
       store.patch(id, { ...BEZ_DITETE, PROCEDURE: pred.PROCEDURE, jazyk: pred.jazyk, umisteni: pred.umisteni });
       throw e;
     }
+    if (!navsteva && zTela) volby.vyberPacienta!.zapomenout(request.relaceId, zTela);
     zaznamenatCinnost(request, { akce: 'vydat', popis: `Medvídek ${vydane.nazev} vydán dítěti`, zarizeni: id });
     predavani.add(id);
     try { await faze2.noveDite(id); } finally { predavani.delete(id); }

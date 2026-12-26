@@ -17,16 +17,22 @@ describe('Soukromá vazba na původní záznam FHIR', () => {
   it('váže se k jedné nabídce, nezveřejní ji a neprodlužuje platnost relace', () => {
     let cas = 0;
     const vyber = new VyberPacienta(zdroj, () => cas);
-    expect(vyber.nabidnout('s', [pacient])).toEqual([{ ...pacient, oddeleni: cfg.oddeleni }]);
+    const [nabidka] = vyber.nabidnout('s', [pacient]);
+    expect(nabidka).toEqual({ ...pacient, oddeleni: cfg.oddeleni, fhir_vyber: expect.any(String) });
     const prvni = overit(vyber);
+    expect(vyber.vybrat('s', pacient.id, nabidka.fhir_vyber, pacient.jmeno, '7', cfg.oddeleni)).toBe(prvni);
+    expect(prvni).not.toContain(nabidka.fhir_vyber);
     expect(prvni).toBeTruthy();
     for (const udaj of [pacient.id, pacient.jmeno, pacient.narozeni, zdroj.fhirUrl, zdroj.user, zdroj.pass, cfg.oddeleni]) {
       expect(prvni).not.toContain(udaj);
     }
     expect(overit(vyber)).toBe(prvni);
-    vyber.nabidnout('s', [pacient]);
+    const [druha] = vyber.nabidnout('s', [pacient]);
+    expect(vyber.platnyVyber('s', pacient.id, nabidka.fhir_vyber)).toBe(false);
+    expect(vyber.platnyVyber('s', pacient.id, druha.fhir_vyber)).toBe(true);
     expect(overit(vyber)).not.toBe(prvni);
     cas += 15 * 60_000;
+    expect(vyber.platnyVyber('s', pacient.id, druha.fhir_vyber)).toBe(false);
     expect(() => overit(vyber)).toThrow(/ověřit/);
     expect(vyber.souhlasi(prvni, pacient.id, pacient)).toBe(true);
     expect(() => vyber.overitCteni('s', pacient)).toThrow(/ověřit/);
@@ -77,7 +83,9 @@ describe('Výběr z nemocničního systému', () => {
     let cas = 0;
     const vyber = new VyberPacienta(cfg, () => cas);
     expect(vyber.nabidnout(undefined, [dite])).toEqual([]);
-    expect(vyber.nabidnout('s', [dite, { ...dite, id: 'mimo-vek', vek: 22 }])).toEqual([{ ...dite, oddeleni: cfg.oddeleni }]);
+    expect(vyber.nabidnout('s', [dite, { ...dite, id: 'mimo-vek', vek: 22 }])).toEqual([
+      { ...dite, oddeleni: cfg.oddeleni, fhir_vyber: expect.any(String) },
+    ]);
     expect(vyber.nabidnut('s', dite.id)).toBe(true);
     expect(vyber.nabidnut('t', dite.id)).toBe(false);
     const overit = () => vyber.overit('s', dite.id, 'Tereza', '7', 'Odběry');
@@ -109,7 +117,8 @@ describe('Výběr z nemocničního systému', () => {
   });
 
   it('čekající návštěvu smí převzít kolegyně, nový odkaz na pacienta musí ověřit ve své relaci', async () => {
-    const vyberPacienta = new VyberPacienta(cfg);
+    const vyberPacienta = new VyberPacienta({ ...cfg, fhirUrl: 'https://test.invalid/r4' });
+    const pacient = { ...dite, narozeni: '2019-01-01' };
     const s = await testovaciServer({ volny: true, vyberPacienta });
     const rodice = vytvoritRodice({
       kniha: s.navstevy, dataDir: s.dir, upozorneni: () => [], spojeni: () => undefined,
@@ -118,24 +127,53 @@ describe('Výběr z nemocničního systému', () => {
     try {
       s.link.pripojene.add('hugo-01');
       await s.app.register(rodice.sestraRoutes);
-      s.app.get('/nabidka', { onRequest: requireUzivatel }, async (r) => vyberPacienta.nabidnout(r.relaceId, [dite]));
+      s.app.get('/nabidka', { onRequest: requireUzivatel }, async (r) => vyberPacienta.nabidnout(r.relaceId, [pacient]));
       const post = (url: string, payload: object, headers = s.sestra) => s.app.inject({ method: 'POST', url, headers, payload });
       const vydat = '/api/zarizeni/hugo-01/vydat';
       const predani = { ...udaje, zacit: false };
       const navstevy = '/api/navstevy';
       expect((await post(vydat, predani)).statusCode).toBe(409);
-      const seznam = await s.app.inject({ method: 'GET', url: '/nabidka', headers: s.sestra });
+      const nabidka = () => s.app.inject({ method: 'GET', url: '/nabidka', headers: s.sestra });
+      const puvodni = (await nabidka()).json()[0].fhir_vyber;
+      pacient.narozeni = '2019-01-02';
+      const seznam = await nabidka();
       expect(seznam.json()).toMatchObject([{ id: dite.id, oddeleni: cfg.oddeleni }]);
-      expect((await post(vydat, { ...predani, vek: '6' })).statusCode).toBe(409);
-      expect((await post(vydat, predani, s.spravce)).statusCode).toBe(409);
-      expect((await post(navstevy, { ...udaje, oddeleni: 'EKG' })).statusCode).toBe(409);
-      expect((await post(navstevy, { ...udaje, oddeleni: 'Odběry', jmeno: 'Jana' })).statusCode).toBe(409);
+      const { fhir_vyber } = seznam.json()[0];
+      const aktualni = { ...predani, fhir_vyber };
+      const vytvorit = { ...udaje, fhir_vyber, oddeleni: 'Odběry' };
+      for (const revize of [puvodni, undefined]) {
+        expect((await post(vydat, { ...predani, fhir_vyber: revize })).statusCode).toBe(409);
+        expect((await post(navstevy, { ...vytvorit, fhir_vyber: revize })).statusCode).toBe(409);
+      }
+      expect((await post(vydat, { ...aktualni, vek: '6' })).statusCode).toBe(409);
+      expect((await post(vydat, aktualni, s.spravce)).statusCode).toBe(409);
+      expect((await post(navstevy, { ...vytvorit, oddeleni: 'EKG' })).statusCode).toBe(409);
+      expect((await post(navstevy, { ...vytvorit, jmeno: 'Jana' })).statusCode).toBe(409);
+      expect((await post(navstevy, { ...vytvorit, fhir_patient: undefined })).statusCode).toBe(409);
       expect(s.navstevy.vse()).toEqual([]);
       expect(s.link.prikazy).toEqual([]);
-      const nova = await post(navstevy, { ...udaje, oddeleni: 'Odběry' });
+      const nova = await post(navstevy, vytvorit);
       expect(nova.statusCode).toBe(200);
+      const prvni = s.navstevy.vazba(nova.json().id);
+      expect(vyberPacienta.souhlasi(prvni, dite.id, pacient)).toBe(true);
+      expect(nova.body).not.toContain(prvni);
+      expect(nova.body).not.toContain(fhir_vyber);
+      expect(nova.body).not.toContain(pacient.narozeni);
+      expect((await post(navstevy, vytvorit)).statusCode).toBe(409);
+      expect((await post(vydat, aktualni)).statusCode).toBe(409);
+      const nove = (await nabidka()).json()[0].fhir_vyber;
+      expect((await post(vydat, { ...predani, navsteva: nova.json().id, fhir_vyber: nove })).statusCode).toBe(409);
       expect((await post(vydat, { ...predani, navsteva: nova.json().id }, s.spravce)).statusCode).toBe(200);
+      expect(s.navstevy.vazba(nova.json().id)).toBe(prvni);
       expect(s.navstevy.aktivni('hugo-01')).toMatchObject({ id: nova.json().id, fhir_patient: dite.id });
+      expect((await post('/api/zarizeni/hugo-01/vratit', { navsteva: nova.json().id })).statusCode).toBe(200);
+      expect((await post(vydat, { ...predani, fhir_vyber: nove })).statusCode).toBe(200);
+      const druha = s.navstevy.aktivni('hugo-01')!;
+      expect(druha.id).not.toBe(nova.json().id);
+      expect(vyberPacienta.souhlasi(s.navstevy.vazba(druha.id), dite.id, pacient)).toBe(true);
+      expect(s.navstevy.vazba(druha.id)).not.toBe(prvni);
+      expect((await post(navstevy, { ...vytvorit, fhir_vyber: nove })).statusCode).toBe(409);
+      expect(JSON.stringify(s.link.prikazy)).not.toMatch(/fhir|vazba|2019-01/);
     } finally {
       rodice.zastavit();
       await s.app.close();

@@ -5,9 +5,9 @@ import { parse } from 'dotenv';
 import YAML from 'yaml';
 import { chybyVydani, overInstalaci, pripravProvoz } from '../src/server/provoz/predStartem.js';
 import { Settings } from '../src/shared/schema.js';
-import { adresaRodicu, ChybaProvozu, jenMistniBrana, proSluzby, type Prostredi } from '../src/server/podminky.js';
+import { adresaRodicu, ChybaProvozu, jenMistniBrana, povolenaOta, proSluzby, type Prostredi } from '../src/server/podminky.js';
 import { adresaOddeleni } from '../src/server/mobil.js';
-import { nactiIrisConfig } from '../src/server/iris/config.js';
+import { nactiIrisConfig, overitOddeleniIris } from '../src/server/iris/config.js';
 
 const chyby: string[] = [];
 const pozor: string[] = [];
@@ -39,6 +39,16 @@ function pripojeni(env: Prostredi, cfg: Settings | undefined) {
     pozor.push('HUGO_BEAR_LAN povoluje nešifrovanou bránu. Oddělte síť medvídků a omezte přístup firewallem.');
   } else if (env.HUGO_BEAR_LAN === '1') pozor.push('HUGO_LOCAL_ONLY omezuje bránu na tento počítač i při zapnutém HUGO_BEAR_LAN.');
 
+  try {
+    if (povolenaOta(env)) {
+      sluzby.push('aktualizace firmwaru');
+      pozor.push('HUGO_OTA umožňuje nešifrovaný přenos firmwaru. Ověřte obraz i cílové zařízení v oddělené servisní síti. Po údržbě volbu vypněte a restartujte Centrum.');
+    }
+  } catch (e) {
+    if (!(e instanceof ChybaProvozu)) throw e;
+    chyby.push(e.message);
+  }
+
   if (adresaOddeleni()) sluzby.push('telefony přes HTTPS');
   else if (process.env.HUGO_MOBIL === '1') pozor.push('Přístup z telefonů zůstane vypnutý. Zadejte v HUGO_MOBIL_ORIGIN jednu adresu HTTPS bez cesty.');
   else if (process.env.HUGO_MOBIL && process.env.HUGO_MOBIL !== '0') pozor.push('Přístup z telefonů je vypnutý. Pro provoz použijte HUGO_MOBIL=1 nebo 0.');
@@ -51,8 +61,8 @@ function pripojeni(env: Prostredi, cfg: Settings | undefined) {
   try {
     const iris = nactiIrisConfig(env);
     if (iris.zapnuto) {
-      sluzby.push('IRIS');
-      if (cfg && !cfg.oddeleni.includes(iris.oddeleni ?? '')) pozor.push('Ověřte přesný název IRIS_ODDELENI v seznamu oddělení.');
+      sluzby.push('IRIS (pouze čtení)');
+      if (cfg) overitOddeleniIris(iris, cfg.oddeleni);
     }
   } catch (e) {
     if (!(e instanceof ChybaProvozu)) throw e;

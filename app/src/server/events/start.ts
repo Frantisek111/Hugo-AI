@@ -20,16 +20,17 @@ import { firmwareRoutes, otaBrana } from '../routes/firmware.js';
 import { parovaniRoutes } from '../routes/parovani.js';
 import { publishSse, requireLocalRequest, sendApiError } from '../routes/stav.js';
 import { getSecret, readSecrets } from '../secrets.js';
-import { adresaRodicu, ChybaProvozu, demoPovoleno, jenMistniBrana, produkce } from '../podminky.js';
+import { adresaRodicu, ChybaProvozu, demoPovoleno, jenMistniBrana, povolenaOta, produkce } from '../podminky.js';
 import { zaznamenej, zaznamenejUpozorneni } from '../statistiky.js';
 import { registrovatNavstevy } from '../vysetreni/hooks.js';
 import { navstevyRoutes } from '../vysetreni/routes.js';
 import { vytvoritIris } from '../iris/index.js';
+import { nactiIrisConfig, overitOddeleniIris } from '../iris/config.js';
 import { vytvoritRodice } from '../rodic/index.js';
 import { VOICE_ID_VZOR } from '../../shared/hlas.js';
 import { jeCestaDomov, vytvoritDomov } from '../domov/index.js';
 import { chranitZarizeni } from '../domov/pristup.js';
-import { getDevice, getSettings, notifyChange, onChange, pridatFakt, storage } from '../storage/index.js';
+import { getDevice, getSettings, notifyChange, onChange, pridatFakt, storage, StorageError } from '../storage/index.js';
 import { vytvorFazi2 } from './faze2.js';
 import { registerFaze2 } from './hooks.js';
 import type { Jadro } from './jadro.js';
@@ -45,7 +46,10 @@ const jadro: Jadro = {
 /** volat před app.listen() */
 export async function spustitFazi2(app: FastifyInstance) {
   const env = readSecrets();
+  const ota = povolenaOta(env);
   const rodicUrl = adresaRodicu(env);
+  const irisConfig = nactiIrisConfig(env);
+  overitOddeleniIris(irisConfig, getSettings().oddeleni);
   let tunelPripojen = false;
   const primo = !produkce();
   const jenMistne = jenMistniBrana(env);
@@ -76,9 +80,16 @@ export async function spustitFazi2(app: FastifyInstance) {
     }),
   });
   chranitZarizeni(app, (id) => domov.sluzba.rezervovano(id));
-  const spravce: SpravceSpojeni = new SpravceSpojeni({ jadro, f2, soubor: path.join(DATA_DIR, 'parovani.json'), domov: domov.sluzba });
+  const spravce: SpravceSpojeni = new SpravceSpojeni({
+    jadro, f2, soubor: path.join(DATA_DIR, 'parovani.json'), domov: domov.sluzba,
+    predAktualizaci: ota ? () => {
+      storage.reload();
+      if (storage.getSnapshot().chybySouboru.length) throw new StorageError(409, 'Před aktualizací opravte chyby v nastavení Centra.');
+    } : undefined,
+  });
   const odhlasitDomov = onChange(() => domov.sluzba.zmeneno());
   const odhlasitOddeleni = storage.hlidatOddeleni({
+    oddeleniIris: irisConfig.zapnuto ? irisConfig.oddeleni : undefined,
     personal: () => {
       const ucty = sluzbaUctu();
       return ucty && !ucty.uloziste.poskozeno ? ucty.seznam() : undefined;
@@ -115,7 +126,7 @@ export async function spustitFazi2(app: FastifyInstance) {
   const iris = vytvoritIris({
     dataDir: DATA_DIR, kniha: f2.navstevy, upozorneni: nemocnicniUpozorneni, zarizeni: getDevice, onChange,
     demoUceni: async () => { uceni.naplnitDemo(); await uceni.pregenerovat(); },
-  });
+  }, irisConfig);
   const odhlasitUceni = onChange(() => { try { uceni.zmeneno(); } catch { /* další změna */ } });
   await app.register(async (mistni) => {
     mistni.addHook('onRequest', async (request) => requireLocalRequest(request));
@@ -163,7 +174,7 @@ export async function spustitFazi2(app: FastifyInstance) {
     naposledy: (id) => { const d = getDevice(id); return d ? spravce.overlay([d])[0].posledni_aktivita : ''; },
   });
   await app.register(firmwareRoutes, {
-    store: storage, link: spravce, slozka: FIRMWARE_SKLAD, portBrany: () => port,
+    predani: spravce.firmware, slozka: FIRMWARE_SKLAD, portBrany: () => port,
     adresaProMedvidka: async (id) => spravce.adresaServeru(id) ?? lokalniIpPro(spravce.spojeni(id)?.ip ?? ''),
   });
 
@@ -175,7 +186,7 @@ export async function spustitFazi2(app: FastifyInstance) {
     naSpojeni: (ws, ip, mistni) => spravce.prijmout(ws, ip, mistni),
     naRodice: primo ? (ws, token, ip) => { if (!domov.naWebSocket(ws, token)) rodice.naWebSocket(ws, token, ip); } : undefined,
     pluginy: [
-      otaBrana({ slozka: FIRMWARE_SKLAD, overToken: (token) => spravce.overToken(token) }),
+      otaBrana({ slozka: FIRMWARE_SKLAD, predani: spravce.firmware, overToken: (token) => spravce.overToken(token) }),
       ...(primo ? [rodice.branaRoutes, domov.branaRoutes] : []),
     ],
   });

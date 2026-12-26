@@ -1,11 +1,32 @@
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
-import { bezPodpisu, vydani, zpravaChyby } from '../scripts/apk.mjs';
+import { bezPodpisu, overOkno, prostredi, vydani, zpravaChyby } from '../scripts/apk.mjs';
+import ochrana from '../plugins/withSecureWindow.cjs';
+
+const projekt = resolve(import.meta.dirname, '..');
+const plugin = './plugins/withSecureWindow.cjs';
+const cestaAktivity = 'android/app/src/main/java/cz/hugoai/hugo/nebojimse/MainActivity.kt';
+const podminka = [
+  '    if (!BuildConfig.DEBUG) {',
+  '      window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)',
+  '    }',
+].join('\n');
+const aktivita = [
+  'package cz.hugoai.hugo.nebojimse',
+  'class MainActivity : ReactActivity() {',
+  '  override fun onCreate(savedInstanceState: Bundle?) {',
+  podminka,
+  '    SplashScreenManager.registerOnActivity(this)',
+  '    super.onCreate(null)',
+  '  }',
+  '}',
+].join('\n');
 
 const sablona = [
   'android {', 'defaultConfig {', 'applicationId "cz.hugoai.hugo.nebojimse"', 'versionCode 3', 'versionName "1.2.0"', '}',
@@ -31,6 +52,8 @@ function priprav(t) {
   const archiv = zapis(join(koren, 'release', 'HUGO-Nebojim-se-1.1.apk'), 'původní');
   const config = readFileSync(new URL('../app.json', import.meta.url), 'utf8');
   zapis(join(koren, 'app.json'), config);
+  zapis(join(koren, plugin), readFileSync(join(projekt, plugin)));
+  zapis(join(koren, 'plugins/soukrome.txt'));
   for (const cesta of ['package.json', 'package-lock.json', 'index.ts', 'App.tsx', 'tsconfig.json', 'src/a', 'assets/b',
     'node_modules/expo/template.tgz', '.env', 'keystore/keystore.properties', 'android/soukrome', 'assets/.env.local']) {
     zapis(join(koren, cesta));
@@ -50,7 +73,8 @@ function priprav(t) {
   for (const nazev of ['aapt2', 'zipalign']) zapis(join(sdk, nazev + exe));
   zapis(join(sdk, 'lib', 'apksigner.jar'));
   const volani = [];
-  const stav = { sablona, cert, otisk, manifest: '<application android:allowBackup="false" android:usesCleartextTraffic="false" />' };
+  const stav = { sablona, cert, otisk, aktivita,
+    manifest: '<application android:allowBackup="false" android:usesCleartextTraffic="false"><activity android:name=".MainActivity" /></application>' };
   function spustit(program, args, nastaveni) {
     volani.push({ program, args, nastaveni });
     const { cwd } = nastaveni;
@@ -67,10 +91,13 @@ function priprav(t) {
       vystup = stav.cert;
     } else if (args.includes('prebuild')) {
       stav.docasny = cwd;
-      for (const cesta of ['.env', 'android', 'keystore', 'release', 'assets/.env.local']) assert.ok(!existsSync(join(cwd, cesta)));
+      for (const cesta of ['.env', 'android', 'keystore', 'release', 'assets/.env.local', 'plugins/soukrome.txt']) assert.ok(!existsSync(join(cwd, cesta)));
       const { expo } = JSON.parse(readFileSync(join(cwd, 'app.json'), 'utf8'));
       assert.equal(expo.version, '1.2.0');
       assert.equal(expo.android.versionCode, 3);
+      assert.ok(expo.plugins.includes(plugin));
+      assert.deepEqual(readFileSync(join(cwd, plugin)), readFileSync(join(projekt, plugin)));
+      if (stav.aktivita !== null) zapis(join(cwd, cestaAktivity), stav.aktivita);
       zapis(join(cwd, 'android/app/build.gradle'), stav.sablona);
       zapis(join(cwd, 'android/app/src/main/AndroidManifest.xml'), stav.manifest);
     } else if (args.includes(':app:assembleRelease')) {
@@ -88,6 +115,83 @@ function priprav(t) {
   const proved = (args = vydat) => vydani(args, { koren, env, spustit });
   return { proved, koren, env, volani, archiv, cil, stav, config };
 }
+
+test('místní Expo vytvoří chráněnou aktivitu ještě před úvodní obrazovkou bez instalace, Gradle a podpisu', (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), 'hugo-okno-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  for (const cesta of ['app.json', 'package.json', 'package-lock.json', 'assets', 'index.ts', 'App.tsx', plugin]) {
+    cpSync(join(projekt, cesta), join(cwd, cesta), { recursive: true });
+  }
+  // Použijeme jen místní závislosti a přibalenou šablonu. Expo zapisuje pouze do zkušebního projektu.
+  symlinkSync(join(projekt, 'node_modules'), join(cwd, 'node_modules'), 'junction');
+  const expo = join(cwd, 'node_modules/expo');
+  const vysledek = spawnSync(process.execPath, [
+    join(expo, 'bin/cli'), 'prebuild', '-p', 'android', '--no-install', '--template', join(expo, 'template.tgz'),
+  ], { cwd, env: prostredi(process.env), stdio: 'ignore', timeout: 120_000 });
+  assert.equal(vysledek.status, 0, 'Ověřte místní šablonu Expo a doplněk pro MainActivity.kt.');
+  const kod = readFileSync(join(cwd, cestaAktivity), 'utf8').replaceAll('\r\n', '\n');
+  assert.ok(kod.includes('  override fun onCreate(savedInstanceState: Bundle?) {\n' + podminka + '\n'));
+  assert.equal(kod.match(/FLAG_SECURE/g)?.length, 1);
+  assert.ok(kod.indexOf(podminka) < kod.indexOf('SplashScreenManager.registerOnActivity(this)'));
+  assert.ok(kod.indexOf(podminka) < kod.indexOf('super.onCreate(null)'));
+  assert.equal(ochrana.zabezpecit(kod, 'kt'), kod);
+  overOkno(kod);
+  const manifest = readFileSync(join(cwd, 'android/app/src/main/AndroidManifest.xml'), 'utf8');
+  assert.equal(manifest.match(/<activity\s/g)?.length, 1);
+  assert.match(manifest, /android:name="\.MainActivity"/);
+  assert.doesNotMatch(manifest, /DETECT_SCREEN_CAPTURE|DETECT_SCREEN_RECORDING/);
+});
+
+test('ochrana se přidá jednou, zachová konce řádků a odmítne neznámou šablonu', () => {
+  for (const oddelovac of ['\n', '\r\n']) {
+    const vzor = aktivita.replaceAll('\n', oddelovac);
+    const bez = aktivita.replace(podminka + '\n', '').replaceAll('\n', oddelovac);
+    const prvni = ochrana.zabezpecit(bez, 'kt');
+    assert.equal(prvni, vzor);
+    assert.equal(ochrana.zabezpecit(prvni, 'kt'), prvni);
+    overOkno(prvni);
+  }
+  assert.throws(() => ochrana.zabezpecit(aktivita, 'java'), /MainActivity/);
+  for (const jiny of ['', aktivita.replace('Bundle?', 'Bundle'), aktivita.replace('super.onCreate(null)', ''),
+    aktivita.replace('!BuildConfig.DEBUG', 'BuildConfig.DEBUG'), aktivita + '\n' + aktivita]) {
+    assert.throws(() => ochrana.zabezpecit(jiny, 'kt'), /MainActivity/);
+    assert.throws(() => overOkno(jiny), /MainActivity/);
+  }
+});
+
+test('chybějící doplněk zastaví ověření dřív, než se volá první nástroj', (t) => {
+  const { proved, koren, config, volani } = priprav(t);
+  const soubor = join(koren, 'app.json');
+  const bez = JSON.parse(config);
+  bez.expo.plugins = bez.expo.plugins.filter((p) => p !== plugin);
+  zapis(soubor, JSON.stringify(bez));
+  assert.throws(() => proved(), /ochrany okna/);
+  bez.expo.plugins.push(plugin, plugin);
+  zapis(soubor, JSON.stringify(bez));
+  assert.throws(() => proved(), /ochrany okna/);
+  zapis(soubor, config);
+  rmSync(join(koren, plugin));
+  assert.throws(() => proved(), /withSecureWindow/);
+  assert.equal(volani.length, 0);
+});
+
+test('chybějící, pozdní nebo neúčinná ochrana ve výstupu Expo zastaví vydání před Gradle', (t) => {
+  const { proved, stav, volani, cil } = priprav(t);
+  const bez = aktivita.replace(podminka + '\n', '');
+  for (const obsah of [null, bez, bez + '\n' + podminka, aktivita.replace('!BuildConfig.DEBUG', 'BuildConfig.DEBUG'),
+    aktivita.replace('window.addFlags', '// window.addFlags'), aktivita.replace('window.addFlags', 'window.clearFlags'),
+    aktivita.replace('super.onCreate(null)', 'super.onCreate(savedInstanceState)'), aktivita.replace(podminka, '/*' + podminka + '*/'),
+    aktivita.replace(podminka, podminka + '\n' + podminka), bez.replace('super.onCreate(null)', 'super.onCreate(null)\n' + podminka)]) {
+    stav.aktivita = obsah;
+    assert.throws(() => proved(), /MainActivity/);
+    assert.ok(!existsSync(stav.docasny));
+  }
+  stav.aktivita = aktivita;
+  stav.manifest = stav.manifest.replace('.MainActivity', '.NovaActivity');
+  assert.throws(() => proved(), /MainActivity/);
+  assert.ok(!volani.some(({ args }) => args.includes(':app:assembleRelease') || args.includes('sign')));
+  assert.ok(!existsSync(cil));
+});
 
 test('bez výslovného souhlasu, původního klíče, hesla, otisku nebo nové verze se nic nespustí', (t) => {
   const { proved, env, volani, koren } = priprav(t);

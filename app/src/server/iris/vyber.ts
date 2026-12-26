@@ -1,4 +1,4 @@
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import type { PacientFhir } from '../../shared/iris.js';
 import { StorageError } from '../storage/index.js';
@@ -21,7 +21,7 @@ const chyba = () => new StorageError(409, 'Údaje z nemocničního systému nelz
  * Při předání již založené návštěvy se totožnost ověřuje proti knize návštěv.
  */
 export class VyberPacienta {
-  private readonly nabidky = new Map<string, { totoznost: string; narozeni: string; vazba?: string; do: number }>();
+  private readonly nabidky = new Map<string, { revize: string; totoznost: string; narozeni: string; vazba?: string; do: number }>();
 
   constructor(private readonly cfg: Nastaveni, private readonly ted = Date.now) {}
 
@@ -68,19 +68,33 @@ export class VyberPacienta {
     const platne = deti.filter((d) => d.id && !duplicity.has(d.id) && d.jmeno.trim()
       && (d.narozeni == null || datum.safeParse(d.narozeni).success)
       && (d.vek === null || (Number.isInteger(d.vek) && d.vek >= 0 && d.vek <= 18)));
-    for (const d of platne) {
+    return platne.map((d) => {
       const klic = this.klic(relace, d.id);
+      const revize = randomUUID();
       this.nabidky.set(klic, {
-        totoznost: otisk(klic, d.jmeno.trim(), String(d.vek ?? '')),
+        revize, totoznost: otisk(klic, d.jmeno.trim(), String(d.vek ?? '')),
         narozeni: otisk(klic, d.narozeni ?? ''), vazba: this.vazba(d), do: ted + PLATNOST,
       });
       if (this.nabidky.size > LIMIT) this.nabidky.delete(this.nabidky.keys().next().value!);
-    }
-    return this.cfg.oddeleni ? platne.map((d) => ({ ...d, oddeleni: this.cfg.oddeleni })) : platne;
+      return { ...d, ...(this.cfg.oddeleni ? { oddeleni: this.cfg.oddeleni } : {}), fhir_vyber: revize };
+    });
   }
 
   nabidnut(relace: string | undefined, id: string): boolean {
     return Boolean(this.cfg.zapnuto && relace && (this.nabidky.get(this.klic(relace, id))?.do ?? 0) > this.ted());
+  }
+
+  /** Stejné ID pacienta se mohlo v jiné kartě objevit s jiným datem narození. */
+  platnyVyber(relace: string | undefined, id: string, revize: string | undefined): boolean {
+    return !!relace && !!revize && this.nabidnut(relace, id) && this.nabidky.get(this.klic(relace, id))?.revize === revize;
+  }
+
+  /** Volá se těsně před zápisem nové návštěvy. Po úspěchu volající nabídku zneplatní. */
+  vybrat(relace: string | undefined, id: string, revize: string | undefined, jmeno: string, vek: string, oddeleni: string): string {
+    if (!this.platnyVyber(relace, id, revize)) throw chyba();
+    const vazba = this.overit(relace, id, jmeno, vek, oddeleni);
+    if (!vazba) throw chyba();
+    return vazba;
   }
 
   zapomenout(relace: string | undefined, id: string): void {

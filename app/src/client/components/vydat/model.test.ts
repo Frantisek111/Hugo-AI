@@ -119,6 +119,19 @@ describe('Vydat: tělo požadavku (stejné jako dřív)', () => {
     });
   });
 
+  it('odlišuje dva výběry téhož dítěte a do vydání nepředá datum narození', () => {
+    const p = pacient({ fhir_vyber: 'bca13f95-58d7-476c-a2c5-2727e9ef12ea', narozeni: '2020-03-07' });
+    const f = zPacienta(zaklad(), p);
+    const vyber = polozkyDeti([], [p])[0];
+    expect(vyber.klic).toBe(klicZdroje(f.zdroj));
+    const znovu = zPacienta(f, { ...p, fhir_vyber: '7c55a72d-c7b2-48c1-8c37-c533ee5634f1' });
+    expect(klicZdroje(znovu.zdroj)).not.toBe(vyber.klic);
+    expect(teloVydani(f)).toMatchObject({ fhir_patient: p.id, fhir_vyber: p.fhir_vyber });
+    expect(teloVydani(f)).not.toHaveProperty('narozeni');
+    expect(teloVydani(zNavstevy(f, navsteva({ fhir_patient: p.id })))).not.toHaveProperty('fhir_vyber');
+    expect(teloVydani(zNoveho(f, ''))).not.toHaveProperty('fhir_vyber');
+  });
+
   it('čekající návštěva: id návštěvy, bez fhir_patient', () => {
     const t = teloVydani(zNavstevy(zaklad(), navsteva()));
     expect(t.navsteva).toBe('6f1c0d8e-0000-4000-8000-000000000001');

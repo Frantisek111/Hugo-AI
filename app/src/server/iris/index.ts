@@ -1,10 +1,8 @@
-/**
- * FÁZE 7: modul InterSystems IRIS for Health – zápis do FHIR, vektorová paměť, demo data, Profil pro HUGO, Účinek Huga.
- * Bez IRIS (IRIS_ENABLED vypnuto nebo server nedostupný) aplikace běží dál: cesty vrátí prázdno / „nepřipojeno“.
- */
+/** V nemocnici čteme FHIR. Průběžný zápis, SQL i vektory patří do místní ukázky se smyšlenými daty. */
+import path from 'node:path';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { HUGO_CS, type IrisStav, type IrisTest, type PacientFhir, type UcinekHuga } from '../../shared/iris.js';
+import { HUGO_CS, type IrisStav, type IrisTest, type PacientFhir, type ProfilRequest, type UcinekHuga } from '../../shared/iris.js';
 import { Procedura, type Device } from '../../shared/schema.js';
 import type { Upozorneni } from '../../shared/udalosti.js';
 import { sendApiError } from '../routes/stav.js';
@@ -14,7 +12,7 @@ import {
   vidiOddeleni, zaznamenatCinnost, zaznamenatPovinne,
 } from '../ucty/pristup.js';
 import type { KnihaNavstev } from '../vysetreni/kniha.js';
-import { bezpecnaUrl, nactiIrisConfig } from './config.js';
+import { bezpecnaUrl, nactiIrisConfig, type IrisConfig } from './config.js';
 import { FhirChyba, FhirKlient } from './fhir.js';
 import { ucinekZFhir } from './ucinek.js';
 import { historieZFhir, nactiPodklady, sestavitProfil } from './profil.js';
@@ -37,8 +35,7 @@ export interface VolbyIris {
 
 const IdPacienta = z.string().regex(/^(?!\.{1,2}$)[A-Za-z0-9\-.]{1,64}$/, 'Neplatný identifikátor pacienta.');
 
-export function vytvoritIris(v: VolbyIris) {
-  const cfg = nactiIrisConfig();
+export function vytvoritIris(v: VolbyIris, cfg: IrisConfig = nactiIrisConfig()) {
   const vyberPacienta = new VyberPacienta(cfg);
   const zapnuto = () => cfg.zapnuto;
   const proOddeleni = (oddeleni?: string) => !cfg.oddeleni || cfg.oddeleni === oddeleni;
@@ -53,15 +50,18 @@ export function vytvoritIris(v: VolbyIris) {
     return p;
   }
 
-  // Podklady smí číst stejná relace, případně kolegyně z oddělení téže čekající nebo probíhající návštěvy.
-  // Při pomalé odpovědi se nesmí změnit oprávnění, dítě ani návštěva u vybraného medvídka.
-  function pristupKDiteti(request: FastifyRequest, id: string, zarizeni?: string) {
+  // Novou volbu lze použít jen ve stejném odemčení. Otevřenou návštěvu smí převzít i kolega.
+  // Nabídka ze sousední karty nesmí nahradit ověření pacienta původní návštěvy.
+  function pristupKDiteti(request: FastifyRequest, { patient: id, zarizeni, navsteva, fhir_vyber }: ProfilRequest) {
+    const jineDite = () => new StorageError(409, navsteva
+      ? 'Dítě u této návštěvy nelze ověřit. Zkontrolujte návštěvu a údaje v nemocničním systému.'
+      : 'Vyberte dítě znovu v nemocničním systému.');
+    if (Boolean(navsteva) === Boolean(fhir_vyber)) throw jineDite();
     const puvodni = zarizeni ? v.kniha.aktivni(zarizeni)?.id : undefined;
-    const nabidka = vyberPacienta.nabidnut(request.relaceId, id);
-    const jineDite = () => new StorageError(409, 'Vyberte dítě znovu v nemocničním systému.');
+    const umisteni = navsteva ? v.kniha.podleId(navsteva)?.zarizeni : undefined;
     const overit = (dite?: PacientFhir | null) => {
       if (dite === null) {
-        vyberPacienta.zapomenout(request.relaceId, id);
+        if (vyberPacienta.platnyVyber(request.relaceId, id, fhir_vyber)) vyberPacienta.zapomenout(request.relaceId, id);
         return;
       }
       const { uzivatel } = overitRelaci(request);
@@ -71,33 +71,36 @@ export function vytvoritIris(v: VolbyIris) {
           throw new StorageError(403, BEZ_OPRAVNENI);
         }
         const ted = v.kniha.aktivni(zarizeni);
-        if (ted?.id !== puvodni || (ted && ted.fhir_patient !== id)) throw jineDite();
+        if (ted?.id !== puvodni || (ted && (ted.id !== navsteva || ted.fhir_patient !== id))) throw jineDite();
       }
-      if (nabidka) {
-        if (!vyberPacienta.nabidnut(request.relaceId, id)) throw jineDite();
+      if (!navsteva) {
+        if (!vyberPacienta.platnyVyber(request.relaceId, id, fhir_vyber)) throw jineDite();
         if (dite) vyberPacienta.overitCteni(request.relaceId, dite);
         return;
       }
-      const navstevy = [...Object.values(v.kniha.aktivniVsechny()), ...v.kniha.vse('ceka')];
-      const souhlasi = navstevy.some((n) => proOddeleni(n.oddeleni) && vidiOddeleni(uzivatel, n.oddeleni)
-        && n.fhir_patient === id && !n.anonymizovano
-        && (!dite || (n.dite_jmeno.trim() === dite.jmeno.trim() && n.dite_vek.trim() === String(dite.vek ?? ''))));
-      if (!souhlasi) throw jineDite();
+      const n = v.kniha.podleId(navsteva);
+      if (!n || n.konec !== null || n.anonymizovano || n.fhir_patient !== id || n.zarizeni !== umisteni
+        || !proOddeleni(n.oddeleni) || !vidiOddeleni(uzivatel, n.oddeleni)
+        || (n.zarizeni && ((zarizeni && n.zarizeni !== zarizeni) || v.kniha.aktivni(n.zarizeni)?.id !== n.id))
+        || !vyberPacienta.souhlasi(v.kniha.vazba(n.id), id, dite)
+        || (dite && (n.dite_jmeno.trim() !== dite.jmeno.trim() || n.dite_vek.trim() !== String(dite.vek ?? '')))) throw jineDite();
     };
     overit();
     return overit;
   }
   const upozorneni = () => v.upozorneni().filter((u) => !u.domov && !u.predchozi && proOddeleni(u.oddeleni));
   const klient = new FhirKlient(() => cfg);
-  const sql = new IrisSql(() => cfg);
-  const pamet = new VektorovaPamet(sql);
-  const sync = new FhirSync({
-    klient, zapnuto, dataDir: v.dataDir, vektory: pamet,
-    cil: cfg.oddeleni ? [cfg.oddeleni, cfg.fhirUrl, cfg.namespace] : undefined,
+  // Načtení fronty už pracuje s citlivým obsahem. Mimo ukázku ji vůbec neotvíráme.
+  const ukazka = zapnuto() && cfg.demo === true;
+  const sql = ukazka ? new IrisSql(() => cfg) : undefined;
+  const pamet = sql && new VektorovaPamet(sql);
+  const sync = pamet && new FhirSync({
+    klient, zapnuto: () => ukazka, dataDir: path.join(v.dataDir, 'iris-ukazka'), vektory: pamet,
+    cil: ['ukazka', cfg.oddeleni ?? '', cfg.fhirUrl, cfg.namespace],
     navstevy: () => v.kniha.vse().filter((n) => proOddeleni(n.oddeleni)), upozorneni, zarizeni: v.zarizeni,
   });
-  v.kniha.nastavStavFhir((id, oddeleni) => (zapnuto() && proOddeleni(oddeleni) ? sync.stavNavstevy(id) : undefined));
-  const odhlasit = v.onChange(() => { if (zapnuto()) sync.zmeneno(); });
+  v.kniha.nastavStavFhir((id, oddeleni, zacatek) => proOddeleni(oddeleni) ? sync?.stavNavstevy(id, zacatek) : undefined);
+  const odhlasit = sync && v.onChange(() => sync.zmeneno());
 
   const stav: { fhir: IrisStav['fhir']; sql: IrisStav['sql']; vektory: IrisStav['vektory'] } = {
     fhir: { ok: false }, sql: { ok: false }, vektory: { ok: false, model: MODEL, dimenze: DIMENZE },
@@ -109,11 +112,12 @@ export function vytvoritIris(v: VolbyIris) {
     try {
       await klient.metadata();
       fhir = { ok: true, zprava: 'Server FHIR odpovídá.', ms: Date.now() - t0 };
-      stav.fhir = { ok: true, overeno: new Date().toISOString() };
+      stav.fhir = { ok: true, overeno: new Date().toISOString(), ms: fhir.ms };
     } catch {
       fhir = { ok: false, zprava: 'Server FHIR neodpovídá. Zkontrolujte adresu a přístupové údaje.' };
       stav.fhir = { ok: false, chyba: fhir.zprava, overeno: new Date().toISOString() };
     }
+    if (!sql || !pamet) return { fhir };
     const t1 = Date.now();
     let sqlTest: IrisTest['sql'];
     try {
@@ -133,9 +137,10 @@ export function vytvoritIris(v: VolbyIris) {
     return { fhir, sql: sqlTest };
   }
 
-  // když je IRIS zapnutý: po startu a pak každou minutu ověřit spojení a dohnat frontu
-  const kontrola = setInterval(() => { if (zapnuto()) { void otestovat().then(() => sync.soulad()).catch(() => undefined); } }, 60_000);
-  const prvni = setTimeout(() => { if (zapnuto()) void otestovat().then(() => sync.soulad()).catch(() => undefined); }, 3000);
+  // V nemocničním režimu navážeme spojení až na žádost přihlášeného uživatele.
+  const dohnatUkazku = () => { void otestovat().then(() => sync?.soulad()).catch(() => undefined); };
+  const kontrola = sync ? setInterval(dohnatUkazku, 60_000) : undefined;
+  const prvni = sync ? setTimeout(dohnatUkazku, 3000) : undefined;
 
   const routes: FastifyPluginAsync = async (app) => {
     app.setErrorHandler((error, _request, reply) => {
@@ -156,19 +161,22 @@ export function vytvoritIris(v: VolbyIris) {
     const vypnuto = () => { if (!zapnuto()) throw new StorageError(409, 'Integrace s IRIS je vypnutá (IRIS_ENABLED v .env).'); };
 
     app.get('/api/iris/stav', { onRequest: requireSpravce }, async (): Promise<IrisStav> => ({
-      zapnuto: zapnuto(), demo: cfg.demo, fhir_url: bezpecnaUrl(cfg.fhirUrl), fhir: stav.fhir, sql: stav.sql, vektory: stav.vektory,
-      fronta: sync.fronty(), operace: sync.operace(),
+      zapnuto: zapnuto(), demo: ukazka, oddeleni: cfg.oddeleni, rezim: !zapnuto() ? 'vypnuto' : ukazka ? 'ukazka' : 'cteni',
+      fhir_url: zapnuto() ? bezpecnaUrl(cfg.fhirUrl) : '', fhir: stav.fhir, sql: stav.sql, vektory: stav.vektory,
+      fronta: sync?.fronty() ?? { cekajici: 0, chybne: 0 }, operace: sync?.operace() ?? [],
     }));
 
     app.post('/api/iris/test', { onRequest: requireSpravce }, async (request) => {
       vypnuto();
       const t = await otestovat();
-      zaznamenatCinnost(request, { akce: 'iris_test', popis: `Test IRIS: FHIR ${t.fhir.ok ? 'OK' : 'chyba'}, SQL ${t.sql.ok ? 'OK' : 'chyba'}` });
+      if (overitRelaci(request).uzivatel.role !== 'spravce') throw new StorageError(403, BEZ_OPRAVNENI);
+      const vysledek = (ok: boolean) => ok ? 'odpovídá' : 'neodpovídá';
+      zaznamenatCinnost(request, { akce: 'iris_test', popis: `Test FHIR – ${vysledek(t.fhir.ok)}` + (t.sql ? `, SQL ${vysledek(t.sql.ok)}` : '') });
       return t;
     });
 
     app.post('/api/iris/seed', { onRequest: requireSpravce }, async (request) => {
-      if (!cfg.demo) throw new StorageError(403, 'Ukázková data lze přidat jen do místní zkušební databáze.');
+      if (!ukazka || !sql || !pamet) throw new StorageError(403, 'Ukázková data lze přidat jen do místní zkušební databáze.');
       vypnuto();
       const r = await naplnitDemoData(klient, stav.sql.ok ? pamet : await sql.sql('SELECT 1').then(() => pamet, () => null));
       try { await v.demoUceni?.(); } catch { /* lekce jsou bonus, FHIR data už jsou zapsaná */ }
@@ -177,6 +185,7 @@ export function vytvoritIris(v: VolbyIris) {
     });
 
     app.post<{ Params: { id: string } }>('/api/iris/operace/:id/znovu', { onRequest: requireSpravce }, async (request) => {
+      if (!sync) throw new StorageError(403, 'Opakování zápisu je dostupné jen v místní ukázce.');
       const op = sync.znovu(request.params.id);
       if (!op) throw new StorageError(404, 'Operace už ve frontě není (mezitím se odeslala).');
       zaznamenatCinnost(request, { akce: 'fhir_znovu', popis: `FHIR ${op.typ}: znovu odesláno` });
@@ -200,26 +209,29 @@ export function vytvoritIris(v: VolbyIris) {
       return { ...vysledek, pacienti: vyberPacienta.nabidnout(request.relaceId, vysledek.pacienti) };
     });
 
-    const HistorieReq = z.object({ patient: IdPacienta }).strict();
+    const HistorieReq = z.object({
+      patient: IdPacienta, navsteva: z.string().uuid().optional(), fhir_vyber: z.string().uuid().optional(),
+    }).strict();
     app.post('/api/iris/historie', async (request) => {
       vypnuto();
-      const { patient } = validBody(HistorieReq, request.body);
-      const overit = pristupKDiteti(request, patient);
+      const dotaz = validBody(HistorieReq, request.body);
+      const overit = pristupKDiteti(request, dotaz);
       zaznamenatPovinne(request, { akce: 'iris_historie', popis: 'Předchozí návštěvy z nemocničního systému' });
-      const navstevy = await historieZFhir(klient, patient, overit);
+      const navstevy = await historieZFhir(klient, dotaz.patient, overit);
       overit();
       return navstevy;
     });
 
-    const ProfilReq = z.object({ patient: IdPacienta, zarizeni: z.string().min(1).max(40).optional(), vysetreni: Procedura.optional() }).strict();
+    const ProfilReq = HistorieReq.extend({ zarizeni: z.string().min(1).max(40).optional(), vysetreni: Procedura.optional() });
     app.post('/api/iris/profil', async (request) => {
       vypnuto();
-      const { patient, zarizeni, vysetreni } = validBody(ProfilReq, request.body);
-      const overit = pristupKDiteti(request, patient, zarizeni);
+      const dotaz = validBody(ProfilReq, request.body);
+      const { patient, zarizeni, vysetreni } = dotaz;
+      const overit = pristupKDiteti(request, dotaz);
       const dev = zarizeni ? v.zarizeni(zarizeni) : undefined;
       zaznamenatPovinne(request, { akce: 'iris_profil', popis: 'Návrh profilu z nemocničního systému' });
       const volba = vysetreni ?? dev?.PROCEDURE ?? (cfg.demo ? undefined : '');
-      const podklady = await nactiPodklady(klient, stav.sql.ok ? pamet : null, patient, volba, overit);
+      const podklady = await nactiPodklady(klient, stav.sql.ok && pamet ? pamet : null, patient, volba, overit);
       overit();
       const profil = await sestavitProfil(podklady);
       overit();
@@ -245,8 +257,8 @@ export function vytvoritIris(v: VolbyIris) {
       clearTimeout(prvni);
       clearInterval(kontrola);
       if (typeof odhlasit === 'function') odhlasit();
-      sync.zastavit();
-      sql.zastavit();
+      sync?.zastavit();
+      sql?.zastavit();
     },
   };
 }

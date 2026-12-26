@@ -2,15 +2,17 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { MEDVIDEK, ODDELENI, SESTRA, prihlasitUI, pripravit } from './pomocnici';
 
 const JMENO = 'Ž'.repeat(40);
-type Pokus = Window & { odpovedi: { pacient: string; poslat: (text: string) => void; signal: AbortSignal }[] };
+type Pokus = Window & { odpovedi: { pacient: string; vyber: string; poslat: (text: string) => void; signal: AbortSignal }[] };
+const prvni = '00000000-0000-4000-8000-000000000001';
+const druha = '00000000-0000-4000-8000-000000000002';
 
 test.beforeAll(async () => { await pripravit(); });
 
 test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 720 });
   await page.route('**/api/iris/pacienti*', (route) => route.fulfill({ json: { zapnuto: true, dalsi: false, nejednoznacne: false, pacienti: [
-    { id: 'a', jmeno: JMENO, vek: 7, jazyk: 'cs', oddeleni: ODDELENI },
-    { id: 'b', jmeno: 'Tereza', vek: 8, jazyk: 'cs', oddeleni: ODDELENI },
+    { id: 'a', fhir_vyber: prvni, jmeno: JMENO, vek: 7, jazyk: 'cs', oddeleni: ODDELENI },
+    { id: 'b', fhir_vyber: druha, jmeno: 'Tereza', vek: 8, jazyk: 'cs', oddeleni: ODDELENI },
     { id: 'c', jmeno: 'Jiné oddělení', vek: 8, jazyk: 'cs', oddeleni: 'Jiné oddělení' },
   ] } }));
   // Úmyslně dokončíme odpověď i po přerušení. Ověříme také ochranu v aplikaci, kdy už přerušení sítě nepomůže.
@@ -20,8 +22,9 @@ test.beforeEach(async ({ page }) => {
     pokus.odpovedi = [];
     window.fetch = (input, init) => {
       if (input !== '/api/iris/profil') return puvodni(input, init);
+      const { patient, fhir_vyber } = JSON.parse(String(init?.body));
       return new Promise<Response>((resolve) => pokus.odpovedi.push({
-        pacient: JSON.parse(String(init?.body)).patient, signal: init?.signal as AbortSignal,
+        pacient: patient, vyber: fhir_vyber, signal: init?.signal as AbortSignal,
         poslat: (text: string) => resolve(Response.json({ text, zdroje: [], zpusob: 'sablona' })),
       }));
     };
@@ -33,13 +36,14 @@ test.beforeEach(async ({ page }) => {
 });
 
 async function dorucit(page: Page, pacient: string, text: string, zruseno: boolean) {
-  const zrusene = await page.evaluate(async ({ pacient, text }) => {
+  const zrusene = await page.evaluate(async ({ pacient, text, vyber }) => {
     const zvolene = (window as unknown as Pokus).odpovedi.filter((r) => r.pacient === pacient);
     if (!zvolene.length) throw new Error('Chybí dotaz na profil.');
+    if (zvolene.some((r) => r.vyber !== vyber)) throw new Error('Nesouhlasí výběr dítěte.');
     for (const r of zvolene) r.poslat(text);
     await new Promise<void>((ok) => requestAnimationFrame(() => requestAnimationFrame(() => ok())));
     return zvolene.every((r) => r.signal?.aborted);
-  }, { pacient, text });
+  }, { pacient, text, vyber: pacient === 'a' ? prvni : druha });
   expect(zrusene).toBe(zruseno);
 }
 
@@ -78,7 +82,7 @@ test('opožděný návrh prvního dítěte nepřepíše profil druhého, změna 
   await souhlas.check();
   const odeslano = page.waitForRequest('**/api/zarizeni/*/vydat');
   await vydat.click();
-  expect((await odeslano).postDataJSON()).toMatchObject({ jmeno: 'Tereza', fhir_patient: 'b', kontext: 'Ráda maluje.' });
+  expect((await odeslano).postDataJSON()).toMatchObject({ jmeno: 'Tereza', fhir_patient: 'b', fhir_vyber: druha, kontext: 'Ráda maluje.' });
 });
 
 test('přepnutí na ruční zadání nedovolí přenos údajů do nového profilu', async ({ page }) => {
@@ -95,6 +99,7 @@ test('přepnutí na ruční zadání nedovolí přenos údajů do nového profil
   const telo = (await odeslano).postDataJSON();
   expect(telo).not.toHaveProperty('kontext');
   expect(telo).not.toHaveProperty('fhir_patient');
+  expect(telo).not.toHaveProperty('fhir_vyber');
 });
 
 test('rozepsaná úprava ruší čekající návrh, jiné vyšetření začíná s čistým profilem', async ({ page }) => {

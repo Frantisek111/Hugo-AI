@@ -145,6 +145,7 @@ function parseDevices(raw: unknown, settings: Settings): Device[] {
 }
 
 type VazbyOddeleni = {
+  oddeleniIris?: string;
   /** Poškozený soubor účtů se nesmí zaměnit za prázdný seznam. */
   personal: () => readonly { oddeleni: readonly string[] }[] | undefined;
   domov: () => readonly { oddeleni: string }[];
@@ -170,6 +171,9 @@ function chybaOddeleni(pred: Settings, po: Settings, zarizeni: Source<Device[]>,
   }
   // Živé zdroje potřebujeme jen při odebrání nebo přejmenování, nikdy při běžném čtení.
   if (!vazby) return;
+  if (vazby.oddeleniIris && odebrana.has(vazby.oddeleniIris)) {
+    return 'Oddělení používá propojení s nemocničním systémem. Před jeho odebráním vypněte IRIS a restartujte Centrum.';
+  }
   try {
     const personal = vazby.personal();
     if (!personal) return 'Nelze ověřit účty zaměstnanců. Nejdřív opravte soubor uzivatele.json.';

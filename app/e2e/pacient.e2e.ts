@@ -3,7 +3,10 @@ import type { Snapshot } from '../src/shared/schema';
 import { MEDVIDEK, ODDELENI, SESTRA, prihlasitUI, pripravit } from './pomocnici';
 
 let id: string;
-const dite = { id: 'Pt-1234', jmeno: 'Žofie', vek: 7, narozeni: '2019-03-16', oddeleni: ODDELENI, jazyk: 'cs', vysetreni_dnes: 'ekg' };
+const dite = {
+  id: 'Pt-1234', jmeno: 'Žofie', vek: 7, narozeni: '2019-03-16', oddeleni: ODDELENI, jazyk: 'cs',
+  vysetreni_dnes: 'ekg', fhir_vyber: '029c0864-e6fd-4728-8ee1-9e83d03d2cab',
+};
 const nabidka = { zapnuto: true, pacienti: [], dalsi: false, nejednoznacne: false };
 const cesta = '**/api/iris/pacienti*';
 const otevrit = 'Hledat v nemocničním systému';
@@ -82,7 +85,7 @@ for (const telefon of [false, true]) {
       const pozadavek = page.waitForRequest('**/api/zarizeni/*/vydat');
       await okno.getByRole('button', { name: telefon ? 'Vydat' : 'Vydat a začít', exact: true }).click();
       const telo = (await pozadavek).postDataJSON();
-      expect(telo).toMatchObject({ jmeno: 'Žofie', fhir_patient: dite.id, vysetreni: 'ekg' });
+      expect(telo).toMatchObject({ jmeno: 'Žofie', fhir_patient: dite.id, fhir_vyber: dite.fhir_vyber, vysetreni: 'ekg' });
       expect(JSON.stringify(telo)).not.toMatch(/2019|narozeni|prvni/);
       expect(await page.evaluate(() => location.href + JSON.stringify([localStorage, sessionStorage]))).not.toMatch(/Pt-1234|2019|Žofie/);
     } finally {
@@ -146,7 +149,7 @@ test('nová návštěva vyžaduje výslovný výběr dítěte a neposílá datum
   const post = page.waitForRequest('**/api/navstevy');
   await zalozit.click();
   const data = (await post).postDataJSON();
-  expect(data).toMatchObject({ jmeno: 'Žofie', vek: '7', fhir_patient: dite.id, vysetreni: 'ekg' });
+  expect(data).toMatchObject({ jmeno: 'Žofie', vek: '7', fhir_patient: dite.id, fhir_vyber: dite.fhir_vyber, vysetreni: 'ekg' });
   expect(JSON.stringify(data)).not.toMatch(/2019|narozeni/);
 });
 
@@ -177,7 +180,7 @@ test('detail hospitalizovaného dítěte načte historii až na pokyn a odliší
   let profil = 0;
   await page.route('**/api/iris/historie', async (r) => {
     expect(r.request().method()).toBe('POST');
-    expect(r.request().postDataJSON()).toEqual({ patient: dite.id });
+    expect(r.request().postDataJSON()).toEqual({ patient: dite.id, navsteva: stav.navstevy![id].id });
     if (++cteni === 1) return r.fulfill({ status: 502, json: { chyba: 'Údaje nelze ověřit.' } });
     return r.fulfill({ json: [] });
   });

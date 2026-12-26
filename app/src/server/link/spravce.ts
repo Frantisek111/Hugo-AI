@@ -12,6 +12,7 @@ import {
 import type { CekajiciMedvidek, ParovaniRequest, PrikazVysledek, SpojeniZarizeni } from '../../shared/udalosti.js';
 import type { Faze2Sluzby } from '../events/faze2.js';
 import type { SluzbaDomova } from '../domov/sluzba.js';
+import { PredaniFirmwaru, type PripravenyMedvidek } from '../firmware/predani.js';
 import { casUdalosti } from '../events/ingest.js';
 import type { Jadro } from '../events/jadro.js';
 import type { Link, PrikazBezId } from './index.js';
@@ -93,11 +94,12 @@ export class SpravceSpojeni implements Link {
   private readonly now: () => number;
   private spoje = new Set<Spoj>();
   private posledniZadost = -1;
+  readonly firmware?: PredaniFirmwaru;
   private readonly odparovani = new Set<string>();
   /** poslední známý stav spárovaných od startu serveru */
   private stavy = new Map<string, SpojeniZarizeni>();
   private odmitnute = new Map<string, number>();
-  private potvrzeni = new Map<number, { spoj: Spoj; hotovo: (v: PrikazVysledek) => void }>();
+  private potvrzeni = new Map<number, { spoj: Spoj; hotovo: (v: PrikazVysledek) => void; odmitnuto?: () => void }>();
   private dalsiPrikaz = randomInt(1, 1_000_000);
   private readonly boot = randomInt(0, 2 ** 31);
   private seq = 0;
@@ -105,11 +107,25 @@ export class SpravceSpojeni implements Link {
 
   constructor(private readonly d: {
     jadro: Jadro; f2: Pick<Faze2Sluzby, 'prijmout' | 'navstevy' | 'upozorneni'>; soubor: string; now?: () => number; casy?: Partial<CasyLinky>;
+    predAktualizaci?: () => void;
     domov?: Pick<SluzbaDomova, 'zprava' | 'konfigurace' | 'rezervovano'>;
   }) {
     this.now = d.now ?? Date.now;
     this.casy = { ...CASY, ...d.casy };
     this.parovani = new Parovani(d.soubor, this.now);
+    if (d.predAktualizaci) {
+      this.firmware = new PredaniFirmwaru({
+        ted: this.now, obnovit: d.predAktualizaci,
+        pripraveny: (id) => this.cilAktualizace(id),
+        zmena: () => d.jadro.notifyChange(),
+        poslat: (id, url, md5, odmitnuto) => {
+          const spoj = this.aktivni(id);
+          if (!spoj) return Promise.resolve(OFFLINE);
+          this.stavy.get(id)!.ota = null;
+          return this.odeslat(spoj, { prikaz: 'ota', url, md5 }, odmitnuto);
+        },
+      });
+    }
     this.odhlasit = d.jadro.onChange(() => this.poslatZmeny());
   }
 
@@ -204,6 +220,7 @@ export class SpravceSpojeni implements Link {
     spoj.id = id;
     spoj.cekajici = undefined;
     const { fw, ip, rssi } = udaje;
+    this.firmware?.odpojit(id); // ani nové spojení se stejnou adresou MAC nepřebírá schválení
     this.stavy.set(id, bezUdaju(true, { fw, ip, rssi, posledni_kontakt: new Date(this.now()).toISOString(), ota: this.stavy.get(id)?.ota ?? null }));
     this.poslat(spoj, odpoved);
     this.posliConfig(id);
@@ -229,6 +246,7 @@ export class SpravceSpojeni implements Link {
   private odpojeny(spoj: Spoj): void {
     const s = this.stavy.get(spoj.id);
     if (!s || this.aktivni(spoj.id)) return;
+    this.firmware?.odpojit(spoj.id);
     this.stavy.set(spoj.id, bezUdaju(false, { posledni_kontakt: s.posledni_kontakt, fw: s.fw, ip: s.ip, ota: s.ota }));
     if (s.posledni_kontakt && this.parovani.podleMac(spoj.mac)?.id === spoj.id) this.parovani.kontakt(spoj.mac, s.posledni_kontakt);
     console.log(`Medvídek ${spoj.id} odpojen.`);
@@ -279,6 +297,7 @@ export class SpravceSpojeni implements Link {
       const ceka = this.potvrzeni.get(z.id);
       if (ceka?.spoj !== spoj) return;
       this.potvrzeni.delete(z.id);
+      if (!z.ok) ceka.odmitnuto?.();
       ceka.hotovo({ ok: z.ok, zprava: z.zprava || (z.ok ? '' : 'Medvídek příkaz odmítl.') });
       return;
     }
@@ -286,6 +305,8 @@ export class SpravceSpojeni implements Link {
     if (!stav) return;
     const ted = new Date(this.now()).toISOString();
     stav.posledni_kontakt = ted;
+    // Událost během ticha mezi zprávami stav může znamenat přítomnost dítěte.
+    if (z.typ !== 'stav' && z.typ !== 'ota') this.firmware?.zneplatnit(spoj.id);
     this.ulozitKontakt(spoj);
     // Po vydání domů už může původní přepis chybět. Staré přivolání z oddělení nepatří nové rodině.
     if (z.typ === 'upozorneni' && this.d.domov?.rezervovano(spoj.id)) {
@@ -307,6 +328,7 @@ export class SpravceSpojeni implements Link {
       case 'stav':
         // stav se neodkládá do fronty, takže jeho čas ukazuje hodiny medvídka právě teď
         if (z.ts && z.ts > 0) spoj.posunHodin = this.now() - z.ts * 1000;
+        if (z.uptime_s !== undefined && stav.uptime_s !== null && z.uptime_s < stav.uptime_s) this.firmware?.zneplatnit(spoj.id);
         Object.assign(stav, {
           // Nový nebo neznámý stav ještě nepotvrzuje, že medvídka lze předat.
           stav: (BEAR_STAVY as readonly string[]).includes(z.stav) ? z.stav : null,
@@ -316,10 +338,13 @@ export class SpravceSpojeni implements Link {
           jazyk: z.jazyk || null, dychani: z.dychani ?? false,
           strach_pred: z.strach_pred ?? null, strach_po: z.strach_po ?? null,
         } satisfies Partial<SpojeniZarizeni>);
+        this.firmware?.stav(spoj.id);
         this.d.jadro.notifyChange();
         this.zopakovatMazani(spoj, z.v_rozhovoru);
         return;
       case 'ota':
+        // Výsledek bez čísla příkazu či verze nemůže odemknout zařízení.
+        this.firmware?.zneplatnit(spoj.id);
         stav.ota = { ok: z.ok, zprava: z.zprava, cas: ted };
         this.d.jadro.notifyChange();
         return;
@@ -421,7 +446,7 @@ export class SpravceSpojeni implements Link {
 
   private poslatZmeny(): void {
     for (const spoj of this.spoje) {
-      if (spoj.faze !== 'sparovany' || !spoj.poslanyConfig) continue;
+      if (spoj.faze !== 'sparovany' || !spoj.poslanyConfig || this.firmware?.probiha(spoj.id)) continue;
       const zarizeni = this.d.jadro.getDevice(spoj.id);
       if (!zarizeni) continue;
       const dosud = spoj.poslanyConfig;
@@ -440,7 +465,7 @@ export class SpravceSpojeni implements Link {
 
   posliConfig(id: string, zmeny?: Omit<ConfigZprava, 'typ'>): boolean {
     const spoj = this.aktivni(id);
-    if (!spoj) return false;
+    if (!spoj || this.firmware?.probiha(id)) return false;
     if (zmeny) {
       if (this.d.domov?.rezervovano(id)) return false; // profil, plán a lekce oddělení se domů neposílají
       spoj.poslanyConfig = { ...spoj.poslanyConfig, ...zmeny, typ: 'config' };
@@ -458,6 +483,7 @@ export class SpravceSpojeni implements Link {
   pripravitVraceni(id: string): void {
     const mac = this.parovani.macPodleId(id);
     if (!mac) return;
+    this.firmware?.zneplatnit(id);
     // Po pádu mezi uvolněním zařízení v YAML a odesláním příkazu musí při dalším spojení přijít smazání.
     // Samotný příkaz dostane vlastní číslo, aby ani opožděné potvrzení původního vydání neodemklo zařízení.
     this.parovani.nastavCeka(mac, { prikaz: 'vratit', cislo: randomInt(1, 2 ** 47) });
@@ -465,6 +491,8 @@ export class SpravceSpojeni implements Link {
   }
 
   async prikaz(id: string, p: PrikazBezId): Promise<PrikazVysledek> {
+    if (p.prikaz === 'ota') return { ok: false, zprava: 'Aktualizaci musí správce potvrdit ve správě firmwaru.' };
+    if (this.firmware?.probiha(id)) return { ok: false, zprava: 'Po aktualizaci počkejte na nové připojení medvídka.' };
     const mac = this.parovani.macPodleId(id);
     // Smazání paměti si zapamatujeme dřív, než ho pošleme: nesmí se ztratit s výpadkem.
     const cislo = mac && (p.prikaz === 'vydat' || p.prikaz === 'vratit') ? randomInt(1, 2 ** 47) : undefined;
@@ -518,7 +546,21 @@ export class SpravceSpojeni implements Link {
     return this.aktivni(id)?.mistniAdresa?.replace(/^::ffff:/, '');
   }
 
-  private odeslat(spoj: Spoj, p: PrikazBezId): Promise<PrikazVysledek> {
+  private cilAktualizace(id: string): PripravenyMedvidek | undefined {
+    const spoj = this.aktivni(id);
+    if (!spoj || spoj.ws.readyState !== spoj.ws.OPEN || this.odparovani.has(id)
+      || this.parovani.macPodleId(id) !== spoj.mac || this.parovani.podleMac(spoj.mac)?.ceka_prikaz) return;
+    const stav = this.stavy.get(id);
+    if (!stav?.pripojeno || !stav.fw?.trim() || stav.stav !== 'klid' || stav.v_rozhovoru || stav.dychani || stav.faze) return;
+    if (this.d.domov?.rezervovano(id) || this.d.f2.navstevy.aktivni(id)) return;
+    const d = this.d.jadro.getDevice(id);
+    if (!d || d.CHILD_NAME || d.CHILD_AGE || d.pamet.length || d.pas) return;
+    for (const p of this.potvrzeni.values()) if (p.spoj === spoj && !p.odmitnuto) return;
+    return { mac: spoj.mac, fw: stav.fw, oddeleni: d.oddeleni, nazev: d.nazev, umisteni: d.umisteni };
+  }
+
+  private odeslat(spoj: Spoj, p: PrikazBezId, odmitnuto?: () => void): Promise<PrikazVysledek> {
+    if (p.prikaz !== 'ota') this.firmware?.zneplatnit(spoj.id);
     if (p.prikaz === 'vydat' || p.prikaz === 'vratit') spoj.posledniMazani = this.now();
     const cislo = this.dalsiPrikaz++;
     return new Promise((ok) => {
@@ -526,7 +568,7 @@ export class SpravceSpojeni implements Link {
         this.potvrzeni.delete(cislo);
         ok({ ok: false, zprava: 'Medvídek neodpověděl.' });
       }, this.casy.ackMs);
-      this.potvrzeni.set(cislo, { spoj, hotovo: (v) => { clearTimeout(limit); ok(v); } });
+      this.potvrzeni.set(cislo, { spoj, odmitnuto, hotovo: (v) => { clearTimeout(limit); ok(v); } });
       this.poslat(spoj, { ...p, typ: 'prikaz', id: cislo } as PrikazZprava);
     });
   }
@@ -639,8 +681,14 @@ export class SpravceSpojeni implements Link {
   spojeni(id: string): SpojeniZarizeni | undefined {
     const mac = this.parovani.macPodleId(id);
     if (!mac) return undefined;
-    const nepotvrzeno = this.odparovani.has(id) ? 'odparovat' : this.parovani.podleMac(mac)?.ceka_prikaz?.prikaz;
-    return { ...(this.stavy.get(id) ?? bezUdaju(false)), ...(nepotvrzeno ? { nepotvrzeno } : {}) };
+    const nepotvrzeno = this.odparovani.has(id) ? 'odparovat' : this.firmware?.probiha(id) ? 'ota'
+      : this.parovani.podleMac(mac)?.ceka_prikaz?.prikaz;
+    const ota_revize = !nepotvrzeno && this.firmware?.revize(id);
+    return {
+      ...(this.stavy.get(id) ?? bezUdaju(false)),
+      ...(nepotvrzeno ? { nepotvrzeno } : {}),
+      ...(ota_revize ? { ota_revize } : {}),
+    };
   }
 
   overToken(token: string): string | null {

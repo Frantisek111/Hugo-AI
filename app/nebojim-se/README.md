@@ -41,6 +41,12 @@ Systémová oznámení se týkají jen návštěvy v nemocnici. Neobsahují jmé
 
 **Návštěva → Nastavení → Smazat vše** odstraní z telefonu postup, plán, frontu, zprávy, oznámení i oba přístupy. Potvrzené smazání je nevratné. Data v nemocnici zůstanou. K novému připojení si vyžádejte nové kódy. Při chybě úložiště použijte **Zkusit znovu**.
 
+### Snímky obrazovky a přepínání aplikací
+
+V novém vydání pro Android aplikace od spuštění žádá systém o ochranu celého okna pomocí [`FLAG_SECURE`](https://developer.android.com/security/fraud-prevention/activities). Dítě i rodič používají stejné okno. Android má skrýt obsah v přehledu posledních aplikací, zabránit pořízení snímku a omezit zobrazení na nezabezpečené obrazovce, například při přenosu na televizi. I při sdílení obyčejné lekce proto může druhá strana vidět jen prázdnou plochu. Aplikace nesleduje, kdo se pokouší pořídit snímek.
+
+Ochranu není třeba zapínat v telefonu. Výsledek se může lišit podle výrobce, verze Androidu a způsobu záznamu, zvlášť u Androidu 11 a staršího. Nezabrání vyfocení telefonu jiným přístrojem a nevztahuje se na systémovou klávesnici ani oznámení. V nastavení Androidu zkontrolujte zámek obrazovky a viditelnost oznámení na zamčeném telefonu. Dál používejte PIN pro **Můj Hugo**.
+
 ## Vývoj na Windows
 
 Potřebujete Node.js 22+, JDK 17 nebo 21 a Android SDK s platformou API 36 a build-tools. Nastavte `JAVA_HOME` a `ANDROID_HOME` (obvykle `%LOCALAPPDATA%\Android\Sdk`). Přidejte `platform-tools` do `PATH` pro `adb`.
@@ -98,6 +104,12 @@ Pouze v testu se požadavky na `rodice.test` přesměrují na místní HTTP a We
 
 ### Kontrola na telefonu
 
+Pro ověření ochrany okna použijte nainstalovanou verzi sestavenou bez ladění a pouze smyšlené údaje. V Expo Go běží jiné nativní okno. Ladicí sestavení ponechává snímky dostupné pro vývoj. Ani jedno tímto způsobem neověří ochranu vydané aplikace.
+
+1. Spusťte aplikaci po úplném ukončení. Zkuste pořídit snímek během lekce, při otevřené návštěvě, při zadávání aktivačního kódu a PINu i v odemčených zprávách. Zkuste také otevřené dialogové okno. Systém má snímek odmítnout nebo skrýt obsah aplikace.
+2. Z každé takové obrazovky přejděte přímo do přehledu posledních aplikací. V náhledu nesmí být čitelné údaje rodiny. Po návratu ověřte, že se zprávy bez nového zadání PINu neukážou.
+3. Na vyhrazeném zařízení se zkušebními údaji vyzkoušejte i záznam obrazovky a přenos na nezabezpečený displej. Zkontrolujte výsledek na přijímači. Pokud je vidět soukromý obsah, poznamenejte si model telefonu, verzi Androidu a postup. Před nasazením výsledek proberte se správcem nemocnice.
+
 Na zkušebním účtu rozepište PIN a přepněte aplikaci do pozadí. Po návratu mají být všechna políčka prázdná. Po odemčení přerušte spojení s centrem. Ověřte čas posledního stavu a nedostupnost hledání a ukládání. Po návratu spojení zkuste nastavení změnit. Po ukončení zápůjčky otevřete **Zprávy** a ověřte potvrzení o vrácení.
 
 Před vydáním ověřte na fyzickém telefonu přechod ze starší verze, ukončení procesu během lekce, režim letadlo, obnovení po návratu z pozadí, odebrání přístupu a smazání obou přihlášení. Vyzkoušejte TalkBack, velké písmo, omezení pohybu, kameru i její zamítnutí, senzory, český hlas bez sítě, ztlumení, oznámení na zamčené obrazovce a skutečného zapůjčeného medvídka.
@@ -128,6 +140,8 @@ Krátké zvuky vytváří `npm run zvuky`, ikony `npm run ikony`. Písmo Geist j
 ### Vydání APK správcem nemocnice
 
 Běžný vývoj v Expo nevyžaduje podpisové údaje. Pro kontrolu postupu bez klíče, Android SDK a skutečného APK spusťte v `app/nebojim-se` příkaz `npm run test:apk`. Samotné `npm run apk` skončí nápovědou.
+
+Test použije nainstalované závislosti a místní šablonu Expo. V dočasné složce vygeneruje projekt pro Android bez stahování a ověří začátek metody `onCreate` v `MainActivity.kt`. Doplněk [withSecureWindow.cjs](plugins/withSecureWindow.cjs) má nastavit ochranu při `!BuildConfig.DEBUG` před úvodní obrazovkou i před `super.onCreate(null)`. Při vydání skript kontroluje i skutečný výstup Expo. Chybějící doplněk nebo změněné pořadí zastaví vydání před spuštěním Gradle. Po změně šablony ověřte znovu i chování dialogů na telefonu.
 
 #### Příprava na zabezpečeném počítači správce
 

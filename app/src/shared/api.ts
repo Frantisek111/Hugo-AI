@@ -40,18 +40,21 @@
  * POST   /api/zarizeni/:id/vydat           body VydatRequest -> PrikazVysledek  (uloží dítě do yaml + prikaz vydat)
  * POST   /api/zarizeni/:id/vratit          -> PrikazVysledek                    (smaže dítě, paměť, přepisy, souhrn + prikaz vratit)
  * POST   /api/zarizeni/:id/prikaz          body PrikazRequest -> PrikazVysledek (najit, zacit, ukoncit, hlasitost; restart = správce)
- * GET    /api/firmware                     -> FirmwareSoubor[]                  (správce)
+ * Správa firmwaru je dostupná jen místnímu správci. Bez HUGO_OTA=1 je seznam prázdný a zápis vrací 403.
+ * GET    /api/firmware/prehled             -> { povoleno: boolean, soubory: FirmwareSoubor[] }
+ * GET    /api/firmware                     -> FirmwareSoubor[]
  * POST   /api/firmware                     body = .bin (application/octet-stream), hlavička X-Nazev-Souboru -> FirmwareSoubor (správce, max 3 MB)
- * DELETE /api/firmware/:soubor             -> { ok: true }                      (správce)
- * POST   /api/zarizeni/:id/ota             body { soubor } -> PrikazVysledek    (správce; 409 když v_rozhovoru nebo offline)
+ * DELETE /api/firmware/:soubor             body { sha256 } -> { ok: true }
+ * POST   /api/zarizeni/:id/ota             body { soubor, sha256, mac, ota_revize } -> PrikazVysledek
+ * Potvrzení příkazu nezaručuje dokončenou instalaci. Po připojení je nutné ověřit verzi v přehledu.
  * Nové vydání v ostrém provozu vyžaduje připojení a výslovný stav klid mimo rozhovor. Jinak 409.
  * Při ztrátě potvrzení, vrácení bez spojení nebo testovacím vydání přes místní API se změna uloží
  * a vrátí { ok: true, odlozeno: true, zprava }. Spárovanému zařízení se příkaz pošle po připojení.
- * najit/zacit/ukoncit/hlasitost/restart/ota offline vrátí 409 'Medvídek je offline.'
+ * najit/zacit/ukoncit/hlasitost/restart/ota bez spojení vrátí 409.
  * Správce navíc: DELETE zařízení, otevřít složku s daty. config.h lze stáhnout i odkazem (lístek v cookie z /export).
  *
  * BRÁNA 127.0.0.1:3001, po povolení HUGO_BEAR_LAN také v síti (nahrazuje HTTP POST událostí z fáze 2): WebSocket /ws/zarizeni + GET /ota/:soubor
- * (hlavička X-Hugo-Token = token spárovaného medvídka). UDP 47800 discovery + mDNS _hugo._tcp.
+ * (X-Hugo-Token vybraného medvídka, jedno stažení schválené verze do dvou minut). UDP 47800 discovery + mDNS _hugo._tcp.
  * Tokeny: data/parovani.json (gitignore) jen jako SHA-256, porovnání timingSafeEqual.
  */
 import type { Device, FirmwareKey } from './schema';

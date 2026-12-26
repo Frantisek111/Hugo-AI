@@ -8,6 +8,12 @@ export function jenMistniBrana(env: Prostredi): boolean {
   return env.HUGO_LOCAL_ONLY === '1' || (produkce() && env.HUGO_BEAR_LAN !== '1');
 }
 
+/** Aktualizace po síti musí správce zvlášť zapnout při spuštění, včetně ukázky. */
+export function povolenaOta(env: Prostredi): boolean {
+  if (env.HUGO_OTA && !['0', '1'].includes(env.HUGO_OTA)) throw new ChybaProvozu('Pro HUGO_OTA zadejte 1 nebo 0.');
+  return env.HUGO_OTA === '1';
+}
+
 export function demoPovoleno(env: Prostredi): boolean {
   return !produkce() && env.HUGO_DEMO === '1';
 }

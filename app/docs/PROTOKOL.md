@@ -32,3 +32,9 @@ Na oddělené vývojové instalaci se smyšlenými daty spusťte z `app` příka
 Zkontrolujte port zkušební brány a zvolte **Spárovat**. Při vydání zkontrolujte dítě, vyšetření a volbu **Začít hned**. Vyzkoušejte odpojení během vrácení a opětovné připojení. Po potvrzení smí být medvídek znovu volný.
 
 [Popis rodičovského API a ukázky](RODIC-API.md) vysvětluje pozvánky, přípravu, živé události a samostatné zápůjčky. Další podrobnosti uvádějí [nastavení tunelu](../relay/README.md) a [příprava konfigurace medvídka](FIRMWARE.md).
+
+## Bezdrátová údržba
+
+Ve výchozím stavu je přenos vypnutý. Při `HUGO_OTA=1` lze po [kontrole správce](FIRMWARE.md#bezdrátová-aktualizace-v-servisní-síti) odeslat příkaz `ota` pouze připojenému, volnému a spárovanému medvídkovi. Zpráva `stav` musí být mladší než 25 sekund a spojení musí mít známou verzi firmwaru. Ostatní zprávy tuto dobu neprodlužují.
+
+Medvídek převezme původní pole `url` a `md5`. Jediné stažení z `GET /ota/:soubor` musí začít do dvou minut. Vyžaduje hlavičku `X-Hugo-Token` téhož medvídka a stále platné spojení. Centrum při předání znovu kontroluje vybranou verzi pomocí SHA-256. URL ani oprávnění k souboru se nepřenáší na nové spojení. Aktualizaci nelze zařadit do fronty pro pozdější připojení. Potvrzení `ack` hlásí přijetí příkazu. Výsledek `ota` od zařízení nenahrazuje kontrolu skutečné verze po restartu.

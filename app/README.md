@@ -30,7 +30,7 @@ Aplikace nikdy neukazuje vymyšlená data: co medvídek nenahlásil, je „—�
 10. [Protokol medvídek ↔ aplikace](#10-protokol-medvídek--aplikace)
 11. [Vývoj a testy](#11-vývoj-a-testy)
 12. [Řešení potíží](#12-řešení-potíží)
-13. [InterSystems IRIS for Health (FHIR R4 + Vector Search)](#13-intersystems-iris-for-health-fhir-r4--vector-search)
+13. [Nemocniční systém a telefony](#13-nemocniční-systém-a-telefony)
 
 ## 1. Spuštění
 
@@ -140,11 +140,7 @@ a znovu čeká na spárování. Nespárovaná nebo neplatně přihlášená spoj
 
 ## 5. Aktualizace firmwaru přes Wi-Fi (OTA)
 
-1. V Arduino IDE **Sketch → Export Compiled Binary** vytvoří `hugo_arduino.ino.bin`.
-2. Technik: **Nastavení → Technik → Firmware → Nahrát** (max. 3 MB). Aplikace spočítá MD5.
-3. **Aktualizovat** u jednoho medvídka (boční panel) nebo **Aktualizovat všechny**. Medvídek si soubor stáhne ze serveru se svým
-   tokenem, ověří ho, nahraje, restartuje se a ohlásí novou verzi.
-4. Medvídek, který právě mluví s dítětem, se **nikdy neaktualizuje** (tlačítko je vypnuté a medvídek by příkaz stejně odmítl).
+Ponechte `HUGO_OTA=0`, dokud není připravená oddělená servisní síť a ověřený obraz pro konkrétní desku. Při údržbě správce v nastavení porovná SHA-256 a vybere konkrétního volného medvídka podle adresy MAC. Přijetí příkazu nezaručuje úspěšnou instalaci. Před dalším použitím ověřte restart, verzi a prázdný profil podle [pokynů pro přípravu firmwaru](docs/FIRMWARE.md).
 
 ## 6. Upozornění pro personál
 
@@ -244,75 +240,22 @@ npm run build       # produkční sestavení
 | Aktualizace firmwaru se nespustí | Medvídek nesmí být v rozhovoru a musí být online. Soubor musí být `.bin` do 3 MB. |
 | Červený pruh „Soubor … se nepodařilo přečíst“ | Opravte soubor na uvedeném řádku; do té doby platí poslední dobrý stav. |
 
-## 13. InterSystems IRIS for Health (FHIR R4 + Vector Search)
+## 13. Nemocniční systém a telefony
 
-HUGO zná dítě z nemocničního systému dřív, než ho pozdraví: jak s ním mluvit, čeho se bojí a co mu minule pomohlo.
-A co se HUGO dozví, vrací se do nemocnice jako FHIR. Bez IRIS aplikace funguje dál, jen nepersonalizuje.
+### InterSystems IRIS for Health
 
-```
- medvídek HUGO (ESP32)                 HUGO Centrum (tento počítač)                 InterSystems IRIS for Health
- ┌──────────────────┐   Wi-Fi, WS    ┌─────────────────────────────────┐  FHIR R4   ┌──────────────────────────────┐
- │ mluví s dítětem  │ ─────────────▶ │ fronta FHIR (nic se neztratí)    │ ─────────▶ │ Encounter, Observation,      │
- │ strach, prosby,  │                │ Profil pro HUGO (sestra schválí) │ ◀───────── │ Communication, Flag,         │
- │ souhrn           │ ◀───────────── │ vektorové hledání                │   REST     │ DocumentReference, Device    │
- │ kontext dítěte   │  vydat+kontext │ Python sidecar (oficiální        │  SQL 1972  │ HUGO.Pamet  VECTOR(384)      │
- └──────────────────┘                │ ovladač intersystems-irispython) │ ─────────▶ │ VECTOR_COSINE                │
-                                     └─────────────────────────────────┘            └──────────────────────────────┘
-```
+Propojení je volitelné. Bez něj můžete vytvořit návštěvu ručně, předat rodině pozvánku a vydat medvídka.
 
-**Spuštění IRIS** (Docker Desktop):
+V nemocničním režimu Centrum ze služby FHIR R4 pouze čte. Správce nastaví adresu, samostatný účet a jedno povolené oddělení podle [návodu ke spuštění](docs/SPUSTENI.md#nemocniční-systém). V **Nastavení → Integrace** zkontrolujte adresu a oddělení. Volba **Otestovat spojení** ověří odpověď služby. Přístup k jednotlivým záznamům prověřte zvlášť.
 
-```bash
-cd app
-npm run iris:up        # docker compose: obraz IRIS for Health, porty 52773 (web, FHIR) a 1972 (SQL)
-npm run iris:fhir      # jednou: založí FHIR R4 endpoint /fhir/r4 v namespace FHIRSERVER (několik minut)
-```
+- V nové návštěvě nebo při vydání zvolte **Hledat v nemocničním systému**. Zadejte křestní jméno. Výběr můžete upřesnit datem narození. Porovnejte údaje s dítětem, které máte před sebou. Při nejasné shodě si totožnost ověřte s pracovištěm.
+- Předchozí návštěvy a návrh profilu načtěte jen tehdy, když je potřebujete. Před předáním textu medvídkovi zkontrolujte jeho obsah. Vydání lze dokončit i bez profilu.
+- Při vrácení medvídka se návštěva ani její souhrn do nemocničního systému nezapíší. Dřívější nevyřízené přenosy proberte se správcem před aktualizací.
 
-Obraz od InterSystems pro hackathon dosaďte do proměnné `IRIS_IMAGE` (jinak se použije veřejná Community edice
-`containers.intersystems.com/intersystems/irishealth-community:latest-em`). Management Portal:
-<http://localhost:52773/csp/sys/UtilHome.csp>, výchozí přihlášení `_SYSTEM` / `SYS` (v ostrém provozu změňte).
+[Místní ukázka IRIS](iris/README.md) slouží k předvedení průběžných zápisů, fronty, SQL a vektorového vyhledávání na smyšlených údajích. Vyžaduje oddělené vývojové prostředí. Nespouštějte ji nad skutečnými návštěvami.
 
-**Nastavení** v `app/.env` (nikdy do gitu):
+### Mobilní přístup pro personál
 
-```
-IRIS_ENABLED=1
-IRIS_FHIR_URL=http://localhost:52773/fhir/r4
-IRIS_USER=_SYSTEM
-IRIS_PASS=SYS
-IRIS_SQL_HOST=localhost
-IRIS_SQL_PORT=1972
-IRIS_NAMESPACE=FHIRSERVER
-```
+Přístup z telefonů je ve výchozím stavu vypnutý. Pokud má pracoviště používat spravované telefony s Androidem, postupujte podle [nastavení HTTPS pro oddělení](docs/SPUSTENI.md#volitelný-přístup-z-telefonů-po-https). V provozu používá aplikace předem určenou adresu Centra. Vývojový port 5173 do sítě oddělení nepatří.
 
-Potřebné balíčky: `pip install intersystems-irispython` (oficiální ovladač pro SQL a vektory; Python najde server
-jako `python`, jinak nastavte `HUGO_PYTHON`). Vícejazyčný model pro vektory (paraphrase-multilingual-MiniLM-L12-v2,
-čeština i ukrajinština) se stáhne sám při prvním použití do `data/modely` (asi 120 MB).
-
-**Co jde do FHIR** (vlastní CodeSystem `https://hugo.hackjakbrno.cz/fhir/CodeSystem/hugo`):
-
-| Událost | FHIR |
-|---|---|
-| Vydat dítěti / Vrátit | Encounter in-progress → finished (subject = Patient, je-li dítě z nemocnice) |
-| Strach před / po | Observation survey `fear-before` / `fear-after`, valueInteger 0–5 |
-| Dítě prosí | Communication `prosba-ditete` (payload = vzkaz, note = slova dítěte) |
-| Přivolání sestry (důležité, naléhavé) | Flag active → po „Jdu tam“ inactive |
-| Předávací souhrn | DocumentReference „Předávací souhrn HUGO“ (další souhrn = PUT) |
-| Medvídek | Device (jeden na medvídka) |
-
-Celý přepis rozhovoru do FHIR nikdy nejde. Fronta (`data/fhir-fronta.json`) opakuje neúspěšné zápisy s backoffem
-a mapa (`data/fhir-mapa.json`) drží naše id ↔ FHIR id, takže aktualizace jsou PUT bez duplikátů.
-
-**Profil pro HUGO:** při vydání dítěte z nemocnice server načte z FHIR jméno, věk, jazyk, dnešní vyšetření, doprovod,
-poznámky personálu a předchozí strach a souhrny, přidá vektorové hledání (co pomohlo tomuto dítěti a co podobným dětem)
-a sestaví krátké české pokyny pro medvídka (nejvýš 1200 znaků, bez diagnóz, léků a výsledků). **Sestra text vždy vidí,
-může ho upravit a teprve pak ho tlačítkem „Odeslat medvídkovi“ pošle.** Medvídek ho dostane jako `kontext`.
-
-**Demo data:** Nastavení → Integrace → „Naplnit demo data“: čtyři děti (vracející se Tomáš, kterému minule pomohla
-pohádka o hasičích; ukrajinsky mluvící Olena; stydlivá Ema; nový Jakub) a 18 starších anonymních návštěv pro
-vektorové hledání a graf „Účinek Huga“.
-
-### Mobilní přístup (aplikace HUGO pro Android)
-
-`HUGO_MOBIL=1` v `app/.env` a restart: webová aplikace poslouchá i v místní síti (port 5173), aplikace v telefonu
-otevře `http://<adresa-počítače>:5173`. Přihlášení je stejné jako na počítači. Správa (uživatelé, párování, firmware,
-IRIS, nastavení) z telefonu nejde, jen na počítači HUGO Centra. Výchozí je vypnuto.
+Rodiny používají samostatnou aplikaci [Nebojím se](nebojim-se/README.md). Její přístup přes [rodičovský tunel](relay/README.md) nevyžaduje vystavení rozhraní pro personál.

@@ -41,13 +41,18 @@ export function snapshotProPohled(s: Snapshot, pohled: Pohled): Snapshot {
   const zarizeni = s.zarizeni.filter((d) => vidiOddeleni(uzivatel, d.oddeleni));
   const videna = new Set(zarizeni.map((d) => d.id));
   const spravce = uzivatel.role === 'spravce';
+  const spojeni: NonNullable<Snapshot['spojeni']> = zamceno ? {} : jenKlice(s.spojeni, videna);
+  if (!spravce) for (const [id, stav] of Object.entries(spojeni)) {
+    const { ota_revize: _revize, ...verejny } = stav;
+    spojeni[id] = verejny;
+  }
   return {
     ...s,
     zarizeni: zamceno ? zarizeni.map(proZamek) : zarizeni,
     upozorneni: s.upozorneni.flatMap((u) => upozorneniProPohled(u, pohled, oddeleni.get(u.zarizeni)) ?? []),
     // Zamčená obrazovka přijímá přivolání. Nepotřebuje návštěvy (plán, FHIR), diagnostiku ani přepisy.
     zive: zamceno ? {} : jenKlice(s.zive, videna),
-    spojeni: zamceno ? {} : jenKlice(s.spojeni, videna),
+    spojeni,
     navstevy: zamceno ? {} : jenKlice(s.navstevy, videna),
     chybySouboru: zamceno ? [] : s.chybySouboru,
     cekajiciNaParovani: spravce && !zamceno ? s.cekajiciNaParovani ?? [] : [],

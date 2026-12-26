@@ -67,6 +67,8 @@ export function usePacienti(oddeleni: string | undefined) {
       if (typeof v?.zapnuto !== 'boolean' || !Array.isArray(v.pacienti) || typeof v.dalsi !== 'boolean'
           || typeof v.nejednoznacne !== 'boolean') throw new Error();
       const pacienti = v.zapnuto && !v.dalsi ? v.pacienti.filter((d) => d && (!d.oddeleni || d.oddeleni === oddeleni)) : [];
+      // Nekompatibilní služba bez rozlišení jednotlivých nabídek nesmí umožnit volbu jen podle ID.
+      if (pacienti.some((d) => !d.fhir_vyber || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(d.fhir_vyber))) throw new Error();
       povolit(v.zapnuto);
       ulozit({ ...v, pacienti, dotaz: klic(hodnoty) });
       if (!v.zapnuto) rozbalit(false);

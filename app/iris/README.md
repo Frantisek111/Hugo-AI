@@ -23,6 +23,12 @@ Oba příkazy ověří místní unixový socket nebo místní pojmenovanou rouru
 2. V čistém terminálu s hodnotami pro ukázku, bez `COMPOSE_ENV_FILES` a jiných doplňkových voleb Compose, nastavte pro ruční kontrolu také `COMPOSE_DISABLE_ENV_FILE=1`. Ze složky `app` spusťte `docker compose -f iris/docker-compose.yml config --format json`. [Náhled konfigurace Compose](https://docs.docker.com/reference/cli/docker/compose/config/) ukáže výsledný projekt v `name`, obraz v `services.iris.image` a název svazku v `volumes.hugo-iris-data.name`. Všechny tři hodnoty porovnejte s původní instalací. Jiný projekt může použít jiný svazek. Při neshodě ukázku nespouštějte.
 3. Pořiďte konzistentní zálohu podle pokynů pro danou verzi IRIS a ověřte možnost obnovy. Skript zálohu nevytváří, data nemaže a svazek nevyměňuje. Starší kontejner bez štítku nepřeznačujte ručně. [Compose při změně konfigurace znovu vytvoří kontejner a zachová připojené svazky](https://docs.docker.com/reference/cli/docker/compose/up/). Počítejte s krátkým přerušením.
 
+## Oddělení od nemocničního systému
+
+Propojení v režimu [Pouze čtení](../docs/SPUSTENI.md#nemocniční-systém) nepoužívá SQL ani frontu zápisů. V samostatné místní ukázce s vývojovým Centrem, `HUGO_DEMO=1`, `IRIS_ENABLED=1` a místním FHIR i SQL se naopak zápisy spouštějí automaticky. Použijte čistou datovou složku pro tuto ukázku. V **Nastavení → Integrace** musí být označení **Místní ukázka**.
+
+První spuštění nové ukázky zařazuje návštěvy od okamžiku jejího spuštění. Další spuštění se stejnou složkou navazuje na uložený začátek. Fronta a mapa klíčů leží v podsložce `iris-ukazka` dat Centra. Nikdy sem nekopírujte starou frontu ani nepoužívejte data oddělení.
+
 ## Spuštění a příprava FHIR
 
 ```sh
