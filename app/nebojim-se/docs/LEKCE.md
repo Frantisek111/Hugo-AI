@@ -8,6 +8,12 @@ Texty v `src/content/procedures.ts` jsou návrh pro rodiny. Zdravotníci zatím 
 - **Klidové EKG (`ekg`).** Prosíme dětskou kardiologii o kontrolu popisu elektrod a vysvětlení, proč při záznamu pomáhá klid. [Dětská kardiologie v Southamptonu, strany 1–2](https://www.uhs.nhs.uk/Media/UHS-website-2019/Patientinformation/Childhealth/Childrens-cardiology-outpatient-clinic-1518-PIL.pdf) popisuje měření elektrické činnosti srdce. [NHS](https://www.nhs.uk/tests-and-treatments/electrocardiogram/) upozorňuje, že odlepení elektrod může být nepříjemné.
 - **Ultrazvuk přes kůži (`uzv`).** Kód neurčuje vyšetřovanou část těla. Bříško a schované srdíčko patří do Hugovy hry. [FN Brno](https://www.fnbrno.cz/detska-nemocnice/klinika-radiologie-a-nuklearni-mediciny-oddeleni-detske-radiologie/ultrasonografie-uz/t8480) uvádí více vyšetřovaných oblastí a ohřátý gel. Podle [Alder Hey](https://www.alderhey.nhs.uk/international-and-private-care/radiology/services/ultrasound/) může gel chladit. [Children’s Minnesota](https://www.childrensmn.org/educationmaterials/childrensmn/article/16058/ultrasound/) popisuje možný tlak sondy. Prosíme dětskou radiologii o kontrolu těchto vjemů i obrázků ve hře.
 
+## Můj statečný plán
+
+Třetí otázka se ptá na držení za ruku. „Bez držení“ ponechává dítěti možnost mít u sebe doprovod. „Někdo jiný“ dovoluje vybrat další blízkou osobu bez zadání jména. Dítě vybírá jednu možnost a ve shrnutí ji může změnit. Při zkoušce s rodinami ověřte, že děti oběma volbám rozumějí a umějí svůj výběr opravit.
+
+Například dítě čte „Chci koukat jinam a dýchat s Hugem. Nechci se držet za ruku.“ Při povoleném sdílení dostane tým po uložení stejné přání ve třetí osobě. Rozpracované změny zůstávají v telefonu.
+
 ## Před použitím s rodinami
 
 1. S týmy projděte i rodičovské tipy, kvízy a plán. Ověřte, že doprovod je přání dítěte a že se rodina na přípravu, jídlo, pití, léky a znecitlivění obrací na pracoviště. Zaznamenejte připomínky, schválenou verzi, jméno schvalující osoby a datum.

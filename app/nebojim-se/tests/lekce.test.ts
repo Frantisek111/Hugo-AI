@@ -22,7 +22,7 @@ test('uložené lekce dál vedou ke stejným hrám a položkám plánu', () => {
   }
   assert.deepEqual(planOtazky.divat.moznosti.map(m => m.id), ['divat', 'jinam']);
   assert.deepEqual(planOtazky.pomoc.moznosti.map(m => m.id), ['dychat', 'pocitat', 'pohadka', 'medvidek']);
-  assert.deepEqual(planOtazky.ruka.moznosti.map(m => m.id), ['maminka', 'tatinek', 'babicka', 'dedecek']);
+  assert.deepEqual(planOtazky.ruka.moznosti.map(m => m.id), ['bez', 'jiny', 'maminka', 'tatinek', 'babicka', 'dedecek']);
   // Zaškrtnutí se ukládá podle pozice.
   const polozky = [/hračka/, /pití/i, /oblečení/, /pojišťovny/, /čekání/, /rozhovor/];
   assert.equal(predNavstevou.length, polozky.length);
