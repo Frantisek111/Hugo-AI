@@ -287,6 +287,7 @@ describe('události', () => {
     await az(() => zarizeni(t).stav === 'chyba');
     m.posli(stav({ stav: 'něco nového' }));
     await az(() => zarizeni(t).stav === 'online' && zarizeni(t).aktivita === 'klid');
+    expect(t.spravce.spojeni('hugo-01')?.stav).toBeNull();
 
     t.hodiny.ted += 5000;
     await m.odpoj();

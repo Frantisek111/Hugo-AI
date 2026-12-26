@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { testovaciServer, type TestovaciServer } from './testovaci-server.js';
 
 const servery: TestovaciServer[] = [];
@@ -14,6 +14,44 @@ const post = (s: TestovaciServer, url: string, payload?: object, headers: Record
 const VYDAT = { jmeno: ' Ola ', vek: '7', vysetreni: 'uzv', umisteni: 'Sonografie 2', zacit: true };
 
 describe('Vydat dítěti', () => {
+  it('dokud připojený medvídek nepotvrdí klid mimo rozhovor, návštěva dál čeká', async () => {
+    const s = await server(true);
+    const id = 'hugo-01';
+    const navsteva = s.navstevy.naplanovat({ jmeno: 'Ola', vek: '7', oddeleni: 'Odběry', vysetreni: 'uzv' }).id;
+    s.link.pripojene.add(id);
+    for (const stav of [null, 'start', 'wifi', 'chyba', 'mluví', 'přemýšlí', 'poslouchá', 'klid'] as const) {
+      s.link.zive.set(id, { stav, v_rozhovoru: stav === 'klid' });
+      const r = await post(s, '/api/zarizeni/hugo-01/vydat', { ...VYDAT, navsteva });
+      expect(r.statusCode).toBe(409);
+      expect(r.json().chyba).toContain('v klidu');
+    }
+    expect(s.navstevy.podleId(navsteva)?.stav).toBe('ceka');
+    expect(s.zarizeni().CHILD_NAME).toBe('');
+    expect(s.link.prikazy).toEqual([]);
+    expect(s.volaniFaze2).toEqual([]);
+    s.link.zive.clear();
+    expect((await post(s, '/api/zarizeni/hugo-01/vydat', { ...VYDAT, navsteva })).statusCode).toBe(200);
+  });
+
+  it('v ostrém provozu nové vydání vyžaduje spojení, vrácení lze uložit i po výpadku', async () => {
+    const s = await server(true);
+    vi.stubEnv('NODE_ENV', 'production');
+    try {
+      for (const id of ['hugo-01', 'hugo-02']) {
+        expect((await post(s, '/api/zarizeni/' + id + '/vydat', VYDAT)).statusCode).toBe(409);
+      }
+      expect(s.link.prikazy).toEqual([]);
+      s.link.pripojene.add('hugo-01');
+      expect((await post(s, '/api/zarizeni/hugo-01/vydat', VYDAT)).statusCode).toBe(200);
+      const navsteva = s.navstevy.aktivni('hugo-01')!.id;
+      s.link.pripojene.clear();
+      expect((await post(s, '/api/zarizeni/hugo-01/vratit', { navsteva })).json()).toMatchObject({ ok: true, odlozeno: true });
+      expect(s.zarizeni().CHILD_NAME).toBe('');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('uloží dítě do yaml, vyčistí předchozí přepisy a pošle vydat', async () => {
     const s = await server(true);
     s.link.pripojene.add('hugo-01');

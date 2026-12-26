@@ -122,7 +122,7 @@ function MedvidciOddeleni() {
       <header className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold">Medvídci</h1>
-          <p className="num mt-1 text-text-muted">{souhrnHlavicky(skupiny)}</p>
+          <p className="num mt-1 text-text-muted">{pripojeno ? souhrnHlavicky(skupiny) : 'Ověřuji stav medvídků…'}</p>
         </div>
         <div className="flex w-full min-w-0 flex-wrap items-center gap-3 sm:w-auto">
           <Hledat hodnota={dotaz} zmenit={setDotaz} popis="Dítě, medvídek nebo místnost" />
@@ -205,7 +205,7 @@ function MedvidciOddeleni() {
           </ul>
         </section>
       )}
-      <OstatniRadek key={String(filtr.aktivni)} rozbalit={filtr.aktivni} ostatni={vysledek.ostatni} now={now} onOtevrit={(p) => otevritPanel(p)} />
+      <OstatniRadek key={String(filtr.aktivni)} rozbalit={filtr.aktivni} spojeno={pripojeno} ostatni={vysledek.ostatni} now={now} onOtevrit={(p) => otevritPanel(p)} />
       {nova && <NovaNavstevaDialog oddeleni={moznosti} vychoziOddeleni={oddeleni || (moznosti.length === 1 ? moznosti[0] : '')}
         onClose={() => setNova(false)} onHotovo={(n) => {
           if (oddeleni && n.oddeleni !== oddeleni) nastavit(n.oddeleni);

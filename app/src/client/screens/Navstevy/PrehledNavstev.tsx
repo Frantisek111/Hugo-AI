@@ -64,7 +64,7 @@ export function PrehledNavstev({ seznam, volni, ted, vydat, sprava }: Vlastnosti
               )}
             </div>
             <div className={cn('col-span-full flex min-w-0 flex-wrap items-center gap-2 sm:col-start-2',
-              sprava ? 'xl:col-span-1 xl:max-w-80 xl:justify-end' : 'lg:col-span-1 lg:self-center')}>
+              sprava ? 'xl:col-span-1 xl:max-w-[30rem] xl:justify-end' : 'lg:col-span-1 lg:self-center')}>
               {ceka ? (volny ? (
                 <Button
                   icon={<UserRoundPlus className="h-4 w-4" aria-hidden />}

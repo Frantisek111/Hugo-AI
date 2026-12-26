@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
 import { ChevronDown, UserRoundPlus } from 'lucide-react';
-import { videnoText, type PohledZarizeni } from '../../lib/zarizeni';
+import { duvodNedostupnosti, videnoText, type PohledZarizeni } from '../../lib/zarizeni';
 import { Button, cn, StatusDot } from '../../ui';
 import { souhrnOstatnich, stavSlovem } from './model';
 import { NastaveniOdkaz } from './NastaveniOdkaz';
@@ -27,13 +27,13 @@ export function VolnyMedvidek({ pohled, onVydat, spojeno }: { pohled: PohledZari
   );
 }
 
-/** Offline, nespárovaní a medvídci s chybou: jen jeden řádek „2 offline“, po kliknutí seznam. */
-export function OstatniRadek({ ostatni, now, onOtevrit, rozbalit = false }: { ostatni: PohledZarizeni[]; now: number; onOtevrit: (p: PohledZarizeni) => void; rozbalit?: boolean }) {
+/** Ostatní medvídci zůstávají dohledatelní včetně konkrétního důvodu nedostupnosti. */
+export function OstatniRadek({ ostatni, now, onOtevrit, spojeno, rozbalit = false }: { ostatni: PohledZarizeni[]; now: number; onOtevrit: (p: PohledZarizeni) => void; spojeno: boolean; rozbalit?: boolean }) {
   const [otevreno, setOtevreno] = useState(rozbalit);
   const seznamId = useId();
   if (ostatni.length === 0) return null;
   return (
-    <section aria-label="Medvídci mimo provoz" className="rounded-lg border border-border bg-surface-1">
+    <section aria-label="Medvídci, které zatím nelze vydat" className="rounded-lg border border-border bg-surface-1">
       <button
         type="button"
         aria-expanded={otevreno}
@@ -53,9 +53,9 @@ export function OstatniRadek({ ostatni, now, onOtevrit, rozbalit = false }: { os
             return (
               <li key={p.device.id}>
                 <button type="button" onClick={() => onOtevrit(p)} className="flex min-h-11 w-full flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2 text-left text-sm hover:bg-surface-2">
-                  <span className="font-medium">{p.device.nazev}</span>
-                  <StatusDot tone={stav.tone} text={stav.slovo} />
-                  {p.device.umisteni ? <span className="text-text-muted">{p.device.umisteni}</span> : null}
+                  <span className="font-medium [overflow-wrap:anywhere]">{p.device.nazev}</span>
+                  <StatusDot tone={spojeno ? stav.tone : 'offline'} text={duvodNedostupnosti(p, spojeno)} />
+                  {p.device.umisteni ? <span className="text-text-muted [overflow-wrap:anywhere]">{p.device.umisteni}</span> : null}
                   {p.stav === 'offline' && p.videnoNaposled ? <span className="text-text-muted">naposledy {videnoText(p, now)}</span> : null}
                 </button>
               </li>

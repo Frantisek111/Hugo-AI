@@ -291,7 +291,8 @@ export class SpravceSpojeni implements Link {
         // stav se neodkládá do fronty, takže jeho čas ukazuje hodiny medvídka právě teď
         if (z.ts && z.ts > 0) spoj.posunHodin = this.now() - z.ts * 1000;
         Object.assign(stav, {
-          stav: (BEAR_STAVY as readonly string[]).includes(z.stav) ? z.stav : 'klid',
+          // Nový nebo neznámý stav ještě nepotvrzuje, že medvídka lze předat.
+          stav: (BEAR_STAVY as readonly string[]).includes(z.stav) ? z.stav : null,
           v_rozhovoru: z.v_rozhovoru, hlasitost: z.hlasitost ?? null, jas: z.jas ?? null, ram_kb: z.ram_kb ?? null,
           uptime_s: z.uptime_s ?? null, rssi: z.rssi ?? null, fw: z.fw ?? stav.fw,
           faze: z.faze || null, jazyk: z.jazyk || null, dychani: z.dychani ?? false,

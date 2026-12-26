@@ -43,8 +43,9 @@
  * POST   /api/firmware                     body = .bin (application/octet-stream), hlavička X-Nazev-Souboru -> FirmwareSoubor (technik, max 3 MB)
  * DELETE /api/firmware/:soubor             -> { ok: true }                      (technik)
  * POST   /api/zarizeni/:id/ota             body { soubor } -> PrikazVysledek    (technik; 409 když v_rozhovoru nebo offline)
- * Medvídek offline, nespárovaný nebo bez potvrzení: vydat/vratit se uloží a vrátí { ok: true, odlozeno: true,
- * zprava } (spárovanému se příkaz pošle po připojení; config se pošle celý při připojení).
+ * Nové vydání v ostrém provozu vyžaduje připojení a výslovný stav klid mimo rozhovor. Jinak 409.
+ * Při ztrátě potvrzení, vrácení bez spojení nebo testovacím vydání přes místní API se změna uloží
+ * a vrátí { ok: true, odlozeno: true, zprava }. Spárovanému zařízení se příkaz pošle po připojení.
  * najit/zacit/ukoncit/hlasitost/restart/ota offline vrátí 409 'Medvídek je offline.'
  * Technik navíc: DELETE zařízení, otevřít složku s daty. config.h lze stáhnout i odkazem (lístek v cookie z /export).
  *

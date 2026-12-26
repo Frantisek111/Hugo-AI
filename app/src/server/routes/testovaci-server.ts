@@ -62,7 +62,7 @@ export function falesnyLink(): FalesnyLink {
     prikazy: [], configy: [], pripojene: new Set(), sparovane: new Set(['hugo-01']), zive: new Map(), odpoved: { ok: true, zprava: '' },
     pripojeno: (id) => l.pripojene.has(id),
     spojeni: (id) => (l.sparovane.has(id) ? {
-      pripojeno: l.pripojene.has(id), posledni_kontakt: null, stav: null, v_rozhovoru: false, hlasitost: null, jas: null,
+      pripojeno: l.pripojene.has(id), posledni_kontakt: null, stav: l.pripojene.has(id) ? 'klid' : null, v_rozhovoru: false, hlasitost: null, jas: null,
       ram_kb: null, uptime_s: null, rssi: null, fw: null, ip: null, ota: null, ...l.zive.get(id),
     } : undefined),
     prikaz: async (id, p) => {

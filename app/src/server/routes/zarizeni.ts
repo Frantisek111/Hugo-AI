@@ -14,6 +14,7 @@ import type { AkceCinnosti } from '../../shared/ucty.js';
 import type { PrikazVysledek } from '../../shared/udalosti.js';
 import { faze2 as hackyFaze2 } from '../events/hooks.js';
 import { link as spojka, type Link, type PrikazBezId } from '../link/index.js';
+import { produkce } from '../podminky.js';
 import { storage, StorageError, validBody, type YamlStorage } from '../storage/index.js';
 import { BEZ_OPRAVNENI, requireSpravce, requireUzivatel, vidiOddeleni, zaznamenatCinnost } from '../ucty/pristup.js';
 import { navstevy as spojkaNavstev, type Navstevy } from '../vysetreni/hooks.js';
@@ -176,8 +177,16 @@ export const zarizeniRoutes: FastifyPluginAsync<Partial<ZavislostiZarizeni>> = a
     };
     const chyba = navsteva ? chybaPrirazeni(cekajici, udaje) : undefined;
     if (chyba) throw new StorageError(409, chyba);
-    if (obsazeny(pred) || navstevy.aktivni(id) || link.spojeni(id)?.v_rozhovoru) {
+    if (obsazeny(pred) || navstevy.aktivni(id)) {
       throw new StorageError(409, 'Medvídek už není volný. Zkontrolujte návštěvu a před dalším vydáním ho vraťte.');
+    }
+    // Ověříme až při předání. Spojení se mohlo změnit od otevření průvodce.
+    const spoj = link.spojeni(id);
+    if (spoj?.v_rozhovoru || (spoj?.pripojeno && spoj.stav !== 'klid')) {
+      throw new StorageError(409, 'Medvídek zatím není připravený. Počkejte, až bude v klidu.');
+    }
+    if (produkce() && !spoj?.pripojeno) {
+      throw new StorageError(409, 'Před vydáním připojte medvídka k Centru a počkejte, až bude v klidu.');
     }
     const priprava = cekajici?.priprava?.map((p) => p.krok).join(',');
     // nejdřív yaml: když ho nejde zapsat, nic se nemaže

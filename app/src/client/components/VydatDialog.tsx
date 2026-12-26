@@ -7,7 +7,7 @@ import { useCekarna } from '../hooks/useCekajiciNavstevy';
 import { useLive } from '../hooks/useLive';
 import { PripravaDitete } from '../vysetreni/PripravaDitete';
 import { vyhodnotit } from '../screens/Zarizeni/model';
-import type { PohledZarizeni } from '../lib/zarizeni';
+import { lzeVydat, type PohledZarizeni } from '../lib/zarizeni';
 import { Button, Dialog, useToast } from '../ui';
 import { usePacientiIris } from '../iris/ProfilHugo';
 import { KrokDite, KrokProfil, KrokVysetreni, NadpisKroku, UkazatelKroku } from './vydat/Kroky';
@@ -45,7 +45,7 @@ function Vydani({ onClose, zarizeni: predvolba, volni, navsteva, onHotovo }: Vyd
   // Pouze při otevření. Zánik zařízení nebo návštěvy nesmí automaticky zvolit někoho jiného.
   const [zarizeni] = useState(predvolba);
   const [vychozi] = useState(navsteva);
-  const dostupni = volni.filter((p) => p.stav === 'online' && !p.vydan && !p.vRozhovoru
+  const dostupni = volni.filter((p) => lzeVydat(p)
     && (!vychozi || p.device.oddeleni === vychozi.oddeleni));
   const formId = useId();
   const nadpisId = useId();
