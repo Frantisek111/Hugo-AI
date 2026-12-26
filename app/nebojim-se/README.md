@@ -102,10 +102,32 @@ Volitelný `npm run audio` posílá připravené věty placené službě ElevenL
 
 Krátké zvuky vytváří `npm run zvuky`, ikony `npm run ikony`. Písmo Geist je součástí aplikace pod [licencí OFL](assets/fonts/OFL.txt).
 
-### Sestavení APK
+### Vydání APK správcem nemocnice
 
-`npm run apk` připraví Android projekt přes Expo, při prvním spuštění vytvoří podpisový klíč v `keystore\` a spustí `gradlew assembleRelease`. Výsledkem je `release\HUGO-Nebojim-se-1.1.apk`. Pro aktualizaci nainstalované aplikace použijte původní podpisový klíč. Adresář `keystore\` bezpečně zálohujte mimo repozitář. Před distribucí zkontrolujte číslo verze a podpis.
+Běžný vývoj v Expo nevyžaduje podpisové údaje. Pro kontrolu postupu bez klíče, Android SDK a skutečného APK spusťte v `app/nebojim-se` příkaz `npm run test:apk`. Samotné `npm run apk` skončí nápovědou.
+
+#### Příprava na zabezpečeném počítači správce
+
+1. Obnovte ze zabezpečené zálohy původní úložiště `max-nebojim-se.p12` s aliasem `max`. **Pokud chybí, vydání zastavte.** Nový klíč by znemožnil běžnou [aktualizaci původní instalace](https://developer.android.com/studio/publish/app-signing). Při neshodě aplikaci z telefonu neodinstalovávejte.
+2. Připravte mimo repozitář úložiště a jednořádkový soubor s heslem. Přístup povolte pouze správci. Původní `keystore/keystore.properties` obsahoval hesla v otevřené podobě. Nevypisujte ho do konzole ani ho nekopírujte do projektu. Liší-li se heslo klíče, nastavte také `HUGO_NEB_KEY_PASS_FILE` na cestu k druhému souboru. Do proměnných prostředí patří pouze **cesty** k heslům.
+3. Z nezávislého, ověřeného záznamu nemocnice získejte otisk SHA-256 původního podpisového certifikátu (64 hexadecimálních znaků, případně dvojice oddělené dvojtečkami). Kontrolní součet souboru APK se pro tento účel nehodí.
+4. Použijte schválené zdrojové soubory a místní závislosti projektu. Připravte JDK, Android SDK s Build Tools (výchozí `36.0.0`), NDK, CMake a závislosti Gradle. Zkontrolujte `JAVA_HOME`, `ANDROID_HOME` a volné místo na dočasnou kopii včetně `node_modules`. Výstupní adresář vytvořte předem mimo repozitář.
+
+Příklad nastavení v PowerShellu upravte podle zabezpečeného počítače. Ukázkový text otisku nahraďte ověřenou hodnotou.
 
 ```powershell
-adb install -r release\HUGO-Nebojim-se-1.1.apk
+$env:HUGO_NEB_KEYSTORE = 'D:\Sprava\max-nebojim-se.p12'
+$env:HUGO_NEB_STORE_PASS_FILE = 'D:\Sprava\heslo.txt'
+$env:HUGO_NEB_ALIAS = 'max'
+$env:HUGO_NEB_CERT_SHA256 = '<ověřený otisk certifikátu>'
+$env:HUGO_NEB_OUTPUT = 'D:\Vydani'
+$env:HUGO_NEB_BUILD_TOOLS = '36.0.0'
 ```
+
+#### Ověření a vydání
+
+Verze `1.2.0` a [kód vydání](https://developer.android.com/studio/publish/versioning) `3` jsou příklady. Zvolte kód vyšší než u **všech** dosud vydaných verzí. Skript zná pouze `app.json` a archiv `release/HUGO-Nebojim-se-1.1.apk`. Nemocnice vede evidenci dalších vydání.
+
+1. Spusťte `npm run apk -- --overit 1.2.0 3`. Skript zkontroluje konfiguraci, volný název výstupu, podpis archivu a shodu obou certifikátů s otiskem správce. Tato kontrola nic nesestaví ani nepodepíše. Správnost hesla k samotnému soukromému klíči ověří až podpis.
+2. Po schválení vydání spusťte `npm run apk -- --vydat 1.2.0 3`. Po stejné kontrole připraví Expo dočasnou kopii projektu s vybranou verzí. Gradle sestaví nepodepsané APK pro ARM. Změna očekávané podpisové části šablony zastaví postup. Po kontrole balíčku, verze, ladění a zarovnání provede [apksigner](https://developer.android.com/tools/apksigner) podpis a ověření. Ověřený soubor se uloží jako `D:\Vydani\HUGO-Nebojim-se-1.2.0-3.apk`. Existující soubor se nepřepíše. Archiv i vývojový projekt zůstanou beze změn.
+3. Na vyhrazeném testovacím telefonu s původní instalací a zkušebními údaji ověřte aktualizaci pomocí `adb install -r D:\Vydani\HUGO-Nebojim-se-1.2.0-3.apk`. Zkontrolujte zachování postupu dítěte, přípravu bez sítě, uzamčení rodičovské části a spojení se zkušebním centrem. Teprve po kontrole a souhlasu nemocnice lze APK distribuovat.
