@@ -1,7 +1,8 @@
 /**
  * Centrum odvozuje návrh ze zapnutých lekcí a pevného slovníku. POST /api/uceni/schvalit
  * přijímá přesný { text, revize } ze StavUceni. Přepínač PUT /api/uceni/lekce/:id přijímá
- * pouze { zapnuto }. Do config.lekce jde až schválený text, při schválení a připojení.
+ * pouze { zapnuto }. Prázdný text odvolává platné rady, pouze když je celý výběr vypnutý.
+ * config.lekce je požadavek bez potvrzení medvídka. Prázdný řetězec žádá o odebrání rad.
  */
 import { z } from 'zod';
 
@@ -53,6 +54,8 @@ export interface VerzeLekci {
   cas: string;
   /** jméno schvalujícího */
   kdo: string;
+  /** Záznam o odvolání má prázdný text. */
+  odvolano?: true;
   /** schválený text pro medvídky (≤ LEKCE_MAX) */
   text: string;
 }
@@ -67,6 +70,7 @@ export interface StavUceni {
   /** Starší volný text nelze bezpečně převzít. */
   vynechano: boolean;
   navrh: string;
+  /** Poslední platné rady. Po odvolání zůstává záznam jen v historii. */
   schvaleno: VerzeLekci | null;
   historie: Omit<VerzeLekci, 'text'>[];
 }

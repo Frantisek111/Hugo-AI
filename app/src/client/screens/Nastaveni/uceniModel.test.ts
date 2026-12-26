@@ -1,10 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import { LEKCE_MAX, MAX_ODRAZEK, type Lekce } from '@shared/uceni';
-import { DRUH_POPIS, pocetOdrazek, popisEfektu, seskupitLekce, souhrnHodnoceni, vRozhovorech, zkontrolovatNavrh } from './uceniModel';
+import { akceNavrhu, DRUH_POPIS, pocetOdrazek, popisEfektu, seskupitLekce, souhrnHodnoceni, vRozhovorech, zkontrolovatNavrh } from './uceniModel';
 
 const lekce = (zmena: Partial<Lekce>): Lekce => ({
   id: 'l1', druh: 'fungovalo', skupina: 'odber', text: 'Počítej nahlas při vpichu.', pocet_rozhovoru: 3,
   efekt: { s: 2.5, bez: 1 }, zapnuto: true, ...zmena,
+});
+
+describe('akce návrhu', () => {
+  const vypnute = [lekce({ zapnuto: false })];
+  const schvaleno = { cislo: 1, cas: '2026-01-01T10:00:00Z', kdo: 'Správce', text: '- Rada' };
+
+  it('nabídne odvolání po vypnutí všech lekcí, pouze když ještě platí dřívější rady', () => {
+    expect(akceNavrhu({ navrh: '', schvaleno, lekce: vypnute })).toBe('odvolat');
+    expect(akceNavrhu({ navrh: '', schvaleno: null, lekce: vypnute })).toBeNull();
+    expect(akceNavrhu({ navrh: '', schvaleno: null, lekce: [] })).toBeNull();
+    expect(akceNavrhu({ navrh: '', schvaleno, lekce: [lekce({})] })).toBeNull();
+    expect(akceNavrhu({ navrh: '- Rada', schvaleno: null, lekce: [lekce({})] })).toBe('schvalit');
+  });
 });
 
 describe('zkontrolovatNavrh', () => {

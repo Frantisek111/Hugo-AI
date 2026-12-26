@@ -5,7 +5,7 @@ import { api, ApiChyba } from '../../api';
 import { useRole } from '../../hooks/useRole';
 import { datumCas, sklonuj } from '../../lib/format';
 import { Badge, Banner, Button, Card, EmptyState, Skeleton, SkeletonRows, Switch, cn, useToast } from '../../ui';
-import { DRUH_POPIS, popisEfektu, seskupitLekce, souhrnHodnoceni, vRozhovorech, zkontrolovatNavrh } from './uceniModel';
+import { akceNavrhu, DRUH_POPIS, popisEfektu, seskupitLekce, souhrnHodnoceni, vRozhovorech, zkontrolovatNavrh } from './uceniModel';
 
 type ZmenaLekce = { zapnuto: boolean };
 
@@ -63,6 +63,7 @@ function VerzeSekce({ stav }: { stav: StavUceni }) {
   const [chyba, setChyba] = useState<string | null>(null);
   const posledni = useRef<number | null>(null);
   const { schvaleno, historie } = stav;
+  const odebrat = !schvaleno && (historie[0]?.odvolano || stav.vynechano);
 
   async function nacist(cislo: number) {
     posledni.current = cislo;
@@ -90,7 +91,9 @@ function VerzeSekce({ stav }: { stav: StavUceni }) {
     <Card as="section" padding="lg" aria-labelledby={`${id}-nadpis`} className="flex flex-col gap-4">
       <div>
         <h2 id={`${id}-nadpis`} className="text-lg">Schválená verze</h2>
-        <p className="mt-1 max-w-2xl text-text-muted">Po schválení a při každém připojení posílá Centrum medvídkům v nemocnici tento text.</p>
+        {schvaleno ? (
+          <p className="mt-1 max-w-2xl text-text-muted">Po schválení a při každém připojení Centrum žádá medvídky v nemocnici o použití těchto rad. Přijetí nepotvrzují.</p>
+        ) : null}
       </div>
       {schvaleno ? (
         <>
@@ -101,6 +104,8 @@ function VerzeSekce({ stav }: { stav: StavUceni }) {
           </dl>
           <pre className="whitespace-pre-wrap break-words rounded border border-border bg-surface-2 p-3 font-sans leading-relaxed">{schvaleno.text}</pre>
         </>
+      ) : odebrat ? (
+        <p className="max-w-2xl text-text-muted">Žádné rady teď neplatí. Při každém připojení Centrum žádá medvídky v nemocnici o odstranění dřívějších rad. Přijetí požadavku nepotvrzují.</p>
       ) : (
         <p className="text-text-muted">Centrum začne posílat rady po schválení první verze.</p>
       )}
@@ -110,6 +115,14 @@ function VerzeSekce({ stav }: { stav: StavUceni }) {
           <h3 className="text-base">Historie verzí</h3>
           <ul className="flex flex-col divide-y divide-border rounded-lg border border-border">
             {historie.map((v) => {
+              if (v.odvolano) return (
+                <li key={v.cislo} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2">
+                  <span className="num font-medium">Verze {v.cislo}</span>
+                  <time className="num text-sm text-text-muted" dateTime={v.cas}>{datumCas(v.cas)}</time>
+                  <span className="min-w-0 break-words text-sm text-text-muted">{v.kdo || '—'}</span>
+                  <Badge tone="info">Odvolání všech rad</Badge>
+                </li>
+              );
               const otevrena = vybrana === v.cislo;
               const detailId = `${id}-verze-${v.cislo}`;
               return (
@@ -221,10 +234,14 @@ export default function UceniScreen() {
       const odeslat: (text: string, revize: string) => Promise<StavUceni> = api.uceni.schvalit;
       const s = await odeslat(navrh, revize);
       setStav(s);
-      setHlaseni({ tone: 'ok', text: `Verze ${s.schvaleno?.cislo} je schválená.` });
+      setHlaseni({
+        tone: 'ok', text: s.schvaleno
+          ? `Verze ${s.schvaleno.cislo} je schválená.`
+          : 'Rady jsou v Centru odvolané. Centrum žádá medvídky o jejich odstranění.',
+      });
     } catch (e) {
       setZastaraly(true);
-      setHlaseni({ tone: 'danger', text: zpravaChyby(e, 'Schválení se nepodařilo ověřit. Obnovte seznam a zkontrolujte schválenou verzi.') });
+      setHlaseni({ tone: 'danger', text: zpravaChyby(e, 'Změnu se nepodařilo ověřit. Obnovte seznam a zkontrolujte schválenou verzi.') });
     } finally {
       setAkce(null);
     }
@@ -269,6 +286,8 @@ export default function UceniScreen() {
   const prazdno = stav.hodnoceni.celkem === 0;
   const skupiny = seskupitLekce(stav.lekce);
   const kontrola = zkontrolovatNavrh(stav.navrh);
+  const moznost = akceNavrhu(stav);
+  const odvolat = moznost === 'odvolat';
   const schvaleny = stav.navrh === stav.schvaleno?.text;
   const pracuji = obnovuji || akce !== null;
   const smiUpravit = spravce && !pracuji && !zastaraly && !chyba;
@@ -347,9 +366,16 @@ export default function UceniScreen() {
           <Card as="section" padding="lg" aria-labelledby={`${id}-navrh-nadpis`} className="flex flex-col gap-4">
             <div>
               <h2 id={`${id}-navrh-nadpis`} className="text-lg">Návrh pro medvídky</h2>
-              <p className="mt-1 max-w-3xl text-text-muted">
-                Centrum používá jen předem připravené věty. Po schválení pošle tento text připojeným medvídkům v nemocnici.
-              </p>
+              {odvolat ? (
+                <p className="mt-1 max-w-3xl text-text-muted">
+                  Všechny lekce jsou vypnuté. Dříve schválené rady dál platí, dokud je správce neodvolá.
+                  Potom Centrum požádá medvídky v nemocnici o odstranění rad. Přijetí požadavku nepotvrzují.
+                </p>
+              ) : stav.navrh ? (
+                <p className="mt-1 max-w-3xl text-text-muted">
+                  Centrum používá jen předem připravené věty. Po schválení požádá připojené medvídky v nemocnici o použití tohoto textu.
+                </p>
+              ) : null}
             </div>
             {stav.navrh ? (
               <pre className="whitespace-pre-wrap break-words rounded border border-border bg-surface-2 p-3 font-sans leading-relaxed">{stav.navrh}</pre>
@@ -358,18 +384,18 @@ export default function UceniScreen() {
               <Banner tone="info">Do návrhu se vešly jen nejčastější rady. Výběr můžete změnit vypnutím některých lekcí.</Banner>
             ) : null}
             {schvaleny && !hlaseni ? <p className="text-ok-ink">Tento text už je schválený.</p> : null}
-            {kontrola.chyba && stav.lekce.length > 0 ? <p className="text-text-muted">{kontrola.chyba}</p> : null}
+            {!odvolat && kontrola.chyba && stav.lekce.length > 0 ? <p className="text-text-muted">{kontrola.chyba}</p> : null}
             {!stav.lekce.length ? <p className="text-text-muted">Návrh se zobrazí po první lekci.</p> : null}
-            {spravce && stav.lekce.length > 0 ? (
+            {spravce && moznost ? (
               <div className="flex flex-wrap items-center gap-2">
                 <Button
-                  variant="primary"
-                  icon={<Send className="h-4 w-4" />}
+                  variant={odvolat ? 'danger' : 'primary'}
+                  icon={odvolat ? undefined : <Send className="h-4 w-4" />}
                   loading={akce === 'schvalit'}
-                  disabled={!smiUpravit || !!kontrola.chyba || schvaleny}
+                  disabled={!smiUpravit || (!odvolat && !!kontrola.chyba) || schvaleny}
                   onClick={() => void schvalit(stav)}
                 >
-                  Schválit a poslat
+                  {odvolat ? 'Odvolat všechny rady' : 'Schválit a poslat'}
                 </Button>
                 {zastaraly ? (
                   <Button loading={obnovuji} onClick={() => void obnovit()}>Obnovit návrh</Button>
@@ -387,7 +413,7 @@ export default function UceniScreen() {
         </>
       )}
 
-      {!prazdno || stav.schvaleno ? <VerzeSekce stav={stav} /> : null}
+      {!prazdno || stav.schvaleno || stav.vynechano ? <VerzeSekce stav={stav} /> : null}
     </div>
   );
 }

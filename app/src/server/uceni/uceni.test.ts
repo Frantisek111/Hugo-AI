@@ -188,7 +188,7 @@ describe('FÁZE 10: modul učení', () => {
     expect(s).toMatchObject({ vynechano: true, hodnoceni: { celkem: 0 }, navrh: '', schvaleno: null, historie: [], lekce: [] });
     expect(t.u.verze(1)).toBeUndefined();
     expect(() => t.u.schvalit(text, 'Správce', s.revize)).toThrow();
-    expect(t.stav.config).toEqual([]);
+    expect(t.stav.config).toEqual([{ id: 'hugo-01', lekce: '' }]);
     t.u.naplnitDemo();
     const novy = t.u.stavUceni();
     t.u.schvalit(novy.navrh, 'Správce', novy.revize);
@@ -222,7 +222,62 @@ describe('FÁZE 10: modul učení', () => {
     expect(poskozeny.u.stavUceni()).toMatchObject({ schvaleno: null, historie: [], vynechano: true });
     poskozeny.stav.pripojeno.add('hugo-02');
     poskozeny.u.zmeneno();
-    expect(poskozeny.stav.config).toEqual([]);
+    expect(poskozeny.stav.config).toEqual([{ id: 'hugo-02', lekce: '' }]);
+    poskozeny.u.upravit(s.lekce[0].id, { zapnuto: false });
+    const znova = sestava();
+    znova.stav.pripojeno.add('hugo-02');
+    znova.u.zmeneno();
+    expect(znova.stav.config).toEqual([{ id: 'hugo-02', lekce: '' }]);
+  });
+
+  it('při prvním spuštění neodesílá prázdný požadavek ani nevytvoří odvolání bez platné verze', () => {
+    const t = sestava();
+    const s = t.u.stavUceni();
+    t.stav.pripojeno.add('hugo-01');
+    t.u.zmeneno();
+    expect(() => t.u.schvalit('', 'Správce', s.revize)).toThrow();
+    expect(t.u.stavUceni().historie).toEqual([]);
+    expect(t.stav.config).toEqual([]);
+  });
+
+  it('odvolání uloží do historie a při připojení po restartu znovu požádá o odstranění rad', () => {
+    const t = sestava();
+    t.u.naplnitDemo();
+    const s = t.u.stavUceni();
+    t.stav.pripojeno.add('hugo-01');
+    const platne = t.u.schvalit(s.navrh, 'Správce', s.revize);
+    expect(() => t.u.schvalit('', 'Správce', platne.revize)).toThrow();
+    for (const l of s.lekce) t.u.upravit(l.id, { zapnuto: false });
+    const prazdny = t.u.stavUceni();
+    expect(prazdny.navrh).toBe('');
+    expect(prazdny.schvaleno).toEqual(platne.schvaleno);
+    expect(t.stav.config).toEqual([{ id: 'hugo-01', lekce: s.navrh }]);
+    t.u.upravit(s.lekce[0].id, { zapnuto: true });
+    const aktualni = t.u.upravit(s.lekce[0].id, { zapnuto: false });
+    expect(() => t.u.schvalit('', 'Správce', prazdny.revize)).toThrow();
+    expect(t.stav.config).toHaveLength(1);
+    const odvolano = t.u.schvalit('', 'Správce', aktualni.revize);
+    expect(odvolano.schvaleno).toBeNull();
+    expect(odvolano.historie).toMatchObject([{ cislo: 2, odvolano: true, kdo: 'Správce' }, { cislo: 1 }]);
+    expect(t.stav.config).toEqual([{ id: 'hugo-01', lekce: s.navrh }, { id: 'hugo-01', lekce: '' }]);
+    expect(() => t.u.schvalit('', 'Správce', odvolano.revize)).toThrow();
+    const znovu = sestava();
+    expect(znovu.u.stavUceni().schvaleno).toBeNull();
+    expect(znovu.u.verze(1)?.text).toBe(s.navrh);
+    expect(znovu.u.verze(2)).toMatchObject({ odvolano: true, text: '' });
+    znovu.stav.pripojeno.add('hugo-02');
+    znovu.u.zmeneno();
+    znovu.u.zmeneno();
+    expect(znovu.stav.config).toEqual([{ id: 'hugo-02', lekce: '' }]);
+    znovu.stav.pripojeno.clear();
+    znovu.u.zmeneno();
+    znovu.stav.pripojeno.add('hugo-02');
+    znovu.u.zmeneno();
+    expect(znovu.stav.config).toHaveLength(2);
+    expect(znovu.stav.config[1].lekce).toBe('');
+    const novy = znovu.u.upravit(s.lekce[0].id, { zapnuto: true });
+    znovu.u.schvalit(novy.navrh, 'Správce', novy.revize);
+    expect(sestava().u.stavUceni().schvaleno).toMatchObject({ cislo: 3, text: novy.navrh });
   });
 
   it('API odmítá ruční text, staré klienty a souběžné schválení i po návratu ke stejnému výběru', async () => {
@@ -250,6 +305,13 @@ describe('FÁZE 10: modul učení', () => {
       const vysledky = await Promise.all([schvalit(s.navrh, stejny.revize), schvalit(s.navrh, stejny.revize)]);
       expect(vysledky.map((v) => v.statusCode).sort()).toEqual([200, 409]);
       expect(t.u.stavUceni().historie).toHaveLength(1);
+      const platne = t.u.stavUceni();
+      for (const l of platne.lekce) t.u.upravit(l.id, { zapnuto: false });
+      expect((await schvalit('', platne.revize)).statusCode).toBe(409);
+      const odvolano = await schvalit('', t.u.stavUceni().revize);
+      expect(odvolano.statusCode).toBe(200);
+      expect(odvolano.json().historie[0]).toMatchObject({ cislo: 2, odvolano: true });
+      expect(ucty.zaznamy.at(-1)?.popis).toContain('odvolány');
     } finally {
       await app.close();
       fs.rmSync(path.dirname(ucty.soubor), { recursive: true, force: true });

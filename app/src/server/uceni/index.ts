@@ -35,9 +35,12 @@ export interface ZavislostiUceni {
 }
 
 const StavSouboru = z.object({
+  // Zachovat požadavek na odstranění i po přepsání neplatného souboru změnou přepínače.
+  vynechano: z.literal(true).optional(),
   vypnute: z.array(z.string().regex(/^[a-f0-9]{12}$/)),
   verze: z.array(z.object({
-    cislo: z.number().int().positive(), cas: z.string().datetime(), kdo: z.string(), text: z.string().min(1).max(LEKCE_MAX),
+    cislo: z.number().int().positive(), cas: z.string().datetime(), kdo: z.string(), text: z.string().max(LEKCE_MAX),
+    odvolano: z.literal(true).optional(),
   }).strict()),
 }).strict();
 type StavSouboru = z.infer<typeof StavSouboru>;
@@ -72,12 +75,17 @@ export class Uceni {
       this.vyhodnocene.add(h.data.id);
     }
     const obsah = nactiText(this.souborL);
-    if (obsah) {
+    if (obsah || existsSync(this.souborL)) {
       try {
         const stav = StavSouboru.parse(JSON.parse(obsah));
         const lekce = spocitatLekce(this.hodnoceni, new Set());
-        if (stav.verze.every((v, i) => v.cislo === i + 1 && platnaVerze(v.text, lekce))) this.stav = stav;
-        else this.vynechano = true;
+        const platne = stav.verze.every((v, i) => {
+          if (v.cislo !== i + 1) return false;
+          if (v.odvolano) return v.text === '' && i > 0 && !stav.verze[i - 1].odvolano;
+          return platnaVerze(v.text, lekce);
+        });
+        if (platne) this.stav = stav;
+        if (!platne || stav.vynechano) this.vynechano = true;
       } catch {
         this.vynechano = true;
       }
@@ -86,6 +94,7 @@ export class Uceni {
   }
 
   private ulozit(stav: StavSouboru) {
+    if (this.vynechano && !stav.verze.length) stav.vynechano = true;
     zapisAtomicky(this.souborL, JSON.stringify(stav));
     this.stav = stav;
     this.prepocitat();
@@ -147,11 +156,13 @@ export class Uceni {
     for (const [id, n] of Object.entries(this.d.aktivniVsechny())) {
       if (n.stav === 'hotovo' && n.souhrn) this.zachytit(id);
     }
-    const text = this.stav.verze.at(-1)?.text;
+    // undefined = první spuštění, '' = požádat o odstranění dříve zaslaných rad.
+    const text = this.stav.verze.at(-1)?.text ?? (this.vynechano ? '' : undefined);
     for (const id of this.d.idZarizeni()) {
       const ted = Boolean(this.d.spojeni(id)?.pripojeno);
-      if (ted && !this.pripojeno.get(id) && text) this.d.posliConfig(id, { lekce: text });
+      const nove = ted && !this.pripojeno.get(id);
       this.pripojeno.set(id, ted);
+      if (nove && text !== undefined) this.d.posliConfig(id, { lekce: text });
     }
   }
 
@@ -165,7 +176,7 @@ export class Uceni {
       vynechano: this.vynechano,
       hodnoceni: { celkem: this.hodnoceni.length, dulezite: this.hodnoceni.filter((h) => h.dulezite).length, posledni },
       lekce: structuredClone(this.lekce), revize: this.revize, navrh: textSablonou(this.lekce),
-      schvaleno: schvaleno && { ...schvaleno },
+      schvaleno: schvaleno && !schvaleno.odvolano ? { ...schvaleno } : null,
       historie: this.stav.verze.map(({ text: _t, ...v }) => v).reverse(),
     };
   }
@@ -187,11 +198,16 @@ export class Uceni {
   /** Kontrola, uložení i změna revize proběhnou synchronně před rozesláním. */
   schvalit(text: string, kdo: string, revize: string): StavUceni {
     const navrh = textSablonou(this.lekce);
-    if (!navrh || text !== navrh || revize !== this.revize || text === this.stav.verze.at(-1)?.text) {
+    const puvodni = this.stav.verze.at(-1)?.text;
+    const odvolat = text === '' && !!puvodni && this.lekce.every((l) => !l.zapnuto);
+    if ((!navrh && !odvolat) || text !== navrh || revize !== this.revize || text === puvodni) {
       throw new StorageError(409, 'Návrh se změnil nebo už byl schválen. Obnovte seznam a znovu zkontrolujte rady.');
     }
-    const verze: VerzeLekci = { cislo: this.stav.verze.length + 1, cas: new Date().toISOString(), kdo, text: navrh };
-    this.ulozit({ ...this.stav, verze: [...this.stav.verze, verze] });
+    const verze: VerzeLekci = {
+      cislo: this.stav.verze.length + 1, cas: new Date().toISOString(), kdo, text: navrh,
+      ...(odvolat ? { odvolano: true } : {}),
+    };
+    this.ulozit({ vypnute: this.stav.vypnute, verze: [...this.stav.verze, verze] });
     for (const id of this.d.idZarizeni()) {
       if (this.d.spojeni(id)?.pripojeno) {
         this.pripojeno.set(id, true);
@@ -245,13 +261,14 @@ export class Uceni {
       });
       const Schvaleni = z.object({
         revize: z.string().uuid(),
-        text: z.string().min(1, 'Text je prázdný.').max(LEKCE_MAX, `Nejvýše ${LEKCE_MAX} znaků.`)
+        text: z.string().max(LEKCE_MAX, `Nejvýše ${LEKCE_MAX} znaků.`)
           .refine((t) => t.split('\n').filter((r) => r.trim()).length <= MAX_ODRAZEK, `Nejvýše ${MAX_ODRAZEK} odrážek.`),
       }).strict();
       app.post('/api/uceni/schvalit', { onRequest: requireSpravce }, async (request) => {
         const { text, revize } = validBody(Schvaleni, request.body);
         const r = this.schvalit(text, request.uzivatel!.jmeno, revize);
-        zaznamenatCinnost(request, { akce: 'lekce_schvaleny', popis: `Lekce Huga schváleny (verze ${r.schvaleno?.cislo})` });
+        const popis = text ? 'Lekce Huga schváleny' : 'Lekce Huga odvolány';
+        zaznamenatCinnost(request, { akce: 'lekce_schvaleny', popis: popis + ' (verze ' + r.historie[0].cislo + ')' });
         return r;
       });
       app.get<{ Params: { cislo: string } }>('/api/uceni/verze/:cislo', async (request) => {

@@ -43,6 +43,13 @@ export function zkontrolovatNavrh(text: string): KontrolaNavrhu {
   return { znaku, odrazek, chyba };
 }
 
+/** Přepínače jen připraví změnu. Odvolání je samostatné rozhodnutí správce. */
+export function akceNavrhu(stav: Pick<StavUceni, 'navrh' | 'schvaleno' | 'lekce'>) {
+  if (stav.navrh !== '') return 'schvalit';
+  if (stav.schvaleno?.text && stav.lekce.every((l) => !l.zapnuto)) return 'odvolat';
+  return null;
+}
+
 const desetinne = (n: number) => n.toLocaleString('cs-CZ', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 /** „pokles strachu s postupem 2,3 bodu, bez něj 1,0 bodu“; když chybí jedna strana, porovnání nedává smysl. */
