@@ -24,6 +24,7 @@ function priprav(t: TestContext, prvni = false) {
   vloz('dist/index.html', '<html></html>');
   vloz('dist/mobile-v2/web/index.html', '<html></html>');
   vloz('relay/cesty.json', '{}');
+  vloz('firmware-ref/config.h.reference', '// vzor');
   vloz('data/nastaveni.example.yaml', vzor);
   vloz('data/zarizeni.example.yaml', 'zarizeni: []');
   if (!prvni) {
@@ -91,9 +92,11 @@ test('při ztrátě souboru účtů u dřívějších záznamů nedoporučí vyt
 test('obě chybějící rozhraní a shodné porty ohlásí najednou', (t) => {
   const { spust, cesta } = priprav(t);
   fs.rmSync(cesta('dist'), { recursive: true });
+  fs.unlinkSync(cesta('firmware-ref/config.h.reference'));
   const vystup = spust(1, { HUGO_API_PORT: '3001' });
   assert.match(vystup, /dist\/index.html/);
   assert.match(vystup, /mobile-v2\/web/);
+  assert.match(vystup, /firmware-ref/);
   assert.match(vystup, /shodují/);
 });
 
@@ -126,13 +129,22 @@ test('telefon bez HTTPS, ukázka, neúplné ntfy a místní brána jsou varován
   for (const klic of ['HUGO_MOBIL_ORIGIN', 'HUGO_DEMO', 'HUGO_LOCAL_ONLY', 'NTFY_TOPIC']) assert.match(text, new RegExp('POZOR.*' + klic));
 });
 
-test('neplatný port, neúplný tunel, nechráněné IRIS a vypnuté ověření TLS zastaví předání', (t) => {
+test('změna provozního režimu po dotenv i vypnuté ověření TLS zastaví předání', (t) => {
+  const { spust, vloz } = priprav(t);
+  vloz('.env', 'NODE_ENV=' + soukrome);
+  assert.match(spust(1, { DOTENV_CONFIG_OVERRIDE: 'true' }), /NODE_ENV/);
+  assert.match(spust(1, { NODE_TLS_REJECT_UNAUTHORIZED: '0' }), /NODE_TLS_REJECT_UNAUTHORIZED/);
+  vloz('.env', 'HUGO_ENV_FILE=dist/' + soukrome);
+  assert.match(spust(1), /HUGO_ENV_FILE/);
+});
+
+test('neplatný port, neúplný tunel a nechráněné IRIS zastaví předání', (t) => {
   const { spust } = priprav(t);
   const text = spust(1, {
     HUGO_API_PORT: soukrome, RELAY_TOKEN: soukrome, RODIC_URL: 'https://a:' + soukrome + '@rodice.example',
-    IRIS_ENABLED: 'ano', IRIS_FHIR_URL: 'http://' + soukrome, NODE_TLS_REJECT_UNAUTHORIZED: '0',
+    IRIS_ENABLED: 'ano', IRIS_FHIR_URL: 'http://' + soukrome,
   });
-  for (const klic of ['HUGO_API_PORT', 'RELAY_TOKEN', 'IRIS_FHIR_URL', 'NODE_TLS_REJECT_UNAUTHORIZED']) assert.match(text, new RegExp('CHYBA.*' + klic));
+  for (const klic of ['HUGO_API_PORT', 'RELAY_TOKEN', 'IRIS_FHIR_URL']) assert.match(text, new RegExp('CHYBA.*' + klic));
 });
 
 test('povolená připojení shrne bez volání služeb, adres, jmen a klíčů', (t) => {

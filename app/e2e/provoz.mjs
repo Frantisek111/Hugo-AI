@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -25,17 +25,20 @@ async function port() {
   return cislo;
 }
 
-async function spustit(t, navic = {}) {
-  const data = await mkdtemp(path.join(tmpdir(), 'hugo-provoz-'));
-  t.after(() => rm(data, { force: true, recursive: true }));
-  const api = await port();
-  let brana = await port();
-  while (brana === api) brana = await port();
-  const vzor = await readFile(path.join(slozka, 'data/nastaveni.example.yaml'), 'utf8');
-  assert.match(vzor, /\n\s+port:\s*3001\b/);
-  await writeFile(path.join(data, 'nastaveni.yaml'), vzor.replace(/(\n\s+port:\s*)3001\b/, (_, prefix) => prefix + brana));
+async function spustit(t, navic = {}, { restart, priprav } = {}) {
+  const data = restart?.data ?? await mkdtemp(path.join(tmpdir(), 'hugo-provoz-'));
+  if (!restart) t.after(() => rm(data, { force: true, recursive: true }));
+  const brana = restart?.portBrany ?? await port();
+  let api = await port();
+  while (brana === api) api = await port();
   const env = path.join(data, '.env');
-  await writeFile(env, 'HUGO_DEMO=1\nHUGO_LOCAL_ONLY=1\n');
+  if (!restart) {
+    const vzor = await readFile(path.join(slozka, 'data/nastaveni.example.yaml'), 'utf8');
+    assert.match(vzor, /\n\s+port:\s*3001\b/);
+    await writeFile(path.join(data, 'nastaveni.yaml'), vzor.replace(/(\n\s+port:\s*)3001\b/, (_, prefix) => prefix + brana));
+    await writeFile(env, 'HUGO_DEMO=1\nHUGO_LOCAL_ONLY=1\n');
+    await priprav?.(data, env);
+  }
   const proces = spawn(process.execPath, ['--import', 'tsx', 'src/server/produkce.ts'], {
     cwd: slozka, stdio: ['ignore', 'pipe', 'pipe'],
     env: {
@@ -65,7 +68,7 @@ async function spustit(t, navic = {}) {
     await cekat(100);
   }
   if (proces.exitCode !== null) { await konec; zavreno = true; }
-  return { api: 'http://' + host + ':' + api, brana: 'http://' + host + ':' + brana, ukoncit, log: () => log, kod: proces.exitCode };
+  return { data, portBrany: brana, api: 'http://' + host + ':' + api, brana: 'http://' + host + ':' + brana, ukoncit, log: () => log, kod: proces.exitCode };
 }
 
 test('spuštění Centra bez síťových integrací, přihlášení, vypnuté ukázky, zámek a ukončení', { timeout: 65_000 }, async (t) => {
@@ -115,6 +118,11 @@ test('spuštění Centra bez síťových integrací, přihlášení, vypnuté uk
   assert.equal((await volat('/api/navstevy')).status, 423);
   await server.ukoncit();
   assert.doesNotMatch(server.log(), /Zkouška|Ukazkove-heslo|hugo_relace/);
+  const znovu = await spustit(t, {}, { restart: server });
+  assert.equal(znovu.kod, null, znovu.log());
+  const stavUctu = await fetch(znovu.api + '/api/ucet/stav');
+  assert.equal((await stavUctu.json()).prvniSpusteni, false);
+  await znovu.ukoncit();
 });
 
 test('neúplné nastavení tunelu odmítne bez vypsání klíče', { timeout: 45_000 }, async (t) => {
@@ -123,3 +131,52 @@ test('neúplné nastavení tunelu odmítne bez vypsání klíče', { timeout: 45
   assert.match(server.log(), /RODIC_URL/);
   assert.doesNotMatch(server.log(), /Skryta-zkusebni-hodnota/);
 });
+
+test('prázdné složky a restart před založením správce nebrání první instalaci', { timeout: 65_000 }, async (t) => {
+  const prvni = await spustit(t, {}, { priprav: (data) => mkdir(path.join(data, 'udalosti', '2026-01-02'), { recursive: true }) });
+  assert.equal(prvni.kod, null, prvni.log());
+  await prvni.ukoncit();
+  const dalsi = await spustit(t, {}, { restart: prvni });
+  assert.equal(dalsi.kod, null, dalsi.log());
+  const stav = await fetch(dalsi.api + '/api/ucet/stav');
+  assert.equal((await stav.json()).prvniSpusteni, true);
+  await dalsi.ukoncit();
+});
+
+for (const [nazev, volby, priprav, zprava] of [
+  ['změnu režimu přes dotenv', { DOTENV_CONFIG_OVERRIDE: 'true' },
+    (_data, env) => writeFile(env, 'NODE_ENV=NeverejnaHodnota\nHUGO_LOCAL_ONLY=1\n'), /NODE_ENV/],
+  ['vypnuté ověření certifikátu', {},
+    (_data, env) => writeFile(env, 'NODE_TLS_REJECT_UNAUTHORIZED=0\n'), /NODE_TLS_REJECT_UNAUTHORIZED/],
+  ['chybějící účty vedle návštěv', {},
+    (data) => writeFile(path.join(data, 'navstevy.jsonl'), 'NeverejnaHodnota'), /chybí soubor účtů/],
+  ['chybějící účty vedle rodinných údajů', {},
+    (data) => writeFile(path.join(data, 'domov.json'), 'NeverejnaHodnota'), /chybí soubor účtů/],
+  ['chybějící účty vedle přepisů', {}, async (data) => {
+    const den = path.join(data, 'udalosti', '2026-01-02');
+    await mkdir(den, { recursive: true });
+    await writeFile(path.join(den, 'hugo-01.jsonl'), 'NeverejnaHodnota');
+  }, /chybí soubor účtů/],
+  ['chybějící nastavení vedle účtů', {}, async (data) => {
+    await writeFile(path.join(data, 'uzivatele.json'), 'NeverejnaHodnota');
+    await rm(path.join(data, 'nastaveni.yaml'));
+  }, /nastaveni.yaml/],
+  ['chybějící seznam medvídků vedle účtů', {},
+    (data) => writeFile(path.join(data, 'uzivatele.json'), 'NeverejnaHodnota'), /zarizeni.yaml/],
+  // Neplatný port navíc zabrání startu i při případné regresi kontroly cest.
+  ['datovou složku ve webu', { HUGO_DATA_DIR: 'dist/NeverejnaHodnota', HUGO_API_PORT: '80' }, undefined, /HUGO_DATA_DIR/],
+  ['soubor nastavení ve webu', { HUGO_ENV_FILE: 'dist/NeverejnaHodnota', HUGO_API_PORT: '80' }, undefined, /HUGO_ENV_FILE/],
+]) {
+  test('před zápisem odmítne ' + nazev, { timeout: 45_000 }, async (t) => {
+    let pred;
+    const server = await spustit(t, volby, { priprav: async (data, env) => {
+      await priprav?.(data, env);
+      pred = await readdir(data);
+    } });
+    assert.equal(server.kod, 1);
+    assert.doesNotMatch(server.log(), /NeverejnaHodnota|Centrum běží|Brána pro medvídky běží/);
+    assert.ok(!server.log().includes(server.data));
+    assert.match(server.log(), zprava);
+    assert.deepEqual(await readdir(server.data), pred);
+  });
+}
