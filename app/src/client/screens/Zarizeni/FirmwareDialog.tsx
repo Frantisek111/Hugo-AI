@@ -12,6 +12,17 @@ import type { PohledZarizeni } from '../../lib/zarizeni';
 import { useUcet } from '../../ucty/ucet';
 import { Banner, Button, Dialog, Field, Select, StatusDot } from '../../ui';
 
+/** Přerušení čekání v prohlížeči nezruší zápis ani příkaz, který už došel na server. */
+export function chybaZapisuFirmwaru(e: unknown, akce: 'nahrat' | 'smazat' | 'odeslat'): string {
+  if (e instanceof ApiChyba && e.status >= 400 && e.status < 500 && e.status !== 408) return e.message;
+  const zacatek = e instanceof ApiChyba && e.status === 408 ? 'Centrum neodpovědělo včas.' : 'Výsledek není známý.';
+  if (akce === 'odeslat') {
+    return zacatek + ' Příkaz mohl dorazit. Před dalším pokusem ověřte připojení medvídka a verzi jeho firmwaru.';
+  }
+  const stav = akce === 'nahrat' ? 'Soubor už může být uložený.' : 'Soubor už může být smazaný.';
+  return `${zacatek} ${stav} Před dalším pokusem obnovte seznam a ověřte název i otisk souboru.`;
+}
+
 /** Stejná oprávnění a čerstvý přehled pro nastavení i pro každé otevření potvrzení. */
 export function usePrehledFirmwaru() {
   const { snapshot, spojeni } = useLive();
@@ -133,7 +144,7 @@ export function KontrolaFirmwaru({ vyber, onClose, poSmazani }: KontrolaProps) {
       if (mazani) {
         const odpoved = await api.firmwareSmazat(soubor, sha256);
         if (!stav.otevreno) return;
-        if (odpoved?.ok !== true) setZastaveno('Centrum smazání nepotvrdilo. Obnovte seznam souborů.');
+        if (odpoved?.ok !== true) setZastaveno(chybaZapisuFirmwaru(null, 'smazat'));
         else poSmazani?.();
         return;
       }
@@ -152,7 +163,10 @@ export function KontrolaFirmwaru({ vyber, onClose, poSmazani }: KontrolaProps) {
         setPrijato(stav.odeslano);
       }
     } catch (e) {
-      if (stav.otevreno) setZastaveno(e instanceof ApiChyba ? e.message : 'Centrum neodpovědělo. Zkontrolujte stav před dalším pokusem.');
+      if (stav.otevreno) {
+        const zprava = chybaZapisuFirmwaru(e, mazani ? 'smazat' : 'odeslat');
+        setZastaveno((duvod) => duvod ? `${duvod} ${zprava}` : zprava);
+      }
     } finally {
       if (stav.otevreno) setBusy(false);
     }

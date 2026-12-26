@@ -242,6 +242,76 @@ test('změna obrazu před potvrzením nebo odmítnutí verze na serveru zastaví
   expect(pocet).toBe(1);
 });
 
+test('při zpoždění přehledu, nahrání i smazání uvolní ovládání a nabídne ruční ověření', async ({ page }) => {
+  await page.clock.install();
+  const { sekce, dialog, poslat, pokracovat, pozadavky, prehled } = await pripravitObrazovku(page);
+  const obnovit = sekce.getByRole('button', { name: 'Obnovit seznam' });
+  await expect(obnovit).toBeEnabled();
+  const vyprset = async () => {
+    await poslat({});
+    await page.clock.fastForward(16_000);
+  };
+  let zpozdeno = false;
+  let uvolnit!: () => void;
+  const cekani = new Promise<void>((resolve) => { uvolnit = resolve; });
+  await page.route('**/api/firmware/prehled', async (route) => {
+    zpozdeno = true;
+    await cekani;
+    await route.fulfill({ json: { povoleno: true, soubory: [] } });
+  }, { times: 1 });
+  await obnovit.click();
+  await expect.poll(() => zpozdeno).toBe(true);
+  await vyprset();
+  await expect(sekce.getByRole('alert')).toContainText('Centrum neodpovědělo včas');
+  const nacteno = prehled.nacteno;
+  uvolnit();
+  await sekce.getByRole('button', { name: 'Zkusit znovu' }).click();
+  await expect(sekce.getByRole('radio')).toBeVisible();
+  expect(prehled.nacteno).toBe(nacteno + 1);
+  await sekce.locator('input[type=file]').setInputFiles({ name: 'Test.bin', mimeType: 'application/octet-stream', buffer: Buffer.from('test') });
+  await expect.poll(() => pozadavky.length).toBe(1);
+  await vyprset();
+  await expect(sekce.getByRole('alert')).toContainText('Soubor už může být uložený');
+  await expect(sekce.getByRole('alert')).toContainText('ověřte název i otisk');
+  await obnovit.click();
+  await sekce.getByRole('button', { name: 'Smazat ' + soubor.soubor }).click();
+  await dialog.getByRole('button', { name: 'Smazat soubor' }).click();
+  await expect.poll(() => pozadavky.length).toBe(2);
+  await vyprset();
+  await expect(dialog.getByRole('alert')).toContainText('Soubor už může být smazaný');
+  await expect(dialog.getByRole('button', { name: 'Smazat soubor' })).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Zavřít' }).click();
+  pokracovat();
+  await expect(obnovit).toBeEnabled();
+  expect(pozadavky.map((p) => p.metoda)).toEqual(['POST', 'DELETE']);
+});
+
+test('při živém spojení ukončí čekání na odpověď, vysvětlí ověření a dávku neopakuje', async ({ page }) => {
+  await page.clock.install();
+  const { sekce, dialog, odeslat, davka, poslat, pokracovat, pozadavky } = await pripravitObrazovku(page);
+  await davka();
+  await odeslat.click();
+  await expect.poll(() => pozadavky.length).toBe(1);
+  // Snímky přicházejí dál. Pouze odpověď na první příkaz nedorazila.
+  await poslat({});
+  await page.clock.fastForward(16_000);
+  await expect(dialog.getByRole('alert')).toContainText('Centrum neodpovědělo včas');
+  await expect(dialog).toContainText('Příkaz mohl dorazit');
+  await expect(dialog).toContainText('ověřte připojení medvídka a verzi jeho firmwaru');
+  await expect(dialog).toContainText('Neodesláno');
+  await expect(odeslat).toHaveCount(0);
+  const zavrit = dialog.getByRole('button', { name: 'Zavřít' });
+  await expect(zavrit).toBeFocused();
+  pokracovat();
+  await zavrit.click();
+  await expect(dialog).toBeHidden();
+  await sekce.getByRole('button', { name: 'Obnovit seznam' }).click();
+  await expect(sekce.getByRole('radio')).toBeChecked();
+  await poslat({});
+  await page.clock.fastForward(16_000);
+  expect(pozadavky).toEqual([prikaz(id, MEDVIDEK.mac, revize)]);
+});
+
 for (const duvod of ['jiný medvídek', 'výpadek', 'zámek', 'odchod z nastavení']) {
   test('nedokončí původní dávku po změně – ' + duvod, async ({ page }) => {
     const { pozadavky, davka, odeslat, pokracovat, poslat, bruno, bela, dialog } = await pripravitObrazovku(page);

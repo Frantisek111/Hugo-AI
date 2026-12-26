@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Device, Snapshot } from '@shared/schema';
 import type { SpojeniZarizeni } from '@shared/udalosti';
 import { pohledZarizeni } from './zarizeni';
+import { api } from '../api';
 import { cilAktualizace, najitVerzi, platiCile, zivyPrehled, type Vyber } from './firmware';
 
 const soubor = { soubor: 'Hugo.bin', sha256: 'a'.repeat(64), md5: 'c'.repeat(32), velikost: 123, nahrano: '2026-12-01T10:01:00Z' };
@@ -14,6 +15,33 @@ function pohled(id: string, spojeni: Partial<SpojeniZarizeni> = {}, device: Part
 const prvni = pohled('1');
 const druhy = pohled('2');
 const davka: Vyber = { druh: 'davka', soubor, cile: [cilAktualizace(prvni)!, cilAktualizace(druhy)!] };
+
+describe('časový limit jednotlivých požadavků', () => {
+  it('přeruší čtení, nahrání, smazání i příkaz bez opakování a ignoruje pozdní odpověď', async () => {
+    vi.useFakeTimers();
+    const odpoved = vi.fn((_url: string, _init: RequestInit) => new Promise<Response>((resolve) => {
+      setTimeout(() => resolve(Response.json({ ok: true })), 20_000);
+    }));
+    vi.stubGlobal('fetch', odpoved);
+    try {
+      const { mac, ota_revize } = davka.cile[0];
+      const pozadavky = [
+        api.firmwarePrehled(), api.firmwareNahrat(new File(['test'], 'Hugo.bin')),
+        api.firmwareSmazat(soubor.soubor, soubor.sha256),
+        api.aktualizovat('1', { mac, ota_revize, soubor: soubor.soubor, sha256: soubor.sha256 }),
+      ];
+      const odmitnute = pozadavky.map((p) => expect(p).rejects.toMatchObject({ status: 408, message: expect.stringContaining('včas') }));
+      await vi.advanceTimersByTimeAsync(15_000);
+      await Promise.all(odmitnute);
+      for (const [, init] of odpoved.mock.calls) expect(init.signal?.aborted).toBe(true);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(odpoved).toHaveBeenCalledTimes(4);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+});
 
 describe('volba souboru z přehledu', () => {
   it('při stejném názvu a MD5 nikdy nepřevezme jinou verzi', () => {

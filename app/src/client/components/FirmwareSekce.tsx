@@ -1,10 +1,10 @@
 import { useId, useRef, useState } from 'react';
 import { RefreshCw, Trash2, Upload } from 'lucide-react';
-import { api, ApiChyba } from '../api';
+import { api } from '../api';
 import { usePohledy } from '../hooks/usePohledy';
 import { BEZ_SPOJENI, VYPNUTO, cilAktualizace, duvodBezAktualizace, najitVerzi, platnaVerze, type Verze, type Vyber } from '../lib/firmware';
 import { datumCas } from '../lib/format';
-import { KontrolaFirmwaru, Otisk, usePrehledFirmwaru } from '../screens/Zarizeni/FirmwareDialog';
+import { KontrolaFirmwaru, Otisk, chybaZapisuFirmwaru, usePrehledFirmwaru } from '../screens/Zarizeni/FirmwareDialog';
 import { Banner, Button, IconButton, StatusDot, cn, useToast } from '../ui';
 import { SettingsSection } from './SettingsSection';
 
@@ -20,6 +20,7 @@ export function FirmwareSekce() {
   const [volba, setVolba] = useState<Verze | null>(null);
   const [vyber, setVyber] = useState<Vyber | null>(null);
   const [nahravam, setNahravam] = useState(false);
+  const [chybaNahrani, setChybaNahrani] = useState('');
   const soubory = prehled?.soubory ?? [];
   const verze = najitVerzi(soubory, volba);
   const cile = pohledy.map(cilAktualizace).filter((c) => c !== null);
@@ -31,6 +32,7 @@ export function FirmwareSekce() {
       toast.show({ tone: 'warn', text: 'Vyberte neprázdný soubor .bin o velikosti nejvýše 3 MB.' });
       return;
     }
+    setChybaNahrani('');
     setNahravam(true);
     try {
       const s = await api.firmwareNahrat(soubor);
@@ -39,7 +41,7 @@ export function FirmwareSekce() {
       obnovit();
       toast.show({ tone: 'ok', text: `Soubor ${s.soubor} je uložený v Centru.` });
     } catch (e) {
-      if (vstup.current) toast.show({ tone: 'danger', text: e instanceof ApiChyba ? e.message : 'Soubor se nepodařilo nahrát.' });
+      if (vstup.current) setChybaNahrani(chybaZapisuFirmwaru(e, 'nahrat'));
     } finally {
       setNahravam(false);
     }
@@ -60,10 +62,12 @@ export function FirmwareSekce() {
                 Nahrát soubor .bin
               </Button>
               <span className="text-text-muted">Nejvýše 3 MB</span>
-              <Button className="sm:ml-auto" variant="ghost" icon={<RefreshCw className="h-4 w-4" />} disabled={nahravam} onClick={obnovit}>
+              <Button className="sm:ml-auto" variant="ghost" icon={<RefreshCw className="h-4 w-4" />} disabled={nahravam}
+                onClick={() => { setChybaNahrani(''); obnovit(); }}>
                 Obnovit seznam
               </Button>
             </div>
+            {chybaNahrani && <Banner tone="warn">{chybaNahrani}</Banner>}
             {soubory.length === 0 ? <p className="text-text-muted">Zatím tu není žádný firmware. Nahrajte první soubor .bin.</p> : (
               <fieldset disabled={nahravam} className="flex min-w-0 flex-col gap-3">
                 <legend className="mb-2 font-medium">Vyberte soubor pro aktualizaci</legend>
