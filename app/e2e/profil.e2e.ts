@@ -8,11 +8,11 @@ test.beforeAll(async () => { await pripravit(); });
 
 test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 720 });
-  await page.route('**/api/iris/pacienti*', (route) => route.fulfill({ json: [
+  await page.route('**/api/iris/pacienti*', (route) => route.fulfill({ json: { zapnuto: true, dalsi: false, nejednoznacne: false, pacienti: [
     { id: 'a', jmeno: JMENO, vek: 7, jazyk: 'cs', oddeleni: ODDELENI },
     { id: 'b', jmeno: 'Tereza', vek: 8, jazyk: 'cs', oddeleni: ODDELENI },
     { id: 'c', jmeno: 'Jiné oddělení', vek: 8, jazyk: 'cs', oddeleni: 'Jiné oddělení' },
-  ] }));
+  ] } }));
   // Úmyslně dokončíme odpověď i po přerušení. Ověříme také ochranu v aplikaci, kdy už přerušení sítě nepomůže.
   await page.addInitScript(() => {
     const puvodni = window.fetch;

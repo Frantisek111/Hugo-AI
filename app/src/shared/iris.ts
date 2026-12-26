@@ -25,8 +25,8 @@
  *   POST /api/iris/test                         -> IrisTest            (správce, audit 'iris_test')
  *   POST /api/iris/seed                         -> { pacientu, souhrnu } (správce, audit 'iris_seed')
  *   POST /api/iris/operace/:id/znovu            -> FhirOperace         (správce, audit 'fhir_znovu')
- *   GET  /api/iris/pacienti?hledat=             -> PacientFhir[]       (sestra; jen když IRIS běží, jinak [])
- *   GET  /api/iris/pacienti/:id/historie        -> NavstevaFhir[]      (předchozí návštěvy z FHIR)
+ *   POST /api/iris/pacienti                     -> NabidkaPacientu     (prázdný dotaz ověřuje dostupnost bez seznamu jmen)
+ *   POST /api/iris/historie                     -> NavstevaFhir[]      (předchozí návštěvy z FHIR)
  *   POST /api/iris/profil  body ProfilRequest   -> ProfilHugo          (návrh; nic se medvídkovi neposílá)
  *   POST /api/zarizeni/:id/kontext body { text ≤ 2500 } -> PrikazVysledek (config kontext; audit 'profil_odeslan', BEZ textu)
  *   POST /api/zarizeni/:id/vydat  + fhir_patient?, kontext? (≤ 2500; sestra ho schválila v UI)
@@ -89,6 +89,22 @@ export interface PacientFhir {
   doprovod?: string;
   /** má předchozí návštěvy s medvídkem */
   vracejici: boolean;
+}
+
+/** Jméno a datum narození zůstávají jen v těle požadavku. Datum se neukládá s návštěvou. */
+export interface HledaniPacientu {
+  hledat: string;
+  narozeni?: string;
+  oddeleni?: string;
+}
+
+export interface NabidkaPacientu {
+  zapnuto: boolean;
+  pacienti: PacientFhir[];
+  /** Neúplný seznam se nenabízí k výběru. */
+  dalsi: boolean;
+  /** Několik záznamů se stejným jménem a datem narození není možné bezpečně odlišit. */
+  nejednoznacne: boolean;
 }
 
 export interface NavstevaFhir {

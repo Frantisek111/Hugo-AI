@@ -80,6 +80,15 @@ describe('Vydat: předvyplnění', () => {
     expect(f).toMatchObject({ zdroj: { typ: 'iris', id: 'pat-1' }, jmeno: 'Tomáš', vek: '6', jazyk: 'uk', vysetreni: 'ekg', profil: '' });
   });
 
+  it('ukáže datum narození ve výběru a potvrzení, nikdy je neposílá do návštěvy ani medvídkovi', () => {
+    const p = pacient({ vek: 1, narozeni: '2025-03-16' });
+    const f = zPacienta(zaklad(), p);
+    expect(polozkyDeti([], [p])[0].doplnek).toContain('nar. 16. 3. 2025');
+    expect(rekapitulace(f)).toContain('Tomáš, 1 rok, nar. 16. 3. 2025');
+    expect(JSON.stringify(teloVydani(f))).not.toMatch(/narozeni|2025|16\. 3\./);
+    expect(rekapitulace(zNoveho(f, 'ekg'))).not.toContain('2025');
+  });
+
   it('dítě z IRIS bez věku, s neznámým jazykem a bez vyšetření: zůstane vyšetření formuláře, jazyk čeština', () => {
     const f = zPacienta(zaklad({ vysetreni: 'uzv' }), pacient({ vek: null, jazyk: 'de', vysetreni_dnes: '' }));
     expect(f).toMatchObject({ vek: '', jazyk: 'cs', vysetreni: 'uzv' });

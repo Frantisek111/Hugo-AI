@@ -4,16 +4,18 @@ import { PROCEDURA_POPIS, type Procedura } from '../../shared/schema.js';
 import { produkce } from '../podminky.js';
 import { getSecret } from '../secrets.js';
 import { StorageError } from '../storage/index.js';
-import type { FhirKlient, Zdroj } from './fhir.js';
+import { FhirChyba, type FhirKlient, type Zdroj } from './fhir.js';
 import type { Nalez, VektorovaPamet } from './vektory.js';
 
 const JAZYK: Record<string, string> = { cs: 'česky', uk: 'ukrajinsky', en: 'anglicky', sk: 'slovensky' };
 const MESIC = ['leden', 'únor', 'březen', 'duben', 'květen', 'červen', 'červenec', 'srpen', 'září', 'říjen', 'listopad', 'prosinec'];
 
 type Kod = { coding?: { system?: string; code?: string }[]; text?: string };
-function kodHugo(k: unknown) {
+export function kodHugo(k: unknown) {
   const coding = (k as Kod | undefined)?.coding;
-  return Array.isArray(coding) ? coding.find((c) => c?.system === HUGO_CS)?.code : undefined;
+  if (!Array.isArray(coding)) return;
+  const vlastni = coding.filter((c) => c?.system === HUGO_CS);
+  return vlastni.length === 1 && typeof vlastni[0].code === 'string' ? vlastni[0].code : undefined;
 }
 const textPrilohy = (d: Zdroj) => {
   const data = (d.content as { attachment?: { data?: string } }[] | undefined)?.[0]?.attachment?.data;
@@ -24,7 +26,7 @@ const praha = new Intl.DateTimeFormat('cs-CZ', {
   timeZone: 'Europe/Prague', year: 'numeric', month: '2-digit', day: '2-digit',
 });
 
-function denVPraze(dnes: Date) {
+export function denVPraze(dnes: Date) {
   const casti = praha.formatToParts(dnes);
   const cast = (typ: 'year' | 'month' | 'day') => casti.find((c) => c.type === typ)!.value;
   return cast('year').padStart(4, '0') + '-' + cast('month') + '-' + cast('day');
@@ -115,7 +117,10 @@ export function lzeNabidnoutPacienta(p: Zdroj, dnes = new Date()): boolean {
 export function pacientZFhir(
   p: Zdroj, extra: { vysetreni?: string; doprovod?: string; vracejici?: boolean } = {}, dnes = new Date(),
 ): PacientFhir {
-  const kod = (p.communication as { language?: { coding?: { code?: string }[] } }[] | undefined)?.[0]?.language?.coding?.[0]?.code ?? 'cs';
+  const rec = Array.isArray(p.communication) ? p.communication : [];
+  const vybrane = rec.length === 1 ? rec : rec.filter((r) => r?.preferred === true);
+  const kody = vybrane.length === 1 ? vybrane[0]?.language?.coding : undefined;
+  const kod: unknown = Array.isArray(kody) && kody.length === 1 ? kody[0]?.code : undefined;
   const jazyk = typeof kod === 'string' && /^[a-z]{2}(?:-[a-z0-9]{2,8})*$/i.test(kod) ? kod.slice(0, 2).toLowerCase() : '';
   const vek = vekZ(typeof p.birthDate === 'string' ? p.birthDate : undefined, dnes);
   const vysetreni = vysetreniHugo(extra.vysetreni);
@@ -183,32 +188,59 @@ export interface Podklady {
   zdroje: ZdrojProfilu[];
 }
 
+/** Vyšetření lze nabídnout jen pro jednoznačně naplánovaný dnešní výkon. */
+export function dnesniZadost(o: Zdroj, den: string) {
+  if (o.status !== 'active' || o.intent !== 'order' || (o.doNotPerform !== undefined && o.doNotPerform !== false)) return false;
+  const kdy = o.occurrenceDateTime;
+  if (typeof kdy !== 'string' || Object.hasOwn(o, 'occurrencePeriod') || Object.hasOwn(o, 'occurrenceTiming')) return false;
+  if (kdy === den) return true;
+  if (!platnyDen(kdy.slice(0, 10)) || !CAS_SE_ZONOU.test(kdy.slice(10))) return false;
+  const cas = new Date(kdy);
+  return Number.isFinite(cas.getTime()) && denVPraze(cas) === den;
+}
+
+/** Žádné identifikátory pacienta v adrese. Částečný přehled by mohl vynechat nejnovější návštěvu. */
+async function podkladyZFhir(klient: FhirKlient, typ: string, dotaz: Record<string, string>) {
+  const { zaznamy, dalsi } = await klient.hledatSoukrome(typ, dotaz);
+  if (dalsi) throw new FhirChyba('Nemocniční systém nevrátil úplné podklady.', 502);
+  return zaznamy;
+}
+
 /** Od výběru se záznam mohl změnit. Před dotazy na související údaje dítě ověříme znovu. */
-async function overitDite(klient: FhirKlient, patient: string) {
+async function overitDite(klient: FhirKlient, patient: string, overit?: (pacient: PacientFhir | null) => void) {
   overId(patient);
-  const p = await klient.cist('Patient', patient);
+  const { zaznamy, dalsi } = await klient.hledatSoukrome('Patient', {
+    _id: patient, _count: '2', _elements: 'active,name,birthDate,deceased,communication,gender',
+  }).catch((chyba) => {
+    // I vadná nebo neúplná odpověď brání pozdějšímu vydání ze staré nabídky.
+    overit?.(null);
+    throw chyba;
+  });
+  const p = !dalsi && zaznamy.length === 1 ? zaznamy[0] : undefined;
   const dnes = new Date();
   if (p?.id !== patient || !lzeNabidnoutPacienta(p, dnes)) {
+    overit?.(null);
     throw new StorageError(409, 'Vybrané dítě se nepodařilo ověřit. Vyberte je znovu.');
   }
+  overit?.(pacientZFhir(p, {}, dnes));
   return { p, dnes };
 }
 
 /** Detail pro personál může ukázat vlastní souhrny. Pro běžný návrh je vůbec nečteme. */
-export async function historieZFhir(klient: FhirKlient, patient: string): Promise<NavstevaFhir[]> {
-  await overitDite(klient, patient);
+export async function historieZFhir(klient: FhirKlient, patient: string, overit?: (pacient: PacientFhir | null) => void): Promise<NavstevaFhir[]> {
+  await overitDite(klient, patient, overit);
   return historieNavstev(klient, patient, true);
 }
 
 async function historieNavstev(klient: FhirKlient, patient: string, souhrny: boolean): Promise<NavstevaFhir[]> {
   const subject = 'Patient/' + patient;
   const [obs, docs, encs] = await Promise.all([
-    klient.hledat('Observation', {
+    podkladyZFhir(klient, 'Observation', {
       subject, code: HUGO_CS + '|fear-before,' + HUGO_CS + '|fear-after', _count: '200',
       _elements: 'subject,encounter,code,status,valueInteger',
     }),
-    souhrny ? klient.hledat('DocumentReference', { subject, type: HUGO_CS + '|predavaci-souhrn', _count: '100' }) : [],
-    klient.hledat('Encounter', { subject, status: 'finished', _count: '100', _elements: 'id,subject,type,status,period' }),
+    souhrny ? podkladyZFhir(klient, 'DocumentReference', { subject, type: HUGO_CS + '|predavaci-souhrn', _count: '100' }) : [],
+    podkladyZFhir(klient, 'Encounter', { subject, status: 'finished', _count: '100', _elements: 'id,subject,type,status,period' }),
   ]);
   const mapa = new Map<string, NavstevaFhir>();
   for (const e of encs) {
@@ -250,30 +282,38 @@ const POPIS_ZDROJE = new Map([
 function zdrojeProfilu(typy: string[], demo: boolean): ZdrojProfilu[] {
   return [...new Set(typy)].flatMap((typ) => {
     const popis = POPIS_ZDROJE.get(typ);
-    return popis && (typ !== 'DocumentReference' || demo) ? [{ typ, popis }] : [];
+    return popis && (demo || (typ !== 'DocumentReference' && typ !== 'RelatedPerson')) ? [{ typ, popis }] : [];
   });
 }
 
-export async function nactiPodklady(klient: FhirKlient, _pamet: VektorovaPamet | null, patient: string, vysetreniZarizeni?: string): Promise<Podklady> {
+export async function nactiPodklady(
+  klient: FhirKlient, _pamet: VektorovaPamet | null, patient: string, vysetreniZarizeni?: string,
+  overit?: (pacient: PacientFhir | null) => void,
+): Promise<Podklady> {
   const vybrane = vysetreniHugo(vysetreniZarizeni);
   if (vysetreniZarizeni !== undefined && vybrane === undefined) {
     throw new StorageError(400, 'Vyberte vyšetření ze seznamu.');
   }
-  const { p, dnes } = await overitDite(klient, patient);
+  const { p, dnes } = await overitDite(klient, patient, overit);
   const tagy = (p.meta as { tag?: Kod['coding'] } | undefined)?.tag;
   const demo = !produkce() && kodHugo({ coding: tagy }) === 'demo';
   const subject = 'Patient/' + patient;
   const [zadosti, doprovody, docs, navstevy] = await Promise.all([
-    klient.hledat('ServiceRequest', { subject, status: 'active', _count: '10', _elements: 'subject,status,code' }),
-    klient.hledat('RelatedPerson', { patient: subject, _count: '5', _elements: 'patient,active,relationship' }),
-    demo ? klient.hledat('DocumentReference', { subject, type: HUGO_CS + '|poznamky-personalu', _count: '50' }) : [],
+    vybrane === undefined ? podkladyZFhir(klient, 'ServiceRequest', {
+      subject, status: 'active', _count: '10', _elements: 'subject,status,code,occurrence,intent,doNotPerform',
+    }) : [],
+    // Vztah k dítěti nedokládá, kdo s ním dnes přišel.
+    demo ? podkladyZFhir(klient, 'RelatedPerson', { patient: subject, _count: '5', _elements: 'patient,active,relationship' }) : [],
+    demo ? podkladyZFhir(klient, 'DocumentReference', { subject, type: HUGO_CS + '|poznamky-personalu', _count: '50' }) : [],
     historieNavstev(klient, patient, demo),
   ]);
-  const objednano = zadosti.filter((s) => patri(s, 'ServiceRequest', patient) && s.status === 'active')
+  const den = denVPraze(dnes);
+  const objednano = zadosti.filter((s) => patri(s, 'ServiceRequest', patient) && dnesniZadost(s, den))
     .map((s) => vysetreniHugo(kodHugo(s.code)));
   // I prázdný výběr znamená rozhodnutí personálu. Při více žádankách nehádáme podle pořadí.
   const vysetreni = vybrane ?? (objednano.length === 1 ? objednano[0] : undefined) ?? '';
-  const doprovod = doprovody.filter((r) => patri(r, 'RelatedPerson', patient) && r.active !== false).map(kdo).find(Boolean) ?? null;
+  const vztahy = new Set(doprovody.filter((r) => patri(r, 'RelatedPerson', patient) && r.active === true).map(kdo).filter(Boolean));
+  const doprovod = vztahy.size === 1 ? [...vztahy][0] : null;
   const poznamky = docs.filter((d) => patri(d, 'DocumentReference', patient) && d.status === 'current'
     && kodHugo(d.type) === 'poznamky-personalu' && !d.context).map(textPrilohy).filter(Boolean);
   const pacient = pacientZFhir(p, { vysetreni, doprovod: doprovod ?? undefined, vracejici: navstevy.length > 0 }, dnes);
@@ -283,7 +323,7 @@ export async function nactiPodklady(klient: FhirKlient, _pamet: VektorovaPamet |
   if (doprovod) typy.push('RelatedPerson');
   if (poznamky.length || navstevy[0]?.souhrn) typy.push('DocumentReference');
   if (navstevy[0]?.strach_pred != null) typy.push('Observation');
-  const rod = urcitRod(p.gender, pacient.jmeno);
+  const rod = urcitRod(p.gender, demo ? pacient.jmeno : '');
   return {
     pacient, demo, rod, vysetreni, doprovod, poznamky, navstevy: navstevy.slice(0, 1),
     historie: [], podobne: [], zdroje: zdrojeProfilu(typy, demo),
@@ -322,7 +362,7 @@ const NABIDKY = [
 export function profilSablonou(p: Podklady, nabidka = 0): string {
   const { pacient: d } = p;
   const jmeno = krestniJmeno(d.jmeno) ?? 'Dítě';
-  const rod = p.rod ?? urcitRod(undefined, jmeno);
+  const rod = p.rod === undefined && !produkce() ? urcitRod(undefined, jmeno) : p.rod;
   const ON = (m: string, f: string, n: string) => (rod === 'm' ? m : rod === 'f' ? f : n);
   const vek = d.vek != null && Number.isInteger(d.vek) && d.vek >= 0 && d.vek <= VEK_DITE_MAX ? d.vek : null;
   const jazyk = Object.hasOwn(JAZYK, d.jazyk) ? JAZYK[d.jazyk] : null;
@@ -332,7 +372,7 @@ export function profilSablonou(p: Podklady, nabidka = 0): string {
   if (udaje) out.push(udaje[0].toUpperCase() + udaje.slice(1) + '.');
   const vysetreni = vysetreniHugo(p.vysetreni);
   const dnes = vysetreni && 'Dnes ' + (vysetreni === 'ekg' ? 'EKG' : PROCEDURA_POPIS[vysetreni].toLowerCase());
-  const sKym = p.doprovod && DOPROVOD.has(p.doprovod) ? 's ' + ON('ním', 'ní', 'dítětem') + ' ' + p.doprovod : null;
+  const sKym = !produkce() && p.doprovod && DOPROVOD.has(p.doprovod) ? 's ' + ON('ním', 'ní', 'dítětem') + ' ' + p.doprovod : null;
   if (dnes) out.push(dnes + (sKym ? ', je ' + sKym : '') + '.');
   else if (sKym) out.push('Je ' + sKym + '.');
   const m = p.navstevy[0];

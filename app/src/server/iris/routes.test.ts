@@ -109,3 +109,129 @@ describe('Nemocniční přehled pro přihlášené oddělení', () => {
     expect(r.json()).toEqual({ chyba: 'Údaje z nemocničního systému nelze ověřit. Zkuste to znovu.' });
   });
 });
+
+describe('Přístup k nemocničním údajům dítěte', () => {
+  const cesta = '/api/iris/pacienti';
+  const historie = '/api/iris/historie';
+  const profil = '/api/iris/profil';
+  const rok = new Date().getUTCFullYear() - 7;
+  const dite = {
+    resourceType: 'Patient', id: 'Pt-1234', birthDate: rok + '-01-01',
+    name: [{ given: ['Žofie'], family: 'Nezobrazovat' }],
+  };
+  const dotaz = { hledat: 'Žof', narozeni: dite.birthDate, oddeleni };
+  const odkaz = { patient: dite.id };
+
+  async function pripravit(zapnuto = true) {
+    const s = await priprava(zapnuto);
+    const post = (url: string, payload: object, headers = s.sestra) => s.app.inject({ method: 'POST', url, headers, payload });
+    const relace = s.ucty.sluzba.prihlaseny(s.sestra.cookie.split('=')[1])!.relace;
+    s.sit.mockImplementation(async (url) => strana(String(url).endsWith('/Patient/_search') ? [dite] : []));
+    return { ...s, post, relace };
+  }
+
+  it('při otevření formuláře ani u jiné stanice nehledá v nemocnici, nepoužije starý odkaz', async () => {
+    const { cist, post, sit, jina, ucty } = await pripravit();
+    expect((await post(cesta, { hledat: '' })).json()).toMatchObject({ zapnuto: true, pacienti: [] });
+    expect((await post(cesta, { ...dotaz, oddeleni: 'EKG' })).json()).toMatchObject({ zapnuto: false, pacienti: [] });
+    expect((await post(cesta, dotaz, jina)).statusCode).toBe(403);
+    expect((await post(cesta, { hledat: 'Jana,Alena' })).statusCode).toBe(400);
+    expect((await cist(cesta)).statusCode).toBe(410);
+    expect((await cist(cesta + '/Pt-1234/historie')).statusCode).toBe(410);
+    expect((await post(historie, odkaz)).statusCode).toBe(409);
+    expect((await post(profil, odkaz)).statusCode).toBe(409);
+    expect(sit).not.toHaveBeenCalled();
+    expect(ucty.zaznamy).toHaveLength(0);
+  });
+
+  it('vypnutou integraci odliší bez přenosu dat', async () => {
+    const { post, sit } = await pripravit(false);
+    expect((await post(cesta, dotaz)).json()).toMatchObject({ zapnuto: false, pacienti: [] });
+    expect(sit).not.toHaveBeenCalled();
+  });
+
+  it('i pro historii a profil vyžaduje tutéž relaci a nepíše jména, datum ani identifikátory do URL a auditu', async () => {
+    const { post, sit, ucty } = await pripravit();
+    const r = await post(cesta, dotaz);
+    expect(r.statusCode).toBe(200);
+    expect(r.headers['cache-control']).toBe('no-store');
+    expect(r.json().pacienti).toMatchObject([{ jmeno: 'Žofie', oddeleni, narozeni: dite.birthDate }]);
+    expect(r.body).not.toContain('Nezobrazovat');
+    expect((await post(historie, odkaz, ucty.hlavicky('sestra', [oddeleni]))).statusCode).toBe(409);
+    expect((await post(historie, odkaz)).json()).toEqual([]);
+    const navrh = await post(profil, odkaz);
+    expect(navrh.json()).toMatchObject({ zpusob: 'sablona' });
+    expect(navrh.body).not.toContain(dite.birthDate);
+    expect(ucty.zaznamy.map((z) => z.akce)).toEqual(['iris_hledani', 'iris_historie', 'iris_profil']);
+    expect(JSON.stringify(ucty.zaznamy)).not.toMatch(/Žof|Nezobrazovat|Pt-1234|01-01/);
+    for (const [url, init] of sit.mock.calls) {
+      expect(url).toMatch(/^https:\/\/iris\.invalid\/fhir\/[A-Za-z]+\/_search$/);
+      expect(init?.method).toBe('POST');
+    }
+    const formular = new URLSearchParams(String(sit.mock.calls[0][1]?.body));
+    expect(formular.get('given')).toBe('Žof');
+    expect(formular.get('birthdate')).toBe(dite.birthDate);
+  });
+
+  it('při výpadku záznamu činností nečte ani neodesílá údaje', async () => {
+    const { post, sit, ucty } = await pripravit();
+    vi.spyOn(ucty.sluzba, 'zaznamPovinny').mockImplementation(() => { throw new Error('Důvěrná chyba'); });
+    const r = await post(cesta, dotaz);
+    expect(r.statusCode).toBe(500);
+    expect(r.body).not.toContain('Důvěrná chyba');
+    expect(sit).not.toHaveBeenCalled();
+  });
+
+  it('nevrací záznam ani nečte další údaje, když se během hledání obrazovka zamkla', async () => {
+    const { post, sit, iris, ucty, relace } = await pripravit();
+    sit.mockImplementationOnce(async () => {
+      ucty.sluzba.relace.zamknout(relace);
+      return strana([dite]);
+    });
+    const r = await post(cesta, dotaz);
+    expect(r.statusCode).toBe(423);
+    expect(r.body).not.toContain('Žofie');
+    expect(sit).toHaveBeenCalledTimes(1);
+    expect(iris.vyberPacienta.nabidnut(relace.id, dite.id)).toBe(false);
+  });
+
+  it('nevyloží změnu data narození jako stejné dítě a zneplatní původní volbu', async () => {
+    const { post, sit, iris, relace } = await pripravit();
+    await post(cesta, dotaz);
+    sit.mockClear().mockResolvedValueOnce(strana([{ ...dite, birthDate: rok + '-01-02' }]));
+    expect((await post(profil, odkaz)).statusCode).toBe(409);
+    expect(iris.vyberPacienta.nabidnut(relace.id, dite.id)).toBe(false);
+    expect((await post(historie, odkaz)).statusCode).toBe(409);
+    expect(sit).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [strana([]), 409], [strana([{ ...dite, active: false }]), 409], [strana([dite], { total: 2 }), 409],
+    [strana([dite, dite]), 502], // Opakování téhož ID odmítne již klient FHIR.
+  ] as const)('odvolá i dřívější volbu, není-li dítě jednoznačné a aktivní (příklad %#)', async (odpoved, stav) => {
+    const { post, sit, iris, relace } = await pripravit();
+    expect((await post(cesta, dotaz)).statusCode).toBe(200);
+    sit.mockClear().mockResolvedValueOnce(odpoved);
+    expect((await post(historie, odkaz)).statusCode).toBe(stav);
+    expect(iris.vyberPacienta.nabidnut(relace.id, dite.id)).toBe(false);
+    expect((await post(profil, odkaz)).statusCode).toBe(409);
+    expect(sit).toHaveBeenCalledTimes(1);
+  });
+
+  it('nehlásí prázdnou historii při neúplném výpisu návštěv', async () => {
+    const { post, sit } = await pripravit();
+    await post(cesta, dotaz);
+    sit.mockImplementationOnce(async () => strana([dite])).mockResolvedValueOnce(strana([], { total: 15 }));
+    expect((await post(historie, odkaz)).statusCode).toBe(502);
+  });
+
+  it('potlačí i poslední část historie, pokud relace mezitím skončila', async () => {
+    const { post, sit, ucty, sestra } = await pripravit();
+    await post(cesta, dotaz);
+    sit.mockResolvedValueOnce(strana([dite])).mockImplementationOnce(async () => {
+      ucty.sluzba.relace.ukoncit(sestra.cookie.split('=')[1]);
+      return strana([]);
+    });
+    expect((await post(historie, odkaz)).statusCode).toBe(401);
+  });
+});

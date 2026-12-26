@@ -9,7 +9,7 @@ import { PripravaDitete } from '../vysetreni/PripravaDitete';
 import { vyhodnotit } from '../screens/Zarizeni/model';
 import { lzeVydat, type PohledZarizeni } from '../lib/zarizeni';
 import { Button, Dialog, useToast } from '../ui';
-import { usePacientiIris } from '../iris/ProfilHugo';
+import { usePacienti } from '../iris/usePacienti';
 import { KrokDite, KrokProfil, KrokVysetreni, NadpisKroku, UkazatelKroku } from './vydat/Kroky';
 import {
   cekaNaSchvaleni, chybyKroku, novyFormular, polozkyDeti, prvniNeplatnyKrok, teloVydani, textVydat, zNavstevy, zNoveho, zPacienta,
@@ -58,8 +58,6 @@ function Vydani({ onClose, zarizeni: predvolba, volni, navsteva, onHotovo }: Vyd
   const [chyby, setChyby] = useState<Chyby>({});
   const [busy, setBusy] = useState(false);
   const [hledat, setHledat] = useState('');
-  /* FÁZE 7: děti z nemocničního systému (IRIS FHIR); bez IRIS je seznam prázdný a krok 1 je jen „Nové dítě“ */
-  const pacienti = usePacientiIris(!vychozi);
 
   const nadpisy = useRef<Record<Krok, HTMLHeadingElement | null>>({ 1: null, 2: null, 3: null });
   const formular = useRef<HTMLFormElement>(null);
@@ -75,13 +73,16 @@ function Vydani({ onClose, zarizeni: predvolba, volni, navsteva, onHotovo }: Vyd
   const vybrany = nabidka.find((p) => p.device.id === f.medvidek
     && (!zarizeni || zarizeni.oddeleni === p.device.oddeleni))?.device;
   const cekajici = (seznam ?? []).filter((n) => n.oddeleni === vybrany?.oddeleni);
-  const detiOddeleni = pacienti.filter((p) => !p.oddeleni || p.oddeleni === vybrany?.oddeleni);
+  const nemocnice = usePacienti(!vychozi && spojeno ? vybrany?.oddeleni : undefined);
+  const detiOddeleni = nemocnice.pacienti;
   const kontext = { maMedvidka: Boolean(vybrany), cekajici };
-  const polozky = vychozi ? [] : polozkyDeti(cekajici, detiOddeleni);
+  const polozky = vychozi ? [] : polozkyDeti(nemocnice.otevreno ? [] : cekajici, detiOddeleni);
   const zdroj = f.zdroj;
-  const jineOddeleni = zdroj.typ === 'iris' && !detiOddeleni.some((p) => p.id === zdroj.id);
+  const hledaSe = nemocnice.otevreno && zdroj.typ !== 'iris';
+  const jineOddeleni = zdroj.typ === 'iris' && !detiOddeleni.some((p) => p.id === zdroj.id
+    && p.jmeno === f.jmeno && String(p.vek ?? '') === f.vek && (p.narozeni || undefined) === zdroj.narozeni);
   const zmena = Boolean(idNavstevy && seznam && !vybrana);
-  const nepristupne = !spojeno || zmena || jineOddeleni || Boolean(idNavstevy && (!seznam || chyba)) || Boolean(f.medvidek && !vybrany);
+  const nepristupne = !spojeno || hledaSe || zmena || jineOddeleni || Boolean(idNavstevy && (!seznam || chyba)) || Boolean(f.medvidek && !vybrany);
 
   useEffect(obnovit, [obnovit]);
 
@@ -117,7 +118,7 @@ function Vydani({ onClose, zarizeni: predvolba, volni, navsteva, onHotovo }: Vyd
   function vybratDite(p: PolozkaDitete | null) {
     setChyby({});
     if (!p) {
-      setF((s) => zNoveho(s, zarizeni?.PROCEDURE));
+      setF((s) => zNoveho(s, vybrany?.PROCEDURE));
       return;
     }
     const zdroj = p.zdroj;
@@ -212,7 +213,10 @@ function Vydani({ onClose, zarizeni: predvolba, volni, navsteva, onHotovo }: Vyd
       ) : f.medvidek && !vybrany ? (
         <p role="alert" className="text-warn-ink">Vybraný medvídek už není k dispozici. {zarizeni ? 'Zavřete okno a zkontrolujte přehled.' : 'V prvním kroku vyberte jiného.'}</p>
       ) : jineOddeleni ? (
-        <p role="alert" className="text-warn-ink">Dítě už na tomto oddělení není k výběru. Zavřete okno a zkontrolujte výběr.</p>
+        <div role="alert" className="flex flex-wrap items-center gap-2 text-warn-ink">
+          Výběr dítěte už neplatí.
+          <Button onClick={() => { vybratDite(null); naKrok(1); }}>Vybrat dítě znovu</Button>
+        </div>
       ) : null)}
       <form
         id={formId}
@@ -235,6 +239,7 @@ function Vydani({ onClose, zarizeni: predvolba, volni, navsteva, onHotovo }: Vyd
             f={f}
             chyby={chyby}
             polozky={polozky}
+            nemocnice={nemocnice}
             hledat={hledat}
             onHledat={setHledat}
             onMedvidek={vybratMedvidka}
@@ -243,7 +248,7 @@ function Vydani({ onClose, zarizeni: predvolba, volni, navsteva, onHotovo }: Vyd
             onVek={(vek) => zmenit({ vek })}
             autoFocusJmeno={!vychozi && polozky.length === 0}
           />
-          {vybrana && <PripravaDitete navsteva={vybrana} kompaktni />}
+          {!hledaSe && vybrana && <PripravaDitete navsteva={vybrana} kompaktni />}
         </section>
         <section aria-labelledby={`${nadpisId}-2`} hidden={krok !== 2} className={krok === 2 ? 'flex flex-col gap-4' : undefined}>
           <NadpisKroku krok={2} id={`${nadpisId}-2`} ref={(el) => { nadpisy.current[2] = el; }} />

@@ -14,7 +14,7 @@ describe('Výběr z nemocničního systému', () => {
     let cas = 0;
     const vyber = new VyberPacienta(cfg, () => cas);
     expect(vyber.nabidnout(undefined, [dite])).toEqual([]);
-    expect(vyber.nabidnout('s', [dite, { ...dite, vek: 22 }])).toEqual([{ ...dite, oddeleni: cfg.oddeleni }]);
+    expect(vyber.nabidnout('s', [dite, { ...dite, id: 'mimo-vek', vek: 22 }])).toEqual([{ ...dite, oddeleni: cfg.oddeleni }]);
     expect(vyber.nabidnut('s', dite.id)).toBe(true);
     expect(vyber.nabidnut('t', dite.id)).toBe(false);
     const overit = () => vyber.overit('s', dite.id, 'Tereza', '7', 'Odběry');
@@ -31,6 +31,18 @@ describe('Výběr z nemocničního systému', () => {
     const vypnuto = new VyberPacienta({ zapnuto: false });
     expect(vypnuto.nabidnout('s', [dite])).toEqual([]);
     expect(() => vypnuto.overit('s', dite.id, 'Tereza', '7', 'Odběry')).toThrow(/ověřit/);
+  });
+
+  it('ruší i dřívější oprávnění při duplicitě nebo změně data narození ve stejném roce', () => {
+    const vyber = new VyberPacienta(cfg);
+    const prvni = { ...dite, narozeni: '2019-01-01' };
+    vyber.nabidnout('s', [prvni]);
+    expect(() => vyber.overitCteni('s', prvni)).not.toThrow();
+    expect(() => vyber.overitCteni('s', { ...prvni, narozeni: '2019-01-02' })).toThrow(/ověřit/);
+    expect(vyber.nabidnut('s', dite.id)).toBe(false);
+    vyber.nabidnout('s', [prvni]);
+    expect(vyber.nabidnout('s', [prvni, { ...prvni, jmeno: 'Tereza-Marie' }])).toEqual([]);
+    expect(vyber.nabidnut('s', dite.id)).toBe(false);
   });
 
   it('čekající návštěvu smí převzít kolegyně, nový odkaz na pacienta musí ověřit ve své relaci', async () => {

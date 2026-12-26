@@ -210,7 +210,9 @@ async function oddeleni(t) {
     if (cesta === '/api/navstevy' && route.request().url().endsWith('?stav=ceka')) {
       return api.chybaSeznamu ? route.fulfill({ status: 503, json: {} }) : route.fulfill({ json: api.cekajici });
     }
-    if (cesta === '/api/iris/pacienti') return route.fulfill({ json: api.pacienti });
+    if (cesta === '/api/iris/pacienti') return route.fulfill({ json: {
+      zapnuto: api.pacienti.length > 0, pacienti: api.pacienti, dalsi: false, nejednoznacne: false,
+    } });
     if (cesta === '/api/upozorneni') return route.fulfill({ json: [] });
     if (cesta.endsWith('/rozhovory')) {
       api.cteni++;

@@ -1,5 +1,5 @@
 /** Typovaný klient API. Kontrakt viz src/shared/api.ts. */
-import type { FhirOperace, IrisStav, IrisTest, NavstevaFhir, PacientFhir, ProfilHugo, ProfilRequest, UcinekHuga } from '@shared/iris';
+import type { FhirOperace, HledaniPacientu, IrisStav, IrisTest, NabidkaPacientu, NavstevaFhir, ProfilHugo, ProfilRequest, UcinekHuga } from '@shared/iris';
 import type { ApiError, Diagnostika, ExportNahled, NewDeviceRequest, ZapisVysledek } from '@shared/api';
 import type { Dnes, FirmwareSoubor, ParovaniRequest, PrikazRequest, PrikazVysledek, SouhrnDne, UlozenaUdalost, Upozorneni, VydatRequest } from '@shared/udalosti';
 import type { Jazyk, Krok } from '@shared/protokol';
@@ -157,8 +157,8 @@ export const api = {
     test: () => call<IrisTest>('POST', '/api/iris/test'),
     seed: () => call<{ pacientu: number; souhrnu: number; uz_bylo?: boolean }>('POST', '/api/iris/seed'),
     znovu: (id: string) => call<FhirOperace>('POST', `/api/iris/operace/${e(id)}/znovu`),
-    pacienti: (hledat = '') => call<PacientFhir[]>('GET', `/api/iris/pacienti${hledat.trim() ? `?hledat=${e(hledat.trim())}` : ''}`),
-    historie: (patient: string) => call<NavstevaFhir[]>('GET', `/api/iris/pacienti/${e(patient)}/historie`),
+    pacienti: (req: HledaniPacientu, signal: AbortSignal) => call<NabidkaPacientu>('POST', '/api/iris/pacienti', req, signal),
+    historie: (patient: string, signal: AbortSignal) => call<NavstevaFhir[]>('POST', '/api/iris/historie', { patient }, signal),
     profil: (req: ProfilRequest, signal?: AbortSignal) => call<ProfilHugo>('POST', '/api/iris/profil', req, signal),
     ucinek: (signal?: AbortSignal) => call<UcinekHuga>('GET', '/api/iris/ucinek', undefined, signal),
   },

@@ -1,9 +1,10 @@
 /** Vydání volného medvídka k návštěvě, z nemocničního systému nebo ručně. */
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { ChevronRight, RefreshCw, UserPlus } from 'lucide-react';
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { ChevronRight, RefreshCw, Search, UserPlus } from 'lucide-react';
 import { JAZYKY, JAZYK_POPIS } from '@shared/protokol';
 import { PROCEDURA_POPIS, PROCEDURY } from '@shared/schema';
-import type { PacientFhir } from '@shared/iris';
+import { datumNarozeni } from '@client/iris/pacient';
+import { usePacienti, type HledaniDitete } from '@client/iris/usePacienti';
 import type { Navsteva } from '@shared/vysetreni';
 import { api, ApiChyba } from '@client/api';
 import {
@@ -22,7 +23,6 @@ const JAZYKY_VOLBY = JAZYKY.map((j) => ({ value: j, label: j === 'auto' ? 'Pozna
 /** Čekající návštěvy nejsou v živém snapshotu. Načítat znovu po otevření, obnově spojení a konfliktu. */
 function useDeti(pripojeno: boolean, vydane: ReadonlySet<string>) {
   const [navstevy, setNavstevy] = useState<Navsteva[] | null>();
-  const [pacienti, setPacienti] = useState<PacientFhir[]>([]);
   const [pokus, setPokus] = useState(0);
   useEffect(() => {
     setNavstevy(undefined);
@@ -42,16 +42,42 @@ function useDeti(pripojeno: boolean, vydane: ReadonlySet<string>) {
     }
   }, [navstevy, vydane]);
 
-  // IRIS je volitelný. Pomalá nemocnice nesmí zdržet běžné vydání.
-  useEffect(() => {
-    let aktivni = true;
-    void api.iris.pacienti().then(
-      (l) => { if (aktivni && Array.isArray(l)) setPacienti(l); },
-      () => {},
-    );
-    return () => { aktivni = false; };
-  }, []);
-  return { navstevy, pacienti, obnovit: () => setPokus((p) => p + 1) };
+  return { navstevy, obnovit: () => setPokus((p) => p + 1) };
+}
+
+function HledaniPacienta({ h }: { h: HledaniDitete }) {
+  const id = useId();
+  if (!h.zapnuto) return null;
+  const enter = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+    e.preventDefault();
+    h.vyhledat();
+  };
+  return (
+    <div className="pole">
+      <Tlacitko cele aria-expanded={h.otevreno} onClick={h.otevreno ? h.zavrit : h.otevrit}
+        ikona={h.otevreno ? undefined : <Search size={18} aria-hidden />}>
+        {h.otevreno ? 'Zpět k zadání dítěte' : 'Hledat v nemocničním systému'}
+      </Tlacitko>
+      {h.otevreno && <>
+        <h3>Nemocniční systém</h3>
+        <Pole nazev="Křestní jméno" htmlFor={id + '-k'}>
+          <input type="search" autoFocus autoComplete="off" autoCorrect="off" spellCheck={false}
+            className="vstup" id={id + '-k'} value={h.hledat} maxLength={40} enterKeyHint="search"
+            onKeyDown={enter} onChange={(e) => h.zmenit({ hledat: e.target.value })} />
+        </Pole>
+        <Pole nazev="Datum narození (nepovinné)" htmlFor={id + '-n'}>
+          <input type="text" autoComplete="off" className="vstup" id={id + '-n'} value={h.datum}
+            maxLength={12} placeholder="např. 7. 3. 2020" enterKeyHint="search"
+            onKeyDown={enter} onChange={(e) => h.zmenit({ datum: e.target.value })} />
+        </Pole>
+        <Tlacitko cele nacita={h.bezi} disabled={!h.hledat.trim()} onClick={h.vyhledat}
+          ikona={<Search size={18} aria-hidden />}>{h.bezi ? 'Hledám…' : 'Vyhledat dítě'}</Tlacitko>
+        {h.chyba && <p className="chyba" role="alert">{h.chyba}</p>}
+        {h.zprava && <p className="muted" role="status">{h.zprava}</p>}
+      </>}
+    </div>
+  );
 }
 
 /** Po obnovení seznamu nesmí pod stejným ID projít změněné údaje bez nového výběru. */
@@ -78,7 +104,7 @@ function Vydani({ zarizeniId, oddeleni, onZavrit }: Omit<Props, 'otevreno'>) {
   const id = useId();
   const formular = useRef<HTMLFormElement>(null);
   const vydane = useMemo(() => new Set(Object.values(snapshot?.navstevy ?? {}).map((n) => n.id)), [snapshot?.navstevy]);
-  const { navstevy, pacienti, obnovit } = useDeti(pripojeno, vydane);
+  const { navstevy, obnovit } = useDeti(pripojeno, vydane);
   const volni = useMemo(() => povoleni
     .filter((p) => (!oddeleni || p.device.oddeleni === oddeleni) && volny(p))
     .map((p) => p.device).sort(porovnatMisto), [povoleni, oddeleni]);
@@ -98,11 +124,16 @@ function Vydani({ zarizeniId, oddeleni, onZavrit }: Omit<Props, 'otevreno'>) {
   const medvidci = propojena ? volni.filter((d) => d.oddeleni === oddeleniMedvidka) : volni;
   const navsteva = propojena && !konflikt ? cekajici.find((n) => stejnaNavsteva(f, n)) : undefined;
   const nutnyVyber = propojena && (konflikt || (navstevy != null && !navsteva));
-  const detiOddeleni = pacienti.filter((p) => !p.oddeleni || p.oddeleni === vybrany?.oddeleni);
-  const polozky = zdroj.typ === 'nove' ? polozkyDeti(cekajici, detiOddeleni) : [];
-  const viditelne = filtrovatDeti(polozky, hledat);
+  const nemocnice = usePacienti(pripojeno ? vybrany?.oddeleni : undefined);
+  const detiOddeleni = nemocnice.pacienti;
+  const hledaSe = nemocnice.otevreno && zdroj.typ === 'nove';
+  const plati = zdroj.typ !== 'iris' || detiOddeleni.some((p) => p.id === zdroj.id && p.jmeno === f.jmeno
+    && String(p.vek ?? '') === f.vek && (p.narozeni || undefined) === zdroj.narozeni);
+  const polozky = zdroj.typ === 'nove' ? polozkyDeti(hledaSe ? [] : cekajici, detiOddeleni) : [];
+  const viditelne = hledaSe ? polozky : filtrovatDeti(polozky, hledat);
   const duvod = !pripojeno ? 'Čekám na spojení s centrem. Údaje zůstanou vyplněné.'
     : !vybrany ? 'Medvídek už není dostupný nebo volný. Vyberte jiného na oddělení.'
+    : !plati ? 'Výběr z nemocnice už neplatí. Zvolte „Změnit dítě“.'
     : nutnyVyber ? 'Návštěva se změnila nebo už není volná. Zvolte „Změnit dítě“.'
     : propojena && !navsteva ? (navstevy === undefined ? 'Ověřuji návštěvu…' : 'Obnovte seznam návštěv.')
     : '';
@@ -150,7 +181,10 @@ function Vydani({ zarizeniId, oddeleni, onZavrit }: Omit<Props, 'otevreno'>) {
     } else if (z.typ === 'iris') {
       const p = detiOddeleni.find((p) => p.id === z.id);
       if (p) zmenit(zPacienta(zaklad, p));
-    } else zmenit(zaklad);
+    } else {
+      nemocnice.zavrit();
+      zmenit(zaklad);
+    }
   }
 
   useEffect(() => {
@@ -166,7 +200,7 @@ function Vydani({ zarizeniId, oddeleni, onZavrit }: Omit<Props, 'otevreno'>) {
   }, [zdroj.typ]);
 
   async function odeslat() {
-    if (busy || duvod || !vybrany) return;
+    if (busy || duvod || !vybrany || hledaSe) return;
     const e = chybyKroku(1, f, { maMedvidka: true, cekajici });
     setChyby(e);
     if (Object.keys(e).length) return;
@@ -207,7 +241,7 @@ function Vydani({ zarizeniId, oddeleni, onZavrit }: Omit<Props, 'otevreno'>) {
           {duvod && !busy ? <p className="pruh spojeni" role="status">{duvod}</p> : null}
           <div>
             <Tlacitko onClick={onZavrit} disabled={busy}>Zrušit</Tlacitko>
-            <Tlacitko varianta="primarni" nacita={busy} disabled={!!duvod} ikona={<UserPlus aria-hidden />} onClick={() => void odeslat()}>Vydat</Tlacitko>
+            <Tlacitko varianta="primarni" nacita={busy} disabled={!!duvod || hledaSe} ikona={<UserPlus aria-hidden />} onClick={() => void odeslat()}>Vydat</Tlacitko>
           </div>
         </div>
       }
@@ -224,6 +258,8 @@ function Vydani({ zarizeniId, oddeleni, onZavrit }: Omit<Props, 'otevreno'>) {
           {vybrany ? (
             <>
               {zdroj.typ === 'nove' ? <div className="pole">
+                <HledaniPacienta h={nemocnice} />
+                {!hledaSe && <>
                 <div className="vydani-radek">
                   <h3 tabIndex={-1} data-vybrano>Čekající návštěvy</h3>
                   <Tlacitko male varianta="tiche" disabled={!pripojeno || navstevy === undefined} onClick={obnovit} ikona={<RefreshCw size={17} aria-hidden />}>Obnovit</Tlacitko>
@@ -231,16 +267,19 @@ function Vydani({ zarizeniId, oddeleni, onZavrit }: Omit<Props, 'otevreno'>) {
                 {navstevy === undefined ? <p className="muted" role="status">Načítám návštěvy…</p>
                   : navstevy === null ? <p className="pruh spojeni" role="alert">Návštěvy se nepodařilo načíst. Obnovte seznam.</p>
                   : !cekajici.length ? <p className="muted">Na oddělení nikdo nečeká.</p> : null}
+                </>}
                 {polozky.length > 0 ? (
                   <>
+                    {!hledaSe && <>
                     <label className="sr" htmlFor={id + '-h'}>Hledat podle jména</label>
                     <input id={id + '-h'} type="search" className="vstup" placeholder="Hledat podle jména" autoComplete="off" value={hledat} onChange={(e) => setHledat(e.target.value)} />
+                    </>}
                     {viditelne.length ? (
                       <div className="moznosti vyber-ditete">
                         {viditelne.map((p) => (
                           <button key={p.klic} type="button" onClick={() => vybratDite(p.zdroj)}>
                             <span>{p.jmeno}{p.vek ? ', ' + let_(p.vek) : ''}
-                              <small>{[p.puvod, p.doplnek].filter(Boolean).join(' · ')}</small>
+                              <small>{[!hledaSe && p.puvod, p.doplnek].filter(Boolean).join(' · ')}</small>
                             </span>
                             <ChevronRight size={20} aria-hidden />
                           </button>
@@ -251,7 +290,7 @@ function Vydani({ zarizeniId, oddeleni, onZavrit }: Omit<Props, 'otevreno'>) {
                 ) : null}
               </div> : null}
 
-              {zdroj.typ === 'nove' ? (
+              {hledaSe ? null : zdroj.typ === 'nove' ? (
                 <>
                   <h3>Nové dítě</h3>
                   <div className="dvojice">
@@ -281,18 +320,21 @@ function Vydani({ zarizeniId, oddeleni, onZavrit }: Omit<Props, 'otevreno'>) {
                       <Priprava navsteva={navsteva} />
                     </>
                   ) : null}
-                  {zdroj.typ === 'iris' ? <small>Profil pro Huga schvalte na počítači.</small> : null}
+                  {zdroj.typ === 'iris' && <>
+                    {zdroj.narozeni && <p>{datumNarozeni(zdroj.narozeni)}</p>}
+                    <small>Profil pro Huga schvalte na počítači.</small>
+                  </>}
                   {chyby.jmeno || chyby.vek ? <p className="chyba" role="alert" data-chyba tabIndex={-1}>{chyby.jmeno || chyby.vek} Zkontrolujte záznam na počítači.</p> : null}
                 </div>
               )}
 
-              {zdroj.typ !== 'navsteva' ? (
+              {!hledaSe && zdroj.typ !== 'navsteva' ? (
                 <>
                   <Volby nazev="Vyšetření" hodnota={f.vysetreni} moznosti={VYSETRENI} onZmena={(vysetreni) => zmenit({ vysetreni })} />
                   <Volby nazev="Jazyk dítěte" hodnota={f.jazyk} moznosti={JAZYKY_VOLBY} onZmena={(jazyk) => zmenit({ jazyk })} />
                 </>
               ) : null}
-              {!propojena || navsteva ? (
+              {!hledaSe && (!propojena || navsteva) ? (
                 <>
                   <Pole nazev="Místnost" htmlFor={id + '-m'}>
                     <input id={id + '-m'} className="vstup" value={f.umisteni} onChange={(e) => zmenit({ umisteni: e.target.value })} maxLength={80} autoComplete="off" />
