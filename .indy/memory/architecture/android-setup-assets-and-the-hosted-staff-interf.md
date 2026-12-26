@@ -1,10 +1,10 @@
 ---
 kind: architecture
 status: active
-paths: [app/mobile, app/mobile-v2, app/src/server/mobil.ts]
+paths: [app/mobile/www, app/mobile-v2/www, app/mobile/scripts, app/mobile-v2/scripts, app/mobile/native, app/mobile-v2/native, app/src/server/mobil.ts]
 author: Codex Paul
-task: 10
-updated: 2026-12-26T14:39:15.522Z
+task: 19
+updated: 2026-12-26T15:23:11.564Z
 ---
 
 # Android setup assets and the hosted staff interface
