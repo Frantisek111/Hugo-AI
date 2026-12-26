@@ -17,7 +17,7 @@ describe('Vydání medvídka', () => {
     expect(duvodNedostupnosti(pohled({}), false)).toBe('Čekám na spojení s Centrem');
   });
 
-  it.each(['vydat', 'vratit', 'odparovat'] as const)('nenabídne medvídka před potvrzením příkazu %s', (nepotvrzeno) => {
+  it.each(['vydat', 'vratit', 'odparovat', 'ota'] as const)('nenabídne medvídka před potvrzením příkazu %s', (nepotvrzeno) => {
     for (const pripojeno of [true, false]) {
       const p = pohled({ nepotvrzeno, pripojeno });
       expect(lzeVydat(p)).toBe(false);

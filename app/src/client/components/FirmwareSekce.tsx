@@ -1,196 +1,143 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Download, Trash2, Upload } from 'lucide-react';
-import type { FirmwareSoubor } from '@shared/udalosti';
-import { api, ApiChyba } from '../api';
+import { useId, useRef, useState } from 'react';
+import { RefreshCw, Trash2, Upload } from 'lucide-react';
+import { api } from '../api';
 import { usePohledy } from '../hooks/usePohledy';
+import { BEZ_SPOJENI, VYPNUTO, cilAktualizace, duvodBezAktualizace, najitVerzi, platnaVerze, type Verze, type Vyber } from '../lib/firmware';
 import { datumCas } from '../lib/format';
-import { stavVeVete } from '../lib/zarizeni';
-import { Banner, Button, ConfirmDialog, IconButton, StatusDot, useToast } from '../ui';
+import { KontrolaFirmwaru, Otisk, chybaZapisuFirmwaru, usePrehledFirmwaru } from '../screens/Zarizeni/FirmwareDialog';
+import { Banner, Button, IconButton, StatusDot, cn, useToast } from '../ui';
 import { SettingsSection } from './SettingsSection';
 
 const MAX_BAJTU = 3 * 1024 * 1024;
-const kb = (n: number) => `${(n / 1024).toLocaleString('cs-CZ', { maximumFractionDigits: 0 })} kB`;
 
-/** Správce: nahrání zkompilovaného .bin a aktualizace medvídků přes Wi-Fi (OTA). */
+/** Přehled pro správce. Před každou změnou projde výběr samostatnou kontrolou. */
 export function FirmwareSekce() {
   const toast = useToast();
-  const { vse, now } = usePohledy();
+  const { pohledy } = usePohledy();
+  const { spravce, zive, prehled, chyba, obnovit } = usePrehledFirmwaru();
   const vstup = useRef<HTMLInputElement>(null);
-  const [soubory, setSoubory] = useState<FirmwareSoubor[] | null>(null);
-  const [vybrany, setVybrany] = useState('');
-  const [chyba, setChyba] = useState<string | null>(null);
+  const popis = useId();
+  const [volba, setVolba] = useState<Verze | null>(null);
+  const [vyber, setVyber] = useState<Vyber | null>(null);
   const [nahravam, setNahravam] = useState(false);
-  const [vsechny, setVsechny] = useState(false);
-  const [busy, setBusy] = useState<string | null>(null);
-
-  const nacist = useCallback(async () => {
-    try {
-      const l = await api.firmwareSeznam();
-      setSoubory(l);
-      setChyba(null);
-      setVybrany((v) => (l.some((s) => s.soubor === v) ? v : (l[0]?.soubor ?? '')));
-    } catch (e) {
-      setChyba(e instanceof ApiChyba ? e.message : 'Seznam firmwaru se nepodařilo načíst.');
-    }
-  }, []);
-
-  useEffect(() => {
-    void nacist();
-  }, [nacist]);
+  const [chybaNahrani, setChybaNahrani] = useState('');
+  const soubory = prehled?.soubory ?? [];
+  const verze = najitVerzi(soubory, volba);
+  const cile = pohledy.map(cilAktualizace).filter((c) => c !== null);
 
   async function nahrat(soubor: File | undefined) {
-    if (!soubor) return;
-    if (!soubor.name.toLowerCase().endsWith('.bin')) {
-      toast.show({ tone: 'warn', text: 'Vyberte soubor s příponou .bin.' });
+    if (!soubor || !prehled?.povoleno || nahravam || vyber) return;
+    if (vstup.current) vstup.current.value = '';
+    if (!soubor.name.toLowerCase().endsWith('.bin') || !soubor.size || soubor.size > MAX_BAJTU) {
+      toast.show({ tone: 'warn', text: 'Vyberte neprázdný soubor .bin o velikosti nejvýše 3 MB.' });
       return;
     }
-    if (soubor.size > MAX_BAJTU) {
-      toast.show({ tone: 'warn', text: 'Soubor je větší než 3 MB, to se do medvídka nevejde.' });
-      return;
-    }
+    setChybaNahrani('');
     setNahravam(true);
     try {
       const s = await api.firmwareNahrat(soubor);
-      toast.show({ tone: 'ok', text: `Firmware ${s.soubor} je nahraný.` });
-      await nacist();
-      setVybrany(s.soubor);
+      if (!vstup.current) return;
+      setVolba(platnaVerze(s) ? s : null);
+      obnovit();
+      toast.show({ tone: 'ok', text: `Soubor ${s.soubor} je uložený v Centru.` });
     } catch (e) {
-      toast.show({ tone: 'danger', text: e instanceof ApiChyba ? e.message : 'Soubor se nepodařilo nahrát.' });
+      if (vstup.current) setChybaNahrani(chybaZapisuFirmwaru(e, 'nahrat'));
     } finally {
       setNahravam(false);
-      if (vstup.current) vstup.current.value = '';
     }
   }
 
-  async function smazat(s: FirmwareSoubor) {
-    try {
-      await api.firmwareSmazat(s.soubor);
-      await nacist();
-    } catch (e) {
-      toast.show({ tone: 'danger', text: e instanceof ApiChyba ? e.message : 'Soubor se nepodařilo smazat.' });
-    }
-  }
-
-  async function aktualizovat(id: string, nazev: string) {
-    if (!vybrany) return;
-    setBusy(id);
-    try {
-      const r = await api.aktualizovat(id, vybrany);
-      toast.show(r.ok ? { tone: 'ok', text: `${nazev}: aktualizace začala. Medvídek se restartuje.` } : { tone: 'warn', text: `${nazev}: ${r.zprava || 'medvídek aktualizaci nepotvrdil.'}` });
-    } catch (e) {
-      toast.show({ tone: 'danger', text: `${nazev}: ${e instanceof ApiChyba ? e.message : 'aktualizace se nepodařila.'}` });
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  const zpusobile = vse.filter((p) => p.stav === 'online' && !p.vRozhovoru);
-
-  async function aktualizovatVse() {
-    setBusy('vse');
-    let ok = 0;
-    const selhalo: string[] = [];
-    for (const p of zpusobile) {
-      try {
-        const r = await api.aktualizovat(p.device.id, vybrany);
-        if (r.ok) ok += 1;
-        else selhalo.push(p.device.nazev);
-      } catch {
-        selhalo.push(p.device.nazev);
-      }
-    }
-    setBusy(null);
-    setVsechny(false);
-    toast.show({
-      tone: selhalo.length ? 'warn' : 'ok',
-      text: `Aktualizace začala u ${ok} medvídků.${selhalo.length ? ` Nepodařila se u: ${selhalo.join(', ')}.` : ''}`,
-      durationMs: 12000,
-    });
-  }
-
+  if (!spravce) return null;
   return (
-    <SettingsSection
-      id="s-firmware-ota"
-      title="Firmware"
-      description="Nahrajte soubor .bin s novou verzí programu pro medvídka. Při aktualizaci si ho medvídek stáhne přes Wi-Fi a restartuje se. Během rozhovoru aktualizaci nelze spustit."
-    >
-      <div className="flex flex-wrap items-center gap-3">
-        <input ref={vstup} id="firmware-soubor" type="file" accept=".bin" hidden aria-label="Soubor s firmwarem" onChange={(e) => void nahrat(e.target.files?.[0])} />
-        <Button icon={<Upload className="h-4 w-4" />} loading={nahravam} onClick={() => vstup.current?.click()}>
-          Nahrát soubor .bin
-        </Button>
-        <span className="text-text-muted">Největší velikost 3 MB.</span>
-      </div>
-
-      {chyba ? <Banner tone="danger" title="Firmware se nenačetl">{chyba}</Banner> : null}
-
-      {soubory == null && !chyba ? (
-        <p role="status" className="text-text-muted">Načítám…</p>
-      ) : soubory && soubory.length === 0 ? (
-        <p className="text-text-muted">Zatím není nahraný žádný firmware. Nahrajte první soubor .bin.</p>
-      ) : soubory ? (
-        <ul className="divide-y divide-border rounded-lg border border-border" aria-label="Nahrané soubory firmwaru">
-          {soubory.map((s) => (
-            <li key={s.soubor} className="flex flex-wrap items-center gap-x-6 gap-y-1 px-4 py-2.5">
-              <label className="flex min-w-0 flex-1 basis-60 cursor-pointer items-center gap-3">
-                <input type="radio" name="firmware" checked={vybrany === s.soubor} onChange={() => setVybrany(s.soubor)} className="h-4 w-4 accent-[rgb(var(--accent))]" />
-                <span className="min-w-0">
-                  <span className="block truncate font-medium">{s.soubor}</span>
-                  <span className="block text-text-muted num">{kb(s.velikost)}, MD5 {s.md5.slice(0, 8)}…, nahráno {datumCas(s.nahrano)}</span>
-                </span>
-              </label>
-              <IconButton label={`Smazat ${s.soubor}`} icon={<Trash2 className="h-4 w-4" />} variant="secondary" onClick={() => void smazat(s)} />
-            </li>
-          ))}
-        </ul>
-      ) : null}
-
-      <div className="flex flex-col gap-2">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h3 className="text-base">Aktualizovat medvídky</h3>
-          <Button
-            variant="primary"
-            icon={<Download className="h-4 w-4" />}
-            disabled={!vybrany || zpusobile.length === 0}
-            loading={busy === 'vse'}
-            onClick={() => setVsechny(true)}
-          >
-            Aktualizovat vše ({zpusobile.length})
-          </Button>
-        </div>
-        {vse.length === 0 ? (
-          <p className="text-text-muted">Zatím žádný spárovaný medvídek.</p>
-        ) : (
-          <ul className="divide-y divide-border rounded-lg border border-border">
-            {vse.map((p) => {
-              const muze = p.stav === 'online' && !p.vRozhovoru && Boolean(vybrany);
-              return (
-                <li key={p.device.id} className="flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-2.5">
-                  <div className="min-w-0 flex-1 basis-56">
-                    <p className="font-medium">{p.device.nazev}</p>
-                    <p className="text-text-muted num">Firmware {p.spojeni?.fw ?? (p.device.firmware_verze || '—')}</p>
-                  </div>
-                  <StatusDot tone={p.tone} text={p.vRozhovoru ? 'V rozhovoru' : stavVeVete(p, now)} />
-                  <Button aria-label={`Aktualizovat – ${p.device.nazev}`} disabled={!muze} loading={busy === p.device.id} onClick={() => void aktualizovat(p.device.id, p.device.nazev)}>
-                    Aktualizovat
-                  </Button>
-                </li>
-              );
-            })}
-          </ul>
+    <SettingsSection id="s-firmware-ota" title="Firmware">
+      {!zive ? <p role="status">{BEZ_SPOJENI}</p>
+        : chyba ? <Banner tone="danger" action={<Button onClick={obnovit}>Zkusit znovu</Button>}>{chyba}</Banner>
+        : !prehled ? <p role="status">Načítám přehled firmwaru…</p>
+        : !prehled.povoleno ? <p role="status" className="text-text-muted">{VYPNUTO}</p>
+        : (
+          <>
+            <div className="flex flex-wrap items-center gap-3">
+              <input ref={vstup} type="file" accept=".bin" hidden aria-label="Soubor s firmwarem" onChange={(e) => void nahrat(e.target.files?.[0])} />
+              <Button icon={<Upload className="h-4 w-4" />} loading={nahravam} onClick={() => vstup.current?.click()}>
+                Nahrát soubor .bin
+              </Button>
+              <span className="text-text-muted">Nejvýše 3 MB</span>
+              <Button className="sm:ml-auto" variant="ghost" icon={<RefreshCw className="h-4 w-4" />} disabled={nahravam}
+                onClick={() => { setChybaNahrani(''); obnovit(); }}>
+                Obnovit seznam
+              </Button>
+            </div>
+            {chybaNahrani && <Banner tone="warn">{chybaNahrani}</Banner>}
+            {soubory.length === 0 ? <p className="text-text-muted">Zatím tu není žádný firmware. Nahrajte první soubor .bin.</p> : (
+              <fieldset disabled={nahravam} className="flex min-w-0 flex-col gap-3">
+                <legend className="mb-2 font-medium">Vyberte soubor pro aktualizaci</legend>
+                <ul className="divide-y divide-border rounded-lg border border-border">
+                  {soubory.map((s) => {
+                    const vybrano = verze?.soubor === s.soubor;
+                    const obraz = platnaVerze(s) ? s : null;
+                    return (
+                      <li key={s.soubor} className={cn('flex items-center gap-2 px-3 py-2', vybrano && 'bg-accent-soft')}>
+                        <label className="flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-3">
+                          <input type="radio" name="firmware" disabled={!obraz} checked={vybrano} onChange={() => setVolba(obraz)}
+                            className="h-4 w-4 shrink-0 accent-accent" />
+                          <span className="min-w-0 [overflow-wrap:anywhere]">
+                            <span className="block font-medium">{s.soubor}</span>
+                            <span className="block text-sm text-text-muted num">{s.velikost.toLocaleString('cs-CZ')} B · {datumCas(s.nahrano)}</span>
+                            {!obraz && <span className="text-warn-ink">Chybí platný otisk SHA-256</span>}
+                          </span>
+                        </label>
+                        <IconButton label={`Smazat ${s.soubor}`} icon={<Trash2 className="h-4 w-4" />} disabled={!obraz}
+                          onClick={() => obraz && setVyber({ druh: 'smazat', soubor: obraz, cile: [] })} />
+                      </li>
+                    );
+                  })}
+                </ul>
+                {verze && <Otisk verze={verze} podrobnosti={false} />}
+              </fieldset>
+            )}
+            {volba && !verze && <Banner tone="warn">Vybraný soubor se změnil nebo už není dostupný. Vyberte soubor znovu.</Banner>}
+            <div className="flex flex-col gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h3 className="text-base">Medvídci na oddělení</h3>
+                <Button variant="primary" disabled={nahravam || !verze || !cile.length}
+                  onClick={() => verze && setVyber({ druh: 'davka', soubor: verze, cile })}>
+                  Zkontrolovat všechny ({cile.length})
+                </Button>
+              </div>
+              <p className="text-sm text-text-muted">Aktualizovat lze jen připojené medvídky v klidu bez aktivní návštěvy. Před odesláním zkontrolujete seznam i verzi.</p>
+              {!pohledy.length ? <p>V tomto výběru nejsou žádní medvídci.</p> : (
+                <ul aria-label="Dostupnost pro aktualizaci" className="divide-y divide-border rounded-lg border border-border">
+                  {pohledy.map((p) => {
+                    const cil = cilAktualizace(p);
+                    const duvod = duvodBezAktualizace(p);
+                    return (
+                      <li key={p.device.id} className="grid items-center gap-2 p-3 sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_auto] sm:gap-4">
+                        <div className="min-w-0">
+                          <p className="font-medium">{p.device.nazev}</p>
+                          <p className="text-sm text-text-muted num">{[p.device.oddeleni, p.device.umisteni].filter(Boolean).join(' · ')}</p>
+                          <p className="text-sm text-text-muted num">Firmware {p.spojeni?.fw || '—'}</p>
+                        </div>
+                        <div id={popis + p.device.id}>
+                          <StatusDot tone={duvod && p.tone === 'ok' ? 'warn' : p.tone} text={duvod ?? 'Připraven'} />
+                        </div>
+                        <Button aria-label={`Aktualizovat – ${p.device.nazev}`} aria-describedby={popis + p.device.id} disabled={nahravam || !verze || !cil}
+                          onClick={() => cil && verze && setVyber({ druh: 'jeden', soubor: verze, cile: [cil] })}>
+                          Aktualizovat
+                        </Button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          </>
         )}
-      </div>
-
-      <ConfirmDialog
-        open={vsechny}
-        title="Aktualizovat všechny medvídky?"
-        text={`Firmware ${vybrany} se nahraje do ${zpusobile.length} medvídků, kteří jsou online a nemluví s dítětem. Každý se restartuje, nejde to vrátit zpět.`}
-        confirmLabel="Aktualizovat"
-        danger
-        busy={busy === 'vse'}
-        onCancel={() => setVsechny(false)}
-        onConfirm={() => void aktualizovatVse()}
-      />
+      {vyber && <KontrolaFirmwaru vyber={vyber} onClose={() => setVyber(null)} poSmazani={() => {
+        setVyber(null);
+        if (volba?.soubor === vyber.soubor?.soubor) setVolba(null);
+        obnovit();
+        toast.show({ tone: 'ok', text: 'Soubor byl smazán z Centra.' });
+      }} />}
     </SettingsSection>
   );
 }

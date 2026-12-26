@@ -9,14 +9,14 @@ import {
 
 const zarizeni = (zmeny: Partial<Device> = {}) =>
   ({
-    id: 'hugo-01', nazev: 'Medvídek Bruno', umisteni: 'Odběrová místnost 1', oddeleni: 'Odběry', firmware_verze: '',
+    id: 'hugo-01', nazev: 'Medvídek Bruno', umisteni: 'Odběrová místnost 1', oddeleni: 'Odběry', firmware_verze: '', mac: '02:48:55:47:4F:01',
     baterie: null, CHILD_NAME: '', CHILD_AGE: '', PROCEDURE: 'odber', DEFAULT_VOLUME: 75, MIC_GAIN_DB: 36, pamet: [],
     ...zmeny,
   }) as Device;
 
 const spojeni = (zmeny: Partial<SpojeniZarizeni> = {}): SpojeniZarizeni => ({
   pripojeno: true, posledni_kontakt: '2026-11-27T10:00:00Z', stav: 'klid', v_rozhovoru: false, hlasitost: 60, jas: null,
-  ram_kb: null, uptime_s: null, rssi: null, fw: '1.0', ip: null, ota: null, ...zmeny,
+  ram_kb: null, uptime_s: null, rssi: null, fw: '1.0', ip: null, ota: null, ota_revize: 'bf6a7cd3-b94b-41fd-bdc3-13f1be2a1531', ...zmeny,
 });
 
 const pohled = (s?: Partial<SpojeniZarizeni> | null, d: Partial<Device> = {}) =>
@@ -87,7 +87,8 @@ describe('akce', () => {
     expect(duvodBezAktualizace(pohled(null))).toBe('Medvídek je offline');
     expect(duvodBezAktualizace(pohled({ v_rozhovoru: true }))).toBe('Medvídek je v rozhovoru');
     expect(duvodBezAktualizace(pohled())).toBeNull();
-    expect(duvodBezAktualizace(pohled({ stav: 'chyba' }))).toBeNull();
+    expect(duvodBezAktualizace(pohled({ stav: 'chyba' }))).toBe('Chyba medvídka');
+    expect(duvodBezAktualizace(pohled({ nepotvrzeno: 'ota' }))).toMatch(/nové připojení/);
   });
   it('hlasitost zůstává v mezích', () => {
     expect(omezitHlasitost(105)).toBe(100);

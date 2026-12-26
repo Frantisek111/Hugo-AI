@@ -146,10 +146,13 @@ export const api = {
   vysledky: (f: FiltrVysledku) => call<Vysledky>('GET', `/api/vysledky${dotazVysledku(f)}`),
   /** URL pro <a href download>; prohlížeč pošle cookie relace sám */
   vysledkyCsvUrl: (f: FiltrVysledku) => `/api/vysledky${dotazVysledku(f, 'csv')}`,
-  firmwareSeznam: () => call<FirmwareSoubor[]>('GET', '/api/firmware'),
-  firmwareNahrat: (soubor: File) => nahratBinarku(soubor),
-  firmwareSmazat: (soubor: string) => call<{ ok: true }>('DELETE', `/api/firmware/${e(soubor)}`),
-  aktualizovat: (id: string, soubor: string) => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/ota`, { soubor }),
+  firmwarePrehled: () => sLhutouFirmwaru((signal) =>
+    call<{ povoleno: boolean; soubory: FirmwareSoubor[] }>('GET', '/api/firmware/prehled', undefined, signal)),
+  firmwareNahrat: (soubor: File) => sLhutouFirmwaru((signal) => nahratBinarku(soubor, signal)),
+  firmwareSmazat: (soubor: string, sha256: string) => sLhutouFirmwaru((signal) =>
+    call<{ ok: true }>('DELETE', `/api/firmware/${e(soubor)}`, { sha256 }, signal)),
+  aktualizovat: (id: string, data: { soubor: string; sha256: string; mac: string; ota_revize: string }) =>
+    sLhutouFirmwaru((signal) => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/ota`, data, signal)),
 
   /* FÁZE 7 – InterSystems IRIS for Health (viz src/shared/iris.ts) */
   iris: {
@@ -218,8 +221,22 @@ function dotazZaznamu(f: FiltrZaznamu): string {
   return t ? `?${t}` : '';
 }
 
+/** SSE může fungovat i při výpadku jednotlivé odpovědi. Medvídek má na potvrzení 8 s. */
+async function sLhutouFirmwaru<T>(odeslat: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const rizeni = new AbortController();
+  let casovac: ReturnType<typeof setTimeout> | undefined;
+  const lhuta = new Promise<never>((_, odmitnout) => {
+    casovac = setTimeout(() => {
+      odmitnout(new ApiChyba(408, { chyba: 'Centrum neodpovědělo včas. Načtěte přehled znovu.' }));
+      rizeni.abort();
+    }, 15_000);
+  });
+  try { return await Promise.race([odeslat(rizeni.signal), lhuta]); }
+  finally { clearTimeout(casovac); }
+}
+
 /** Nahraje .bin jako surová data (ne JSON). Hugo 3 MB, hlídá server. */
-async function nahratBinarku(soubor: File): Promise<FirmwareSoubor> {
+async function nahratBinarku(soubor: File, signal: AbortSignal): Promise<FirmwareSoubor> {
   const headers: Record<string, string> = { 'Content-Type': 'application/octet-stream', 'X-Nazev-Souboru': encodeURIComponent(soubor.name) };
-  return pozadavek('/api/firmware', { method: 'POST', headers, body: soubor });
+  return pozadavek('/api/firmware', { method: 'POST', headers, body: soubor, signal });
 }
