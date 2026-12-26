@@ -51,7 +51,27 @@ npm ci
 npm run android
 ```
 
-Pro zkušební návštěvu spusťte v druhém terminálu ve stejném adresáři `npm run mock`. Používejte pouze smyšlená data v důvěryhodné testovací síti. Otevřete `http://localhost:8790/qr` a v záložce **Návštěva** načtěte kód. Ručně zvolte **Změnit adresu centra**, vyplňte `http://<IP počítače>:8790` a kód `DEMO42`. Telefon musí být ve stejné síti a firewall musí propustit TCP 8790. Tento server podporuje pouze návštěvu. Vývojové sestavení umožňuje také **Spustit ukázku** bez serveru.
+### Zkušební návštěva bez údajů rodiny
+
+Použijte samostatný vývojový profil bez skutečných jmen, plánů a pozvánek. Kód `DEMO42` je veřejný zkušební kód. Server používá nešifrované HTTP a podporuje pouze návštěvu. Na nemocniční ani veřejné síti jej nespouštějte. Vydané sestavení vyžaduje HTTPS.
+
+**Bez serveru** můžete v záložce **Návštěva** zvolit **Spustit ukázku**. Tím si ve vývojovém sestavení přehrajete [stejný scénář](mock-server/scenar.json) bez přenosu dat.
+
+**Přes USB** připojte vývojový telefon s povoleným laděním nebo použijte emulátor. V druhém terminálu v adresáři `app/nebojim-se` nastavte [přesměrování portu přes adb](https://developer.android.com/develop/ui/views/layout/webapps/access-local-server) a spusťte server.
+
+```powershell
+adb reverse tcp:8790 tcp:8790
+npm run mock
+```
+
+1. Na počítači otevřete [místní pozvánku](http://127.0.0.1:8790/qr). Server naslouchá jen na `127.0.0.1`. Obrázek QR vytváří místně.
+2. V aplikaci zvolte **Návštěva → Naskenovat QR kód**. Bez kamery použijte **Změnit adresu centra**, vyplňte `http://127.0.0.1:8790` a zadejte `DEMO42`. Zkontrolujte adresu a klepněte na **Připojit**.
+3. Uvidíte ukázkovou návštěvu Emy. Pro ověření přenosu potvrďte **Sdílet přípravu** pouze se smyšleným plánem. Každé připojení má vlastní plán a kroky. Přístup platí 15 minut, poté zadejte kód znovu.
+4. Odpojte zkušební návštěvu v aplikaci, ukončete server pomocí `Ctrl+C` a zrušte přesměrování příkazem `adb reverse --remove tcp:8790`. Ukončení serveru odstraní údaje z jeho paměti. Postup dítěte zůstane v telefonu.
+
+**Přes oddělenou zkušební síť** můžete výslovně vybrat soukromou adresu IPv4 počítače. V příkazu `npm run mock -- --lan 192.168.1.23` nahraďte příklad adresou příslušného adaptéru z `ipconfig`. Telefon připojte ke stejné síti. Otevřete přesnou adresu s `/qr`, kterou server vypíše. Zkontrolujte ji i v telefonu. Adresu jiné stanice, název počítače ani `0.0.0.0` server nepřijme. V produkčním prostředí se nespustí.
+
+Volitelná proměnná `PORT` určuje port od 1024 do 65535. Při změně upravte i oba porty v příkazu pro USB. Pro kontrolu stačí místní připojení, testy neotevírají síťové rozhraní pro ostatní počítače.
 
 ### Kontroly
 
@@ -59,8 +79,11 @@ Pro zkušební návštěvu spusťte v druhém terminálu ve stejném adresáři 
 npm run typy
 npm run lint
 npm test
+node --import tsx --test mock-server/server.test.cjs
 npx expo export --platform android --output-dir dist
 ```
+
+Samostatná kontrola [zkušebního serveru](mock-server/server.test.cjs) ověřuje QR kód, rodičovské API, WebSocket, oddělení plánů i odmítnutí chybných zpráv na náhodném portu na `127.0.0.1`.
 
 `npm test` používá místní náhrady sítě a nativních služeb. Ověřuje obnovu postupu, oba formáty snímků, výpadky, souhlas, pozdní odpovědi, PIN a smazání. Na počítači bez spustitelného kompilátoru Hermes lze pro kontrolu balíčku JavaScriptu přidat k exportu `--no-bytecode`.
 
@@ -87,7 +110,7 @@ Vydané sestavení vyžaduje HTTPS a WSS. Výchozí adresa je `https://centrum.h
 |---|---|
 | `POST /api/rodic/pripojit` | Kód vrátí token návštěvy a základní údaje. |
 | `GET /api/rodic/navsteva` | Snímek obsahuje objekt plánu, připravené kroky, stav medvídka a události. Aplikace načte i starší textové hodnoty. |
-| `POST /api/rodic/priprava` | Po souhlasu se odešlou identifikátory kroků a text uloženého plánu. Centrum vrací aktuální snímek, testovací server potvrzení `{ "ok": true }`. |
+| `POST /api/rodic/priprava` | Po souhlasu se odešlou identifikátory kroků a text uloženého plánu. Centrum vrací aktuální snímek. Zkušební server přidá ke snímku potvrzení `ok: true`. |
 | `POST /api/rodic/aktivovat`, `POST /api/rodic/prihlasit` | Aktivace použije vlastní kód a PIN. Odemčení pošle PIN s přístupem vázaným na původní účet a adresu. |
 | `PUT /api/rodic/medvidek/nastaveni`, `POST /api/rodic/medvidek/najit` | Oba příkazy posílají pole `od` z aktuální zápůjčky. Například při změně jasu se odesílá `{ "od": "2026-11-27T10:00:00.000Z", "jas": 35 }`. Centrum odmítne opožděný příkaz i při další zápůjčce stejné rodině. Aplikace načte aktuální stav a příkaz nezopakuje. |
 | `WSS /ws/rodic` | Návštěva a domácí účet používají oddělená spojení a tokeny. |
