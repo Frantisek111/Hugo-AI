@@ -1,9 +1,13 @@
 import { createServer as createHttp, type ServerResponse } from 'node:http';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { createServer, type ViteDevServer } from 'vite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 let ui: ViteDevServer | undefined;
+let cacheDir: string | undefined;
 const puvodniPort = process.env.HUGO_API_PORT;
 const spojeni: ServerResponse[] = [];
 // náhradní server aplikace: pošle jednu událost a spojení nechá otevřené jako /api/udalosti
@@ -15,6 +19,9 @@ const api = createHttp((_req, res) => {
 
 afterEach(async () => {
   await ui?.close();
+  ui = undefined;
+  if (cacheDir) await rm(cacheDir, { recursive: true, force: true });
+  cacheDir = undefined;
   api.closeAllConnections();
   api.close();
   if (puvodniPort === undefined) delete process.env.HUGO_API_PORT;
@@ -31,7 +38,23 @@ describe('živé spojení přes vývojový server UI', () => {
     await new Promise<void>((ok) => volny.listen(0, '127.0.0.1', ok));
     const uiPort = (volny.address() as AddressInfo).port;
     await new Promise((ok) => volny.close(ok));
-    ui = await createServer({ configFile: 'vite.config.ts', logLevel: 'silent', optimizeDeps: { noDiscovery: true, include: [] }, server: { host: '127.0.0.1', port: uiPort, hmr: false } });
+    // Test nesmí přepsat předpřipravené závislosti současně spuštěného vývojového serveru.
+    cacheDir = await mkdtemp(join(tmpdir(), 'hugo-vite-test-'));
+    ui = await createServer({
+      configFile: 'vite.config.ts', logLevel: 'silent', cacheDir,
+      optimizeDeps: { noDiscovery: true },
+      // @vitejs/plugin-react doplní svůj seznam i po nastavení include: [].
+      // Testuje se HTTP a obsah HTML, ne spouštění Reactu. Nedokončená optimalizace
+      // by po zavření serveru zbytečně vypisovala „The build was canceled“.
+      plugins: [{
+        name: 'test-jen-proxy-a-html',
+        enforce: 'post',
+        config(config) {
+          if (config.optimizeDeps) config.optimizeDeps.include = [];
+        },
+      }],
+      server: { host: '127.0.0.1', port: uiPort, hmr: false, preTransformRequests: false },
+    });
     await ui.listen();
     const { port } = ui.httpServer!.address() as AddressInfo;
     url = `http://127.0.0.1:${port}`;

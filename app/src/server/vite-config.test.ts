@@ -1,4 +1,5 @@
 import { resolveConfig } from 'vite';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { pristupPresProxy } from '../../vite.config';
 
@@ -7,7 +8,9 @@ describe('vývojový server UI', () => {
   // a `npm run dev` (concurrently -k) s ním ukončí i server aplikace.
   it('nesleduje datovou složku ani dočasné soubory', async () => {
     const config = await resolveConfig({ configFile: 'vite.config.ts' }, 'serve');
-    expect(config.server.watch?.ignored).toEqual(expect.arrayContaining(['**/data/**', '**/*.tmp']));
+    const data = fileURLToPath(new URL('../../data', import.meta.url)).replaceAll('\\', '/');
+    expect(config.server.watch?.ignored).toEqual(expect.arrayContaining([data, `${data}/**`, '**/*.tmp']));
+    expect(config.server.watch?.ignored).not.toContain('**/data/**');
   });
 
   it('přes proxy rozliší místní aplikaci a telefon podle spojení i adresy centra', () => {
