@@ -61,27 +61,29 @@ describe('FÁZE 10: Profil pro Huga', () => {
     const t = profilSablonou(zaklad());
     expect(t.match(/5\/5/g)).toHaveLength(1);
     expect(t).not.toMatch(/před 5, po 2/);
-    expect(t).toContain('Nejvíc mu pomohla pohádka o hasičích a počítání do deseti.');
+    expect(t).toContain('Minule pomohly pohádka o hasičích a počítání do deseti.');
   });
 
-  it('podobné děti: krátké fráze, nikdy věta nebo citace z cizího souhrnu', () => {
+  it('pomůcky pocházejí z pevného seznamu, bez doporučení z cizích souhrnů', () => {
     const t = profilSablonou(zaklad());
-    expect(t).toMatch(/Podobným dětem pomohlo: [^.]+\./);
-    expect(t).not.toContain('Plakal');
-    expect(t).not.toContain('se mohl dívat');
+    expect(t).toBe(profilSablonou(zaklad({ podobne: [] })));
+    expect(t).not.toMatch(/Podobným dětem|Plakal|drakovi|hádanka o zvířátkách/);
+    expect(t).toContain('Nabídni dítěti krátkou pohádku.');
+    expect(frazeZTextu('Pomohla tableta nebo léčba.')).toEqual([]);
+    expect(frazeZTextu('Nepomohla písnička.')).toEqual([]);
     expect(frazeZTextu('Bál se jehly. Pomohlo foukání do dlaně a počítání do pěti s medvídkem.')).toEqual(['foukání do dlaně', 'počítání do pěti s medvídkem']);
   });
 
-  it('pořadí: kdo → dnes a doprovod → minulý strach → co pomohlo → jak mluvit → co má rád → podobné děti → co nefungovalo; ≤ 1200', () => {
+  it('řadí dnešní vyšetření před vlastní historii a pomůcky, dodržuje limit', () => {
     const t = profilSablonou(zaklad());
     const i = (s: string) => t.indexOf(s);
     expect(i('Jmenuje se Tomáš')).toBe(0);
     expect(i('Dnes odběr krve')).toBeLessThan(i('Minule (říjen)'));
-    expect(i('Minule (říjen)')).toBeLessThan(i('Nejvíc mu pomohla'));
-    expect(i('Nejvíc mu pomohla')).toBeLessThan(i('Stydlivý'));
-    expect(i('Stydlivý')).toBeLessThan(i('Miluje dinosaury'));
-    expect(i('Miluje dinosaury')).toBeLessThan(i('Podobným dětem'));
-    expect(i('Podobným dětem')).toBeLessThan(i('Minule nefungovalo: dlouhé vysvětlování.'));
+    expect(i('Minule (říjen)')).toBeLessThan(i('Minule pomohly'));
+    expect(i('Minule pomohly')).toBeLessThan(i('Mluv tiše'));
+    expect(i('Mluv tiše')).toBeLessThan(i('Miluje dinosaury'));
+    expect(i('Miluje dinosaury')).toBeLessThan(i('Vysvětluj krátce.'));
+    expect(i('Vysvětluj krátce.')).toBeLessThan(i('Nabídni dítěti'));
     expect(t.length).toBeLessThanOrEqual(PROFIL_MAX);
   });
 });
