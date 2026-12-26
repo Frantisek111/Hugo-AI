@@ -7,8 +7,8 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, ChevronRight, Copy, LocateFixed, Minus, Play, Plus, RefreshCw, RotateCcw, Send, SkipForward, UserPlus } from 'lucide-react';
 import { JAZYKY, JAZYK_DO, JAZYK_POPIS, type Jazyk } from '@shared/protokol';
 import { api, ApiChyba } from '@client/api';
-import { useLive } from '@client/hooks/useLive';
-import { pohledZarizeni, videnoText, type PohledZarizeni } from '@client/lib/zarizeni';
+import { videnoText, type PohledZarizeni } from '@client/lib/zarizeni';
+import { duvodNedostupnosti, mluvi, useMedvidci, volny } from '../lib/medvidci';
 import { KROK_HLASITOSTI, omezitHlasitost, vyhodnotit } from '@client/screens/Zarizeni/model';
 import { bodu, casSekundy, dalsiKrok, jeStrach, KROK_POPIS, popisCinnosti, stavKroku, strachTon, trvaniOsy, zmenaStrachu, casKroku } from '@client/vysetreni/model';
 import { useKroky } from '@client/vysetreni/useKroky';
@@ -17,7 +17,7 @@ import { radkySouhrnu } from './predani';
 import { nativni } from '../lib/native';
 import { useTed } from '../lib/stav';
 import { Kruh, List, Tlacitko, Volby, useOznam } from '../ui/prvky';
-import { chybaMedvidka, diteText, mluvi, stavKruhu } from './Oddeleni';
+import { chybaMedvidka, diteText, stavKruhu } from './Oddeleni';
 import { VydatList } from './Vydat';
 import { Priprava } from './Priprava';
 
@@ -25,18 +25,20 @@ const dostupny = (p: PohledZarizeni) => p.stav === 'online' || p.stav === 'chyba
 
 /* ------------------------------------------------------------------ hlava */
 
-function Hlava({ p, v, dychani }: { p: PohledZarizeni; v: PohledVysetreni | null; dychani: boolean }) {
+function Hlava({ p, v, dychani, pripojeno }: { p: PohledZarizeni; v: PohledVysetreni | null; dychani: boolean; pripojeno: boolean }) {
   const ted = useTed(30_000);
   const chyba = chybaMedvidka(p, ted);
-  const stavText =
-    p.stav === 'offline' ? `Odpojený, naposledy ${videnoText(p, ted)}` : p.stav === 'chyba' ? 'Chyba medvídka' : p.stav === 'neznamy' ? 'Nespárovaný' : popisCinnosti(p.spojeni?.stav);
+  const stav = p.spojeni?.stav;
+  const cinnost = stav === 'klid' ? !p.vRozhovoru : stav === 'mluví' || stav === 'poslouchá' || stav === 'přemýšlí';
+  const stavText = p.stav === 'offline' && p.videnoNaposled ? `Odpojený, naposledy ${videnoText(p, ted)}`
+    : p.stav === 'online' && cinnost ? popisCinnosti(stav) : duvodNedostupnosti(p, pripojeno);
   return (
     <section className="hlava-medvidka" aria-label="Medvídek">
-      {dychani ? null : <Kruh nazev={p.device.nazev} stav={stavKruhu(p)} mluvi={mluvi(p)} velky />}
+      {dychani ? null : <Kruh nazev={p.device.nazev} stav={pripojeno ? stavKruhu(p) : 'offline'} mluvi={pripojeno && mluvi(p)} velky />}
       <div style={{ minWidth: 0 }}>
         <h1>{p.vydan ? diteText(p.device) : p.device.nazev}</h1>
         <p>{[p.vydan ? p.device.nazev : null, v && p.vydan ? v.vysetreniText : null, p.device.umisteni].filter(Boolean).join(', ')}</p>
-        <p style={{ fontWeight: 600, color: p.stav === 'online' ? 'var(--brand-ink)' : 'var(--err-ink)' }}>{stavText}</p>
+        {pripojeno && p.vydan ? <p style={{ fontWeight: 600, color: p.stav === 'online' ? 'var(--brand-ink)' : 'var(--err-ink)' }}>{stavText}</p> : null}
         {chyba ? <p className="stitek" data-ton="ask" style={{ display: 'inline-block', marginTop: '0.25rem' }}>{chyba}</p> : null}
       </div>
     </section>
@@ -345,10 +347,9 @@ function VratitList({ p, navsteva, pripojeno, onZavrit }: {
 export default function MedvidekScreen() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
-  const { snapshot, spojeni } = useLive();
-  const device = snapshot?.zarizeni.find((d) => d.id === id);
-  const p = device && snapshot ? pohledZarizeni(device, snapshot) : null;
-  const v = snapshot ? slozitVysetreni(snapshot, id) : null;
+  const { snapshot, spojeni, pripojeno, medvidci } = useMedvidci();
+  const p = medvidci.find((p) => p.device.id === id);
+  const v = p && snapshot ? slozitVysetreni(snapshot, id) : null;
 
   const zpet = () => (window.history.length > 1 ? navigate(-1) : navigate('/', { replace: true }));
   const hlava = (
@@ -356,8 +357,8 @@ export default function MedvidekScreen() {
       <button type="button" className="back" onClick={zpet} aria-label="Zpět na oddělení">
         <ArrowLeft aria-hidden />
       </button>
-      <span className="top-title">{device?.nazev ?? 'Medvídek'}</span>
-      <span className="live" data-stav={spojeni}><i aria-hidden />{spojeni === 'pripojeno' ? 'Živě' : 'Bez spojení'}</span>
+      <span className="top-title">{p?.device.nazev ?? 'Medvídek'}</span>
+      <span className="live" data-stav={spojeni} role="status"><i aria-hidden />{spojeni === 'pripojeno' ? 'Živě' : spojeni === 'pripojuji' ? 'Připojuji' : 'Bez spojení'}</span>
     </header>
   );
 
@@ -380,7 +381,7 @@ export default function MedvidekScreen() {
   // Při změně návštěvy ihned zahodit potvrzení, rozepsanou zprávu i rozpracovaný krok.
   // U starších záznamů bez návštěvy se může změnit jen jméno či věk u stejného medvídka.
   const klic = JSON.stringify([id, p.device.oddeleni, p.vydan, v.navsteva?.id, p.device.CHILD_NAME, p.device.CHILD_AGE]);
-  return <>{hlava}<DetailMedvidka key={klic} p={p} v={v} pripojeno={spojeni === 'pripojeno'} /></>;
+  return <>{hlava}<DetailMedvidka key={klic} p={p} v={v} pripojeno={pripojeno} /></>;
 }
 
 function DetailMedvidka({ p, v, pripojeno }: { p: PohledZarizeni; v: PohledVysetreni; pripojeno: boolean }) {
@@ -402,19 +403,21 @@ function DetailMedvidka({ p, v, pripojeno }: { p: PohledZarizeni; v: PohledVyset
   }, [drzet]);
 
   const zakazano = !v.dostupny || !pripojeno;
+  const lzeVydat = pripojeno && volny(p);
   const vychoziDech = bezi && v.dychani;
 
   return (
     <>
       <main className="screen bez-tabu" id="obsah" data-hugo-vysetreni={bezi ? '' : undefined}>
-        <Hlava p={p} v={v} dychani={vychoziDech} />
+        <Hlava p={p} v={v} dychani={vychoziDech} pripojeno={pripojeno} />
 
         {vychoziDech ? <Dychani /> : null}
 
         {!p.vydan ? (
-          <div className="prazdno">
-            <h3>Medvídek je volný</h3>
-            <p>{dostupny(p) ? 'Vydejte ho dítěti. Pak tady povedete vyšetření krok za krokem.' : 'Medvídek není připojený. Zapněte ho ve Wi-Fi oddělení.'}</p>
+          <div className="prazdno" role="status">
+            <h3>{lzeVydat ? 'Medvídek je volný' : duvodNedostupnosti(p, pripojeno)}</h3>
+            {lzeVydat ? <p>Vydejte ho dítěti. Pak tady povedete vyšetření krok za krokem.</p> : null}
+            {pripojeno && p.stav === 'offline' ? <p>Zapněte medvídka ve Wi-Fi oddělení.</p> : null}
           </div>
         ) : (
           <>
@@ -458,9 +461,9 @@ function DetailMedvidka({ p, v, pripojeno }: { p: PohledZarizeni; v: PohledVyset
         ) : null}
       </main>
 
-      <div className="dole">
+      {p.vydan || lzeVydat ? <div className="dole">
         {!p.vydan ? (
-          <Tlacitko varianta="primarni" velke disabled={!pripojeno || p.stav !== 'online'} ikona={<UserPlus aria-hidden />} onClick={() => setVydat(true)}>Vydat dítěti</Tlacitko>
+          <Tlacitko varianta="primarni" velke ikona={<UserPlus aria-hidden />} onClick={() => setVydat(true)}>Vydat dítěti</Tlacitko>
         ) : !bezi ? (
           <Tlacitko
             varianta="primarni"
@@ -483,7 +486,7 @@ function DetailMedvidka({ p, v, pripojeno }: { p: PohledZarizeni; v: PohledVyset
             Vyšetření je hotové.{jeStrach(v.po) ? '' : ' Hugo se dítěte zeptá, jak se cítí.'}
           </p>
         )}
-      </div>
+      </div> : null}
 
       <VydatList otevreno={vydat} zarizeniId={id} oddeleni={p.device.oddeleni} onZavrit={() => setVydat(false)} />
       {vratit ? <VratitList p={p} navsteva={vratit.navsteva} pripojeno={pripojeno} onZavrit={() => setVratit(null)} /> : null}

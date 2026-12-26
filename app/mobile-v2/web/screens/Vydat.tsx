@@ -2,7 +2,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ChevronRight, RefreshCw, UserPlus } from 'lucide-react';
 import { JAZYKY, JAZYK_POPIS } from '@shared/protokol';
-import { PROCEDURA_POPIS, PROCEDURY, type Device } from '@shared/schema';
+import { PROCEDURA_POPIS, PROCEDURY } from '@shared/schema';
 import type { PacientFhir } from '@shared/iris';
 import type { Navsteva } from '@shared/vysetreni';
 import { api, ApiChyba } from '@client/api';
@@ -10,8 +10,7 @@ import {
   casNavstevy, chybyKroku, filtrovatDeti, novyFormular, polozkyDeti, teloVydani, zNavstevy, zNoveho, zPacienta,
   type Chyby, type Formular, type Zdroj,
 } from '@client/components/vydat/model';
-import { useLive } from '@client/hooks/useLive';
-import { pohledZarizeni } from '@client/lib/zarizeni';
+import { porovnatMisto, useMedvidci, volny } from '../lib/medvidci';
 import { vyhodnotit } from '@client/screens/Zarizeni/model';
 import { List, Pole, Prepinac, Tlacitko, Volby, useOznam } from '../ui/prvky';
 import { let_ } from '../lib/stav';
@@ -19,11 +18,6 @@ import { Priprava } from './Priprava';
 
 const VYSETRENI = PROCEDURY.map((p) => ({ value: p, label: p === '' ? 'Žádné' : PROCEDURA_POPIS[p] }));
 const JAZYKY_VOLBY = JAZYKY.map((j) => ({ value: j, label: j === 'auto' ? 'Poznat sám' : JAZYK_POPIS[j] }));
-
-/** Předvolený medvídek musí být první v seznamu na oddělení. */
-export function porovnatMisto(a: Device, b: Device) {
-  return a.umisteni.localeCompare(b.umisteni, 'cs', { numeric: true }) || a.nazev.localeCompare(b.nazev, 'cs');
-}
 
 /** Čekající návštěvy nejsou v živém snapshotu. Načítat znovu po otevření, obnově spojení a konfliktu. */
 function useDeti(pripojeno: boolean, vydane: ReadonlySet<string>) {
@@ -79,19 +73,15 @@ export function VydatList({ otevreno, ...props }: Props) {
 }
 
 function Vydani({ zarizeniId, oddeleni, onZavrit }: Omit<Props, 'otevreno'>) {
-  const { snapshot, spojeni } = useLive();
+  const { snapshot, pripojeno, medvidci: povoleni } = useMedvidci();
   const oznam = useOznam();
   const id = useId();
   const formular = useRef<HTMLFormElement>(null);
-  const pripojeno = spojeni === 'pripojeno' && !!snapshot && !snapshot.zamceno;
   const vydane = useMemo(() => new Set(Object.values(snapshot?.navstevy ?? {}).map((n) => n.id)), [snapshot?.navstevy]);
   const { navstevy, pacienti, obnovit } = useDeti(pripojeno, vydane);
-  const volni = useMemo(() => snapshot ? snapshot.zarizeni
-    .filter((d) => !oddeleni || d.oddeleni === oddeleni)
-    .filter((d) => {
-      const p = pohledZarizeni(d, snapshot);
-      return p.stav === 'online' && !p.vydan && !p.vRozhovoru && !snapshot.navstevy?.[d.id];
-    }).sort(porovnatMisto) : [], [snapshot, oddeleni]);
+  const volni = useMemo(() => povoleni
+    .filter((p) => (!oddeleni || p.device.oddeleni === oddeleni) && volny(p))
+    .map((p) => p.device).sort(porovnatMisto), [povoleni, oddeleni]);
   const prvni = zarizeniId ? volni.find((d) => d.id === zarizeniId) : volni[0];
   const [f, setF] = useState(() => novyFormular(prvni?.id ?? '', prvni?.PROCEDURE, prvni?.umisteni ?? ''));
   const [oddeleniMedvidka, setOddeleniMedvidka] = useState(prvni?.oddeleni);
@@ -223,7 +213,7 @@ function Vydani({ zarizeniId, oddeleni, onZavrit }: Omit<Props, 'otevreno'>) {
     >
       <form ref={formular} onSubmit={(e) => e.preventDefault()}>
         <fieldset className="vydani" disabled={busy}>
-          {!zarizeniId && (medvidci.length > 1 || (!vybrany && medvidci.length > 0)) ? (
+          {pripojeno && !zarizeniId && (medvidci.length > 1 || (!vybrany && medvidci.length > 0)) ? (
             <Volby nazev="Medvídek" hodnota={vybrany?.id ?? ''} moznosti={medvidci.map((d) => ({
               value: d.id, label: [d.nazev, d.umisteni, !oddeleni && d.oddeleni].filter(Boolean).join(', '),
             }))} onZmena={vybratMedvidka} />

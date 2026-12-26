@@ -19,11 +19,11 @@ async function telefon(t) {
   return page;
 }
 
-async function obrazovka(page, jmeno) {
+async function obrazovka(page, jmeno, fullPage = true) {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, jmeno);
   if (!process.env.SNIMKY) return;
   await mkdir(process.env.SNIMKY, { recursive: true });
-  await page.screenshot({ path: process.env.SNIMKY + '/' + jmeno + '.png', fullPage: true, animations: 'disabled' });
+  await page.screenshot({ path: process.env.SNIMKY + '/' + jmeno + '.png', fullPage, animations: 'disabled' });
 }
 
 for (const edice of ['mobile', 'mobile-v2']) {
@@ -205,7 +205,7 @@ async function oddeleni(t) {
     if (cesta === '/api/ucet/odemknout') api.zamceno = false;
     if (cesta === '/api/ucet/stav' || cesta === '/api/ucet/odemknout') return route.fulfill({ json: {
       prvniSpusteni: false, zamceno: api.zamceno,
-      uzivatel: { id: 'demo', role: api.role, oddeleni: zive.nastaveni.oddeleni, jmeno: 'Eva Testová', ma_pin: true },
+      uzivatel: { id: api.uzivatel ?? 'demo', role: api.role, oddeleni: zive.nastaveni.oddeleni, jmeno: 'Eva Testová', ma_pin: true },
     } });
     if (cesta === '/api/navstevy' && route.request().url().endsWith('?stav=ceka')) {
       return api.chybaSeznamu ? route.fulfill({ status: 503, json: {} }) : route.fulfill({ json: api.cekajici });
@@ -236,6 +236,7 @@ async function oddeleni(t) {
           this.dispatchEvent(new MessageEvent('snapshot', { data: JSON.stringify(data) }));
         };
         window.vypadek = () => this.onerror();
+        window.otevritSpojeni = () => { this.onopen(); this.dispatchEvent(new Event('ping')); };
         window.poPripojeni = data => { stav = data; };
         queueMicrotask(() => window.snapshot(stav));
       }
@@ -250,6 +251,134 @@ async function oddeleni(t) {
   const snapshot = data => page.evaluate(s => window.snapshot(s), data);
   return { page, list, odeslat, api, otevrit, snapshot };
 }
+
+test('Hledání na oddělení počítá jen povolené medvídky, bez diakritiky a bez uložení', async t => {
+  const { page, list, api, snapshot, otevrit } = await oddeleni(t);
+  const pole = page.getByRole('searchbox', { name: /Hledat medvídka/ });
+  const dalsi = [
+    { ...zvire, id: 'b3', nazev: 'Jiřík', umisteni: 'Lůžko 3', CHILD_NAME: 'Štěpán', CHILD_AGE: '7', PROCEDURE: 'ekg' },
+    { ...zvire, id: 'b4', nazev: 'Řehoř', umisteni: 'Lůžko 4' },
+    { ...zvire, id: 'b5', nazev: 'Šárka', umisteni: 'Lůžko 5' },
+    { ...zvire, id: 'b6', nazev: 'Cizí', oddeleni: 'Jinde', CHILD_NAME: 'Tajné' },
+  ];
+  const stav = { ...zive, zarizeni: [...zive.zarizeni, ...dalsi], spojeni: {
+    ...zive.spojeni, b3: { pripojeno: true, stav: 'klid' },
+    b4: { pripojeno: true, v_rozhovoru: true }, b5: { pripojeno: false },
+  } };
+  await snapshot(stav);
+  await expect(page.getByRole('banner')).toContainText('5 medvídků');
+  await expect(page.locator('body')).not.toContainText(/Cizí|Tajné/);
+  await pole.tap();
+  await page.keyboard.type('  STEPAN  jirik ');
+  await expect(page.getByText('Nalezeno 1 z 5')).toBeVisible();
+  await expect(page.getByRole('link', { name: /Štěpán/ })).toBeVisible();
+  await expect(otevrit).toHaveCount(0);
+  assert.doesNotMatch(await page.evaluate(() => JSON.stringify([location.href, localStorage, sessionStorage])), /stepan|jirik/i);
+  await pole.press('Escape');
+  await expect(pole).toHaveValue('');
+  await pole.fill('luzko');
+  await expect(page.getByText('Nalezeno 3 z 5')).toBeVisible();
+  await expect(page.getByRole('link', { name: /Řehoř.*Probíhá rozhovor/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Šárka.*Odpojený/ })).toBeVisible();
+  await page.setViewportSize({ width: 320, height: 780 });
+  await obrazovka(page, 'hledani', false);
+  await page.setViewportSize({ width: 320, height: 680 });
+  await page.evaluate(() => { document.documentElement.style.fontSize = '150%'; });
+  await page.getByText('Nalezeno 3 z 5').evaluate(e => e.scrollIntoView({ block: 'center' }));
+  await obrazovka(page, 'hledani-velke', false);
+  assert.deepEqual(await page.locator('.medvidek, .medvidek-text, .stitek').evaluateAll(prvky =>
+    prvky.filter(e => e.scrollWidth > e.clientWidth).map(e => e.innerText)), []);
+  await tlacitko(page, 'Vymazat hledání').tap();
+  await expect(pole).toBeFocused();
+  await expect(pole).toHaveValue('');
+  await pole.fill('bela');
+  await pole.press('Enter');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await obrazovka(page, 'hledani-vydat', false);
+  await tlacitko(page, 'Vydat dítěti: Běla').tap();
+  await expect(list).toContainText('Klára');
+  await expect(list).not.toContainText(/Tobiáš|Bruno/);
+  assert.equal(api.vydani.length, 0);
+});
+
+test('Hledání nebrání přivolání a skončí při změně oddělení, účtu i při zámku', async t => {
+  const { page, list, api, snapshot } = await oddeleni(t);
+  const pole = page.getByRole('searchbox');
+  await pole.fill('Neshoda');
+  await expect(page.getByText('Nalezeno 0 z 2')).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Žádný medvídek/ })).toBeVisible();
+  const upozorneni = [{ id: 'a', stav: 'nove', volat: true, uroven: 'nalehave', zarizeni: 'b1', nazev_zarizeni: 'Bruno', cas: new Date().toISOString() }];
+  await snapshot({ ...zive, upozorneni });
+  await expect(page.getByRole('alertdialog')).toBeVisible();
+  await snapshot(zive);
+  await tlacitko(page, 'Zobrazit všechny').press('Enter');
+  await expect(pole).toHaveValue('');
+  await pole.fill('Bruno');
+  await page.getByRole('button', { name: /Všechna oddělení/ }).tap();
+  await obrazovka(page, 'volba-oddeleni', false);
+  await tlacitko(list, 'Ambulance').tap();
+  await expect(pole).toHaveValue('');
+  await expect(page.getByRole('link', { name: /Bruno/ })).toHaveCount(0);
+  await pole.fill('bela');
+  api.uzivatel = 'druha';
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(pole).toHaveValue('');
+  await pole.fill('Soukromé');
+  api.zamceno = true;
+  await snapshot({ ...zive, zamceno: true, zarizeni: [] });
+  await expect(page.getByRole('dialog', { name: /zamčená/ })).toBeVisible();
+  await expect(page.locator('input[type="search"]')).toHaveCount(0);
+  await page.evaluate(s => window.poPripojeni(s), zive);
+  for (const cislo of '9356') await tlacitko(list, cislo).tap();
+  await expect(pole).toHaveValue('');
+});
+
+test('Rozhovor i výpadek vyřadí medvídka z nabídky, detailu i právě otevřeného vydání', async t => {
+  const { page, list, api, snapshot, otevrit } = await oddeleni(t);
+  const bruno = tlacitko(page, 'Vydat dítěti: Bruno');
+  const zmena = b1 => snapshot({ ...zive, spojeni: { ...zive.spojeni, b1 } });
+  await otevrit.tap();
+  await expect(list).toContainText('Bruno');
+  await zmena({ pripojeno: true, stav: 'klid', v_rozhovoru: true });
+  await expect(list).toHaveCount(0);
+  for (const stav of ['poslouchá', 'mluví', 'přemýšlí', 'wifi', 'start', 'chyba', null]) {
+    await zmena({ pripojeno: true, stav });
+    await expect(bruno).toHaveCount(0);
+  }
+  await zmena({ pripojeno: true, stav: 'mluví' });
+  await otevrit.tap();
+  await expect(list).toContainText('Běla');
+  await expect(list).not.toContainText('Bruno');
+  await tlacitko(list, 'Zrušit').tap();
+  await page.getByRole('link', { name: /Bruno.*Probíhá rozhovor/ }).tap();
+  const vydat = tlacitko(page, 'Vydat dítěti');
+  await expect(page.getByText('Probíhá rozhovor')).toBeVisible();
+  await expect(vydat).toHaveCount(0);
+  await snapshot(zive);
+  await vydat.tap();
+  await zmena({ pripojeno: false });
+  await expect(list).toHaveCount(0);
+  await expect(vydat).toHaveCount(0);
+  await expect(page.getByText('Medvídek je volný')).toHaveCount(0);
+  await snapshot(zive);
+  await expect(vydat).toBeEnabled();
+  await page.evaluate(() => window.vypadek());
+  await expect(vydat).toHaveCount(0);
+  await expect(page.getByText('Čekám na spojení s Centrem')).toBeVisible();
+  await tlacitko(page, 'Zpět na oddělení').tap();
+  await page.evaluate(() => window.otevritSpojeni());
+  await expect(page.getByText('Připojuji')).toBeVisible();
+  await expect(page.getByRole('button', { name: /Vydat/ })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: /Volní/ })).toHaveCount(0);
+  await snapshot(zive);
+  await expect(bruno).toBeEnabled();
+  await expect(page.getByText('Živě')).toBeVisible();
+  await snapshot({ ...zive, navstevy: vydano.navstevy });
+  await expect(bruno).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /Dítě bez jména.*Bruno/ })).toBeVisible();
+  assert.equal(api.vydani.length, 0);
+});
 
 test('Výběr podle oddělení, změna medvídka, správné údaje i plán v detailu', async t => {
   const { page, list, api, otevrit, odeslat, snapshot } = await oddeleni(t);

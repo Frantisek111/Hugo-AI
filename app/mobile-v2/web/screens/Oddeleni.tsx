@@ -2,23 +2,23 @@
  * Hlavní obrazovka: medvídci oddělení. Nahoře děti, které medvídka právě mají (to sestra hledá nejčastěji),
  * pak volní medvídci připravení k vydání a nakonec ti, kteří nejsou dostupní.
  */
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { CalendarDays, Check, ChevronDown, ChevronRight } from 'lucide-react';
+import { CalendarDays, Check, ChevronDown, ChevronRight, Search, X } from 'lucide-react';
 import type { Device, Snapshot } from '@shared/schema';
 import { KROK_POPIS } from '@shared/protokol';
-import { useLive } from '@client/hooks/useLive';
-import { useRole } from '@client/hooks/useRole';
-import { pohledZarizeni, videnoText, type PohledZarizeni } from '@client/lib/zarizeni';
+import type { Spojeni } from '@client/hooks/useLive';
+import { videnoText, type PohledZarizeni } from '@client/lib/zarizeni';
+import { bezDiakritiky } from '@client/screens/Zarizeni/model';
 import { kodJazyka, stitekStrachu, strachTon } from '@client/vysetreni/model';
 import { slozitVysetreni } from '@client/vysetreni/useVysetreni';
-import { let_, nastavitOddeleni, useTed, useVybraneOddeleni } from '../lib/stav';
+import { let_, nastavitOddeleni, useTed, useVybraneOddeleni, useZpet } from '../lib/stav';
+import { duvodNedostupnosti, mluvi, porovnatMisto, useMedvidci, volny } from '../lib/medvidci';
 import { Kruh, List, Tlacitko } from '../ui/prvky';
 import { Pruhy } from './Volani';
-import { porovnatMisto, VydatList } from './Vydat';
+import { VydatList } from './Vydat';
 
 export const stavKruhu = (p: PohledZarizeni) => (p.stav === 'chyba' ? 'chyba' : p.stav === 'online' ? 'online' : 'offline');
-export const mluvi = (p: PohledZarizeni) => p.vRozhovoru || ['mluví', 'poslouchá', 'přemýšlí'].includes(p.spojeni?.stav ?? '');
 
 export function diteText(d: Pick<Device, 'CHILD_NAME' | 'CHILD_AGE'>): string {
   const j = d.CHILD_NAME.trim() || 'Dítě bez jména';
@@ -32,14 +32,7 @@ export function chybaMedvidka(p: PohledZarizeni, ted: number): string | null {
   return ch.faze === 'stt' ? 'Rozpoznávání řeči má potíže' : ch.faze === 'llm' ? 'AI neodpovídá' : 'Medvídek hlásí chybu';
 }
 
-/** Povolená oddělení: správce všechna, sestra jen svoje. */
-export function useOddeleniUzivatele(snapshot: Snapshot | null): string[] {
-  const { spravce, oddeleni } = useRole();
-  const vsechna = snapshot?.nastaveni.oddeleni ?? [];
-  return spravce ? vsechna : vsechna.filter((o) => oddeleni.includes(o));
-}
-
-function RadekUDitete({ p, snapshot, ted }: { p: PohledZarizeni; snapshot: Snapshot; ted: number }) {
+function RadekUDitete({ p, misto, snapshot, ted }: { p: PohledZarizeni; misto: string; snapshot: Snapshot; ted: number }) {
   const v = slozitVysetreni(snapshot, p.device.id);
   const strach = v ? stitekStrachu(v.pred, v.po) : null;
   const jazyk = kodJazyka(v?.jazyk);
@@ -50,7 +43,7 @@ function RadekUDitete({ p, snapshot, ted }: { p: PohledZarizeni; snapshot: Snaps
       <Kruh nazev={p.device.nazev} stav={stavKruhu(p)} mluvi={mluvi(p)} />
       <span className="medvidek-text">
         <b>{diteText(p.device)}</b>
-        <span>{[p.device.nazev, p.device.umisteni].filter(Boolean).join(', ')}</span>
+        <span>{[p.device.nazev, misto].filter(Boolean).join(', ')}</span>
         <span className="stitky">
           {v ? <span className="stitek">{v.vysetreniText}</span> : null}
           {v?.navsteva?.plan?.text ? <span className="stitek">Statečný plán</span> : null}
@@ -66,60 +59,61 @@ function RadekUDitete({ p, snapshot, ted }: { p: PohledZarizeni; snapshot: Snaps
   );
 }
 
-function RadekVolny({ p, onVydat, pripojeno }: { p: PohledZarizeni; onVydat: () => void; pripojeno: boolean }) {
+function RadekVolny({ p, misto, onVydat }: { p: PohledZarizeni; misto: string; onVydat: () => void }) {
   return (
-    <div className="medvidek" style={{ paddingRight: '0.75rem' }}>
+    <div className="medvidek volny">
       <Link to={`/medvidek/${encodeURIComponent(p.device.id)}`} className="volny-detail">
         <Kruh nazev={p.device.nazev} stav={stavKruhu(p)} mluvi={mluvi(p)} />
         <span className="medvidek-text">
           <b>{p.device.nazev}</b>
-          <span>{p.device.umisteni || 'Bez místnosti'}</span>
+          <span>{misto || 'Bez místnosti'}</span>
         </span>
       </Link>
-      <Tlacitko male disabled={!pripojeno} onClick={onVydat} aria-label={`Vydat dítěti: ${p.device.nazev}`}>
+      <Tlacitko male onClick={onVydat} aria-label={`Vydat dítěti: ${p.device.nazev}`}>
         Vydat
       </Tlacitko>
     </div>
   );
 }
 
-function RadekNedostupny({ p, ted }: { p: PohledZarizeni; ted: number }) {
+function RadekNedostupny({ p, misto, ted, pripojeno }: { p: PohledZarizeni; misto: string; ted: number; pripojeno: boolean }) {
   return (
     <Link className="medvidek" to={`/medvidek/${encodeURIComponent(p.device.id)}`}>
-      <Kruh nazev={p.device.nazev} stav={stavKruhu(p)} />
+      <Kruh nazev={p.device.nazev} stav={pripojeno ? stavKruhu(p) : 'offline'} mluvi={pripojeno && mluvi(p)} />
       <span className="medvidek-text">
         <b>{p.device.nazev}</b>
         <span>
-          {p.stav === 'chyba' ? 'Chyba medvídka' : p.stav === 'neznamy' ? 'Nespárovaný' : `Odpojený, naposledy ${videnoText(p, ted)}`}
-          {p.device.umisteni ? `, ${p.device.umisteni}` : ''}
+          {duvodNedostupnosti(p, pripojeno)}
+          {pripojeno && p.stav === 'offline' && p.videnoNaposled ? `, naposledy ${videnoText(p, ted)}` : ''}
         </span>
+        {misto ? <span>{misto}</span> : null}
       </span>
       <ChevronRight className="chevron" aria-hidden />
     </Link>
   );
 }
 
-export function HlavaOddeleni() {
-  const { snapshot, spojeni } = useLive();
-  const povolena = useOddeleniUzivatele(snapshot);
-  const oddeleni = useVybraneOddeleni(povolena);
+function HlavaOddeleni({ spojeni, povolena, oddeleni, pocet }: {
+  spojeni: Spojeni; povolena: string[]; oddeleni: string; pocet?: number;
+}) {
   const [vyber, setVyber] = useState(false);
   const muzeVybrat = povolena.length > 1;
   const nazev = oddeleni || (povolena.length === 1 ? povolena[0] : 'Všechna oddělení');
-  const pocet = snapshot?.zarizeni.filter((d) => !oddeleni || d.oddeleni === oddeleni).length ?? 0;
   return (
-    <header className="top">
-      <button type="button" className="top-ward" onClick={() => muzeVybrat && setVyber(true)} disabled={!muzeVybrat} aria-haspopup={muzeVybrat ? 'dialog' : undefined}>
-        <strong>
-          <span>{nazev}</span>
-          {muzeVybrat ? <ChevronDown aria-hidden size={20} /> : null}
-        </strong>
-        <small>{snapshot ? `${pocet} ${pocet === 1 ? 'medvídek' : pocet >= 2 && pocet <= 4 ? 'medvídci' : 'medvídků'}` : 'Načítám'}</small>
-      </button>
-      <span className="live" data-stav={spojeni} role="status">
-        <i aria-hidden />
-        {spojeni === 'pripojeno' ? 'Živě' : spojeni === 'pripojuji' ? 'Připojuji' : 'Bez spojení'}
-      </span>
+    <>
+      <header className="top">
+        <button type="button" className="top-ward" onClick={() => muzeVybrat && setVyber(true)} disabled={!muzeVybrat} aria-haspopup={muzeVybrat ? 'dialog' : undefined}>
+          <strong>
+            <span>{nazev}</span>
+            {muzeVybrat ? <ChevronDown aria-hidden size={20} /> : null}
+          </strong>
+          <small>{pocet != null ? `${pocet} ${pocet === 1 ? 'medvídek' : pocet >= 2 && pocet <= 4 ? 'medvídci' : 'medvídků'}` : 'Načítám'}</small>
+        </button>
+        <span className="live" data-stav={spojeni} role="status">
+          <i aria-hidden />
+          {spojeni === 'pripojeno' ? 'Živě' : spojeni === 'pripojuji' ? 'Připojuji' : 'Bez spojení'}
+        </span>
+      </header>
       <List otevreno={vyber} onZavrit={() => setVyber(false)} nadpis="Oddělení" popis="Seznam medvídků i počítadla se omezí na vybrané oddělení. Přivolání chodí ze všech vašich oddělení.">
         <div className="moznosti">
           {['', ...povolena].map((o) => (
@@ -130,76 +124,120 @@ export function HlavaOddeleni() {
           ))}
         </div>
       </List>
-    </header>
+    </>
   );
 }
 
 export default function OddeleniScreen() {
-  const { snapshot, spojeni } = useLive();
-  const povolena = useOddeleniUzivatele(snapshot);
-  const oddeleni = useVybraneOddeleni(povolena);
+  const { snapshot, medvidci, povolena, pripojeno, spojeni } = useMedvidci();
   const ted = useTed(30_000);
-  const [vydat, setVydat] = useState<{ otevreno: boolean; id: string | null }>({ otevreno: false, id: null });
-
-  const skupiny = useMemo(() => {
-    if (!snapshot) return null;
-    const pohledy = snapshot.zarizeni.filter((d) => !oddeleni || d.oddeleni === oddeleni).map((d) => pohledZarizeni(d, snapshot));
-    const podleMista = (a: PohledZarizeni, b: PohledZarizeni) => porovnatMisto(a.device, b.device);
-    return {
-      uDeti: pohledy.filter((p) => p.vydan).sort(podleMista),
-      volni: pohledy.filter((p) => !p.vydan && p.stav === 'online').sort(podleMista),
-      nedostupni: pohledy.filter((p) => !p.vydan && p.stav !== 'online').sort(podleMista),
-      vsech: pohledy.length,
-    };
-  }, [snapshot, oddeleni]);
+  const oddeleni = useVybraneOddeleni(povolena);
+  const seznam = useMemo(() => medvidci
+    .filter((p) => !oddeleni || p.device.oddeleni === oddeleni)
+    .sort((a, b) => porovnatMisto(a.device, b.device)), [medvidci, oddeleni]);
 
   return (
     <>
-      <HlavaOddeleni />
+      <HlavaOddeleni spojeni={spojeni} povolena={povolena} oddeleni={oddeleni} pocet={snapshot ? seznam.length : undefined} />
       <main className="screen" id="obsah">
         <Pruhy />
-        {!skupiny || !snapshot ? (
+        {!snapshot ? (
           <p className="muted" role="status">Načítám medvídky…</p>
-        ) : skupiny.vsech === 0 ? (
+        ) : !seznam.length ? (
           <div className="prazdno">
             <h3>Tady zatím není žádný medvídek</h3>
             <p>Nové medvídky páruje správce na počítači HUGO Centra. Pak se tu objeví sami.</p>
           </div>
         ) : (
-          <>
-            <section className="sekce" aria-labelledby="s-deti">
-              <h2 id="s-deti">U dětí <span className="num">{skupiny.uDeti.length}</span></h2>
-              {skupiny.uDeti.length === 0 ? (
-                <p className="u-deti-prazdno">{skupiny.volni.length > 0 ? 'Při vydání vyberte návštěvu nebo zadejte nové dítě.' : 'K vydání je potřeba připojený medvídek.'}</p>
-              ) : (
-                <ul className="seznam">
-                  {skupiny.uDeti.map((p) => <li key={p.device.id}><RadekUDitete p={p} snapshot={snapshot} ted={ted} /></li>)}
-                </ul>
-              )}
-            </section>
-
-            {skupiny.volni.length > 0 ? (
-              <section className="sekce" aria-labelledby="s-volni">
-                <h2 id="s-volni">Volní <span className="num">{skupiny.volni.length}</span></h2>
-                <Tlacitko varianta="primarni" disabled={spojeni !== 'pripojeno'} ikona={<CalendarDays aria-hidden size={20} />} onClick={() => setVydat({ otevreno: true, id: null })}>Vydat k návštěvě</Tlacitko>
-                <ul className="seznam">
-                  {skupiny.volni.map((p) => <li key={p.device.id}><RadekVolny p={p} pripojeno={spojeni === 'pripojeno'} onVydat={() => setVydat({ otevreno: true, id: p.device.id })} /></li>)}
-                </ul>
-              </section>
-            ) : null}
-
-            {skupiny.nedostupni.length > 0 ? (
-              <section className="sekce" aria-labelledby="s-nedostupni">
-                <h2 id="s-nedostupni">Nedostupní <span className="num">{skupiny.nedostupni.length}</span></h2>
-                <ul className="seznam">
-                  {skupiny.nedostupni.map((p) => <li key={p.device.id}><RadekNedostupny p={p} ted={ted} /></li>)}
-                </ul>
-              </section>
-            ) : null}
-          </>
+          <Seznam key={oddeleni} oddeleni={oddeleni} seznam={seznam} snapshot={snapshot} pripojeno={pripojeno} ted={ted} />
         )}
       </main>
-      <VydatList otevreno={vydat.otevreno} zarizeniId={vydat.id} oddeleni={oddeleni} onZavrit={() => setVydat({ otevreno: false, id: null })} />
+    </>
+  );
+}
+
+/** Dotaz i výběr patří jen otevřenému oddělení. Zámek nebo změna účtu odpojí celou obrazovku. */
+function Seznam({ seznam, snapshot, oddeleni, pripojeno, ted }: {
+  seznam: PohledZarizeni[]; snapshot: Snapshot; oddeleni: string; pripojeno: boolean; ted: number;
+}) {
+  const [vydat, setVydat] = useState<{ id: string | null } | null>(null);
+  const [dotaz, setDotaz] = useState('');
+  const pole = useRef<HTMLInputElement>(null);
+  useZpet(!!dotaz, () => setDotaz(''));
+  function vymazat() {
+    setDotaz('');
+    pole.current?.focus();
+  }
+
+  const slova = bezDiakritiky(dotaz).split(/\s+/).filter(Boolean);
+  const hledam = slova.length > 0;
+  const vysledky = hledam ? seznam.filter(({ device: d }) => {
+    const text = bezDiakritiky([d.nazev, d.CHILD_NAME, d.umisteni, d.oddeleni].join(' '));
+    return slova.every((s) => text.includes(s));
+  }) : seznam;
+  const uDeti = vysledky.filter((p) => p.vydan);
+  const volni = pripojeno ? vysledky.filter(volny) : [];
+  const nedostupni = vysledky.filter((p) => !p.vydan && (!pripojeno || !volny(p)));
+  const misto = ({ device: d }: PohledZarizeni) => [d.umisteni, !oddeleni && d.oddeleni].filter(Boolean).join(', ');
+
+  return (
+    <>
+      <div className="hledani-oddeleni">
+        <div className="hledani-pole">
+          <Search size={20} aria-hidden />
+          <input
+            ref={pole} type="search" aria-label="Hledat medvídka, dítě nebo místnost" placeholder="Dítě, medvídek, pokoj"
+            autoComplete="off" autoCorrect="off" autoCapitalize="none" spellCheck={false} enterKeyHint="search"
+            value={dotaz} onChange={(e) => setDotaz(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') vymazat();
+              if (e.key === 'Enter') e.currentTarget.blur();
+            }}
+          />
+          {dotaz ? <button type="button" aria-label="Vymazat hledání" onClick={vymazat}><X size={20} aria-hidden /></button> : null}
+        </div>
+        <p className="muted num" role="status">{hledam ? `Nalezeno ${vysledky.length} z ${seznam.length}` : ''}</p>
+      </div>
+
+      {hledam && !vysledky.length ? (
+        <div className="prazdno">
+          <h3>Žádný medvídek neodpovídá hledání</h3>
+          <Tlacitko onClick={vymazat}>Zobrazit všechny</Tlacitko>
+        </div>
+      ) : null}
+
+      {!hledam || uDeti.length > 0 ? (
+        <section className="sekce" aria-labelledby="s-deti">
+          <h2 id="s-deti">U dětí <span className="num">{uDeti.length}</span></h2>
+          {uDeti.length === 0 ? (
+            <p className="u-deti-prazdno">{volni.length > 0 ? 'Při vydání vyberte návštěvu nebo zadejte nové dítě.' : 'Teď není žádný medvídek k vydání.'}</p>
+          ) : (
+            <ul className="seznam">
+              {uDeti.map((p) => <li key={p.device.id}><RadekUDitete p={p} misto={misto(p)} snapshot={snapshot} ted={ted} /></li>)}
+            </ul>
+          )}
+        </section>
+      ) : null}
+
+      {volni.length > 0 ? (
+        <section className="sekce" aria-labelledby="s-volni">
+          <h2 id="s-volni">Volní <span className="num">{volni.length}</span></h2>
+          {!hledam ? <Tlacitko varianta="primarni" ikona={<CalendarDays aria-hidden size={20} />} onClick={() => setVydat({ id: null })}>Vydat k návštěvě</Tlacitko> : null}
+          <ul className="seznam">
+            {volni.map((p) => <li key={p.device.id}><RadekVolny p={p} misto={misto(p)} onVydat={() => setVydat({ id: p.device.id })} /></li>)}
+          </ul>
+        </section>
+      ) : null}
+
+      {nedostupni.length > 0 ? (
+        <section className="sekce" aria-labelledby="s-nedostupni">
+          <h2 id="s-nedostupni">Nedostupní <span className="num">{nedostupni.length}</span></h2>
+          <ul className="seznam">
+            {nedostupni.map((p) => <li key={p.device.id}><RadekNedostupny p={p} misto={misto(p)} ted={ted} pripojeno={pripojeno} /></li>)}
+          </ul>
+        </section>
+      ) : null}
+      {vydat ? <VydatList otevreno zarizeniId={vydat.id} oddeleni={oddeleni} onZavrit={() => setVydat(null)} /> : null}
     </>
   );
 }
