@@ -1,7 +1,7 @@
 import { useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { Download, LocateFixed, Minus, Plus, RotateCcw, Stethoscope, UserPlus } from 'lucide-react';
 import { api, ApiChyba } from '../../api';
-import type { PohledZarizeni } from '../../lib/zarizeni';
+import { duvodNedostupnosti, lzeVydat, type PohledZarizeni } from '../../lib/zarizeni';
 import { Button, IconButton, cn, useToast } from '../../ui';
 import { useVysetreni } from '../../vysetreni/useVysetreni';
 import { KROK_HLASITOSTI, duvodBezAktualizace, omezitHlasitost, vyhodnotit } from './model';
@@ -77,8 +77,9 @@ export function Hlasitost({ pohled }: { pohled: PohledZarizeni }) {
 
 export interface RadkoveAkceProps {
   pohled: PohledZarizeni;
+  pripojeno: boolean;
   technik: boolean;
-  onVydat: (p: PohledZarizeni) => void;
+  onVydat?: (p: PohledZarizeni) => void;
   onVratit: (p: PohledZarizeni) => void;
   onFirmware: (p: PohledZarizeni) => void;
   /** otevře průvodce vyšetřením (u vydaného medvídka); bez něj se tlačítko neukáže */
@@ -110,7 +111,7 @@ function VysetreniTlacitko({ pohled, onVysetreni }: { pohled: PohledZarizeni; on
 }
 
 /** Akce na jedno kliknutí v řádku tabulky i na dlaždici: Vydat / Odepnout pacienta, Najít, hlasitost, firmware (technik). */
-export function RadkoveAkce({ pohled, technik, onVydat, onVratit, onFirmware, onVysetreni, className }: RadkoveAkceProps) {
+export function RadkoveAkce({ pohled, pripojeno, technik, onVydat, onVratit, onFirmware, onVysetreni, className }: RadkoveAkceProps) {
   const { device, vydan } = pohled;
   const duvod = duvodBezAktualizace(pohled);
   const duvodId = `ota-duvod-${device.id}`;
@@ -121,6 +122,10 @@ export function RadkoveAkce({ pohled, technik, onVydat, onVratit, onFirmware, on
         <Button className="min-w-[7.5rem]" icon={<RotateCcw className="h-4 w-4" />} onClick={() => onVratit(pohled)} aria-label={`Odepnout pacienta od medvídka ${device.nazev}`}>
           Odepnout pacienta
         </Button>
+      ) : !pripojeno || !lzeVydat(pohled) ? (
+        <span className="text-sm text-text-muted">{duvodNedostupnosti(pohled, pripojeno)}</span>
+      ) : !onVydat ? (
+        <span className="text-sm text-text-muted">Mimo vybrané oddělení</span>
       ) : (
         <Button className="min-w-[7.5rem]" variant="primary" icon={<UserPlus className="h-4 w-4" />} onClick={() => onVydat(pohled)} aria-label={`Vydat dítěti: ${device.nazev}`}>
           Vydat dítěti

@@ -3,7 +3,7 @@ import { FIELDS } from '@shared/fields';
 import { ZIVA_POLE } from '@shared/protokol';
 import type { Device, DevicePatch } from '@shared/schema';
 import type { PrikazVysledek } from '@shared/udalosti';
-import { detiText, vysetreniText, type PohledZarizeni } from '../../lib/zarizeni';
+import { detiText, lzeVydat, probihaRozhovor, vysetreniText, type PohledZarizeni } from '../../lib/zarizeni';
 
 export const ODLOZENO = 'Uloženo, medvídek to dostane po připojení.';
 const NEPOTVRZENO = 'Medvídek příkaz nepotvrdil.';
@@ -31,14 +31,14 @@ export const FILTRY_STAVU = [
   { value: 'vydany', label: 'U dítěte' },
 ];
 
-export function odpovidaStavu(p: PohledZarizeni, filtr: string): boolean {
+export function odpovidaStavu(p: PohledZarizeni, filtr: string, pripojeno = true): boolean {
   switch (filtr) {
     case 'online': return p.stav === 'online';
-    case 'v_rozhovoru': return p.vRozhovoru;
+    case 'v_rozhovoru': return probihaRozhovor(p);
     // medvídek, který se od startu serveru neozval, je pro sestru také nedostupný
     case 'offline': return p.stav === 'offline' || p.stav === 'neznamy';
     case 'chyba': return p.stav === 'chyba';
-    case 'volny': return p.stav === 'online' && !p.vydan;
+    case 'volny': return pripojeno && lzeVydat(p);
     case 'vydany': return p.vydan;
     default: return true;
   }

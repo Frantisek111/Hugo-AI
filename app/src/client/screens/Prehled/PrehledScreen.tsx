@@ -12,10 +12,11 @@ import { sloupceZarizeni } from '../../components/sloupceZarizeni';
 import { VydatDialog } from '../../components/VydatDialog';
 import { usePohledy } from '../../hooks/usePohledy';
 import { useRole } from '../../hooks/useRole';
-import { detiText, videnoText, vysetreniText, type PohledZarizeni } from '../../lib/zarizeni';
+import { detiText, duvodNedostupnosti, lzeVydat, videnoText, vysetreniText, type PohledZarizeni } from '../../lib/zarizeni';
 import { jenCas, relativniCas } from '../../lib/format';
-import { Badge, Banner, Button, EmptyState, PageHeader, SkeletonRows, StatusDot, Table, seraditRadky, useShortcuts, type SortState, type Tone } from '../../ui';
+import { Badge, Banner, Button, EmptyState, PageHeader, SkeletonRows, StatusDot, Table, seraditRadky, type SortState, type Tone } from '../../ui';
 import { PripravaDitete, TichaInformace } from '../../vysetreni/PripravaDitete';
+import { useVydani } from '../Zarizeni/useVydani';
 
 const TON: Record<Uroven, Tone> = { nalehave: 'danger', dulezite: 'warn', info: 'info' };
 const PORADI: Record<Uroven, number> = { nalehave: 0, dulezite: 1, info: 2 };
@@ -42,8 +43,8 @@ function MobilniMedvidci({ rows, now, otevrit, vydat, navstevy, tiche }: {
   return (
     <ul className="grid gap-2.5 md:hidden">
       {rows.map((p) => (
-        <li key={p.device.id} className="rounded-lg border border-border bg-surface-1">
-          <button type="button" onClick={() => otevrit(p)}
+        <li key={p.device.id} data-karta className="rounded-lg border border-border bg-surface-1">
+          <button type="button" data-zarizeni={p.device.id} onClick={() => otevrit(p)}
             className="flex min-h-16 w-full items-start justify-between gap-3 rounded-lg px-3.5 py-3 text-left hover:bg-surface-2">
             <span className="min-w-0">
               <span className="flex items-center gap-2 break-words text-base font-semibold">{p.device.nazev}{tiche.has(p.device.id) && <TichaInformace />}</span>
@@ -85,8 +86,6 @@ export default function PrehledScreen() {
   const [params, setParams] = useSearchParams();
   const [cil, setCil] = useState<'dnes' | 'prehled' | null>(null);
   const [sortV, setSortV] = useState<SortState | null>(null);
-  const [vydatPro, setVydatPro] = useState<PohledZarizeni | null>(null);
-  const [vydatOtevreno, setVydatOtevreno] = useState(false);
   const [parovat, setParovat] = useState<CekajiciMedvidek | null>(null);
 
   // Rozhodnutí jednou po prvním snapshotu: key 'default' = první načtení stránky, ne proklik z aplikace.
@@ -99,6 +98,7 @@ export default function PrehledScreen() {
 
   const otevreneId = params.get('zarizeni');
   const otevreny = pohledy.find((p) => p.device.id === otevreneId) ?? null;
+  const { pripojeno, volni, duvod, vydat, dialog } = useVydani(pohledy, otevreny);
   const otevritPanel = (p: PohledZarizeni) => {
     const next = new URLSearchParams(params);
     next.set('zarizeni', p.device.id);
@@ -113,25 +113,19 @@ export default function PrehledScreen() {
 
   const skupiny = useMemo(() => {
     const v = pohledy.filter((p) => p.stav !== 'offline' && p.stav !== 'neznamy' && p.vydan);
-    const volni = pohledy.filter((p) => p.stav === 'online' && !p.vydan);
+    const nedostupni = pohledy
+      .filter((p) => p.stav === 'online' && !p.vydan && (!pripojeno || !lzeVydat(p)))
+      .map((p) => ({ ...p, stavText: duvodNedostupnosti(p, pripojeno), tone: pripojeno ? p.tone : 'offline' as const }));
     const chyba = pohledy.filter((p) => p.stav === 'chyba' && !p.vydan);
     const offline = pohledy.filter((p) => p.stav === 'offline' || p.stav === 'neznamy');
-    return { vPouziti: v, volni, chyba, offline };
-  }, [pohledy]);
+    return { vPouziti: v, nedostupni, chyba, offline };
+  }, [pohledy, pripojeno]);
 
   const nepreverzata = useMemo(() => {
     const ids = new Set(pohledy.map((p) => p.device.id));
     return nova.filter((u) => ids.size === 0 || ids.has(u.zarizeni)).sort((a, b) => PORADI[a.uroven] - PORADI[b.uroven] || b.cas.localeCompare(a.cas));
   }, [nova, pohledy]);
   const tiche = useMemo(() => new Set(vsechna.filter((u) => u.stav === 'nove' && u.uroven === 'info' && jenVSeznamu(u)).map((u) => u.zarizeni)), [vsechna]);
-
-  useShortcuts({
-    n: (e) => {
-      e.preventDefault();
-      setVydatPro(null);
-      setVydatOtevreno(true);
-    },
-  });
 
   if (cil === 'dnes') return <Navigate to="/dnes" replace />;
 
@@ -149,14 +143,10 @@ export default function PrehledScreen() {
   const sloupceVolni = sloupceZarizeni({
     now,
     sloupce: ['nazev', 'umisteni', 'stav', 'videno', 'akce'],
-    onVydat: (p) => {
-      setVydatPro(p);
-      setVydatOtevreno(true);
-    },
+    onVydat: vydat,
   });
   const sloupceOffline = sloupceZarizeni({ now, sloupce: ['nazev', 'umisteni', 'dite', 'stav'] });
   const razeni = (rows: PohledZarizeni[], sl: typeof sloupceVse) => seraditRadky(rows, sl, sortV);
-  const vydat = (p: PohledZarizeni | null) => { setVydatPro(p); setVydatOtevreno(true); };
   const stranka = (rows: PohledZarizeni[], sl: typeof sloupceVse, caption: string, nabidnoutVydani = false) => {
     const sorted = razeni(rows, sl);
     const doplnene = sl.map((s) => {
@@ -175,15 +165,14 @@ export default function PrehledScreen() {
   };
 
   const prazdno = pohledy.length === 0;
-  const volniProVydani = skupiny.volni;
 
   return (
     <div className="flex flex-col gap-6">
       <div className="hidden md:block"><PageHeader
         title="Přehled"
-        description="Co se právě děje na oddělení."
+        description={duvod ?? 'Co se právě děje na oddělení.'}
         actions={
-          <Button variant="primary" onClick={() => { setVydatPro(null); setVydatOtevreno(true); }} title="Zkratka: N">
+          <Button variant="primary" disabled={!!duvod} onClick={() => vydat(null)} title={duvod ?? 'Zkratka: N'}>
             Vydat dítěti
           </Button>
         }
@@ -192,7 +181,7 @@ export default function PrehledScreen() {
         <h1 id="mobilni-prehled" className="text-2xl font-semibold tracking-tight">Přehled oddělení</h1>
         <dl className="grid grid-cols-3 divide-x divide-border rounded-lg border border-border bg-surface-1">
           {[
-            ['Volní', skupiny.volni.length],
+            ['Volní', volni.length],
             ['U dítěte', pohledy.filter((p) => p.vydan).length],
             ['Upozornění', nepreverzata.length],
           ].map(([label, amount]) => (
@@ -202,9 +191,10 @@ export default function PrehledScreen() {
             </div>
           ))}
         </dl>
-        <Button variant="primary" size="lg" className="min-h-12 w-full" icon={<UserRoundPlus className="h-5 w-5" />} onClick={() => vydat(null)}>
+        <Button variant="primary" size="lg" className="min-h-12 w-full" icon={<UserRoundPlus className="h-5 w-5" />} disabled={!!duvod} onClick={() => vydat(null)}>
           Vydat dítěti
         </Button>
+        {duvod && <p className="text-sm text-text-muted" role="status">{duvod}</p>}
       </section>
 
       {nepreverzata.length > 0 ? (
@@ -269,16 +259,21 @@ export default function PrehledScreen() {
             {skupiny.vPouziti.length > 0 ? (
               stranka(skupiny.vPouziti, sloupceVse, 'Medvídci vydaní dětem')
             ) : (
-              <p className="text-text-muted">Žádný medvídek teď není u dítěte.<span className="hidden md:inline"> Vydáte ho tlačítkem „Vydat dítěti“ nebo klávesou N.</span></p>
+              <p className="text-text-muted">Žádný připojený medvídek teď není u dítěte.{!duvod && <span className="hidden md:inline"> Vydáte ho tlačítkem „Vydat dítěti“ nebo klávesou N.</span>}</p>
             )}
           </Sekce>
-          <Sekce id="p-volni" nadpis="Volní" pocet={skupiny.volni.length}>
-            {skupiny.volni.length > 0 ? (
-              stranka(skupiny.volni, sloupceVolni, 'Volní medvídci', true)
+          <Sekce id="p-volni" nadpis="Volní" pocet={volni.length}>
+            {volni.length > 0 ? (
+              stranka(volni, sloupceVolni, 'Volní medvídci', true)
             ) : (
-              <p className="text-text-muted">Žádný volný medvídek není online.</p>
+              <p className="text-text-muted">{duvod}</p>
             )}
           </Sekce>
+          {skupiny.nedostupni.length > 0 ? (
+            <Sekce id="p-nedostupni" nadpis="Teď nelze vydat" pocet={skupiny.nedostupni.length}>
+              {stranka(skupiny.nedostupni, sloupceOffline, 'Dočasně nedostupní medvídci')}
+            </Sekce>
+          ) : null}
           {skupiny.offline.length > 0 ? (
             <Sekce id="p-offline" nadpis="Offline" pocet={skupiny.offline.length}>
               {stranka(skupiny.offline, sloupceOffline, 'Medvídci offline')}
@@ -287,8 +282,8 @@ export default function PrehledScreen() {
         </>
       )}
 
-      <PanelZarizeni pohled={otevreny} now={now} onClose={zavritPanel} volni={volniProVydani} />
-      <VydatDialog open={vydatOtevreno} onClose={() => setVydatOtevreno(false)} zarizeni={vydatPro?.device ?? null} volni={volniProVydani} onHotovo={() => undefined} />
+      <PanelZarizeni pohled={otevreny} now={now} onClose={zavritPanel} volni={volni} />
+      <VydatDialog {...dialog} />
       <ParovaniDialog open={parovat != null} onClose={() => setParovat(null)} medvidek={parovat} />
     </div>
   );

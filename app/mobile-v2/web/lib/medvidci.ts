@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { useLive } from '@client/hooks/useLive';
 import { useRole } from '@client/hooks/useRole';
-import { pohledZarizeni, type PohledZarizeni } from '@client/lib/zarizeni';
+import { pohledZarizeni } from '@client/lib/zarizeni';
 import type { Device } from '@shared/schema';
 
 /** I při zobrazení všech oddělení smí výběr a počítadla vycházet jen z dostupných zařízení. */
