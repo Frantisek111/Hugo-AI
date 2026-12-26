@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { UctyDomova } from '../domov/ucty.js';
 import { pouzitUcty } from '../ucty/pristup.js';
 import { testovaciServer, type TestovaciServer } from './testovaci-server.js';
 
@@ -13,7 +14,7 @@ vi.mock('../paths.js', async (puvodni) => ({
 let s: TestovaciServer;
 beforeEach(async () => {
   vi.stubEnv('NODE_ENV', 'production');
-  s = await testovaciServer();
+  s = await testovaciServer({ volny: true });
   test.historie = path.join(s.dir, 'historie.log');
 });
 
@@ -54,6 +55,45 @@ it('neprozradí cestu při chybě čtení historie', async () => {
   expect(r.statusCode).toBe(500);
   expect(r.json().chyba).toContain('oprávnění ke čtení');
   expect(r.body).not.toContain(s.dir);
+});
+
+it('před přejmenováním ověří aktuální účty i otevřené návštěvy bez předání jmen', async () => {
+  const domov = new UctyDomova({ dataDir: s.dir, verejnaUrl: () => '' }, () => {});
+  s.store.hlidatOddeleni({
+    personal: () => s.ucty.sluzba.seznam(),
+    domov: () => domov.seznam(),
+    navstevy: () => s.navstevy.vse(),
+  });
+  const ulozit = (oddeleni: string[]) => s.app.inject({
+    method: 'PUT', url: '/api/nastaveni', headers: s.spravce, payload: { oddeleni },
+  });
+  const puvodni = ['Odběry', 'EKG', 'Echo'];
+  const nove = ['Odběry', 'EKG', 'Sono'];
+  expect((await ulozit(puvodni)).statusCode).toBe(200);
+  const pred = fs.readFileSync(s.soubory.settings, 'utf8');
+  const pocetZmen = s.historie.length;
+  const odmitne = async (duvod: string) => {
+    const r = await ulozit(nove);
+    expect(r.statusCode).toBe(409);
+    expect(r.json().chyba).toContain(duvod);
+    expect(r.body).not.toContain('SOUKROME');
+    expect(s.store.getSettings().oddeleni).toEqual(puvodni);
+    expect(fs.readFileSync(s.soubory.settings, 'utf8')).toBe(pred);
+    expect(s.historie).toHaveLength(pocetZmen);
+  };
+  const sestra = s.ucty.uzivatel('sestra', ['EKG', 'Echo'], { jmeno: 'SOUKROME' });
+  await odmitne('účty zaměstnanců');
+  s.ucty.sluzba.uloziste.upravit(sestra.id, { oddeleni: ['EKG'] });
+  const ucet = domov.vytvorit({ jmeno: 'SOUKROME', dite: 'SOUKROME', oddeleni: 'Echo' });
+  await odmitne('účty rodičů');
+  domov.smazat(ucet.id);
+  const n = s.navstevy.naplanovat({ jmeno: 'SOUKROME', vek: '8', oddeleni: 'Echo', vysetreni: 'uzv' });
+  await odmitne('návštěvy');
+  s.navstevy.vydat({ ...n, zarizeni: 'hugo-03', nazev_zarizeni: 'Hugo' }, n.id);
+  await odmitne('návštěvy');
+  s.navstevy.uzavrit(n.id);
+  expect((await ulozit(nove)).statusCode).toBe(200);
+  expect(s.navstevy.podleId(n.id)?.oddeleni).toBe('Echo');
 });
 
 it('do výchozích údajů ani do historie nepřenese údaje dítěte při vydání a vrácení', async () => {
