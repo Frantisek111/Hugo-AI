@@ -36,12 +36,12 @@ export function ParovaniSekce() {
     <SettingsSection
       id="s-parovani"
       title="Párování medvídků"
-      description="Medvídek se po zapnutí sám najde v síti a objeví se tady jako čekající. Teprve po vašem potvrzení dostane vlastní token a může se hlásit. Nikdo se nespáruje sám."
+      description="Nový medvídek se po připojení k síti objeví v seznamu čekajících. Před potvrzením zkontrolujte jeho adresu MAC."
     >
       <div className="flex flex-col gap-2">
         <h3 className="text-base">Čekají na spárování ({cekajici.length})</h3>
         {cekajici.length === 0 ? (
-          <p className="text-text-muted">Žádný medvídek nečeká. Zapněte nového medvídka ve stejné Wi-Fi síti jako tento počítač, do deseti sekund se tu objeví.</p>
+          <p className="text-text-muted">Žádný medvídek nečeká. Zapněte nového medvídka a připojte ho ke stejné síti jako HUGO Centrum.</p>
         ) : (
           <ul className="divide-y divide-border rounded-lg border border-border">
             {cekajici.map((c) => (
@@ -52,7 +52,7 @@ export function ParovaniSekce() {
                     Firmware {c.fw || '—'}. Adresa {c.ip || '—'}. Signál {c.rssi ? `${c.rssi} dBm` : '—'}. Připojen {relativniCas(c.od, now)}.
                   </p>
                 </div>
-                <Button variant="primary" icon={<Link2 className="h-4 w-4" />} onClick={() => setParovat(c)}>Spárovat</Button>
+                <Button variant="primary" icon={<Link2 className="h-4 w-4" />} aria-label={`Spárovat medvídka ${c.mac}`} onClick={() => setParovat(c)}>Spárovat</Button>
               </li>
             ))}
           </ul>
@@ -72,7 +72,7 @@ export function ParovaniSekce() {
                   <p className="text-text-muted">{[p.device.oddeleni, p.device.umisteni].filter(Boolean).join(', ') || '—'}</p>
                 </div>
                 <StatusDot tone={p.tone} text={stavVeVete(p, now)} />
-                <Button icon={<Unlink className="h-4 w-4" />} onClick={() => setOdparovat(p)}>Odpárovat</Button>
+                <Button icon={<Unlink className="h-4 w-4" />} aria-label={`Odpárovat medvídka ${p.device.nazev}`} onClick={() => setOdparovat(p)}>Odpárovat</Button>
               </li>
             ))}
           </ul>
@@ -83,7 +83,7 @@ export function ParovaniSekce() {
       <ConfirmDialog
         open={odparovat != null}
         title="Odpárovat medvídka?"
-        text={`${odparovat?.device.nazev ?? 'Medvídek'} zapomene token a přestane se aplikaci hlásit. Znovu se připojí, až ho správce spáruje.`}
+        text={`${odparovat?.device.nazev ?? 'Medvídek'} ztratí přístup k HUGO Centru. Znovu se připojí, až ho správce spáruje.`}
         confirmLabel="Odpárovat"
         danger
         busy={busy}

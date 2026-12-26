@@ -2,10 +2,9 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { BellRing, Check, DoorOpen, HandHelping, VolumeX } from 'lucide-react';
 import type { Device } from '@shared/schema';
 import { UROVEN_POPIS, type Upozorneni } from '@shared/udalosti';
-import { ApiChyba } from '../api';
 import { useLive } from '../hooks/useLive';
 import { jenCas } from '../lib/format';
-import { ucet, useUcet } from '../ucty/ucet';
+import { textChyby, ucet, useUcet } from '../ucty/ucet';
 import { Badge, Button, Dialog, Field, TextInput, cn } from '../ui';
 import { blokovatAplikaci } from '../ui/overlay';
 import { useAlerts } from './AlertsProvider';
@@ -40,7 +39,8 @@ function KartaPrivolani({ u, prvni }: { u: Upozorneni; prvni: boolean }) {
   // Zamčená obrazovka nesmí ukázat dítě, i kdyby ho server omylem poslal
   const zarizeni = zamceno ? null : snapshot?.zarizeni.find((d) => d.id === u.zarizeni);
   const naleh = u.uroven === 'nalehave' || u.eskalovano;
-  const jePin = uzivatel?.ma_pin ?? false;
+  const [heslem, setHeslem] = useState(false);
+  const jePin = uzivatel?.ma_pin && !heslem;
   // FÁZE 11: velkým krátký text („Chce deku, je mu zima“), plný popis menším pod ním (nic se neztratí)
   const text = textUpozorneni(u);
   const plny = u.popis?.trim() && u.popis.trim() !== text ? u.popis.trim() : '';
@@ -52,7 +52,7 @@ function KartaPrivolani({ u, prvni }: { u: Upozorneni; prvni: boolean }) {
   const prilisBrzy = () => Date.now() - zobrazeno.current < 800;
 
   async function jit() {
-    if (prilisBrzy()) return;
+    if (busy || prilisBrzy()) return;
     setBusy(true);
     await jduTam(u);
     setBusy(false);
@@ -60,16 +60,23 @@ function KartaPrivolani({ u, prvni }: { u: Upozorneni; prvni: boolean }) {
 
   async function overitAJit(e: FormEvent) {
     e.preventDefault();
-    if (!kod) return;
+    if (busy) return;
+    if (jePin ? !/^\d{4}$/.test(kod) : !kod) {
+      setChyba(jePin ? 'Zadejte čtyřmístný PIN.' : 'Zadejte heslo.');
+      return;
+    }
     setBusy(true);
     setChyba(undefined);
     try {
       await ucet.odemknout(jePin ? { pin: kod } : { heslo: kod });
     } catch (err) {
-      setChyba(err instanceof ApiChyba && err.status === 429 ? err.message : jePin ? 'PIN nesedí.' : 'Heslo nesedí.');
+      setKod('');
+      setChyba(textChyby(err, 'Odemknutí se nezdařilo. Přivolání zatím není převzaté.'));
       setBusy(false);
       return;
     }
+    setKod('');
+    setOveruji(false);
     // po odemčení se nahraje plný snapshot; „Jdu tam“ se podepíše přihlášeným uživatelem
     await jduTam(u);
     setBusy(false);
@@ -90,7 +97,7 @@ function KartaPrivolani({ u, prvni }: { u: Upozorneni; prvni: boolean }) {
         </span>
       </div>
 
-      <h2 id={popisId} tabIndex={-1} autoFocus={prvni} className="mt-3 text-2xl font-semibold leading-tight outline-none sm:text-3xl">
+      <h2 id={popisId} tabIndex={-1} data-prvni={prvni || undefined} className="mt-3 text-2xl font-semibold leading-tight outline-none sm:text-3xl">
         {popisMedvidka(u, zarizeni)} volá sestru
       </h2>
 
@@ -114,6 +121,7 @@ function KartaPrivolani({ u, prvni }: { u: Upozorneni; prvni: boolean }) {
             <Field label={jePin ? `PIN: ${uzivatel?.jmeno ?? ''}` : `Heslo: ${uzivatel?.jmeno ?? ''}`} error={chyba} className="min-w-0 flex-1 sm:min-w-[12rem]">
               <TextInput
                 type="password"
+                key={jePin ? 'pin' : 'heslo'}
                 inputMode={jePin ? 'numeric' : undefined}
                 autoComplete={jePin ? 'one-time-code' : 'current-password'}
                 maxLength={jePin ? 4 : 200}
@@ -122,11 +130,17 @@ function KartaPrivolani({ u, prvni }: { u: Upozorneni; prvni: boolean }) {
                 autoFocus
               />
             </Field>
-            <Button type="submit" variant={naleh ? 'danger' : 'primary'} size="lg" loading={busy} icon={<DoorOpen className="h-5 w-5" />}>Potvrdit a jít</Button>
-            <Button size="lg" onClick={() => { setOveruji(false); setKod(''); setChyba(undefined); }}>Zpět</Button>
+            <Button type="submit" aria-describedby={popisId} variant={naleh ? 'danger' : 'primary'} size="lg" loading={busy} icon={<DoorOpen className="h-5 w-5" />}>Potvrdit a jít</Button>
+            {uzivatel?.ma_pin ? (
+              <Button size="lg" disabled={busy} onClick={() => { setHeslem(!heslem); setKod(''); setChyba(undefined); }}>
+                {jePin ? 'Použít heslo' : 'Použít PIN'}
+              </Button>
+            ) : null}
+            <Button size="lg" disabled={busy} onClick={() => { setOveruji(false); setKod(''); setChyba(undefined); }}>Zpět</Button>
           </form>
         ) : (
           <Button
+            aria-describedby={popisId}
             variant={naleh ? 'danger' : 'primary'}
             size="lg"
             loading={busy}
@@ -158,6 +172,8 @@ export function PrivolaniOverlay() {
   useEffect(() => {
     if (!otevreno) return;
     const uvolnit = blokovatAplikaci();
+    // React nepředá autoFocus na nadpis. První fokus nesmí potvrdit přivolání klávesou Enter.
+    koren.current?.querySelector<HTMLElement>('[data-prvni]')?.focus();
     const hlidatFokus = (e: FocusEvent) => {
       const el = koren.current;
       if (!el || (e.target instanceof Node && el.contains(e.target))) return;
@@ -394,4 +410,3 @@ function ProsbaKarta({ u, zarizeni, onVyresit }: { u: Upozorneni; zarizeni: Devi
     </section>
   );
 }
-

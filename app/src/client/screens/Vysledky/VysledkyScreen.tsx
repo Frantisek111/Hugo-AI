@@ -21,7 +21,7 @@ import { cislo, dataGrafu, jeObdobi, kdy, OBDOBI, podpisNavstev, snizeni, zmenaT
 const VYCHOZI_OBDOBI: Obdobi = 'tyden';
 const VYSETRENI = Object.entries(PROCEDURA_POPIS).filter(([k]) => k !== '').map(([value, label]) => ({ value, label }));
 
-/** Načte výsledky pro filtr; při změně drží předchozí data (jen zesvětlí), ať stránka neposkakuje. */
+/** Načte výsledky pro filtr; výsledky předchozího filtru se nesmí ukázat pod novým výběrem. */
 function useVysledky({ obdobi, oddeleni, vysetreni }: FiltrVysledku) {
   const { snapshot } = useLive();
   const [data, setData] = useState<{ klic: string; v: Vysledky } | null>(null);
@@ -51,7 +51,7 @@ function useVysledky({ obdobi, oddeleni, vysetreni }: FiltrVysledku) {
     return () => window.removeEventListener('focus', obnovit);
   }, [obnovit]);
 
-  return { v: data?.v ?? null, zastarale: data != null && data.klic !== klic, chyba, obnovit };
+  return { v: data?.klic === klic ? data.v : null, chyba, obnovit };
 }
 
 function VyberObdobi({ hodnota, onChange }: { hodnota: Obdobi; onChange: (o: Obdobi) => void }) {
@@ -91,7 +91,7 @@ function Souhrny({ v }: { v: Vysledky }) {
       <Udaj
         nadpis="Vyšetření s medvídkem"
         hodnota={v.pocet_vysetreni}
-        doplnek={`Z toho ${v.pocet_s_merenim} se strachem před i po. Jen z nich se počítají průměry.`}
+        doplnek={`S oběma měřeními: ${v.pocet_s_merenim}. Jen z těchto vyšetření se počítají průměry.`}
       />
       <Udaj nadpis="Průměrný strach před" hodnota={zPeti(v.prumer_pred)} doplnek="Než vyšetření začalo." />
       <Udaj nadpis="Průměrný strach po" hodnota={zPeti(v.prumer_po)} doplnek="Po skončení vyšetření." />
@@ -126,7 +126,7 @@ export default function VysledkyScreen() {
   const obdobi: Obdobi = jeObdobi(zAdresy) ? zAdresy : VYCHOZI_OBDOBI;
   const vysetreni = VYSETRENI.some((x) => x.value === params.get('vysetreni')) ? params.get('vysetreni')! : '';
   const filtr: FiltrVysledku = { obdobi, oddeleni, vysetreni };
-  const { v, zastarale, chyba, obnovit } = useVysledky(filtr);
+  const { v, chyba, obnovit } = useVysledky(filtr);
 
   const nastavitParam = (klic: string, hodnota: string) => {
     const next = new URLSearchParams(params);
@@ -159,7 +159,7 @@ export default function VysledkyScreen() {
         title="Výsledky"
         description="Strach dětí před a po vyšetření s medvídkem."
         actions={
-          v && !zastarale && v.radky.length > 0 ? (
+          v && !chyba && v.radky.length > 0 ? (
             <a href={api.vysledkyCsvUrl(filtr)} download className={cn('inline-flex items-center justify-center gap-2 rounded font-medium', BUTTON_VARIANT.secondary, BUTTON_SIZE.md)}>
               <Download className="h-4 w-4" aria-hidden />
               Stáhnout CSV
@@ -184,12 +184,12 @@ export default function VysledkyScreen() {
           <Select ariaLabel="Filtr typu vyšetření" value={vysetreni} onChange={(x) => nastavitParam('vysetreni', x)} options={VYSETRENI} placeholder="Všechna vyšetření" />
         </div>
         <span role="status" className="sr-only">
-          {v && !zastarale ? `Zobrazeno vyšetření: ${v.radky.length}` : ''}
+          {v && !chyba ? `Zobrazeno vyšetření: ${v.radky.length}` : ''}
         </span>
       </div>
 
       {chyba ? (
-        <Banner tone="danger" title="Výsledky se nenačetly" action={<Button onClick={obnovit}>Zkusit znovu</Button>}>
+        <Banner tone="danger" title={v ? "Výsledky se nepodařilo obnovit. Zobrazené údaje mohou být zastaralé." : "Výsledky se nenačetly"} action={<Button onClick={obnovit}>Zkusit znovu</Button>}>
           {chyba}
         </Banner>
       ) : null}
@@ -197,7 +197,7 @@ export default function VysledkyScreen() {
       {!v ? (
         chyba ? null : <SkeletonRows rows={5} columns={4} />
       ) : (
-        <div className={cn('flex flex-col gap-5 transition-opacity duration-150', zastarale && 'opacity-50')} aria-busy={zastarale || undefined}>
+        <div className="flex flex-col gap-5">
           {v.pocet_vysetreni === 0 ? (
             <EmptyState
               icon={<BarChart3 className="h-5 w-5" />}
@@ -229,7 +229,7 @@ export default function VysledkyScreen() {
                     </p>
                   </div>
                 ) : (
-                  <p className="mt-3 text-text-muted">V tomto výběru zatím žádné dítě strach neukázalo, graf proto není co kreslit. Vyšetření jsou v tabulce níže.</p>
+                  <p className="mt-3 text-text-muted">Pro tento výběr chybí údaje o míře strachu. Přehled vyšetření najdete v tabulce.</p>
                 )}
                 <p className="mt-3 text-xs text-text-muted">Strach hlásí dítě samo na prstech 0–5, ptá se ho medvídek.</p>
               </Card>

@@ -1,5 +1,6 @@
 /** Předávací list jednoho dítěte: vlevo co se dnes dělo, vpravo důležité momenty. */
 import { useId } from 'react';
+import { useRole } from '../../hooks/useRole';
 import { Link } from 'react-router-dom';
 import { CloudRain, KeyRound, Leaf, MessageSquareText, RefreshCw, Smile, Waves, type LucideIcon } from 'lucide-react';
 import type { DnesKarta, SouhrnDne } from '@shared/udalosti';
@@ -61,19 +62,21 @@ function Kostra() {
 }
 
 function BezKlice() {
+  const { spravce } = useRole();
   return (
     <div className={cn('flex flex-col items-start gap-3 rounded border p-4', TONE_SOFT.warn)}>
       <p className="flex items-center gap-2 font-semibold">
         <KeyRound className="h-5 w-5 shrink-0" aria-hidden />
-        Chybí klíč pro Anthropic API
+        Chybí klíč pro vytváření souhrnů
       </p>
       <p className="text-[0.95rem] text-text">
-        Bez něj nejde souhrn vytvořit. Doplňte ANTHROPIC_API_KEY v Nastavení mezi tajnými klíči a potom zvolte Přegenerovat. Rozhovory a
-        upozornění se zaznamenávají dál.
+        {spravce
+          ? 'V obecném nastavení v části „Klíče a hesla“ doplňte klíč Anthropic. Poté zkuste souhrn vytvořit znovu.'
+          : 'Požádejte správce o nastavení klíče Anthropic.'} Přepis rozhovoru a upozornění zůstávají dostupné.
       </p>
-      <Link to="/nastaveni" className={cn(odkazTlacitko, BUTTON_VARIANT.secondary)}>
-        Otevřít Nastavení
-      </Link>
+      {spravce ? <Link to="/nastaveni" className={cn(odkazTlacitko, BUTTON_VARIANT.secondary)}>
+        Otevřít nastavení
+      </Link> : null}
     </div>
   );
 }
@@ -124,9 +127,9 @@ export function DiteKarta({ karta, bezKlice: klicChybiVNastaveni, generujiTady, 
       <div className="grid grid-cols-1 gap-x-8 gap-y-6 px-5 py-5 sm:px-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
         <div className="flex min-w-0 flex-col gap-5">
           {chyba && !bezKlice ? (
-            <div className="rounded border border-danger/35 bg-danger/10 px-4 py-3 text-[0.95rem] text-danger-ink">
+            <div role="alert" className="rounded border border-danger/35 bg-danger/10 px-4 py-3 text-[0.95rem] text-danger-ink">
               <p className="font-semibold">{souhrn ? 'Nový souhrn se nepovedlo vytvořit.' : 'Souhrn se nepovedlo vytvořit.'}</p>
-              <p className="text-text">{chyba}</p>
+              <p className="text-text">{souhrn ? 'Zobrazuje se předchozí souhrn. ' : ''}Ověřte údaje v přepisu a zkuste to znovu.</p>
             </div>
           ) : null}
           {bezKlice && (!souhrn || chyba) ? <BezKlice /> : null}
@@ -155,8 +158,8 @@ export function DiteKarta({ karta, bezKlice: klicChybiVNastaveni, generujiTady, 
               <p className="font-semibold">Souhrn zatím není.</p>
               <p className="mt-1 max-w-[60ch] text-text-muted">
                 {karta.repliky > 0
-                  ? 'Vytvoří se sám po skončení rozhovoru. Nechcete-li čekat, zvolte Přegenerovat.'
-                  : 'Dnes tu zatím není žádná replika, ze které by šel souhrn napsat. Vytvoří se po prvním rozhovoru.'}
+                  ? 'Po skončení rozhovoru se souhrn vytvoří automaticky. Můžete ho vytvořit i nyní.'
+                  : 'Souhrn se vytvoří po prvním dnešním rozhovoru.'}
               </p>
             </div>
           )}
@@ -168,7 +171,7 @@ export function DiteKarta({ karta, bezKlice: klicChybiVNastaveni, generujiTady, 
             <Momenty momenty={momenty} zarizeni={karta.zarizeni} />
           ) : (
             <p className="text-text-muted">
-              {souhrn ? 'V rozhovorech nic, co by personál musel řešit.' : 'Žádné upozornění zatím nepřišlo.'}
+              {souhrn ? 'Souhrn neuvádí žádné důležité momenty.' : 'Žádné upozornění zatím nepřišlo.'}
             </p>
           )}
         </section>
@@ -193,8 +196,8 @@ export function DiteKarta({ karta, bezKlice: klicChybiVNastaveni, generujiTady, 
             disabled={!souhrn && karta.repliky === 0}
             onClick={onPregenerovat}
           >
-            Přegenerovat
-            <span className="sr-only"> souhrn: {jmeno}</span>
+            {souhrn ? 'Vytvořit souhrn znovu' : 'Vytvořit souhrn'}
+            <span className="sr-only">: {jmeno}</span>
           </Button>
         </div>
       </footer>

@@ -7,7 +7,7 @@ import { Badge } from '../ui';
 
 /** FÁZE 6: jak dlouho po poslední chybě štítek svítí, když nepřijde další */
 export const CHYBA_PLATI_MS = 60_000;
-export const VAROVANI_HLASU = 'Hlas není v účtu ElevenLabs, mluví záložním.';
+export const VAROVANI_HLASU = 'Nastavený hlas není dostupný. Zkontrolujte hlas medvídka.';
 
 const POPIS: Record<string, string> = {
   stt: 'Rozpoznávání řeči má potíže',
@@ -35,7 +35,7 @@ export function stitekZaloznihoHlasu(
   return !Number.isNaN(cas) && ted - cas <= CHYBA_PLATI_MS ? VAROVANI_HLASU : null;
 }
 
-/** Malý žlutý štítek u medvídka, když mu poslední minutu nejde rozpoznávání řeči nebo AI. Podrobnost v popisku. */
+/** Malý žlutý štítek u medvídka, když mu poslední minutu nejde rozpoznávání řeči nebo AI. */
 export function ChybaMedvidka({ id }: { id: string }) {
   const { snapshot } = useLive();
   const chyba = snapshot?.spojeni?.[id]?.posledni_chyba;
@@ -71,12 +71,11 @@ export function ChybaMedvidka({ id }: { id: string }) {
   const text = stitekChyby(chyba, ted);
   const hlasText = stitekZaloznihoHlasu(chyba, hlasChybi, ted);
   if (!text && !hlasText) return null;
-  const podrobnost = chyba?.zprava?.trim() ? `${text ?? hlasText}: ${chyba.zprava.trim()}` : text ?? hlasText!;
   return (
-    <span className="mt-1 flex w-fit max-w-full flex-wrap gap-2" title={podrobnost}>
+    <span className="mt-1 flex w-fit max-w-full flex-wrap gap-2">
       {text ? (
         <Badge tone="warn" icon={<AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden />} className="py-1 leading-snug">
-          {text}{chyba?.zprava?.trim() ? <span className="sr-only">: {chyba.zprava.trim()}</span> : null}
+          {text}
         </Badge>
       ) : null}
       {hlasText ? (

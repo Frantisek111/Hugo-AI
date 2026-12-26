@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { FolderOpen } from 'lucide-react';
-import type { Hlas, WifiProfil } from '@shared/schema';
+import { wifiPassEnvKey, type Hlas, type WifiProfil } from '@shared/schema';
 import { api, ApiChyba } from '../../api';
 import { AlertsSettings } from '../../components/AlertsSettings';
 import { DefaultsEditor } from '../../components/DefaultsEditor';
@@ -69,7 +69,12 @@ function NastaveniSpravce() {
 
   const wifiHotove = wifi.draft.map((p) => ({ nazev: p.nazev.trim(), ssid: p.ssid.trim() }));
   const wifiNeplatne = wifiHotove.some((p) => !p.nazev || !p.ssid);
-  const duplicitniProfil = new Set(wifiHotove.map((p) => p.nazev.toLowerCase())).size !== wifiHotove.length;
+  // Názvy se při ukládání hesla převádějí na klíče bez diakritiky a interpunkce.
+  const duplicitniProfil = new Set(wifiHotove.map((p) => wifiPassEnvKey(p.nazev))).size !== wifiHotove.length;
+  const oddeleniHotova = oddeleni.draft.map((o) => o.trim());
+  const chybaOddeleni = oddeleniHotova.includes('') ? 'Vyplňte nebo odeberte prázdný název oddělení.'
+    : new Set(oddeleniHotova).size !== oddeleniHotova.length ? 'Každé oddělení musí mít jiný název.' : null;
+  const chybaHlasu = hlasy.draft.some((h) => !h.nazev.trim() || !h.id.trim()) ? 'U každého hlasu vyplňte název a ID.' : null;
 
   return (
     <div className="flex max-w-4xl flex-col gap-6">
@@ -79,7 +84,7 @@ function NastaveniSpravce() {
       <SettingsSection
         id="s-tajne"
         title="Klíče a hesla"
-        description="Uložené jsou v souboru .env, který se nikdy neukládá do gitu. Prohlížeč vidí jen zkrácenou podobu, celou hodnotu nikdy. Hesla uživatelů jsou jinde a nikdo je nezjistí."
+        description="Uložené klíče a hesla k sítím se zobrazují jen ve zkrácené podobě. Vlastní heslo a PIN změníte v nabídce svého účtu."
       >
         <TajneSeznam profily={n.wifi_profily} verze={n.wifi_profily.map((p) => p.nazev).join('|')} />
       </SettingsSection>
@@ -89,10 +94,11 @@ function NastaveniSpravce() {
       <SettingsSection
         id="s-wifi"
         title="Wi-Fi profily"
-        description="Síť, ke které se medvídek připojí. Název sítě je tady, heslo najdete v Klíčích a heslech po uložení profilu."
+        description="Po uložení profilu zadejte heslo k síti v části Klíče a hesla. Po přejmenování profilu zkontrolujte i heslo."
         dirty={wifi.dirty}
         saving={sWifi.saving}
-        error={sWifi.error ?? (wifi.dirty && wifiNeplatne ? 'U každého profilu vyplňte název i název sítě.' : wifi.dirty && duplicitniProfil ? 'Názvy profilů se nesmí opakovat.' : null)}
+        invalid={wifiNeplatne || duplicitniProfil}
+        error={sWifi.error ?? (wifi.dirty && wifiNeplatne ? 'U každého profilu vyplňte název i název sítě.' : wifi.dirty && duplicitniProfil ? 'Zvolte různé názvy profilů. Rozdíl jen ve velikosti písmen, diakritice nebo interpunkci nestačí.' : null)}
         onReset={() => {
           wifi.reset();
           sWifi.setError(null);
@@ -111,12 +117,13 @@ function NastaveniSpravce() {
         description="Seznam, ze kterého vybíráte oddělení u medvídka a v horní liště."
         dirty={oddeleni.dirty}
         saving={sOdd.saving}
-        error={sOdd.error}
+        invalid={Boolean(chybaOddeleni)}
+        error={oddeleni.dirty && chybaOddeleni || sOdd.error}
         onReset={() => {
           oddeleni.reset();
           sOdd.setError(null);
         }}
-        onSave={() => void sOdd.save({ oddeleni: oddeleni.draft.map((o) => o.trim()).filter(Boolean) }, 'Oddělení jsou uložená.', oddeleni.markSaved)}
+        onSave={() => void sOdd.save({ oddeleni: oddeleniHotova }, 'Oddělení jsou uložená.', oddeleni.markSaved)}
       >
         <OddeleniEditor value={oddeleni.draft} onChange={oddeleni.setDraft} />
       </SettingsSection>
@@ -125,11 +132,12 @@ function NastaveniSpravce() {
 
       <SettingsSection
         id="s-hlasy"
-        title="Hlasy pro globální výchozí hodnoty"
-        description="Seznam popisuje starší globální nastavení. Výchozí hlasy oddělení a ukázky spravujete v části Hlas Huga."
+        title="Hlasy pro nové medvídky"
+        description="Z těchto hlasů můžete vybrat výchozí hlas. Hlas pro jednotlivá oddělení a ukázky najdete v části Hlas Huga."
         dirty={hlasy.dirty}
         saving={sHlasy.saving}
-        error={sHlasy.error}
+        invalid={Boolean(chybaHlasu)}
+        error={hlasy.dirty && chybaHlasu || sHlasy.error}
         onReset={() => {
           hlasy.reset();
           sHlasy.setError(null);
@@ -145,14 +153,15 @@ function NastaveniSpravce() {
         description="Kam se zapisuje config.h a kde najdete data aplikace."
         dirty={firmware.dirty}
         saving={sFw.saving}
-        error={sFw.error}
+        invalid={!firmware.draft.trim()}
+        error={firmware.dirty && !firmware.draft.trim() ? 'Zadejte složku pro soubor config.h.' : sFw.error}
         onReset={() => {
           firmware.reset();
           sFw.setError(null);
         }}
         onSave={() => void sFw.save({ firmware_slozka: firmware.draft.trim() }, 'Složka firmwaru je uložená.', firmware.markSaved)}
       >
-        <Field label="Složka sketche Arduino" help="Sem „Zapsat do firmware“ uloží config.h. Cesta může být relativní ke složce app. Proměnná FIRMWARE_DIR v .env ji přebíjí.">
+        <Field label="Složka projektu Arduino" help="Sem se při zápisu nastavení uloží soubor config.h. Cestu můžete zadat od složky app. Přednost má cesta FIRMWARE_DIR v souboru .env.">
           <TextInput value={firmware.draft} onChange={(e) => firmware.setDraft(e.target.value)} spellCheck={false} />
         </Field>
         <div>

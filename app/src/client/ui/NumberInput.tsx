@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Minus, Plus } from 'lucide-react';
 import { CONTROL_BASE, controlBorder, useFieldCtx } from './Field';
 import { cn } from './cn';
@@ -24,7 +24,7 @@ const fmt = (n: number | null) => (n == null ? '' : String(n).replace('.', ','))
 
 function parse(text: string): number | null {
   const t = text.trim().replace(',', '.');
-  if (t === '' || t === '-' || t === '.') return null;
+  if (!/^-?(?:\d+(?:\.\d*)?|\.\d+)$/.test(t)) return null;
   const n = Number(t);
   return Number.isFinite(n) ? n : null;
 }
@@ -40,6 +40,8 @@ function decimals(step: number): number {
  */
 export function NumberInput({ value, onChange, min, max, step = 1, unit, steppers = true, invalid, disabled, id, className }: NumberInputProps) {
   const f = useFieldCtx();
+  const unitId = useId();
+  const popis = [f?.describedBy, unit && unitId].filter(Boolean).join(' ') || undefined;
   const bad = invalid ?? f?.invalid ?? false;
   const [text, setText] = useState(fmt(value));
 
@@ -66,7 +68,7 @@ export function NumberInput({ value, onChange, min, max, step = 1, unit, stepper
       {steppers ? (
         <button
           type="button"
-          aria-label="Ubrat"
+          aria-label={f ? `Snížit hodnotu – ${f.label}` : 'Snížit hodnotu'}
           disabled={disabled || atMin}
           onClick={() => bump(-1)}
           className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded border border-border-strong bg-surface-1 hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40"
@@ -83,7 +85,7 @@ export function NumberInput({ value, onChange, min, max, step = 1, unit, stepper
           disabled={disabled}
           value={text}
           aria-invalid={bad || undefined}
-          aria-describedby={f?.describedBy}
+          aria-describedby={popis}
           onChange={(e) => {
             setText(e.target.value);
             onChange(parse(e.target.value));
@@ -91,12 +93,12 @@ export function NumberInput({ value, onChange, min, max, step = 1, unit, stepper
           onBlur={() => setText(fmt(value))}
           className={cn(CONTROL_BASE, controlBorder(bad), 'text-right tabular-nums', unit ? 'pr-12' : '')}
         />
-        {unit ? <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-text-muted">{unit}</span> : null}
+        {unit ? <span id={unitId} className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-text-muted">{unit}</span> : null}
       </div>
       {steppers ? (
         <button
           type="button"
-          aria-label="Přidat"
+          aria-label={f ? `Zvýšit hodnotu – ${f.label}` : 'Zvýšit hodnotu'}
           disabled={disabled || atMax}
           onClick={() => bump(1)}
           className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded border border-border-strong bg-surface-1 hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-40"
