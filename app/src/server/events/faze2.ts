@@ -40,8 +40,8 @@ export function vytvorFazi2(volby: {
     return klic ? doplnitKratce(u, klic, { jmeno }) : null;
   });
 
-  const prepisy = new Prepisy(path.join(dataDir, 'udalosti'));
   const zive = new Zive(path.join(dataDir, 'zive.json'), now);
+  const prepisy = new Prepisy(path.join(dataDir, 'udalosti'), zive);
   const kniha = new KnihaUpozorneni(path.join(dataDir, 'upozorneni.jsonl'), now, (akce, u) => {
     // plné znění; co smí které spojení vidět, rozhodne odesílání (routes/stav.ts, ucty/pohled.ts)
     jadro.publishSse('upozorneni', { akce, upozorneni: u });
@@ -59,9 +59,20 @@ export function vytvorFazi2(volby: {
     await ntfy.zpracovat();
   }
 
-  function uklidit(id: string): void {
+  function uklidit(id: string, smazano = false): void {
     prijem.ohlasit('zrušení souhrnu', (d) => d.zrusSouhrn?.(id)); // rozdělaný souhrn nesmí data zase zapsat
-    retence.smazatZarizeni(id);
+    // Pořadí musí přežít i opětovné použití smazaného id. Při chybě čtení
+    // počítáme raději s dobíhajícím rozhovorem, předání se přesto zapíše.
+    let dobiha = !smazano;
+    try {
+      try {
+        if (!smazano) dobiha = prijem.rozhovorBezi(id);
+      } finally {
+        zive.noveDite(id, dobiha);
+      }
+    } finally {
+      retence.smazatZarizeni(id); // mazat i při chybě zápisu zive.json
+    }
   }
 
   /** obsluha cest fáze 2 pro místní API */
@@ -73,7 +84,7 @@ export function vytvorFazi2(volby: {
     });
     app.addHook('onSend', async (_request, reply) => { reply.header('Cache-Control', 'no-store'); });
     await app.register(upozorneniRoutes(kniha, (id) => jadro.getDevice(id)?.oddeleni));
-    await app.register(rozhovoryRoutes({ jadro, prepisy, now }));
+    await app.register(rozhovoryRoutes({ jadro, prepisy, navstevy, zive, now }));
   };
 
   const sluzby = {
@@ -116,12 +127,7 @@ export function vytvorFazi2(volby: {
       overlay: (devices: Device[]) => devices, // doplní link/spravce.ts
       noveDite: async (id: string) => {
         try {
-          try {
-            // nejdřív čas a stav rozhovoru (než se přepis smaže), ať se opožděné události už neukládají
-            zive.noveDite(id, prijem.rozhovorBezi(id));
-          } finally {
-            uklidit(id); // data předchozího dítěte se smažou, i když zápis zive.json selže
-          }
+          uklidit(id);
         } finally {
           jadro.notifyChange();
           jadro.publishSse('rozhovor', { zarizeni: id });
@@ -130,7 +136,7 @@ export function vytvorFazi2(volby: {
       smazano: async (id: string) => {
         try {
           prijem.zrusit(id);
-          uklidit(id);
+          uklidit(id, true);
         } finally {
           jadro.notifyChange();
         }
