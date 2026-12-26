@@ -1,23 +1,23 @@
-/**
- * FÁZE 7: „Profil pro HUGO“ – krátké české pokyny pro medvídka z nemocničního systému (FHIR) a vektorové paměti.
- * Jen to, co pomáhá s komunikací: jméno, věk, jazyk, dnešní vyšetření, strach minule, co pomohlo, co má rádo,
- * čemu se vyhnout, kdo je s ním. NIKDY diagnózy, léky ani výsledky. Návrh vždy schvaluje sestra, než ho odešle.
- */
-import { createRequire } from 'node:module';
+/** Krátký český návrh pro Huga. Před odesláním ho vždy kontroluje personál. */
 import { HUGO_CS, PROFIL_MAX, type NavstevaFhir, type PacientFhir, type ProfilHugo, type ZdrojProfilu } from '../../shared/iris.js';
+import { PROCEDURA_POPIS, type Procedura } from '../../shared/schema.js';
+import { produkce } from '../podminky.js';
 import { getSecret } from '../secrets.js';
+import { StorageError } from '../storage/index.js';
 import type { FhirKlient, Zdroj } from './fhir.js';
-import { VYSETRENI_POPIS } from './sync.js';
 import type { Nalez, VektorovaPamet } from './vektory.js';
 
 const JAZYK: Record<string, string> = { cs: 'česky', uk: 'ukrajinsky', en: 'anglicky', sk: 'slovensky' };
 const MESIC = ['leden', 'únor', 'březen', 'duben', 'květen', 'červen', 'červenec', 'srpen', 'září', 'říjen', 'listopad', 'prosinec'];
 
 type Kod = { coding?: { system?: string; code?: string }[]; text?: string };
-const kodHugo = (k: unknown) => (k as Kod | undefined)?.coding?.find((c) => c.system === HUGO_CS)?.code;
+function kodHugo(k: unknown) {
+  const coding = (k as Kod | undefined)?.coding;
+  return Array.isArray(coding) ? coding.find((c) => c?.system === HUGO_CS)?.code : undefined;
+}
 const textPrilohy = (d: Zdroj) => {
   const data = (d.content as { attachment?: { data?: string } }[] | undefined)?.[0]?.attachment?.data;
-  return data ? Buffer.from(data, 'base64').toString('utf8') : '';
+  return typeof data === 'string' ? Buffer.from(data, 'base64').toString('utf8') : '';
 };
 
 export function vekZ(narozeni: string | undefined, dnes = new Date()): number | null {
@@ -44,10 +44,11 @@ export function filtrDeti(dnes = new Date()): string {
 export function pacientZFhir(p: Zdroj, extra: { vysetreni?: string; doprovod?: string; vracejici?: boolean } = {}): PacientFhir {
   const jmeno = (p.name as { text?: string; given?: string[] }[] | undefined)?.[0];
   const jazyk = (p.communication as { language?: { coding?: { code?: string }[] } }[] | undefined)?.[0]?.language?.coding?.[0]?.code ?? 'cs';
-  const narozeni = (p.birthDate as string | undefined) ?? null;
+  const narozeni = typeof p.birthDate === 'string' ? p.birthDate : null;
+  const vysetreni = vysetreniHugo(extra.vysetreni);
   return {
     id: p.id ?? '', jmeno: jmeno?.given?.[0] ?? jmeno?.text ?? 'Dítě', vek: vekZ(narozeni ?? undefined), narozeni,
-    jazyk: jazyk.slice(0, 2), ...(extra.vysetreni ? { vysetreni_dnes: extra.vysetreni as PacientFhir['vysetreni_dnes'] } : {}),
+    jazyk: typeof jazyk === 'string' ? jazyk.slice(0, 2) : '', ...(vysetreni ? { vysetreni_dnes: vysetreni } : {}),
     ...(extra.doprovod ? { doprovod: extra.doprovod } : {}), vracejici: Boolean(extra.vracejici),
   };
 }
@@ -70,102 +71,148 @@ export function urcitRod(gender: unknown, jmeno: string): Rod {
   return null;
 }
 
-/** krátké fráze „co pomohlo“ z cizího souhrnu: jen jmenné fráze, nikdy celé věty ani citace */
-export function frazeZTextu(text: string): string[] {
-  const t = text.replace(/^[^:]*:\s*/, '').replace(/[„“"«»]/g, '');
-  const casti = [...t.matchAll(/pomohl[aoy]?\s+(?:až\s+|nejvíc\s+|hlavně\s+)?([^.;]+)/gi)].map((m) => m[1]);
-  return casti.flatMap((c) => c.split(/,|\s+a\s+(?=[a-záčďéěíňóřšťúůýž])/i))
-    .map((x) => x.trim())
-    // jen jmenné fráze: vedlejší věty („to, že se mohl…“) a zbytky cizích vět pryč (Unicode-bezpečně: \b na „ž“ nefunguje)
-    .filter((x) => x.length >= 3 && x.length <= 45 && !/\d/.test(x)
-      && !/(^|\s)(to|že|když|se|bál|bála|plakal|plakala|mohl|mohla)(\s|$)/iu.test(x))
-    .map((x) => x[0].toLowerCase() + x.slice(1));
+/** Na společném účtu IRIS může být i cizí záznam. Filtr dotazu sám vlastnictví nedokládá. */
+const idFhir = (id: unknown): id is string => typeof id === 'string' && /^(?!\.{1,2}$)[A-Za-z0-9.-]{1,64}$/.test(id);
+const reference = (r: unknown) => (r as { reference?: unknown } | undefined)?.reference;
+const patri = (z: Zdroj, typ: string, patient: string) => z.resourceType === typ
+  && reference(typ === 'RelatedPerson' ? z.patient : z.subject) === 'Patient/' + patient;
+const stupen = (x: unknown): x is number => typeof x === 'number' && Number.isInteger(x) && x >= 0 && x <= 5;
+
+function overId(patient: string) {
+  if (!idFhir(patient)) throw new StorageError(400, 'Neplatný identifikátor pacienta.');
+}
+
+function vysetreniHugo(kod: unknown): Procedura | undefined {
+  return typeof kod === 'string' && Object.hasOwn(PROCEDURA_POPIS, kod) ? kod as Procedura : undefined;
+}
+
+function jmenoProHuga(jmeno: unknown) {
+  // Jen jedno křestní jméno. FHIR name.text může obsahovat i příjmení a další údaje.
+  return typeof jmeno === 'string' && /^[\p{L}][\p{L}\p{M}'’-]{0,39}$/u.test(jmeno) ? jmeno : 'Dítě';
+}
+
+const DOPROVOD = new Set(['maminka', 'tatínek', 'babička', 'dědeček', 'rodič', 'maminka a tatínek']);
+function kdo(r: Zdroj) {
+  const text = (r.relationship as { text?: string }[] | undefined)?.[0]?.text;
+  return typeof text === 'string' && DOPROVOD.has(text) ? text : null;
 }
 
 export interface Podklady {
   pacient: PacientFhir;
-  /** FÁZE 10 */
   rod?: Rod;
-  /** FÁZE 10: co u dítěte minule nefungovalo (z hodnocení rozhovorů, server/uceni) */
+  /** Výslovně označený ukázkový pacient mimo produkci. */
+  demo?: boolean;
   nefungovalo?: string[];
-  /** FÁZE 10: shrnuté krátké fráze z podobných dětí (Claude nebo frazeZTextu) */
-  podobneFraze?: string[];
   vysetreni: string;
   doprovod: string | null;
   poznamky: string[];
   navstevy: NavstevaFhir[];
+  /** Starší podklady mohou mít vektorové nálezy. Do nového návrhu nikdy nepatří. */
   historie: Nalez[];
   podobne: Nalez[];
+  podobneFraze?: string[];
   zdroje: ZdrojProfilu[];
 }
 
-/** předchozí návštěvy dítěte: strach (Observation) a souhrn (DocumentReference) podle Encounter */
+/** Detail pro personál může ukázat vlastní souhrny. Pro běžný návrh je vůbec nečteme. */
 export async function historieZFhir(klient: FhirKlient, patient: string): Promise<NavstevaFhir[]> {
+  overId(patient);
+  return historieNavstev(klient, patient, true);
+}
+
+async function historieNavstev(klient: FhirKlient, patient: string, souhrny: boolean): Promise<NavstevaFhir[]> {
+  const subject = 'Patient/' + patient;
   const [obs, docs, encs] = await Promise.all([
-    klient.hledat('Observation', { subject: `Patient/${patient}`, _count: '200' }),
-    klient.hledat('DocumentReference', { subject: `Patient/${patient}`, _count: '100' }),
-    klient.hledat('Encounter', { subject: `Patient/${patient}`, _count: '100' }),
+    klient.hledat('Observation', {
+      subject, code: HUGO_CS + '|fear-before,' + HUGO_CS + '|fear-after', _count: '200',
+      _elements: 'subject,encounter,code,status,valueInteger',
+    }),
+    souhrny ? klient.hledat('DocumentReference', { subject, type: HUGO_CS + '|predavaci-souhrn', _count: '100' }) : [],
+    klient.hledat('Encounter', { subject, status: 'finished', _count: '100', _elements: 'id,subject,type,status,period' }),
   ]);
   const mapa = new Map<string, NavstevaFhir>();
   for (const e of encs) {
-    mapa.set(e.id!, {
-      encounter: e.id!, datum: (e.period as { start?: string } | undefined)?.start ?? '',
-      vysetreni: kodHugo((e.type as unknown[] | undefined)?.[0]) ?? '', strach_pred: null, strach_po: null, souhrn: null,
+    if (!patri(e, 'Encounter', patient) || !idFhir(e.id) || e.status !== 'finished') continue;
+    const start = (e.period as { start?: string } | undefined)?.start;
+    mapa.set('Encounter/' + e.id, {
+      encounter: e.id, datum: typeof start === 'string' && Number.isFinite(Date.parse(start)) ? start : '',
+      vysetreni: vysetreniHugo(kodHugo((e.type as unknown[] | undefined)?.[0])) ?? '',
+      strach_pred: null, strach_po: null, souhrn: null,
     });
   }
-  const encId = (z: Zdroj) => ((z.encounter as { reference?: string } | undefined)?.reference
-    ?? (z.context as { encounter?: { reference?: string }[] } | undefined)?.encounter?.[0]?.reference)?.split('/')[1];
   for (const o of obs) {
-    const n = mapa.get(encId(o) ?? '');
+    if (!patri(o, 'Observation', patient) || !['final', 'amended', 'corrected'].includes(String(o.status))) continue;
+    const ref = reference(o.encounter);
+    const n = typeof ref === 'string' && mapa.get(ref);
+    if (!n || !stupen(o.valueInteger)) continue;
     const kod = kodHugo(o.code);
-    if (!n || typeof o.valueInteger !== 'number') continue;
     if (kod === 'fear-before') n.strach_pred = o.valueInteger;
     if (kod === 'fear-after') n.strach_po = o.valueInteger;
   }
   for (const d of docs) {
-    if (kodHugo(d.type) !== 'predavaci-souhrn') continue;
-    const n = mapa.get(encId(d) ?? '');
+    if (!patri(d, 'DocumentReference', patient) || d.status !== 'current' || kodHugo(d.type) !== 'predavaci-souhrn') continue;
+    const odkazy = (d.context as { encounter?: unknown[] } | undefined)?.encounter;
+    if (!Array.isArray(odkazy) || odkazy.length !== 1) continue;
+    const ref = reference(odkazy[0]);
+    const n = typeof ref === 'string' && mapa.get(ref);
     if (n) n.souhrn = textPrilohy(d);
   }
-  // jen skončené návštěvy s medvídkem (něco změřeno nebo souhrn), nejnovější první
   return [...mapa.values()].filter((n) => n.souhrn || n.strach_pred !== null).sort((a, b) => b.datum.localeCompare(a.datum));
 }
 
-export async function nactiPodklady(klient: FhirKlient, pamet: VektorovaPamet | null, patient: string, vysetreniZarizeni?: string): Promise<Podklady> {
-  const p = await klient.cist('Patient', patient);
-  const [zadosti, doprovody, docs, navstevy] = await Promise.all([
-    klient.hledat('ServiceRequest', { subject: `Patient/${patient}`, status: 'active', _count: '10' }),
-    klient.hledat('RelatedPerson', { patient: `Patient/${patient}`, _count: '5' }),
-    klient.hledat('DocumentReference', { subject: `Patient/${patient}`, _count: '50' }),
-    historieZFhir(klient, patient),
-  ]);
-  const vysetreni = kodHugo(zadosti[0]?.code) ?? vysetreniZarizeni ?? 'odber';
-  const doprovod = (doprovody[0]?.relationship as { text?: string }[] | undefined)?.[0]?.text ?? null;
-  const pozn = docs.filter((d) => kodHugo(d.type) === 'poznamky-personalu');
-  const pacient = pacientZFhir(p, { vysetreni, doprovod: doprovod ?? undefined, vracejici: navstevy.length > 0 });
-  const zdroje: ZdrojProfilu[] = [{ typ: 'Patient', popis: `${pacient.jmeno}, ${pacient.vek ?? '?'} let, jazyk ${pacient.jazyk}`, id: patient }];
-  if (zadosti[0]) zdroje.push({ typ: 'ServiceRequest', popis: `Dnes: ${VYSETRENI_POPIS[vysetreni] ?? vysetreni}`, id: zadosti[0].id });
-  if (doprovody[0]) zdroje.push({ typ: 'RelatedPerson', popis: `Doprovod: ${doprovod}`, id: doprovody[0].id });
-  for (const d of pozn) zdroje.push({ typ: 'DocumentReference', popis: 'Poznámky personálu pro HUGO', id: d.id });
-  for (const n of navstevy.slice(0, 2)) {
-    zdroje.push({ typ: 'Observation', popis: `Návštěva ${n.datum.slice(0, 10)}: strach ${n.strach_pred ?? '?'} → ${n.strach_po ?? '?'}`, id: n.encounter });
-  }
+const POPIS_ZDROJE = new Map([
+  ['Patient', 'Údaje dítěte'], ['ServiceRequest', 'Žádanka k vybranému vyšetření'],
+  ['RelatedPerson', 'Doprovod dítěte'], ['Observation', 'Hodnocení strachu při minulé návštěvě'],
+  ['DocumentReference', 'Ukázkové pokyny pro Huga'],
+]);
 
-  let historie: Nalez[] = [];
-  let podobne: Nalez[] = [];
-  if (pamet) {
-    const strach = navstevy[0]?.strach_pred;
-    const dotaz = `${VYSETRENI_POPIS[vysetreni] ?? vysetreni}, ${pacient.vek ?? ''} let${strach != null ? `, strach ${strach} z 5` : ''}. ${pozn.map(textPrilohy).join(' ')}`;
-    try {
-      [historie, podobne] = await Promise.all([
-        pamet.hledat(`co pomohlo, ${dotaz}`, { patient, top: 3 }),
-        pamet.hledat(`co pomohlo dětem: ${dotaz}`, { jinyNez: patient, druh: 'co_pomohlo', top: 3 }),
-      ]);
-    } catch { /* bez vektorů je profil jen z FHIR */ }
-    for (const h of podobne) zdroje.push({ typ: 'vektor', popis: `Podobné dítě: ${h.text.slice(0, 90)}`, skore: Math.round(h.skore * 100) / 100 });
+/** Nikdy nevracíme úryvky, identifikátory ani popisky z dřívějšího vektorového hledání. */
+function zdrojeProfilu(typy: string[], demo: boolean): ZdrojProfilu[] {
+  return [...new Set(typy)].flatMap((typ) => {
+    const popis = POPIS_ZDROJE.get(typ);
+    return popis && (typ !== 'DocumentReference' || demo) ? [{ typ, popis }] : [];
+  });
+}
+
+export async function nactiPodklady(klient: FhirKlient, _pamet: VektorovaPamet | null, patient: string, vysetreniZarizeni?: string): Promise<Podklady> {
+  overId(patient);
+  const vybrane = vysetreniHugo(vysetreniZarizeni);
+  if (vysetreniZarizeni !== undefined && vybrane === undefined) {
+    throw new StorageError(400, 'Vyberte vyšetření ze seznamu.');
   }
+  const p = await klient.cist('Patient', patient);
+  if (p.resourceType !== 'Patient' || p.id !== patient || p.active === false) {
+    throw new StorageError(409, 'Vybrané dítě se nepodařilo ověřit. Vyberte je znovu.');
+  }
+  const tagy = (p.meta as { tag?: Kod['coding'] } | undefined)?.tag;
+  const demo = !produkce() && kodHugo({ coding: tagy }) === 'demo';
+  const subject = 'Patient/' + patient;
+  const [zadosti, doprovody, docs, navstevy] = await Promise.all([
+    klient.hledat('ServiceRequest', { subject, status: 'active', _count: '10', _elements: 'subject,status,code' }),
+    klient.hledat('RelatedPerson', { patient: subject, _count: '5', _elements: 'patient,active,relationship' }),
+    demo ? klient.hledat('DocumentReference', { subject, type: HUGO_CS + '|poznamky-personalu', _count: '50' }) : [],
+    historieNavstev(klient, patient, demo),
+  ]);
+  const objednano = zadosti.filter((s) => patri(s, 'ServiceRequest', patient) && s.status === 'active')
+    .map((s) => vysetreniHugo(kodHugo(s.code)));
+  // I prázdný výběr znamená rozhodnutí personálu. Při více žádankách nehádáme podle pořadí.
+  const vysetreni = vybrane ?? (objednano.length === 1 ? objednano[0] : undefined) ?? '';
+  const doprovod = doprovody.filter((r) => patri(r, 'RelatedPerson', patient) && r.active !== false).map(kdo).find(Boolean) ?? null;
+  const poznamky = docs.filter((d) => patri(d, 'DocumentReference', patient) && d.status === 'current'
+    && kodHugo(d.type) === 'poznamky-personalu' && !d.context).map(textPrilohy).filter(Boolean);
+  const pacient = pacientZFhir(p, { vysetreni, doprovod: doprovod ?? undefined, vracejici: navstevy.length > 0 });
+  pacient.jmeno = jmenoProHuga((p.name as { given?: string[] }[] | undefined)?.[0]?.given?.[0]);
+  pacient.narozeni = null;
+  const typy = ['Patient'];
+  if (vysetreni && objednano.includes(vysetreni)) typy.push('ServiceRequest');
+  if (doprovod) typy.push('RelatedPerson');
+  if (poznamky.length || navstevy[0]?.souhrn) typy.push('DocumentReference');
+  if (navstevy[0]?.strach_pred != null) typy.push('Observation');
   const rod = urcitRod(p.gender, pacient.jmeno);
-  return { pacient, rod, vysetreni, doprovod, poznamky: pozn.map(textPrilohy).filter(Boolean), navstevy, historie, podobne, zdroje, nefungovalo: [] };
+  return {
+    pacient, demo, rod, vysetreni, doprovod, poznamky, navstevy: navstevy.slice(0, 1),
+    historie: [], podobne: [], zdroje: zdrojeProfilu(typy, demo),
+  };
 }
 
 /** zkrátí na celé věty do limitu */
@@ -177,98 +224,84 @@ export function zkratit(text: string, max = PROFIL_MAX): string {
   return (konec > max * 0.5 ? kus.slice(0, konec + 1) : kus).trim();
 }
 
-/** co pomohlo minule (jen to, bez čísel strachu: ta jsou ve vlastní větě) */
-function pomohloMinule(souhrn: string | null): string | null {
-  if (!souhrn) return null;
-  // bez štítku „2. Strach a co pomohlo:“ (jinak by se vzala čísla strachu, která už jsou ve vlastní větě)
-  const radek = souhrn.split('\n').find((r) => /pomohl/i.test(r))
-    ?.replace(/^\s*\d+\.\s*/, '').replace(/^Strach a co pomohlo:\s*/i, '');
-  if (!radek) return null;
-  // úseky bez čísel strachu („před 5, po 2“); s „pomohlo …“ vezme, co následuje, jinak první úsek po štítku
-  const useky = radek.split(/[;.]/).map((x) => x.trim()).filter((x) => x && !/^před\s+\d/i.test(x));
-  const kus = useky.find((x) => /pomohl/i.test(x)) ?? useky[0];
-  const co = kus?.replace(/^.*?pomohl[aoy]?\s+(?:až\s+|nejvíc\s+|hlavně\s+)?/i, '').trim();
-  return co && co.length > 2 ? co : null;
+/** V ukázce lze rozpoznat pomůcku v souhrnu. Do návrhu vždy vložíme vlastní pevnou frázi. */
+const POMUCKY = [
+  'pohádka o hasičích', 'počítání do deseti', 'foukání do dlaně', 'počítání do pěti s medvídkem',
+  'pohádka', 'písnička', 'počítání', 'dýchání', 'hádanka o zvířátkách',
+];
+export function frazeZTextu(text: string): string[] {
+  const radek = text.split('\n').find((r) => /(?:^|\s)pomohl/iu.test(r) && !/nepomohl/iu.test(r));
+  if (!radek) return [];
+  const cast = radek.replace(/^.*(?:pomohl[aoy]?\s+|co pomohlo:\s*)(?:až\s+|nejvíc\s+|hlavně\s+)?/iu, '');
+  return cast.split(/[.;]/)[0].toLocaleLowerCase('cs').split(/,|\s+a\s+/)
+    .map((x) => x.trim()).filter((x) => POMUCKY.includes(x));
 }
 
-const VETA_LIBI = /\b(miluje|rád|ráda|baví|oblíben|má rád|má ráda)\b/i;
-const vety = (t: string) => t.split(/(?<=[.!?])\s+/).map((x) => x.trim()).filter(Boolean);
+const NABIDKY = [
+  'Nabídni dítěti krátkou pohádku. Nech ho rozhodnout, jestli ji chce slyšet.',
+  'Zeptej se, jestli chce dítě společně počítat do pěti.',
+  'Nabídni hádanku o zvířátkách. Pokud dítě nechce, dej mu čas.',
+];
 
-/**
- * Šablona bez AI (vždy funguje). Pořadí: kdo to je → dnešní vyšetření a doprovod → minulý strach → co pomohlo jemu →
- * jak s ním mluvit a čemu se vyhnout → co má rád → co pomohlo podobným dětem → co nefungovalo. Každý údaj jednou, bez lomítek.
- */
-export function profilSablonou(p: Podklady): string {
+/** Profil používá jen vybrané údaje. Žádné volné poznámky, citace ani texty od jiných dětí. */
+export function profilSablonou(p: Podklady, nabidka = 0): string {
   const { pacient: d } = p;
-  const rod = p.rod ?? urcitRod(undefined, d.jmeno);
+  const jmeno = jmenoProHuga(d.jmeno);
+  const rod = p.rod ?? urcitRod(undefined, jmeno);
   const ON = (m: string, f: string, n: string) => (rod === 'm' ? m : rod === 'f' ? f : n);
+  const vek = d.vek != null && Number.isInteger(d.vek) && d.vek >= 0 && d.vek <= VEK_DITE_MAX ? d.vek : null;
+  const jazyk = Object.hasOwn(JAZYK, d.jazyk) ? JAZYK[d.jazyk] : null;
   const out: string[] = [];
-  out.push(`Jmenuje se ${d.jmeno}${d.vek != null ? `, ${d.vek} let` : ''}, mluví ${JAZYK[d.jazyk] ?? d.jazyk}.`);
-  const dnes = `Dnes ${(VYSETRENI_POPIS[p.vysetreni] ?? p.vysetreni).toLowerCase()}`;
-  out.push(p.doprovod ? `${dnes}, je s ${ON('ním', 'ní', 'dítětem')} ${p.doprovod}.` : `${dnes}.`);
+  const stari = vek === null ? '' : vek === 0 ? 'méně než rok' : vek === 1 ? '1 rok' : vek + (vek < 5 ? ' roky' : ' let');
+  const udaje = [jmeno !== 'Dítě' && 'Jmenuje se ' + jmeno, stari, jazyk && 'mluví ' + jazyk].filter(Boolean).join(', ');
+  if (udaje) out.push(udaje[0].toUpperCase() + udaje.slice(1) + '.');
+  const vysetreni = vysetreniHugo(p.vysetreni);
+  const dnes = vysetreni && 'Dnes ' + (vysetreni === 'ekg' ? 'EKG' : PROCEDURA_POPIS[vysetreni].toLowerCase());
+  const sKym = p.doprovod && DOPROVOD.has(p.doprovod) ? 's ' + ON('ním', 'ní', 'dítětem') + ' ' + p.doprovod : null;
+  if (dnes) out.push(dnes + (sKym ? ', je ' + sKym : '') + '.');
+  else if (sKym) out.push('Je ' + sKym + '.');
   const m = p.navstevy[0];
-  if (m) {
+  if (m && stupen(m.strach_pred)) {
     const datum = new Date(m.datum);
     const kdy = Number.isNaN(datum.getTime()) ? 'Minule' : `Minule (${MESIC[datum.getMonth()]})`;
-    if (m.strach_pred != null) {
-      const po = m.strach_po != null ? `, po vyšetření ${m.strach_po}/5` : '';
-      out.push(rod ? `${kdy} se ${ON('bál', 'bála', '')} na ${m.strach_pred}/5${po}.` : `${kdy} byl strach před vyšetřením ${m.strach_pred}/5${po}.`);
-    }
-    const co = pomohloMinule(m.souhrn);
-    if (co) out.push(`Nejvíc ${ON('mu', 'jí', 'tehdy')} pomohla ${co.replace(/[.]+$/, '')}.`);
+    const po = stupen(m.strach_po) ? `, po vyšetření ${m.strach_po}/5` : '';
+    out.push(rod ? `${kdy} se ${ON('bál', 'bála', '')} na ${m.strach_pred}/5${po}.` : `${kdy} byl strach před vyšetřením ${m.strach_pred}/5${po}.`);
   }
-  const libi = p.poznamky.flatMap(vety).filter((v) => VETA_LIBI.test(v));
-  const jak = p.poznamky.flatMap(vety).filter((v) => !VETA_LIBI.test(v));
-  if (jak.length) out.push(jak.join(' '));
-  if (libi.length) out.push(libi.join(' '));
-  const fraze = (p.podobneFraze ?? p.podobne.flatMap((h) => frazeZTextu(h.text))).filter((f, i, a) => a.indexOf(f) === i).slice(0, 5);
-  if (fraze.length) out.push(`Podobným dětem pomohlo: ${fraze.join(', ')}.`);
-  if (p.nefungovalo?.length) out.push(`Minule nefungovalo: ${p.nefungovalo.slice(0, 3).join(', ')}.`);
+  if (!produkce()) {
+    const co = frazeZTextu(m?.souhrn ?? '');
+    const pomohlo = co.length > 1 ? 'pomohly' : /^(počítání|foukání|dýchání)/.test(co[0]) ? 'pomohlo' : 'pomohla';
+    if (co.length) out.push('Minule ' + pomohlo + ' ' + co.join(' a ') + '.');
+    const vety = p.poznamky.flatMap((t) => t.split(/(?<=[.!?])\s+/));
+    if (vety.some((v) => /^(?:Velmi )?[Ss]tydliv[áý], nenaléhat/.test(v))) out.push('Mluv tiše a dej dítěti čas na odpověď.');
+    for (const zajem of ['Miluje dinosaury a hasičská auta.', 'Ráda kreslí koně.', 'Miluje kočky.']) {
+      if (vety.includes(zajem)) out.push(zajem);
+    }
+    if (p.nefungovalo?.includes('dlouhé vysvětlování')) out.push('Vysvětluj krátce.');
+  }
+  out.push(NABIDKY[nabidka] ?? NABIDKY[0]);
   return zkratit(out.join(' '));
 }
 
-type Klient = { messages: { create(p: unknown): Promise<{ content: { type: string; text?: string }[] }> } };
-const require = createRequire(import.meta.url);
-
-/** Claude sestaví plynulý text; bez klíče nebo při chybě šablona */
+/** V produkci se nečte ani klíč. U ukázkového dítěte smí model jen vybrat jednu z českých nabídek. */
 export async function sestavitProfil(p: Podklady, volby: { model?: string; apiKey?: string } = {}): Promise<ProfilHugo> {
   const vytvoreno = new Date().toISOString();
-  const apiKey = volby.apiKey ?? getSecret('ANTHROPIC_API_KEY');
+  const demo = !produkce() && p.demo === true;
+  const zdroje = zdrojeProfilu(p.zdroje.map((z) => z.typ), demo);
+  const apiKey = demo && (volby.apiKey ?? getSecret('ANTHROPIC_API_KEY'));
   if (apiKey) {
     try {
-      const { default: Anthropic } = require('@anthropic-ai/sdk') as { default: new (o: Record<string, unknown>) => Klient };
+      const { default: Anthropic } = await import('@anthropic-ai/sdk');
       const klient = new Anthropic({ apiKey, maxRetries: 1, timeout: 20_000, logLevel: 'off' });
-      // 1) podobné děti → krátké bezejmenné fráze (nikdy citace cizího dítěte)
-      if (!p.podobneFraze && p.podobne.length) {
-        const f = await klient.messages.create({
-          model: 'claude-haiku-5-5', max_tokens: 200,
-          system: 'Z poznámek o tom, co pomohlo jiným dětem, vypiš 3 až 5 krátkých obecných frází (2–5 slov) oddělených čárkou, česky, malým písmenem, bez jmen, bez celých vět, bez uvozovek. Jen fráze.',
-          messages: [{ role: 'user', content: p.podobne.map((h) => h.text).join('\n') }],
-        });
-        const raw = f.content.filter((c) => c.type === 'text').map((c) => c.text ?? '').join('');
-        p.podobneFraze = raw.split(',').map((x) => x.trim().replace(/[.„“"]/g, '')).filter((x) => x.length >= 3 && x.length <= 45).slice(0, 5);
-      }
-      const rod = p.rod ?? null;
-      const fakta = {
-        jmeno: p.pacient.jmeno, vek: p.pacient.vek, rod: rod === 'm' ? 'chlapec' : rod === 'f' ? 'dívka' : 'neznámý (piš neutrálně)',
-        jazyk: JAZYK[p.pacient.jazyk] ?? p.pacient.jazyk, dnes: VYSETRENI_POPIS[p.vysetreni] ?? p.vysetreni, doprovod: p.doprovod,
-        poznamky_personalu: p.poznamky, minula_navsteva: p.navstevy[0] ? { strach_pred: p.navstevy[0].strach_pred, strach_po: p.navstevy[0].strach_po, co_pomohlo: pomohloMinule(p.navstevy[0].souhrn) } : null,
-        co_pomohlo_podobnym_detem: p.podobneFraze ?? [], co_minule_nefungovalo: p.nefungovalo ?? [],
-      };
       const r = await klient.messages.create({
-        model: volby.model ?? 'claude-haiku-5-5', max_tokens: 700,
-        system: 'Píšeš krátké pokyny pro mluvícího plyšového medvídka HUGO, který uklidňuje dítě před vyšetřením v nemocnici. '
-          + `Napiš česky souvislý text nejvýš ${PROFIL_MAX} znaků jako pokyny pro Huga: jak dítěti říkat, věk, jazyk, dnešní vyšetření, `
-          + 'v tomto pořadí: kdo to je → dnešní vyšetření a doprovod → minulý strach před/po (jednou) → co pomohlo jemu → jak s ním mluvit a čemu se vyhnout → '
-          + 'co má rád → co pomohlo podobným dětem (jen dodané fráze, krátký výčet) → co minule nefungovalo. Každý údaj jen jednou. '
-          + 'Tvary podle rodu (bál se / bála se, s ním / s ní); když je rod neznámý, piš neutrálně. NIKDY lomítka, uvozovky ani citace. '
-          + 'NIKDY diagnózy, léky, výsledky vyšetření ani jména jiných dětí. Bez nadpisů a odrážek, bez emoji. Když něco nevíš, vynech to.',
-        messages: [{ role: 'user', content: JSON.stringify(fakta) }],
+        model: volby.model ?? 'claude-haiku-5-5', max_tokens: 32,
+        system: 'Vyber pro ukázku jednu nabídku podle věku dítěte. Odpověz pouze číslem nabídky od 1.',
+        messages: [{ role: 'user', content: JSON.stringify({ vek: p.pacient.vek, nabidky: NABIDKY }) }],
       });
-      const text = r.content.filter((c) => c.type === 'text').map((c) => c.text ?? '').join('').trim();
-      // pojistka: lomítka (bál/a) nebo uvozovky = šablona
-      if (text && !/\p{L}\/\p{L}/u.test(text) && !/[„“"]/.test(text)) return { text: zkratit(text), zdroje: p.zdroje, vytvoreno, zpusob: 'claude' };
-    } catch { /* bez sítě nebo klíče: šablona */ }
+      const volba = Number(r.content.find((c) => c.type === 'text')?.text.trim());
+      if (Number.isInteger(volba) && volba >= 1 && volba <= NABIDKY.length) {
+        return { text: profilSablonou(p, volba - 1), zdroje, vytvoreno, zpusob: 'claude' };
+      }
+    } catch { /* Bez připojení zůstane místní nabídka. */ }
   }
-  return { text: profilSablonou(p), zdroje: p.zdroje, vytvoreno, zpusob: 'sablona' };
+  return { text: profilSablonou(p), zdroje, vytvoreno, zpusob: 'sablona' };
 }
