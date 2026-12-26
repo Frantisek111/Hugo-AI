@@ -4,7 +4,7 @@ import { DRUH_POPIS, pocetOdrazek, popisEfektu, seskupitLekce, souhrnHodnoceni, 
 
 const lekce = (zmena: Partial<Lekce>): Lekce => ({
   id: 'l1', druh: 'fungovalo', skupina: 'odber', text: 'Počítej nahlas při vpichu.', pocet_rozhovoru: 3,
-  efekt: { s: 2.5, bez: 1 }, zapnuto: true, upraveno: false, ...zmena,
+  efekt: { s: 2.5, bez: 1 }, zapnuto: true, ...zmena,
 });
 
 describe('zkontrolovatNavrh', () => {
@@ -20,8 +20,8 @@ describe('zkontrolovatNavrh', () => {
     expect(k.chyba).toMatch(String(LEKCE_MAX));
   });
 
-  it('počítá oříznutý text, mezery na okrajích se nepočítají', () => {
-    expect(zkontrolovatNavrh(`  ${'a'.repeat(LEKCE_MAX)}  \n`).chyba).toBeNull();
+  it('počítá přesný text včetně okrajových mezer', () => {
+    expect(zkontrolovatNavrh(`  ${'a'.repeat(LEKCE_MAX)}  \n`).chyba).toMatch(String(LEKCE_MAX));
   });
 
   it('hlídá počet odrážek', () => {
@@ -43,7 +43,7 @@ describe('pocetOdrazek', () => {
 
 describe('popisEfektu', () => {
   it('česká desetinná čárka', () => {
-    expect(popisEfektu({ s: 2.5, bez: 1 })).toBe('pokles strachu s tím 2,5, bez toho 1,0');
+    expect(popisEfektu({ s: 2.5, bez: 1 })).toBe('pokles strachu s postupem 2,5 bodu, bez něj 1,0 bodu');
   });
   it('bez jedné strany nelze porovnat', () => {
     expect(popisEfektu({ s: null, bez: 1 })).toBe('pokles strachu zatím nelze porovnat');
