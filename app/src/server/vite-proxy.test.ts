@@ -1,7 +1,7 @@
 import { createServer as createHttp, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { createServer, type ViteDevServer } from 'vite';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 let ui: ViteDevServer | undefined;
 const puvodniPort = process.env.HUGO_API_PORT;
@@ -22,9 +22,8 @@ afterEach(async () => {
 });
 
 describe('živé spojení přes vývojový server UI', () => {
-  // Na tomhle stojí stav „Server odpojen“ v liště: kdyby proxy nechala spojení viset,
-  // sestra by viděla „Server připojen“ a nová naléhavá upozornění by přestala chodit.
-  it('skončí, když spadne server aplikace', { timeout: 30_000 }, async () => {
+  let url: string;
+  beforeEach(async () => {
     await new Promise<void>((ok) => api.listen(0, '127.0.0.1', ok));
     process.env.HUGO_API_PORT = String((api.address() as AddressInfo).port);
     // volný port: nastavený 5173 může zrovna používat běžící aplikace (a port 0 Vite nebere)
@@ -32,11 +31,25 @@ describe('živé spojení přes vývojový server UI', () => {
     await new Promise<void>((ok) => volny.listen(0, '127.0.0.1', ok));
     const uiPort = (volny.address() as AddressInfo).port;
     await new Promise((ok) => volny.close(ok));
-    ui = await createServer({ configFile: 'vite.config.ts', logLevel: 'silent', optimizeDeps: { noDiscovery: true, include: [] }, server: { port: uiPort, hmr: false } });
+    ui = await createServer({ configFile: 'vite.config.ts', logLevel: 'silent', optimizeDeps: { noDiscovery: true, include: [] }, server: { host: '127.0.0.1', port: uiPort, hmr: false } });
     await ui.listen();
     const { port } = ui.httpServer!.address() as AddressInfo;
+    url = `http://127.0.0.1:${port}`;
+  }, 30_000);
 
-    const odpoved = await fetch(`http://127.0.0.1:${port}/api/udalosti`);
+  it('obslouží obě rozhraní, soukromé soubory přes web nevydá', async () => {
+    expect(await (await fetch(url)).text()).toContain('/src/client/main.tsx');
+    expect(await (await fetch(url + '/mobile-v2/web/')).text()).toContain('name="hugo-mobil"');
+    for (const cesta of ['/data/nastaveni.example.yaml', '/src/server/index.ts', '/.env.example']) {
+      const odpoved = await fetch(url + cesta);
+      expect([403, 404], cesta).toContain(odpoved.status);
+    }
+  });
+
+  // Na tomhle stojí stav „Server odpojen“ v liště: kdyby proxy nechala spojení viset,
+  // sestra by viděla „Server připojen“ a nová naléhavá upozornění by přestala chodit.
+  it('skončí, když spadne server aplikace', { timeout: 30_000 }, async () => {
+    const odpoved = await fetch(url + '/api/udalosti');
     const ctecka = odpoved.body!.getReader();
     await ctecka.read();
 
