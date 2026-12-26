@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "android:sync": "node scripts/android.mjs",
-    "apk": "node scripts/android.mjs --build"
+    "apk": "node scripts/android.mjs --build",
+    "apk:release": "node scripts/android.mjs --release"
   },
   "engines": { "node": ">=22" },
   "dependencies": {
