@@ -9,7 +9,7 @@ import { cs } from '../../../i18n/cs';
 import { neprectene, obnovit, precteno, useDomov } from '../../../net/domov';
 import type { PolozkaDomov } from '../../../net/domovTypy';
 import { barvy, pismo } from '../../../theme';
-import { Kostra } from './prvky';
+import { HlavickaDomova, Kostra } from './prvky';
 
 const ikona: Record<PolozkaDomov['typ'], SpriteId> = { prosba: 'ruka', upozorneni: 'srdce', souhrn: 'kniha', strach: 'pest', zapujcka: 'medvidek' };
 const cas = (iso: string) => {
@@ -31,13 +31,13 @@ function Prsty({ h, barva }: { h: number | null; barva: string }) {
 function Polozka({ p }: { p: PolozkaDomov }) {
   const barva = p.nalehave ? barvy.pinkLight : p.typ === 'prosba' ? barvy.peachLight : p.typ === 'souhrn' ? barvy.skyLight : barvy.white;
   return (
-    <Pressable onPress={() => { if (!p.precteno) void precteno(p.id); }} accessibilityRole="button" accessibilityLabel={`${p.nadpis}. ${p.text}${p.precteno ? '' : ', nepřečteno'}`}>
+    <Pressable disabled={p.precteno} onPress={() => void precteno(p.id)} accessibilityRole={p.precteno ? 'text' : 'button'} accessibilityLabel={`${p.nadpis}. ${p.text}. ${cas(p.cas)}${p.precteno ? '' : ', označit jako přečtené'}`}>
       <Karta barva={barva} style={{ flexDirection: 'row', gap: 12, padding: 14, borderColor: p.nalehave ? barvy.pinkDark : barvy.line }}>
         <View style={{ width: 48, height: 48, borderRadius: 14, backgroundColor: barvy.white, alignItems: 'center', justifyContent: 'center' }}>
           <PixelArt sprite={ikona[p.typ]} velikost={30} />
         </View>
         <View style={{ flex: 1, gap: 4 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             {!p.precteno ? <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: barvy.pinkDark }} /> : null}
             <Text style={{ flex: 1, fontFamily: pismo.nadpis, fontSize: 16, color: barvy.ink }}>{p.nadpis}</Text>
             <Mono>{cas(p.cas)}</Mono>
@@ -61,18 +61,18 @@ export function Schranka() {
   const pocet = useDomov(neprectene);
   const nacita = useDomov((d) => d.nacita);
   const nacteno = useDomov((d) => d.aktualni !== null);
+  const chyba = useDomov((d) => d.chyba);
   useEffect(() => { void obnovit(); }, []);
   return (
     <ScrollView contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 40 }} refreshControl={<RefreshControl refreshing={nacita} onRefresh={() => void obnovit()} />}>
-      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-        <Nadpis velikost={24} style={{ flex: 1 }}>{cs.domov.tabUpozorneni}</Nadpis>
-        {pocet > 0 ? (
-          <Pressable onPress={() => void precteno()} hitSlop={8}>
-            <Text style={{ fontFamily: pismo.teloTucne, fontSize: 14, color: barvy.lavLip }}>{cs.domov.precistVse}</Text>
-          </Pressable>
-        ) : null}
-      </View>
-      {!nacteno && !schranka.length ? (
+      <HlavickaDomova nadpis={cs.domov.tabUpozorneni} />
+      <Telo velikost={15} barva={barvy.fg2}>{cs.domov.schrankaPristup}</Telo>
+      {pocet > 0 ? (
+        <Pressable accessibilityRole="button" onPress={() => void precteno()} style={{ minHeight: 46, justifyContent: 'center' }}>
+          <Text style={{ fontFamily: pismo.teloTucne, fontSize: 16, color: barvy.lavText }}>{cs.domov.precistVse}</Text>
+        </Pressable>
+      ) : null}
+      {chyba && !schranka.length ? null : !nacteno && !schranka.length ? (
         <>
           <Kostra vyska={84} />
           <Kostra vyska={84} />

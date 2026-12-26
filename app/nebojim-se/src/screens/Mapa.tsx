@@ -1,19 +1,18 @@
 /**
- * Moje cesta: klikatá stezka kulatých zastávek. Hotové mátové s fajfkou, aktuální levandulová se houpe
- * a má bublinu START, zamčené šedé. Hugo stojí vedle aktuální zastávky. Poslední zastávka je statečný plán.
+ * Moje cesta: stejnou zastávku otevře kolečko i spodní tlačítko. Poslední je statečný plán.
  */
 import { memo, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
-import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withSequence, withSpring, withTiming } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
-import { DrzTlacitko, Hvezdy, MaxRika, ZvukTlacitko } from '../components/prvky';
+import { DrzTlacitko, Hvezdy, MaxRika, Mono, Postup, Tlacitko, ZvukTlacitko } from '../components/prvky';
 import { Maskot } from '../components/Maskot';
 import { PixelArt, sedePixely } from '../components/PixelArt';
 import type { SpriteId } from '../components/sprites';
 import { postupy } from '../content/procedures';
 import { cs } from '../i18n/cs';
 import { useNav } from '../navigace';
-import { useStav } from '../store/store';
+import { ulozitLekci, useStav } from '../store/store';
 import { barvaVysetreni, barvy, pismo, pruzina } from '../theme';
 import { hmat, zahrat } from '../audio/zvuk';
 import { Obrazovka } from './spolecne';
@@ -21,30 +20,23 @@ import { Obrazovka } from './spolecne';
 type StavZastavky = 'hotovo' | 'ted' | 'zamceno';
 
 const UZEL = 72;
-const ROZESTUP = 128;
 
 const Zastavka = memo(function Zastavka({ stav, ikona, nazev, zNemocnice, onPress }: { stav: StavZastavky; ikona: SpriteId | 'check'; nazev: string; zNemocnice: boolean; onPress: () => void }) {
-  const omezit = useReducedMotion();
-  const hop = useSharedValue(0);
   const dolu = useSharedValue(0);
-  useEffect(() => {
-    if (stav !== 'ted' || omezit) return;
-    hop.set(withRepeat(withSequence(withTiming(-2, { duration: 1400, easing: Easing.inOut(Easing.sin) }), withTiming(0, { duration: 1400, easing: Easing.inOut(Easing.sin) })), -1));
-  }, [stav, omezit, hop]);
-  const telo = useAnimatedStyle(() => ({ transform: [{ translateY: hop.value }] }));
   const tvar = useAnimatedStyle(() => ({ transform: [{ translateY: dolu.value }] }));
   const [b, ret] = stav === 'hotovo' ? [barvy.mint, barvy.mintLip] : stav === 'ted' ? [barvy.lav, barvy.lavLip] : [barvy.grey, barvy.greyLip];
   return (
-    <Animated.View style={[{ alignItems: 'center', width: 120 }, telo]}>
+    <View style={{ alignItems: 'center', width: 120 }}>
       {stav === 'ted' ? (
         <View style={{ marginBottom: 8, backgroundColor: barvy.white, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 5, borderWidth: 2, borderColor: barvy.lavLight }}>
-          <Text style={{ fontFamily: pismo.nadpis, fontSize: 14, color: barvy.lav, letterSpacing: 0.5 }}>{cs.mapa.start}</Text>
+          <Text style={{ fontFamily: pismo.nadpis, fontSize: 14, color: barvy.lavText }}>{cs.mapa.ted}</Text>
           <View style={{ position: 'absolute', bottom: -7, left: '50%', marginLeft: -5, width: 10, height: 10, backgroundColor: barvy.white, borderRightWidth: 2, borderBottomWidth: 2, borderColor: barvy.lavLight, transform: [{ rotate: '45deg' }] }} />
         </View>
       ) : null}
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={`${nazev}, ${stav === 'hotovo' ? 'hotovo' : stav === 'ted' ? 'začít' : 'zamčeno'}`}
+        accessibilityLabel={`${nazev}, ${stav === 'hotovo' ? 'hotovo' : stav === 'ted' ? 'teď' : 'zamčeno'}${zNemocnice ? ', ' + cs.mapa.zNemocnice : ''}`}
+        accessibilityHint={stav === 'zamceno' ? cs.mapa.zamceno : undefined}
         onPressIn={() => {
           dolu.set(withTiming(6, { duration: 60 }));
           void hmat.lehce();
@@ -69,20 +61,24 @@ const Zastavka = memo(function Zastavka({ stav, ikona, nazev, zNemocnice, onPres
           </View>
         ) : null}
       </Pressable>
-      <Text style={{ marginTop: 6, fontFamily: pismo.teloTucne, fontSize: 14, color: stav === 'zamceno' ? barvy.greyText : barvy.ink }} numberOfLines={1}>
+      <Text style={{ marginTop: 6, textAlign: 'center', fontFamily: pismo.teloTucne, fontSize: 14, color: stav === 'zamceno' ? barvy.fg2 : barvy.ink }}>
         {nazev}
       </Text>
-    </Animated.View>
+    </View>
   );
 });
 
 export function Mapa() {
   const nav = useNav();
-  const { width } = useWindowDimensions();
+  const { width, fontScale } = useWindowDimensions();
+  const omezit = useReducedMotion();
+  const rozestup = 152 + Math.max(0, fontScale - 1) * 65;
   const v = useStav((s) => s.vysetreni) ?? 'odber';
   const hotovo = useStav((s) => s.hotovo[v]);
   const zNem = useStav((s) => s.zNemocnice[v]);
   const plan = useStav((s) => s.plan);
+  const navrh = useStav((s) => s.rozdelanyPlan);
+  const lekce = useStav((s) => s.rozdelano[v]);
   const p = postupy[v];
   const barvaSveta = barvaVysetreni[v];
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
@@ -90,34 +86,42 @@ export function Mapa() {
 
   const zastavky = useMemo(() => {
     const z = p.kroky.map((k) => ({ id: k.id, nazev: k.nazev, ikona: k.ikona as SpriteId, hotovo: hotovo.includes(k.id), zNemocnice: zNem.includes(k.id) }));
-    z.push({ id: 'plan', nazev: 'Můj plán', ikona: 'hvezda', hotovo: !!plan, zNemocnice: false });
+    z.push({ id: 'plan', nazev: 'Můj plán', ikona: 'hvezda', hotovo: !!plan && !navrh, zNemocnice: false });
     return z;
-  }, [p, hotovo, zNem, plan]);
+  }, [p, hotovo, zNem, plan, navrh]);
   const aktualni = zastavky.findIndex((z) => !z.hotovo);
   const vseHotovo = aktualni === -1;
+  const pocet = zastavky.filter((z) => z.hotovo).length;
+  const iMax = vseHotovo ? zastavky.length - 1 : aktualni;
+  const dalsi = zastavky[iMax];
+  const navazat = dalsi.id === lekce?.krok || (dalsi.id === 'plan' && !!navrh);
+  const akce = vseHotovo ? cs.mapa.hotovyPlan
+    : dalsi.id === 'plan' ? (navrh ? cs.mapa.rozdelanyPlan : cs.mapa.plan)
+    : navazat || hotovo.length ? cs.mapa.pokracovat(dalsi.nazev) : cs.mapa.zacit(dalsi.nazev);
 
   const amplituda = Math.min(96, width * 0.22);
   const stredX = width / 2;
-  const pozice = zastavky.map((_, i) => ({ x: stredX + Math.sin(i * 1.15) * amplituda, y: 40 + i * ROZESTUP }));
-  const vyskaCesty = pozice[pozice.length - 1].y + 150;
+  const pozice = zastavky.map((_, i) => ({ x: stredX + Math.sin(i * 1.15) * amplituda, y: 40 + i * rozestup }));
+  const vyskaCesty = pozice[pozice.length - 1].y + rozestup + 10;
 
   useEffect(() => {
-    const i = aktualni < 0 ? pozice.length - 1 : aktualni;
-    const t = setTimeout(() => scroll.current?.scrollTo({ y: Math.max(0, pozice[i].y + 180 - 240), animated: true }), 350);
+    const t = setTimeout(() => scroll.current?.scrollTo({ y: iMax * rozestup, animated: !omezit }), 220);
     return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [aktualni, v]);
+  }, [iMax, rozestup, omezit, v]);
 
   // klikatá cesta mezi středy
   const d = pozice
     .map((b, i) => {
       if (i === 0) return `M${b.x} ${b.y + 40}`;
       const a = pozice[i - 1];
-      return `C${a.x} ${a.y + 40 + ROZESTUP * 0.5} ${b.x} ${b.y + 40 - ROZESTUP * 0.5} ${b.x} ${b.y + 40}`;
+      return `C${a.x} ${a.y + 40 + rozestup * 0.5} ${b.x} ${b.y + 40 - rozestup * 0.5} ${b.x} ${b.y + 40}`;
     })
     .join(' ');
 
-  const maxText = hlaska ?? (vseHotovo ? { id: 'mapa.hotovo', text: cs.mapa.maxHotovo } : aktualni === zastavky.length - 1 ? { id: 'mapa.plan', text: cs.mapa.maxPlan } : { id: `mapa.uvod.${v}`, text: cs.mapa.maxUvod(p.kratce) });
+  const maxText = hlaska ?? (vseHotovo ? { id: 'mapa.hotovo', text: cs.mapa.maxHotovo }
+    : navazat || (hotovo.length && dalsi.id !== 'plan') ? { id: `mapa.navazat.${v}.${dalsi.id}`, text: cs.mapa.navazat(dalsi.nazev) }
+    : dalsi.id === 'plan' ? { id: 'mapa.plan', text: cs.mapa.maxPlan }
+    : { id: `mapa.uvod.${v}`, text: cs.mapa.maxUvod(p.kratce) });
 
   const otevrit = (i: number) => {
     const z = zastavky[i];
@@ -129,24 +133,26 @@ export function Mapa() {
     zahrat('pop');
     setHlaska(null);
     if (z.id === 'plan') nav.jit({ jmeno: 'plan' });
-    else nav.jit({ jmeno: 'lekce', vysetreni: v, krok: z.id });
+    else {
+      if (!z.hotovo && lekce?.krok !== z.id) ulozitLekci(v, { krok: z.id, karta: 'co' });
+      nav.jit({ jmeno: 'lekce', vysetreni: v, krok: z.id });
+    }
   };
 
-  const iMax = aktualni < 0 ? pozice.length - 1 : aktualni;
   const maxVlevo = pozice[iMax].x > stredX;
 
   return (
     <Obrazovka>
       {/* hlavička */}
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 6 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingTop: 8, paddingBottom: 6 }}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`${p.nazev}, ${cs.mapa.zmenit}`}
           onPress={() => nav.jit({ jmeno: 'volba' })}
-          style={{ flexDirection: 'row', alignItems: 'center', gap: 8, height: 44, paddingHorizontal: 12, borderRadius: 22, backgroundColor: barvaSveta.svetla, borderWidth: 2, borderColor: barvaSveta.hlavni }}
+          style={{ flexDirection: 'row', alignItems: 'center', flexShrink: 1, gap: 6, minHeight: 44, paddingHorizontal: 8, borderRadius: 22, backgroundColor: barvaSveta.svetla, borderWidth: 2, borderColor: barvaSveta.hlavni }}
         >
-          <PixelArt sprite={p.ikona} velikost={24} />
-          <Text style={{ fontFamily: pismo.nadpis, fontSize: 16, color: barvy.ink }}>{p.nazev}</Text>
+          {width / fontScale >= 350 ? <View style={{ width: 20 }}><PixelArt sprite={p.ikona} velikost={20} /></View> : null}
+          <Text style={{ flexShrink: 1, fontFamily: pismo.nadpis, fontSize: 16, color: barvy.ink }}>{p.nazev}</Text>
         </Pressable>
         <View style={{ flex: 1 }} />
         <Pressable
@@ -157,7 +163,7 @@ export function Mapa() {
         >
           <PixelArt sprite="medaile" velikost={24} />
         </Pressable>
-        <Hvezdy />
+        {width / fontScale >= 345 ? <Hvezdy /> : null}
         <ZvukTlacitko />
       </View>
 
@@ -185,10 +191,16 @@ export function Mapa() {
             <Maskot nalada={vseHotovo ? 'hrdy' : 'klid'} velikost={78} />
           </View>
         </View>
-        <View style={{ alignItems: 'center', paddingHorizontal: 20 }}>
-          <DrzTlacitko text={cs.mapa.proRodice} onHotovo={() => nav.jit({ jmeno: 'rodic' })} style={{ minWidth: 220 }} />
-        </View>
       </ScrollView>
+      <View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 8, gap: 8, borderTopWidth: 1, borderTopColor: barvy.line }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <Postup hodnota={pocet / zastavky.length} />
+          <Mono>{cs.mapa.pokrok(pocet, zastavky.length)}</Mono>
+        </View>
+        {hlaska ? <Mono>{hlaska.text}</Mono> : null}
+        <Tlacitko text={akce} onPress={() => otevrit(iMax)} zvuk={false} />
+        <DrzTlacitko text={cs.mapa.proRodice} onHotovo={() => nav.jit({ jmeno: 'rodic' })} />
+      </View>
     </Obrazovka>
   );
 }

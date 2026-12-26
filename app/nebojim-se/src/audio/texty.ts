@@ -20,6 +20,7 @@ export function hlasoveTexty(): Record<string, string> {
     'lekce.novaNalepka': cs.lekce.novaNalepka,
     'plan.max': cs.plan.max,
     'plan.hotovo': cs.plan.hotovo,
+    'plan.ulozeny': cs.plan.ulozeny,
     'plan.divat': planOtazky.divat.text,
     'plan.pomoc': planOtazky.pomoc.text,
     'plan.ruka': planOtazky.ruka.text,
@@ -27,8 +28,10 @@ export function hlasoveTexty(): Record<string, string> {
   for (const v of poradiVysetreni) {
     const p = postupy[v];
     t[`mapa.uvod.${v}`] = cs.mapa.maxUvod(p.kratce);
+    t[`mapa.navazat.${v}.plan`] = cs.mapa.navazat('Můj plán');
     t[`volba.${v}`] = `${p.nazev}. ${p.popisDite}`;
     for (const k of p.kroky) {
+      t[`mapa.navazat.${v}.${k.id}`] = cs.mapa.navazat(k.nazev);
       t[idKroku(v, k.id, 'co')] = k.dite.co;
       t[idKroku(v, k.id, 'vjem')] = vjemText(k);
       t[idKroku(v, k.id, 'hra')] = k.dite.hraUvod;

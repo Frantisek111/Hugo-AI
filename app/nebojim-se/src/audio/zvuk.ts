@@ -20,6 +20,7 @@ export type Zvuk = keyof typeof zdroje;
 
 const prehravace = new Map<Zvuk, AudioPlayer>();
 let hlasovy: AudioPlayer | null = null;
+let promluva = 0;
 
 export async function pripravitZvuk() {
   try {
@@ -68,10 +69,12 @@ export function rict(id: string, text: string) {
       // spadne na syntézu
     }
   }
+  const poradove = promluva;
   void ceskyHlas().then((voice) => {
+    if (poradove !== promluva || ziskat().ztlumeno) return;
     // vždy čeština: konkrétní český hlas, když ho telefon má; jinak aspoň jazyk cs-CZ
     Speech.speak(text, { language: 'cs-CZ', voice: voice ?? undefined, rate: 0.95, pitch: 1.1 });
-  });
+  }).catch(() => {});
 }
 
 /* ------------------------------------------------------------------ český hlas telefonu */
@@ -86,7 +89,7 @@ export function ceskyHlas(): Promise<string | null> {
         const cz = hlasy.filter((h) => /^cs([-_]|$)/i.test(h.language));
         if (cz.length === 0) return null;
         const skore = (h: Speech.Voice) =>
-          (h.quality === Speech.VoiceQuality.Enhanced ? 2 : 0) + (/network|online/i.test(h.identifier) ? 0 : 1);
+          (h.quality === Speech.VoiceQuality.Enhanced ? 1 : 0) + (/network|online/i.test(h.identifier) ? 0 : 2);
         cz.sort((a, b) => skore(b) - skore(a));
         return cz[0].identifier;
       })
@@ -107,6 +110,7 @@ export function otevritNastaveniHlasu() {
 }
 
 export function umlcet() {
+  promluva++;
   Speech.stop().catch(() => {});
   try {
     hlasovy?.pause();

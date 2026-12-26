@@ -5,12 +5,12 @@ import { watch } from 'chokidar';
 import YAML, { LineCounter, isNode, isSeq } from 'yaml';
 import { z, type ZodIssue } from 'zod';
 import {
-  Device, DevicePatch, Settings, SettingsPatch, nextDeviceId, type FileError, type Snapshot,
+  Device, DevicePatch, FIRMWARE_KEYS, Settings, SettingsPatch, nextDeviceId, type FileError, type Snapshot,
 } from '../../shared/schema.js';
 import type { ApiError } from '../../shared/api.js';
 import { VOICE_ID_NAHRADNI, VOICE_ID_VZOR } from '../../shared/hlas.js';
 import { faze2 } from '../events/hooks.js';
-import { appendHistory } from '../history.js';
+import { appendHistory, verejnaZmena } from '../history.js';
 import { NASTAVENI_VZOR, NASTAVENI_YAML, ZARIZENI_VZOR, ZARIZENI_YAML } from '../paths.js';
 import { writeAtomic } from './atomic.js';
 
@@ -71,6 +71,20 @@ const coldSettings = Settings.parse({
   },
 });
 
+// Stará nastavení čteme bez přepisu původního YAML. V provozu patří identita jen k vydanému medvídkovi.
+function proPouziti(nastaveni: Settings): Settings {
+  const { vychozi } = nastaveni;
+  if (process.env.NODE_ENV !== 'production' || (!vychozi.CHILD_NAME && !vychozi.CHILD_AGE)) return nastaveni;
+  return { ...nastaveni, vychozi: { ...vychozi, CHILD_NAME: '', CHILD_AGE: '' } };
+}
+
+// Z předlohy přebíráme jen číselné ladění firmwaru a modely omezené výčtem.
+function nastaveniKopie(zdroj: Device) {
+  return Object.fromEntries(FIRMWARE_KEYS
+    .filter((klic) => typeof zdroj[klic] === 'number' || klic === 'TTS_MODEL' || klic === 'LLM_MODEL')
+    .map((klic) => [klic, zdroj[klic]]));
+}
+
 function errorAt(soubor: FileError['soubor'], message: string, location?: { line: number; col: number }): FileError {
   if (!location) return { soubor, zprava: message };
   return {
@@ -96,16 +110,18 @@ function readDocument<T>(
 ): Source<T> {
   if (raw === null) return { raw, value: previous, error: errorAt(name, 'Soubor se nepodařilo přečíst.') };
   const lineCounter = new LineCounter();
-  const doc = YAML.parseDocument(raw, { lineCounter });
+  const doc = YAML.parseDocument(raw, { lineCounter, prettyErrors: false });
   const issue = doc.errors[0];
   if (issue) {
-    return { raw, value: previous, error: errorAt(name, 'Neplatný zápis YAML.', issue.linePos?.[0]) };
+    return { raw, value: previous, error: errorAt(name, 'Zkontrolujte odsazení, dvojtečky a uvozovky v souboru YAML.', lineCounter.linePos(issue.pos[0])) };
   }
   try {
     return { raw, doc, value: parse(doc.toJS({ maxAliasCount: 0 })) };
   } catch (error) {
     const issue = error instanceof z.ZodError ? error.issues[0] : undefined;
-    const key = issue?.path.at(-1);
+    // Klíč záznamu může obsahovat ručně zadané jméno. Ve zprávě ponecháme jen známý název pole.
+    const key = issue?.path.slice().reverse().find((k) => typeof k === 'string' &&
+      (Object.hasOwn(Device.shape, k) || Object.hasOwn(Settings.shape, k)));
     const message = issue
       ? `${typeof key === 'string' ? `${key}: ` : ''}${issueText(issue)}`
       : 'Soubor obsahuje nepodporovanou strukturu YAML.';
@@ -128,7 +144,23 @@ function parseDevices(raw: unknown, settings: Settings): Device[] {
   });
 }
 
+function chybaOdebrani(pred: string[], po: string[], zarizeni: Source<Device[]>): string | undefined {
+  const nova = new Set(po);
+  const odebrana = new Set(pred.filter((o) => !nova.has(o)));
+  if (!odebrana.size) return;
+  if (zarizeni.error) return 'Před odebráním oddělení opravte soubor YAML se seznamem medvídků (zarizeni.yaml).';
+  if (zarizeni.value.some((d) => odebrana.has(d.oddeleni))) {
+    return 'K oddělení stále patří medvídci. Nejdřív je přesuňte na jiné oddělení.';
+  }
+}
+
 function copyChanges(doc: Document, prefix: KeyPath, before: object, after: object, changes: Parameters<Audit>[0], device: string) {
+  // Odebrání vlastního hlasu oddělení musí zrušit i položku v YAML, jinak se po načtení vrátí.
+  for (const key of Object.keys(before)) {
+    if (Object.hasOwn(after, key)) continue;
+    doc.deleteIn([...prefix, key]);
+    changes.push({ zarizeni: device, pole: [...prefix, key].join('.'), stara: Reflect.get(before, key), nova: '' });
+  }
   for (const [key, value] of Object.entries(after)) {
     const old: unknown = Reflect.get(before, key);
     if (isDeepStrictEqual(old, value)) continue;
@@ -195,8 +227,15 @@ export class YamlStorage {
     const settingsChanged = !this.initialized || settings !== this.settings.raw;
     if (!settingsChanged && devices === this.devices.raw) return;
     this.initialized = true;
-    if (settingsChanged) this.settings = readDocument(settings, 'nastaveni.yaml', this.settings.value, Settings.parse);
-    this.devices = readDocument(devices, 'zarizeni.yaml', this.devices.value, (raw) => parseDevices(raw, this.settings.value));
+    const pred = this.settings.value;
+    if (settingsChanged || this.settings.error) this.settings = readDocument(settings, 'nastaveni.yaml', pred, Settings.parse);
+    const nactiZarizeni = (s: Settings) => readDocument(devices, 'zarizeni.yaml', this.devices.value, (raw) => parseDevices(raw, proPouziti(s)));
+    const nove = nactiZarizeni(this.settings.value);
+    // Při ruční změně obou souborů kontrolujeme už nové přiřazení. Při chybě se nesmí
+    // uplatnit ani jiné výchozí hodnoty z odmítnutého souboru.
+    const chyba = chybaOdebrani(pred.oddeleni, this.settings.value.oddeleni, nove);
+    if (chyba) this.settings = { raw: settings, value: pred, error: errorAt('nastaveni.yaml', chyba) };
+    this.devices = chyba ? nactiZarizeni(pred) : nove;
     this.notifyChange();
   }
 
@@ -221,7 +260,7 @@ export class YamlStorage {
 
   getSettings(): Settings {
     if (!this.initialized) this.reload();
-    return this.settings.value;
+    return proPouziti(this.settings.value);
   }
 
   getDevice(id: string): Device | undefined {
@@ -248,8 +287,11 @@ export class YamlStorage {
     const text = doc.toString({ lineWidth: 0 });
     writeAtomic(file, source.raw?.includes('\r\n') ? text.replace(/\r?\n/g, '\r\n') : text, () => {
       if (rawFile(file) !== source.raw) throw new StorageError(409, 'Soubor se mezitím změnil. Zkuste uložení znovu.');
+      if (source === this.settings && changes.some((z) => z.pole === 'oddeleni') && rawFile(this.paths.devices) !== this.devices.raw) {
+        throw new StorageError(409, 'Seznam medvídků se mezitím změnil. Zkontrolujte jejich oddělení a zkuste uložení znovu.');
+      }
     });
-    try { this.audit(changes); } finally { this.reload(); }
+    try { this.audit(changes.map(verejnaZmena)); } finally { this.reload(); }
   }
 
   add(input: unknown): Device {
@@ -259,13 +301,14 @@ export class YamlStorage {
     const request = validBody(newDevice, input);
     const source = request.zdroj === undefined ? undefined : this.requireDevice(request.zdroj);
     const id = nextDeviceId(this.devices.value.map((device) => device.id));
+    const { vychozi } = this.getSettings();
     const device = Device.parse({
-      umisteni: '', poznamka: '', wifi_profil: '', ...this.settings.value.vychozi, ...source,
-      id, nazev: request.nazev ?? (source ? `${source.nazev.slice(0, 52)} (kopie)` : `Medvídek ${id}`),
+      umisteni: '', poznamka: '', wifi_profil: '', ...vychozi, ...(source && nastaveniKopie(source)),
+      id, nazev: request.nazev ?? `Medvídek ${id}`,
       oddeleni: request.oddeleni ?? source?.oddeleni ?? '',
       stav: 'offline', aktivita: 'klid', baterie: null, mac: '', firmware_verze: '', posledni_aktivita: '', jazyk: 'cs',
-      CHILD_NAME: source ? '' : this.settings.value.vychozi.CHILD_NAME,
-      CHILD_AGE: source ? '' : this.settings.value.vychozi.CHILD_AGE, pamet: [],
+      CHILD_NAME: source ? '' : vychozi.CHILD_NAME,
+      CHILD_AGE: source ? '' : vychozi.CHILD_AGE, pamet: [],
     });
     const seznam = doc.get('zarizeni', true);
     if (isSeq(seznam)) seznam.flow = false; // prázdný vzor má "zarizeni: []"
@@ -309,6 +352,17 @@ export class YamlStorage {
     const doc = this.editable(this.settings);
     const before = this.settings.value;
     const patch = validBody(SettingsPatch.strict(), input);
+    if (process.env.NODE_ENV === 'production' && (patch.vychozi?.CHILD_NAME || patch.vychozi?.CHILD_AGE)) {
+      throw new StorageError(400, 'Výchozí jméno a věk nechte prázdné. Údaje dítěte vyplňte až při vydání medvídka.');
+    }
+    if (patch.oddeleni) {
+      const nova = new Set(patch.oddeleni);
+      if (nova.size !== patch.oddeleni.length || patch.oddeleni.some((o) => !o.trim() || o !== o.trim())) {
+        throw new StorageError(400, 'Každé oddělení musí mít vlastní název bez mezer na začátku a na konci.');
+      }
+      const chyba = chybaOdebrani(before.oddeleni, patch.oddeleni, this.devices);
+      if (chyba) throw new StorageError(409, chyba);
+    }
     const voiceIdDefault = patch.vychozi?.VOICE_ID;
     if (voiceIdDefault !== undefined && voiceIdDefault !== before.vychozi.VOICE_ID && !VOICE_ID_VZOR.test(voiceIdDefault)) {
       throw new StorageError(400, 'ID hlasu musí mít 15–40 písmen nebo číslic.', { 'vychozi.VOICE_ID': 'ID hlasu musí mít 15–40 písmen nebo číslic.' });
@@ -323,7 +377,7 @@ export class YamlStorage {
     const changes: Parameters<Audit>[0] = [];
     copyChanges(doc, [], before, after, changes, 'nastaveni');
     this.commit(this.paths.settings, this.settings, doc, changes);
-    return after;
+    return this.getSettings();
   }
 }
 

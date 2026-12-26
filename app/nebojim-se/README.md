@@ -1,125 +1,97 @@
 # HUGO – Nebojím se
 
-Aplikace pro Android, která dítě (4–10 let) a rodiče **předem** provede odběrem krve, EKG nebo ultrazvukem.
-Odpověď na výzvu 05 Hack jak Brno „Nebojím se výkonu“ (FN Brno, Dětská nemocnice).
+Androidová aplikace pro děti ve věku 4–10 let a jejich rodiče. Doma si mohou projít odběr krve, EKG nebo ultrazvuk. Rodič může během návštěvy sledovat průběh vyšetření v HUGO Centru. Pokud nemocnice půjčí rodině medvídka, spravuje ho rodič ve stejné aplikaci.
 
-Patří k systému HUGO: medvídek HUGO provází dítě v nemocnici, HUGO Centrum (`app/`) je server a aplikace sester.
-Tahle aplikace je pro doma a pro rodiče během návštěvy.
+Projekt vznikl pro výzvu 05 Hack jak Brno „Nebojím se výkonu“ (FN Brno, Dětská nemocnice). **Před skutečným použitím musí sestry FN Brno zkontrolovat [texty vyšetření](src/content/procedures.ts).** Postup kontroly je v [pokynech pro obsah](src/content/README.md).
 
-| Režim | Co umí |
-|---|---|
-| **Dítě** (výchozí, sdílený telefon) | Cesta se zastávkami pro každý krok vyšetření. Lekce: co se stane → co uvidíš/uslyšíš/ucítíš → hra nanečisto → otázka → nálepka. Na konci „Můj statečný plán“. Vše offline, texty čte Hugo nahlas. |
-| **Rodič** (podržet „Pro rodiče“ 2 s) | Příprava dospělými slovy a tipy „Jak pomoct“, seznam před návštěvou. Živé zprávy z návštěvy (krok, co dělá Hugo, strach před → po, plán, prosby). Připojení QR kódem nebo kódem ze 6 znaků. |
+Tento návod popisuje sestavení z aktuálního zdrojového kódu. Starší APK v adresáři `release` změny neobsahuje.
 
-Rodič **nikdy nevidí přepis rozhovoru** dítěte s Hugem. Žádné účty, analytika ani sledování; data zůstávají v telefonu
-(„Smazat vše“ v Připojení → Nastavení). Do centra jde jen plán a dokončené kroky, a jen po připojení k návštěvě.
+## Dítě s rodičem
 
-Texty o vyšetřeních jsou v [`src/content/procedures.ts`](src/content/procedures.ts). **Před skutečným použitím je musí zkontrolovat
-sestry FN Brno** (viz [`src/content/README.md`](src/content/README.md)).
+Na společném telefonu zvolte **Dítě s rodičem** a vyberte vyšetření. K přípravě nepotřebujete účet, síť ani medvídka.
 
-## Nastavení na Windows
+- Na cestě klepněte na **Začít** nebo **Pokračovat**. Po zavření aplikace se vrátíte ke stejné kartě. Rozehrané cvičení začne od začátku. Pokud dítěti gesto nebo pohyb telefonu nevyhovuje, **Pokračovat bez hry** otevře otázku.
+- Za dokončený krok získá dítě nálepku jen jednou. U každého vyšetření si telefon pamatuje vlastní postup. **Můj statečný plán** je společný. Při úpravě se ukládají rozpracované volby, dokud dítě nový plán nepotvrdí.
+- **Pro rodiče** podržte dvě sekundy. Podržení omezuje náhodné přepnutí, kdokoli s odemčeným telefonem je ale může provést. Volba **Jen rodič** otevře rodičovskou část i při dalším spuštění. Před předáním telefonu dítěti zvolte **K dítěti**.
 
-1. **Node.js 22+**
-2. **JDK 17 nebo 21** (např. Temurin). Nastavte `JAVA_HOME`.
-3. **Android SDK** s platformou API 36 a build-tools (Android Studio, nebo samotné command-line tools).
-   Nastavte `ANDROID_HOME` (obvykle `%LOCALAPPDATA%\Android\Sdk`) a přidejte `platform-tools` do `PATH` (kvůli `adb`).
-   NDK a CMake si Gradle stáhne sám při prvním sestavení.
+## Příprava a návštěva v nemocnici
+
+V záložce **Příprava** najdete postup vyšetření, tipy pro rodiče, seznam před návštěvou i dosavadní pokrok dítěte.
+
+1. V **Návštěvě** naskenujte pozvánku od sestřičky nebo zadejte šest znaků ručně. Pomlčku můžete ponechat. Zkontrolujte adresu centra a klepněte na **Připojit**. Kamera je volitelná.
+2. Průběh můžete sledovat bez sdílení. Chcete-li poslat přípravu, zvolte **Sdílet přípravu**. Před potvrzením zkontrolujte jméno, vyšetření, dokončené kroky a uložený plán. Souhlas platí i pro další dokončené kroky tohoto vyšetření a uložené změny plánu pro tuto návštěvu. Rozpracované volby v telefonu zůstanou.
+3. Při výpadku aplikace označí poslední známé údaje a neodeslané změny ponechá ve frontě. Po obnovení spojení přenos zopakuje. Můžete také zvolit **Zkusit znovu** nebo **Zkusit odeslat znovu**.
+4. **Zastavit sdílení** zruší čekající změny. Už přijaté údaje v nemocnici zůstanou. Po dokončení vyšetření se sdílení zastaví, výsledek si můžete přečíst až do uzavření návštěvy. V **Nastavení** lze návštěvu odpojit. Další návštěva vyžaduje nový souhlas.
+
+## Můj Hugo a Zprávy
+
+Pokud nemocnice nabízí zápůjčku domů, vyžádejte si samostatný aktivační kód. V **Můj Hugo** naskenujte aktivační QR kód nebo jej zadejte ručně. Ověřte adresu centra a dvakrát zadejte šestimístný PIN. Pro další odemčení potřebujete PIN i spojení s centrem. Při ztrátě přístupu vyžádejte nový kód a zvolte **Aktivovat znovu**.
+
+- Po zapůjčení uvidíte termín vrácení a stav medvídka. Připojeného Huga můžete vyhledat tlačítkem **Najít medvídka**. Změny hlasitosti, jasu srdíčka, hlasu a jazyka potvrďte společně tlačítkem **Uložit nastavení**.
+- **Zprávy** se aktualizují jen při odemčeném přístupu k Hugovi doma. Při výpadku zůstávají poslední údaje dostupné v odemčené rodičovské části. Přepnutí do jiné aplikace, **Zamknout** i **K dítěti** ukončí domácí spojení a odstraní zprávy a naléhavou kartu z paměti. Po návratu zadejte znovu PIN. Aplikace načte aktuální údaje z centra.
+- Pokud centrum tuto službu neposkytuje, příprava a návštěva dál fungují samostatně.
+
+## Co zůstává v telefonu
+
+Telefon ukládá postup, plán, nálepky, volby aplikace, údaje potřebné k obnovení spojení a případné neodeslané změny. Každý ze dvou přístupů má vlastní token v `SecureStore`. PIN se neukládá. Běžné úložiště neobsahuje jména, čas návštěvy, schránku ani přístupové tokeny. Při přechodu ze starší verze aplikace zachová postup a odstraní staré kopie zpráv a jmen. Původní frontu bez souhlasu neodešle.
+
+Systémová oznámení se týkají jen návštěvy v nemocnici. Neobsahují jména ani texty zpráv. Doručení závisí na uděleném oprávnění a na tom, zda Android nechá spojení běžet na pozadí. Po návratu aplikace stav návštěvy obnoví.
+
+**Návštěva → Nastavení → Smazat vše** odstraní z telefonu postup, plán, frontu, zprávy, oznámení i oba přístupy. Potvrzené smazání je nevratné. Data v nemocnici zůstanou. K novému připojení si vyžádejte nové kódy. Při chybě úložiště použijte **Zkusit znovu**.
+
+## Vývoj na Windows
+
+Potřebujete Node.js 22+, JDK 17 nebo 21 a Android SDK s platformou API 36 a build-tools. Nastavte `JAVA_HOME` a `ANDROID_HOME` (obvykle `%LOCALAPPDATA%\Android\Sdk`). Přidejte `platform-tools` do `PATH` pro `adb`.
 
 ```powershell
 cd app\nebojim-se
 npm ci
+npm run android
 ```
 
-## Spuštění
+Pro zkušební návštěvu spusťte v druhém terminálu ve stejném adresáři `npm run mock`. Používejte pouze smyšlená data v důvěryhodné testovací síti. Otevřete `http://localhost:8790/qr` a v záložce **Návštěva** načtěte kód. Ručně zvolte **Změnit adresu centra**, vyplňte `http://<IP počítače>:8790` a kód `DEMO42`. Telefon musí být ve stejné síti a firewall musí propustit TCP 8790. Tento server podporuje pouze návštěvu. Vývojové sestavení umožňuje také **Spustit ukázku** bez serveru.
+
+### Kontroly
 
 ```powershell
-npm run mock       # zkušební HUGO Centrum na portu 8790, kód DEMO42
-npm run android    # vývojová verze na připojeném telefonu / emulátoru
+npm run typy
+npm run lint
+npm test
+npx expo export --platform android --output-dir dist
 ```
 
-**QR kód pro rodiče:** v prohlížeči na počítači otevřete `http://localhost:8790/qr` (adresu vypíše `npm run mock`).
-Stránka napodobuje tlačítko „Pozvat rodiče“ z aplikace sester: QR s adresou centra v síti a kódem `DEMO42`.
-V aplikaci: Pro rodiče → Připojení → Naskenovat QR kód. Telefon musí být ve stejné Wi-Fi a firewall musí pustit TCP 8790.
-Ručně: Adresa centra `http://<IP počítače>:8790`, kód `DEMO42`.
+Testy v [tests](tests) používají místní náhrady sítě a nativních služeb. Ověřují obnovu postupu, oba formáty snímků, výpadky, souhlas, pozdní odpovědi, PIN a smazání. Na počítači bez spustitelného kompilátoru Hermes lze pro kontrolu balíčku JavaScriptu přidat k exportu `--no-bytecode`.
 
-Ve skutečném provozu QR ukáže HUGO Centrum (aplikace sester, „Pozvat rodiče“), obsah `{"url":"https://…","kod":"K7M4QX"}`.
-Bez serveru: **Spustit ukázku** přehraje stejnou návštěvu přímo v telefonu (na prezentaci).
+Volitelný `npm run test:centrum` vyžaduje také nainstalované závislosti v nadřazeném adresáři `app` a zdroje Centra s podporou zápůjček. Spustí skutečné obsluhy HTTP a WebSocketu přímo v testovacím procesu. Používá smyšlenou rodinu, dočasný adresář a žádné síťové porty. Ověří i opožděné uložení po vyšetření, výměnu pozvánky, zamknutí při odchodu z aplikace a nezávislé odpojení obou přístupů.
 
-Kontroly: `npm run typy` a `npm run lint`.
+Před vydáním ověřte na fyzickém telefonu přechod ze starší verze, ukončení procesu během lekce, režim letadlo, obnovení po návratu z pozadí, odebrání přístupu a smazání obou přihlášení. Vyzkoušejte TalkBack, velké písmo, omezení pohybu, kameru i její zamítnutí, senzory, český hlas bez sítě, ztlumení, oznámení na zamčené obrazovce a skutečného zapůjčeného medvídka.
 
-## Hlas Huga
+### Spojení s HUGO Centrem
 
-Věty pro dítě jsou přibalené jako MP3 (fungují offline). Co chybí, přečte hlas telefonu, vždy česky: aplikace si vybere český hlas syntézy. Když ho telefon nemá, ukáže to v Pro rodiče → Připojení → Nastavení s tlačítkem do nastavení hlasu (stáhnout češtinu).
+Vydané sestavení vyžaduje HTTPS a WSS. Výchozí adresa je `https://centrum.hugo-ai.cz`. Místní HTTP je vyhrazené vývoji. Při skenování zkontrolujte adresu podle pozvánky. Produkční rozhraní popisují [návštěva](../src/shared/rodic.ts) a [Hugo domů](src/net/domovTypy.ts).
 
-```powershell
-# .env (nikdy do gitu, nikdy do aplikace)
-ELEVENLABS_API_KEY=...
-ELEVENLABS_VOICE_ID=...
-# volitelně ELEVENLABS_MODEL=eleven_flash_v2_5  (výchozí eleven_multilingual_v2)
-
-npm run audio            # namluví jen chybějící věty do assets/audio a přepíše src/audio/hlas.ts
-npm run audio -- --vse   # přegenerovat všechno (po změně textů)
-```
-
-Krátké zvuky (pop, ding, fanfára…) jsou vlastní syntéza: `npm run zvuky`. Ikony z mřížky srdce: `npm run ikony`.
-
-## Sestavení APK
-
-```powershell
-npm run apk
-```
-
-Skript udělá `expo prebuild -p android`, při prvním spuštění vytvoří podpisový klíč do `keystore\`
-(hesla v `keystore\keystore.properties`, zkopírují se do `android\keystore.properties`; obojí je v `.gitignore`),
-spustí `gradlew assembleRelease` a výsledek zkopíruje do **`release\HUGO-Nebojim-se-1.1.apk`**.
-
-**Klíč v `keystore\` zálohujte.** Bez něj nejde vydat aktualizaci, která přepíše nainstalovanou verzi.
-
-Instalace: `adb install -r release\HUGO-Nebojim-se-1.1.apk`, nebo soubor poslat do telefonu a otevřít.
-
-## Hugo domů (verze 1.1)
-
-Nemocnice může rodiči půjčit Huga domů. V aplikaci: Pro rodiče → **Můj Hugo**.
-
-1. Sestra v HUGO Centru: **Rodiče** → nový účet → **Aktivovat aplikaci** (jednorázový kód + QR, 72 h).
-2. Rodič: Můj Hugo → Naskenovat aktivační kód → dvakrát PIN (6 číslic). Příště jen PIN.
-3. Sestra: na kartě medvídka **Půjčit domů** (rodič + do kdy, výchozí 14 dní).
-4. Rodič vidí stav (zapnutý, povídá si, do kdy je doma, poslední rozhovor), **Najít medvídka**, **Nastavení**
-   (hlasitost, světlo srdíčka, hlas, jazyk; změna jde hned medvídkovi, „Uloženo ✓“, když je online).
-5. **Upozornění**: prosby, upozornění, souhrn dne, strach před → po. Nová položka = místní oznámení,
-   dokud aplikace běží (i na pozadí). Naléhavé otevře klidnou kartu s tlačítky 155 a Linka bezpečí 116 111.
-6. Sestra **Ukončit zápůjčku** → aplikace ukáže, že zápůjčka skončila.
-
-Přepis rozhovoru ani doslovná slova dítěte do aplikace nejdou nikdy. Bez sítě aplikace ukáže poslední známý stav.
-Kontrakt API: `app/src/shared/domov.ts` (kopie v `src/net/domovTypy.ts`).
-
-## Spojení s HUGO Centrem
-
-Kontrakt (PROTOCOL.md, oddíl „Rodič“), adresa z QR `{"url":"https://…","kod":"K7M4QX"}`, výchozí `https://centrum.hugo-ai.cz`:
-
-| | |
+| Požadavek | Výsledek |
 |---|---|
-| `POST /api/rodic/pripojit {kod}` | `{token, navsteva:{jmeno, vek, vysetreni, cas, stav}}`, token v SecureStore |
-| `GET /api/rodic/navsteva` (Bearer) | snímek `{stav, krok, strach_pred, strach_po, plan, pripraveno, udalosti}` |
-| `POST /api/rodic/priprava {plan?, pripraveno?}` | po každém kroku a plánu; bez spojení se uloží a odešle později |
-| `WSS /ws/rodic?token=…` | nejdřív snímek (`typ: "snapshot"`), pak `krok`, `strach`, `pruvodce`, `plan`, `max`, `prosba`, `hotovo` |
+| `POST /api/rodic/pripojit` | Kód vrátí token návštěvy a základní údaje. |
+| `GET /api/rodic/navsteva` | Snímek obsahuje objekt plánu, připravené kroky, stav medvídka a události. Aplikace načte i starší textové hodnoty. |
+| `POST /api/rodic/priprava` | Po souhlasu se odešlou identifikátory kroků a text uloženého plánu. Centrum vrací aktuální snímek, testovací server potvrzení `{ "ok": true }`. |
+| `POST /api/rodic/aktivovat`, `POST /api/rodic/prihlasit` | Aktivace použije vlastní kód a PIN. Odemčení pošle PIN s přístupem vázaným na původní účet a adresu. |
+| `WSS /ws/rodic` | Návštěva a domácí účet používají oddělená spojení a tokeny. |
 
-Znovupřipojení 1, 2, 5, 10 s a po každém nový snímek. 401/410 = návštěva skončila, token se smaže.
-Oznámení o kroku a konci návštěvy přijde, i když je aplikace na pozadí, dokud Android spojení nezavře; po návratu se načte snímek.
+Po výpadku návštěvy se další pokusy opakují po 1, 2, 5 a pak 10 sekundách. Před obnovením přenosu aplikace načte platný snímek. Zrušení přístupu k návštěvě neukončí domácí účet a naopak.
 
-## Struktura
+### Hlas Huga
 
+Aktuální [seznam přibalených nahrávek](src/audio/hlas.ts) je prázdný. Aplikace používá český hlas telefonu. Pro čtení bez sítě nainstalujte česká hlasová data v Androidu. Odkaz najdete v **Návštěva → Nastavení**, pokud telefon český hlas nenabízí.
+
+Volitelný `npm run audio` posílá připravené věty placené službě ElevenLabs. Spouštějte ho jen se souhlasem správce a bez osobních údajů. Klíč `ELEVENLABS_API_KEY` a hlas `ELEVENLABS_VOICE_ID` patří jen do místního souboru `.env`. Skript doplní chybějící MP3 a přepíše seznam nahrávek. Přepínač `-- --vse` znovu vygeneruje všechny věty.
+
+Krátké zvuky vytváří `npm run zvuky`, ikony `npm run ikony`. Písmo Geist je součástí aplikace pod [licencí OFL](assets/fonts/OFL.txt).
+
+### Sestavení APK
+
+`npm run apk` připraví Android projekt přes Expo, při prvním spuštění vytvoří podpisový klíč v `keystore\` a spustí `gradlew assembleRelease`. Výsledkem je `release\HUGO-Nebojim-se-1.1.apk`. Pro aktualizaci nainstalované aplikace použijte původní podpisový klíč. Adresář `keystore\` bezpečně zálohujte mimo repozitář. Před distribucí zkontrolujte číslo verze a podpis.
+
+```powershell
+adb install -r release\HUGO-Nebojim-se-1.1.apk
 ```
-App.tsx                  písma, načtení stavu, navigace
-src/theme.ts             paleta webu HUGO, písmo Geist, rozměry
-src/content/             texty vyšetření (FN Brno je může upravit)
-src/i18n/cs.ts           texty rozhraní
-src/components/          Hugo (pixelové srdce), 3D tlačítka, konfety, oslava, pixelové obrázky
-src/games/               minihry (pěst, kapky, dýchací balónek, náplast, nálepky EKG, socha, gel, ultrazvuk…)
-src/screens/             dítě: úvod, volba, cesta, lekce, plán, nálepky; rodic/: příprava, živě, připojení
-src/net/                 API, živé spojení, fronta, ukázka
-mock-server/             zkušební centrum (jen `ws`), scenar.json sdílí i ukázka v aplikaci
-scripts/                 hlas, zvuky, ikony, APK
-```
-
-Písmo Geist (OFL, `assets/fonts/OFL.txt`).

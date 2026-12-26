@@ -14,7 +14,8 @@ export const nastaveniRoutes: FastifyPluginAsync<{ store?: YamlStorage }> = asyn
   app.setErrorHandler((error, _request, reply) => sendApiError(error, reply));
   app.addHook('onRequest', async (request) => requireLocalRequest(request));
 
-  app.put('/api/nastaveni', spravce, async (request) => {
+  app.put('/api/nastaveni', spravce, async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
     const nastaveni = store.patchSettings(request.body);
     const pole = Object.keys(request.body as object);
     if (pole.length) zaznamenatCinnost(request, { akce: 'nastaveni_zmeneno', popis: `Změněno nastavení: ${pole.join(', ')}` });
@@ -37,7 +38,7 @@ export const nastaveniRoutes: FastifyPluginAsync<{ store?: YamlStorage }> = asyn
     }).strict(), body);
     if ((readSecrets()[klic] ?? '') !== hodnota) {
       if (!writeSecret(klic, hodnota)) throw new StorageError(400, 'Tuto hodnotu nelze uložit do souboru .env.');
-      zaznamenatCinnost(request, { akce: 'nastaveni_zmeneno', popis: `Změněn klíč ${klic}` });
+      zaznamenatCinnost(request, { akce: 'nastaveni_zmeneno', popis: klic.startsWith('WIFI_PASS_') ? 'Změněno heslo k Wi-Fi' : `Změněn klíč ${klic}` });
       try {
         appendHistory([{ zarizeni: 'nastaveni', pole: klic, stara: '***', nova: '***' }]);
       } finally {
@@ -50,9 +51,14 @@ export const nastaveniRoutes: FastifyPluginAsync<{ store?: YamlStorage }> = asyn
   app.get<{ Querystring: { zarizeni?: string } }>('/api/historie', { onRequest: requireUzivatel }, async (request, reply) => {
     reply.header('Cache-Control', 'no-store');
     const u = request.uzivatel!;
-    if (u.role === 'spravce') return readHistory(request.query.zarizeni);
-    // sestra: jen zařízení svých oddělení; změny nastavení a smazaná zařízení nevidí
-    return readHistory(request.query.zarizeni, undefined, (id) => vidiOddeleni(u, store.getDevice(id)?.oddeleni));
+    if (u.role !== 'spravce') store.reload();
+    try {
+      // I kdyby se některé zařízení jmenovalo „nastaveni“, globální změny patří jen správci.
+      return readHistory(request.query.zarizeni, undefined, u.role === 'spravce' ? undefined :
+        (id) => id !== 'nastaveni' && vidiOddeleni(u, store.getDevice(id)?.oddeleni));
+    } catch {
+      throw new StorageError(500, 'Historii změn nelze načíst. Požádejte správce o kontrolu souboru historie.log a oprávnění ke čtení.');
+    }
   });
 
   // složka s daty obsahuje i přepisy dětí, proto jen správce

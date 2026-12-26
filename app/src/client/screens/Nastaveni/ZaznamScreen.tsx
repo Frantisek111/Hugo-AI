@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Download, ScrollText } from 'lucide-react';
 import type { AkceCinnosti, UzivatelVerejny, ZaznamCinnosti } from '@shared/ucty';
 import { api, ApiChyba, type FiltrZaznamu } from '../../api';
@@ -15,13 +15,13 @@ const AKCE_POPIS: Record<AkceCinnosti, { text: string; tone: Tone }> = {
   odemceni: { text: 'Odemčení obrazovky', tone: 'neutral' },
   vydat: { text: 'Vydání medvídka', tone: 'accent' },
   vratit: { text: 'Odepnutí pacienta', tone: 'accent' },
-  jdu_tam: { text: 'Jdu tam', tone: 'info' },
+  jdu_tam: { text: 'Převzetí', tone: 'info' },
   vyreseno: { text: 'Vyřešeno', tone: 'ok' },
   uzivatel_vytvoren: { text: 'Uživatel vytvořen', tone: 'neutral' },
   uzivatel_upraven: { text: 'Uživatel upraven', tone: 'neutral' },
-  heslo_reset: { text: 'Reset hesla', tone: 'warn' },
+  heslo_reset: { text: 'Obnovení hesla', tone: 'warn' },
   heslo_zmeneno: { text: 'Změna hesla', tone: 'neutral' },
-  pin_zmenen: { text: 'Změna PIN', tone: 'neutral' },
+  pin_zmenen: { text: 'Změna PINu', tone: 'neutral' },
   uzivatel_deaktivovan: { text: 'Uživatel deaktivován', tone: 'warn' },
   uzivatel_aktivovan: { text: 'Uživatel aktivován', tone: 'neutral' },
   nastaveni_zmeneno: { text: 'Změna nastavení', tone: 'neutral' },
@@ -35,9 +35,9 @@ const AKCE_POPIS: Record<AkceCinnosti, { text: string; tone: Tone }> = {
   jazyk: { text: 'Jazyk dítěte', tone: 'neutral' },
   export_vysledku: { text: 'Export výsledků', tone: 'neutral' },
   iris_test: { text: 'Test spojení s IRIS', tone: 'neutral' },
-  iris_seed: { text: 'Demo data do IRIS', tone: 'warn' },
+  iris_seed: { text: 'Ukázková data v IRIS', tone: 'warn' },
   fhir_znovu: { text: 'Znovu odesláno do FHIR', tone: 'neutral' },
-  profil_odeslan: { text: 'Profil pro HUGO odeslán', tone: 'neutral' },
+  profil_odeslan: { text: 'Profil pro Huga', tone: 'neutral' },
   hlas_zmenen: { text: 'Hlas Huga změněn', tone: 'neutral' },
   hlas_zkouska: { text: 'Zkouška hlasu na medvídkovi', tone: 'neutral' },
   lekce_schvaleny: { text: 'Lekce Huga schváleny', tone: 'warn' },
@@ -51,7 +51,13 @@ const NA_STRANU = 100;
 /** Řádek s klíčem z pořadí: dvě stejné akce ve stejné chvíli nesmí mít stejný klíč. */
 type Radek = ZaznamCinnosti & { klic: string };
 
-const nazevAkce = (a: AkceCinnosti) => AKCE_POPIS[a] ?? { text: a, tone: 'neutral' as Tone };
+function odznakAkce({ akce, zarizeni, popis }: Radek) {
+  // Naplánování i uzavření návštěvy bez medvídka má stejný kód jako vydání a odepnutí.
+  if (!zarizeni && akce === 'vydat' && popis.startsWith('Naplánovaná návštěva')) return <Badge tone="accent">Plánování návštěvy</Badge>;
+  if (!zarizeni && akce === 'vratit' && popis === 'Návštěva uzavřena') return <Badge tone="accent">Uzavření návštěvy</Badge>;
+  const akcePopis = AKCE_POPIS[akce];
+  return <Badge tone={akcePopis?.tone ?? 'neutral'}>{akcePopis?.text ?? 'Jiná činnost'}</Badge>;
+}
 
 /** „12 s“ nebo „2 min 5 s“ */
 function reakce(s: number | undefined): string {
@@ -71,6 +77,7 @@ function ZaznamObsah() {
   const [zaznamy, setZaznamy] = useState<ZaznamCinnosti[] | null>(null);
   const [chyba, setChyba] = useState<string | null>(null);
   const [stranka, setStranka] = useState(1);
+  const [pokus, setPokus] = useState(0);
 
   useEffect(() => {
     api.uzivatele.seznam().then(setLide, () => setLide([]));
@@ -78,28 +85,33 @@ function ZaznamObsah() {
 
   const filtr = useMemo<FiltrZaznamu>(() => ({ od: zDatumu(od), do: zDatumu(doD), uzivatel: uzivatel || undefined }), [od, doD, uzivatel]);
 
-  const nacist = useCallback(async () => {
-    try {
-      setZaznamy(await api.zaznamCinnosti(filtr));
-      setChyba(null);
-    } catch (e) {
-      setChyba(e instanceof ApiChyba ? e.message : 'Záznam se nepodařilo načíst.');
-    }
-  }, [filtr]);
-
   useEffect(() => {
+    // Pomalá odpověď na předchozí filtr nesmí přepsat záznamy pro aktuální výběr a export.
+    let aktualni = true;
     setStranka(1);
     setZaznamy(null);
-    void nacist();
-  }, [nacist]);
+    setChyba(null);
+    api.zaznamCinnosti(filtr).then((data) => {
+      if (!aktualni) return;
+      if (Array.isArray(data)) setZaznamy(data);
+      else setChyba('Centrum nevrátilo seznam činností. Zkuste to znovu.');
+    }, (e) => {
+      if (!aktualni) return;
+      if (e instanceof ApiChyba && e.status === 400) setChyba('Zkontrolujte zadané období a výběr uživatele.');
+      else if (e instanceof ApiChyba && e.status === 403) setChyba('Záznam činností je dostupný jen správci.');
+      else if (e instanceof ApiChyba && e.status >= 500) setChyba('Centrum nemůže načíst záznam činností. Pokud potíže trvají, kontaktujte správce systému.');
+      else setChyba('Zkontrolujte připojení k Centru a zkuste to znovu.');
+    });
+    return () => { aktualni = false; };
+  }, [filtr, pokus]);
 
   const sloupce: Column<Radek>[] = [
     { id: 'cas', header: 'Čas', cell: (z) => <time className="num whitespace-nowrap" dateTime={z.cas}>{datumCas(z.cas)}</time> },
     { id: 'uzivatel', header: 'Uživatel', cell: (z) => z.uzivatel?.jmeno ?? <span className="text-text-muted">systém</span> },
-    { id: 'akce', header: 'Akce', cell: (z) => <Badge tone={nazevAkce(z.akce).tone}>{nazevAkce(z.akce).text}</Badge> },
+    { id: 'akce', header: 'Akce', cell: odznakAkce },
     { id: 'popis', header: 'Popis', cell: (z) => z.popis },
-    { id: 'zarizeni', header: 'Medvídek', hideBelow: 'lg', cell: (z) => z.zarizeni ?? <span className="text-text-muted">—</span> },
-    { id: 'reakce', header: 'Reakce', hideBelow: 'md', align: 'right', cell: (z) => <span className="num">{reakce(z.reakce_s) || '—'}</span> },
+    { id: 'zarizeni', header: 'Medvídek', cell: (z) => z.zarizeni ?? <span className="text-text-muted">—</span> },
+    { id: 'reakce', header: 'Reakce', align: 'right', cell: (z) => <span className="num whitespace-nowrap">{reakce(z.reakce_s) || '—'}</span> },
   ];
 
   const celkem = zaznamy?.length ?? 0;
@@ -135,19 +147,19 @@ function ZaznamObsah() {
           className={cn('ml-auto inline-flex items-center justify-center gap-2 rounded font-medium', BUTTON_VARIANT.secondary, BUTTON_SIZE.md)}
         >
           <Download className="h-4 w-4" aria-hidden />
-          Export CSV
+          Stáhnout CSV
         </a>
       </div>
 
       {chyba ? (
-        <Banner tone="danger" title="Záznam se nenačetl" action={<Button onClick={() => void nacist()}>Zkusit znovu</Button>}>{chyba}</Banner>
+        <Banner tone="danger" title="Záznam se nenačetl" action={<Button onClick={() => setPokus((p) => p + 1)}>Zkusit znovu</Button>}>{chyba}</Banner>
       ) : !zaznamy ? (
         <SkeletonRows rows={6} columns={5} />
       ) : celkem === 0 ? (
         <EmptyState icon={<ScrollText className="h-5 w-5" />} title="Žádné záznamy" text={od || doD || uzivatel ? 'V tomto období nebo pro tohoto uživatele nic není.' : 'Až se někdo přihlásí nebo vydá medvídka, objeví se to tady.'} />
       ) : (
         <>
-          <p className="text-sm text-text-muted md:hidden">Podrobnosti včetně popisu najdete posunutím tabulky doprava.</p>
+          <p className="text-sm text-text-muted lg:hidden">Posunutím tabulky doprava zobrazíte popis, medvídka a dobu reakce.</p>
           <Table columns={sloupce} rows={strankovano} rowKey={(z) => z.klic} caption="Záznam činností, nejnovější nahoře" />
           <div className="flex flex-wrap items-center gap-3 text-text-muted">
             <p aria-live="polite">Zobrazeno {strankovano.length} z {celkem}, nejnovější nahoře.</p>

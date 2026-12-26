@@ -39,6 +39,7 @@ function snimek() {
     if (u.typ === 'pruvodce') pruvodce.add(u.krok);
   }
   return {
+    ...scenar.navsteva,
     stav,
     krok,
     strach_pred,
@@ -118,7 +119,7 @@ const server = http.createServer(async (req, res) => {
     const b = await telo(req);
     if (typeof b.plan === 'string') pripraveno.plan = b.plan.slice(0, 200);
     if (Array.isArray(b.pripraveno)) pripraveno.pripraveno = b.pripraveno.map(String);
-    console.log('příprava od rodiče:', JSON.stringify(pripraveno));
+    console.log('příprava od rodiče přijata');
     return json(res, 200, { ok: true });
   }
   if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/qr')) {
@@ -147,7 +148,7 @@ function stranaQr(obsah, kod, adresa) {
   p{color:#66597a}
 </style></head><body><main>
 <h1>Pozvat rodiče</h1>
-<p>V aplikaci HUGO – Nebojím se: Pro rodiče → Připojení → Naskenovat QR kód.</p>
+<p>V aplikaci HUGO – Nebojím se zvolte Pro rodiče → Návštěva → Naskenovat QR kód.</p>
 <div id="qr"></div>
 <div class="kod">${esc(kod)}</div>
 <p>Nebo zadejte kód ručně. Adresa centra: ${esc(adresa)}</p>

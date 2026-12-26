@@ -4,12 +4,11 @@ import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native'
 import { Karta, Mono, Nadpis, Telo, Tlacitko } from '../../../components/prvky';
 import { Maskot } from '../../../components/Maskot';
 import { cs } from '../../../i18n/cs';
-import { ApiChyba } from '../../../net/api';
-import { najit, obnovit, ulozitNastaveni, useDomov } from '../../../net/domov';
+import { najit, obnovit, popisChyby, ulozitNastaveni, useDomov } from '../../../net/domov';
 import type { NastaveniDomov, ZmenaNastaveni } from '../../../net/domovTypy';
 import { barvy, pismo } from '../../../theme';
 import { hmat } from '../../../audio/zvuk';
-import { Kostra, Posuvnik } from './prvky';
+import { HlavickaDomova, Kostra, Posuvnik } from './prvky';
 
 const den = (iso: string) => { const d = new Date(iso); return `${d.getDate()}. ${d.getMonth() + 1}.`; };
 const kdy = (iso: string) => {
@@ -30,41 +29,43 @@ function Volby<T extends string>({ moznosti, hodnota, onVyber }: { moznosti: { i
 }
 
 function Nastaveni({ n, onZpet }: { n: NastaveniDomov; onZpet: () => void }) {
-  const [hodnoty, setHodnoty] = useState<ZmenaNastaveni>({ hlasitost: n.hlasitost, jas: n.jas, hlas: n.hlas, jazyk: n.jazyk });
-  const [stav, setStav] = useState<{ klic: keyof ZmenaNastaveni; text: string; ok: boolean } | null>(null);
-  const casovac = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const ulozit = (klic: keyof ZmenaNastaveni, hodnota: number | string) => {
-    if (casovac.current) clearTimeout(casovac.current);
-    setStav({ klic, text: cs.domov.ukladam, ok: false });
-    casovac.current = setTimeout(async () => {
-      try {
-        const r = await ulozitNastaveni({ [klic]: hodnota });
-        setStav({ klic, text: r.online ? cs.domov.ulozeno : cs.domov.offlineUlozi, ok: r.online });
-        if (r.online) void hmat.uspech();
-      } catch (e) {
-        setStav({ klic, text: e instanceof ApiChyba ? e.message : 'Nepodařilo se uložit.', ok: false });
-      }
-    }, 250);
+  const [zmeny, setZmeny] = useState<Partial<ZmenaNastaveni>>({});
+  const [stav, setStav] = useState<{ text: string; ok: boolean } | null>(null);
+  const [ukladam, setUkladam] = useState(false);
+  const hodnoty = { ...n, ...zmeny };
+  const zmenit = (zmena: Partial<ZmenaNastaveni>) => {
+    setStav(null);
+    setZmeny((pred) => ({ ...pred, ...zmena }));
   };
-  const pozn = (k: keyof ZmenaNastaveni) =>
-    stav?.klic === k ? <Mono barva={stav.ok ? barvy.mintLip : barvy.fg2} style={{ marginTop: 6 }}>{stav.text}</Mono> : null;
+  const ulozit = async () => {
+    setUkladam(true);
+    setStav(null);
+    try {
+      const r = await ulozitNastaveni(zmeny);
+      setZmeny((pred) => pred === zmeny ? {} : pred);
+      setStav({ text: r.online ? cs.domov.ulozeno : cs.domov.offlineUlozi, ok: true });
+      void hmat.uspech();
+    } catch (e) {
+      setStav({ text: popisChyby(e), ok: false });
+    } finally {
+      setUkladam(false);
+    }
+  };
 
   const hlasy = [{ id: '', text: cs.domov.hlasVychozi }, ...n.hlasy.map((h) => ({ id: h.id, text: h.nazev }))];
   return (
     <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 40 }}>
-      <Pressable onPress={onZpet} hitSlop={10} accessibilityRole="button">
-        <Text style={{ fontFamily: pismo.teloTucne, fontSize: 15, color: barvy.lavLip }}>‹ {cs.domov.tab}</Text>
+      <Pressable onPress={onZpet} style={{ minHeight: 46, justifyContent: 'center' }} accessibilityRole="button">
+        <Text style={{ fontFamily: pismo.teloTucne, fontSize: 16, color: barvy.lavText }}>Zpět na přehled</Text>
       </Pressable>
-      <Nadpis velikost={26}>{cs.domov.nastaveni}</Nadpis>
+      <HlavickaDomova nadpis={cs.domov.nastaveni} />
       <Karta style={{ gap: 8 }}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
           <Telo tucne>{cs.domov.hlasitost}</Telo>
           <Mono velikost={14}>{`${hodnoty.hlasitost} %`}</Mono>
         </View>
         <Posuvnik label={cs.domov.hlasitost} hodnota={hodnoty.hlasitost}
-          onZmena={(v) => setHodnoty((h) => ({ ...h, hlasitost: v }))} onKonec={(v) => ulozit('hlasitost', v)} />
-        {pozn('hlasitost')}
+          onZmena={(v) => zmenit({ hlasitost: v })} />
       </Karta>
       <Karta style={{ gap: 8 }}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
@@ -72,14 +73,12 @@ function Nastaveni({ n, onZpet }: { n: NastaveniDomov; onZpet: () => void }) {
           <Mono velikost={14}>{`${hodnoty.jas} %`}</Mono>
         </View>
         <Posuvnik label={cs.domov.jas} hodnota={hodnoty.jas} barva={barvy.pink}
-          onZmena={(v) => setHodnoty((h) => ({ ...h, jas: v }))} onKonec={(v) => ulozit('jas', v)} />
-        {pozn('jas')}
+          onZmena={(v) => zmenit({ jas: v })} />
       </Karta>
       {hlasy.length > 1 ? (
         <Karta style={{ gap: 10 }}>
           <Telo tucne>{cs.domov.hlas}</Telo>
-          <Volby moznosti={hlasy} hodnota={hodnoty.hlas} onVyber={(v) => { setHodnoty((h) => ({ ...h, hlas: v })); ulozit('hlas', v); }} />
-          {pozn('hlas')}
+          <Volby moznosti={hlasy} hodnota={hodnoty.hlas} onVyber={(hlas) => zmenit({ hlas })} />
         </Karta>
       ) : null}
       <Karta style={{ gap: 10 }}>
@@ -87,10 +86,15 @@ function Nastaveni({ n, onZpet }: { n: NastaveniDomov; onZpet: () => void }) {
         <Volby
           moznosti={(['cs', 'sk', 'en', 'uk'] as const).map((j) => ({ id: j, text: cs.domov.jazyky[j] }))}
           hodnota={hodnoty.jazyk}
-          onVyber={(v) => { setHodnoty((h) => ({ ...h, jazyk: v })); ulozit('jazyk', v); }}
+          onVyber={(jazyk) => zmenit({ jazyk })}
         />
-        {pozn('jazyk')}
       </Karta>
+      <Tlacitko text={ukladam ? cs.domov.ukladam : 'Uložit nastavení'} disabled={ukladam || !Object.keys(zmeny).length} onPress={ulozit} />
+      {stav && (!stav.ok || !Object.keys(zmeny).length) ? (
+        <View accessibilityLiveRegion="polite">
+          <Telo center barva={stav.ok ? barvy.potvrzeni : barvy.chyba}>{stav.text}</Telo>
+        </View>
+      ) : null}
     </ScrollView>
   );
 }
@@ -99,8 +103,7 @@ export function MujHugo() {
   const m = useDomov((d) => d.medvidek);
   const n = useDomov((d) => d.nastaveni);
   const nacita = useDomov((d) => d.nacita);
-  const spojeni = useDomov((d) => d.spojeni);
-  const aktualni = useDomov((d) => d.aktualni);
+  const chyba = useDomov((d) => d.chyba);
   const [nastaveni, setNastaveni] = useState(false);
   const [hlaska, setHlaska] = useState<string | null>(null);
   const [hleda, setHleda] = useState(false);
@@ -114,12 +117,11 @@ export function MujHugo() {
 
   if (nastaveni && m && n) return <Nastaveni n={n} onZpet={() => setNastaveni(false)} />;
 
-  const offline = spojeni !== 'ano' && aktualni;
   return (
     <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 40 }} refreshControl={<RefreshControl refreshing={nacita} onRefresh={() => void obnovit()} />}>
-      {offline && spojeni === 'obnovuji' ? <Mono barva={barvy.peachLip}>{cs.domov.offlineData(kdy(aktualni))}</Mono> : null}
+      <HlavickaDomova nadpis={cs.domov.tab} />
 
-      {m === undefined ? (
+      {chyba && m === undefined ? null : m === undefined ? (
         <>
           <Kostra vyska={230} />
           <Kostra vyska={64} />
@@ -146,7 +148,7 @@ export function MujHugo() {
             </View>
           </Karta>
           <Tlacitko
-            text={hleda ? '…' : cs.domov.najit}
+            text={hleda ? 'Hledám medvídka…' : cs.domov.najit}
             varianta="pink"
             vyska={60}
             disabled={hleda}
@@ -154,9 +156,9 @@ export function MujHugo() {
               setHleda(true);
               try {
                 const r = await najit();
-                setHlaska(r.ok ? cs.domov.najitOk : cs.domov.najitOffline);
+                setHlaska(r.ok && r.online ? cs.domov.najitOk : cs.domov.najitOffline);
               } catch (e) {
-                setHlaska(e instanceof ApiChyba ? e.message : cs.domov.najitOffline);
+                setHlaska(popisChyby(e));
               } finally {
                 setHleda(false);
               }

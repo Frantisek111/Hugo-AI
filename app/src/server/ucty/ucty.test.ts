@@ -165,7 +165,7 @@ async function server() {
   const volani = (zarizeni: string, citace: string, ted = hodiny.ted) => f2.f2.prijmout(zarizeni, davka(
     udalost({ typ: 'upozorneni', uroven: 'dulezite', popis: `popis ${citace}`, citace, volat: true }, ted)));
 
-  return { app, cesty, sluzba, soubor, hodiny, zaznamy, f2, link, volat, cookieZ, prihlasit, zalozitSpravce, zalozitSestru, sledovat, volani, telaOdpovedi };
+  return { app, cesty, sluzba, soubor, auditSoubor, hodiny, zaznamy, f2, link, volat, cookieZ, prihlasit, zalozitSpravce, zalozitSestru, sledovat, volani, telaOdpovedi };
 }
 
 describe('první spuštění', () => {
@@ -677,6 +677,32 @@ describe('zámek po 15 minutách', () => {
 });
 
 describe('záznam činností', () => {
+  it('správce vidí v JSON i CSV stejný záznam bez starých údajů dítěte, sestra nemá přístup', async () => {
+    const s = await server();
+    const spravce = await s.zalozitSpravce();
+    const sestra = await s.zalozitSestru(spravce);
+    const uzivatel = { id: sestra.id, jmeno: '  =Zkušební sestra' };
+    const cas = '2024-05-04T10:12:34.000Z';
+    const stare = {
+      cas, uzivatel: { ...uzivatel, dite: 'Tajné jméno' }, zarizeni: 'hugo-01', akce: 'vydat',
+      popis: 'Bruno → Klárka, věk 7, echo srdíčka', dite_vek: '7', fhir_patient: 'pacient-17',
+    };
+    fs.appendFileSync(s.auditSoubor, JSON.stringify(stare) + '\n');
+    const puvodni = fs.readFileSync(s.auditSoubor);
+    const cesta = `/api/zaznam-cinnosti?uzivatel=${sestra.id}&do=2024-05-05`;
+    const json = await s.volat('GET', cesta, spravce);
+    const csv = await s.volat('GET', cesta + '&format=csv', spravce);
+    expect(json.json()).toEqual([{ cas, uzivatel, zarizeni: 'hugo-01', akce: 'vydat', popis: 'Medvídek vydán' }]);
+    expect(csv.body).toBe('\uFEFFČas;Uživatel;Akce;Popis;Medvídek;Reakce (s)\r\n'
+      + `${cas};'  =Zkušební sestra;vydat;Medvídek vydán;hugo-01;\r\n`);
+    expect(csv.headers['content-disposition']).toBe('attachment; filename="zaznam-cinnosti.csv"');
+    for (const odpoved of [json, csv]) expect(odpoved.headers['cache-control']).toBe('no-store');
+    expect(fs.readFileSync(s.auditSoubor)).toEqual(puvodni);
+    for (const format of ['json', 'csv']) {
+      expect((await s.volat('GET', cesta + '&format=' + format, sestra.cookie)).statusCode).toBe(403);
+    }
+  });
+
   it('filtr podle uživatele a data, CSV s BOM bez spustitelných vzorců', async () => {
     const s = await server();
     const spravce = await s.zalozitSpravce();

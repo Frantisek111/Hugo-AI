@@ -3,17 +3,17 @@
  * Dítě: cesta s lekcemi a hrami (offline). Rodič: příprava, živé zprávy z návštěvy, připojení k HUGO Centru.
  */
 import { useEffect, useState } from 'react';
-import { View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { useFonts } from 'expo-font';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import Animated, { FadeIn, FadeInLeft, FadeInRight, useReducedMotion } from 'react-native-reanimated';
 import { NavProvider, useNav, type Trasa } from './src/navigace';
-import { nacist, ziskat, useStav } from './src/store/store';
+import { nacist, ulozitZnovu, ziskat, useStav } from './src/store/store';
 import { pripravitZvuk } from './src/audio/zvuk';
 import { spustit } from './src/net/zive';
-import { token } from './src/net/api';
+import { smazatTelefon, useMazani } from './src/net/soukromi';
 import { barvy } from './src/theme';
 import { Uvod } from './src/screens/Uvod';
 import { Volba } from './src/screens/Volba';
@@ -22,7 +22,9 @@ import { Lekce } from './src/screens/Lekce';
 import { Plan } from './src/screens/Plan';
 import { Sbirka } from './src/screens/Sbirka';
 import { Rodic } from './src/screens/rodic/Rodic';
-import { NalehaveKarta } from './src/screens/rodic/domov/prvky';
+import { Telo, Tlacitko } from './src/components/prvky';
+import { SmazatTlacitko } from './src/screens/spolecne';
+import { cs } from './src/i18n/cs';
 
 void SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -51,26 +53,66 @@ function startovniTrasa(): Trasa {
   return s.vysetreni ? { jmeno: 'mapa' } : { jmeno: 'volba' };
 }
 
+async function obnovit() {
+  await nacist();
+  if (ziskat().navsteva) spustit();
+}
+
+function Obsah() {
+  const mazani = useMazani();
+  const chyba = useStav((s) => s.chybaUlozeni);
+  const [cekam, setCekam] = useState(false);
+  if (mazani || chyba === 'cteni') {
+    return (
+      <SafeAreaView style={{ flex: 1, backgroundColor: barvy.cream }}>
+        <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 24, gap: 18 }}>
+          <View accessibilityLiveRegion="polite">
+            <Telo center tucne>{mazani === 'mazani' ? 'Mažu data…' : mazani ? cs.obecne.chybaSmazani : cs.obecne.chybaCteni}</Telo>
+          </View>
+          {mazani === 'mazani' ? null : (
+            <Tlacitko
+              text={cs.obecne.zkusitZnovu}
+              disabled={cekam}
+              onPress={async () => {
+                setCekam(true);
+                if (mazani) await smazatTelefon();
+                else await obnovit();
+                setCekam(false);
+              }}
+            />
+          )}
+          {!mazani ? <SmazatTlacitko /> : null}
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
+  return (
+    <NavProvider start={startovniTrasa()}>
+      <Obrazovky />
+      {chyba === 'zapis' ? (
+        <SafeAreaView edges={['bottom']} style={{ padding: 12, gap: 8, backgroundColor: barvy.peachLight }} accessibilityLiveRegion="polite">
+          <Telo velikost={15}>{cs.obecne.chybaZapisu}</Telo>
+          <Tlacitko text={cs.obecne.zkusitZnovu} vyska={46} onPress={() => void ulozitZnovu()} />
+        </SafeAreaView>
+      ) : null}
+    </NavProvider>
+  );
+}
+
 export default function App() {
-  const [pisma] = useFonts({
+  const [pisma, chybaPisma] = useFonts({
     Geist_500Medium: require('./assets/fonts/Geist_500Medium.ttf'),
     Geist_600SemiBold: require('./assets/fonts/Geist_600SemiBold.ttf'),
     Geist_800ExtraBold: require('./assets/fonts/Geist_800ExtraBold.ttf'),
     GeistMono_500Medium: require('./assets/fonts/GeistMono_500Medium.ttf'),
   });
   const nacteno = useStav((s) => s.nacteno);
-  const [start, setStart] = useState<Trasa | null>(null);
-
   useEffect(() => {
     void pripravitZvuk();
-    void nacist().then(async () => {
-      setStart(startovniTrasa());
-      const s = ziskat();
-      if (s.demo || (s.navsteva && (await token()))) spustit();
-    });
+    void obnovit();
   }, []);
 
-  const pripraveno = pisma && nacteno && start;
+  const pripraveno = (pisma || chybaPisma) && nacteno;
   useEffect(() => {
     if (pripraveno) void SplashScreen.hideAsync().catch(() => {});
   }, [pripraveno]);
@@ -79,10 +121,7 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <StatusBar style="dark" />
-      <NavProvider start={start}>
-        <Obrazovky />
-        <NalehaveKarta />
-      </NavProvider>
+      <Obsah />
     </SafeAreaProvider>
   );
 }

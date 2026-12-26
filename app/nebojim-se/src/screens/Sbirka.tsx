@@ -11,9 +11,9 @@ import { Nalepka, Obrazovka, ZpetTlacitko } from './spolecne';
 
 function Polozka({ ikona, nazev, ma, i, barva }: { ikona: SpriteId; nazev: string; ma: boolean; i: number; barva?: string }) {
   return (
-    <View style={{ width: '33.3%', alignItems: 'center', paddingVertical: 10, gap: 6 }} accessibilityLabel={ma ? nazev : `${nazev}, ${cs.sbirka.zamcena}`}>
+    <View accessible style={{ width: '33.3%', alignItems: 'center', paddingVertical: 10, gap: 6 }} accessibilityLabel={ma ? nazev : `${nazev}, ${cs.sbirka.zamcena}`}>
       <Nalepka ikona={ikona} zamcena={!ma} natoceni={ma ? [-6, 4, -2, 7][i % 4] : 0} barva={barva} />
-      <Text style={{ fontFamily: pismo.teloTucne, fontSize: 13, color: ma ? barvy.ink : barvy.greyText, textAlign: 'center' }} numberOfLines={2}>
+      <Text style={{ fontFamily: pismo.teloTucne, fontSize: 14, color: ma ? barvy.ink : barvy.fg2, textAlign: 'center' }}>
         {ma ? nazev : cs.sbirka.zamcena}
       </Text>
     </View>
