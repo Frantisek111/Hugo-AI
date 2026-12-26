@@ -27,7 +27,8 @@
       "expo-secure-store",
       ["expo-audio", { "microphonePermission": false }],
       "expo-font",
-      ["expo-build-properties", { "android": { "minSdkVersion": 24, "usesCleartextTraffic": false } }]
+      ["expo-build-properties", { "android": { "minSdkVersion": 24, "usesCleartextTraffic": false } }],
+      "./plugins/withSecureWindow.cjs"
     ]
   }
 }

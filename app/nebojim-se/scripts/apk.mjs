@@ -11,6 +11,7 @@ import { pathToFileURL } from 'node:url';
 
 const projekt = resolve(import.meta.dirname, '..');
 const balicek = 'cz.hugoai.hugo.nebojimse';
+const ochranaOkna = './plugins/withSecureWindow.cjs';
 const pripona = process.platform === 'win32' ? '.exe' : '';
 const navod = 'Zadejte npm run apk -- --overit VERZE KÓD nebo npm run apk -- --vydat VERZE KÓD. Viz README.md.';
 class ChybaVydani extends Error {}
@@ -41,9 +42,13 @@ function konfigurace(koren, env, args) {
   const config = JSON.parse(readFileSync(join(koren, 'app.json'), 'utf8'));
   const { expo } = config;
   const android = expo?.android;
-  const pluginy = expo?.plugins?.filter((p) => Array.isArray(p) && p[0] === 'expo-build-properties');
+  const seznam = Array.isArray(expo?.plugins) ? expo.plugins : [];
+  const ochrany = seznam.filter((p) => (Array.isArray(p) ? p[0] : p) === ochranaOkna);
+  over(ochrany.length === 1 && ochrany[0] === ochranaOkna, 'Zkontrolujte zapojení ochrany okna v app.json.');
+  soubor(join(koren, ochranaOkna), 'Chybí ochrana okna v plugins/withSecureWindow.cjs.');
+  const pluginy = seznam.filter((p) => Array.isArray(p) && p[0] === 'expo-build-properties');
   over(android?.package === balicek && android.allowBackup === false
-    && pluginy?.length === 1 && pluginy[0][1]?.android?.usesCleartextTraffic === false,
+    && pluginy.length === 1 && pluginy[0][1]?.android?.usesCleartextTraffic === false,
   'Zkontrolujte identifikátor aplikace, vypnuté zálohy a zákaz nešifrovaného přenosu v app.json.');
   over(/^\d{1,5}\.\d{1,5}\.\d{1,5}$/.test(verze) && /^[1-9]\d{0,9}$/.test(cislo)
     && Number.isInteger(android.versionCode) && Number(cislo) > android.versionCode && Number(cislo) <= 2100000000,
@@ -106,7 +111,7 @@ export function bezPodpisu(gradle, verze, cislo) {
   return radky.join('\n');
 }
 
-function prostredi(env) {
+export function prostredi(env) {
   const povolene = /^(PATH|PATHEXT|SystemRoot|ComSpec|USERPROFILE|APPDATA|LOCALAPPDATA|HOME|TEMP|TMP|TMPDIR|JAVA_HOME|ANDROID_HOME|GRADLE_USER_HOME)$/i;
   return {
     ...Object.fromEntries(Object.entries(env).filter(([k]) => povolene.test(k))),
@@ -142,9 +147,31 @@ function overApk(p, prikaz, cwd, apk, archiv = false) {
   else over(udaje[2] === p.cislo && udaje[3] === p.verze, chyba);
 }
 
+/** Ověříme skutečný výstup Expo nezávisle na tom, zda se doplněk úspěšně načetl. */
+export function overOkno(aktivita) {
+  const kod = aktivita.split(/\r?\n/).map((radek) => radek.trim())
+    .filter((r) => r && !r.startsWith('//') && !r.startsWith('import '));
+  const zacatek = [
+    'package ' + balicek,
+    'class MainActivity : ReactActivity() {',
+    'override fun onCreate(savedInstanceState: Bundle?) {',
+    'if (!BuildConfig.DEBUG) {',
+    'window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)',
+    '}',
+    'SplashScreenManager.registerOnActivity(this)',
+    'super.onCreate(null)',
+    '}',
+  ];
+  over(zacatek.every((r, i) => kod[i] === r)
+    && (aktivita.match(/\bFLAG_SECURE\b/g) ?? []).length === 1
+    && (aktivita.match(/\bfun\s+onCreate\s*\(/g) ?? []).length === 1
+    && (aktivita.match(/\bsuper\.onCreate\s*\(/g) ?? []).length === 1,
+  'Ochrana okna v MainActivity.kt chybí nebo se změnilo pořadí při spuštění. Zkontrolujte šablonu Expo.');
+}
+
 function pripravProjekt(koren, docasny, p, prikaz, env) {
   // Čistá kopie bez místního android/, .env, původních APK a keystore.properties.
-  for (const soucast of ['package.json', 'package-lock.json', 'App.tsx', 'index.ts', 'tsconfig.json', 'src', 'assets', 'node_modules']) {
+  for (const soucast of ['package.json', 'package-lock.json', 'App.tsx', 'index.ts', 'tsconfig.json', ochranaOkna, 'src', 'assets', 'node_modules']) {
     cpSync(join(koren, soucast), join(docasny, soucast), {
       recursive: true, verbatimSymlinks: true, mode: constants.COPYFILE_FICLONE,
       filter: (cesta) => !/(?:^|[\\/])(?:\.env(?:\..*)?|keystore\.properties|\.gradle|\.cache|.*\.(?:apk|jks|p12|pfx|keystore))$/i.test(cesta),
@@ -154,11 +181,17 @@ function pripravProjekt(koren, docasny, p, prikaz, env) {
   const expo = join(docasny, 'node_modules', 'expo');
   prikaz(process.execPath, [
     join(expo, 'bin', 'cli'), 'prebuild', '-p', 'android', '--no-install', '--template', join(expo, 'template.tgz'),
-  ], docasny, 'Expo nepřipravilo projekt. Zkontrolujte místní závislosti a šablonu.');
+  ], docasny, 'Expo nepřipravilo projekt. Zkontrolujte místní závislosti, šablonu a ochranu okna v MainActivity.kt.');
   const android = join(docasny, 'android');
+  const hlavni = join(android, 'app', 'src', 'main');
+  const aktivita = soubor(join(hlavni, 'java', ...balicek.split('.'), 'MainActivity.kt'), 'Chybí MainActivity.kt pro ověření ochrany okna.');
+  overOkno(readFileSync(aktivita, 'utf8'));
   const gradle = join(android, 'app', 'build.gradle');
   const uprava = bezPodpisu(readFileSync(gradle, 'utf8'), p.verze, p.cislo);
-  const manifest = readFileSync(join(android, 'app', 'src', 'main', 'AndroidManifest.xml'), 'utf8');
+  const manifest = readFileSync(join(hlavni, 'AndroidManifest.xml'), 'utf8');
+  const cinnosti = manifest.replace(/<!--[\s\S]*?-->/g, '').match(/<activity\s[^>]*>/g) ?? [];
+  over(cinnosti.length === 1 && /\bandroid:name="\.MainActivity"/.test(cinnosti[0]),
+    'Zkontrolujte, že se v manifestu spouští pouze chráněná MainActivity.');
   over(/android:allowBackup="false"/.test(manifest) && /android:usesCleartextTraffic="false"/.test(manifest)
     && !/android:debuggable="true"/.test(manifest), 'Ověřte vypnuté zálohy, ladění a nešifrovaný provoz v manifestu.');
   writeFileSync(gradle, uprava);
