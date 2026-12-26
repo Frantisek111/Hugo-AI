@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useBeforeUnload, useBlocker, useSearchParams, type Location } from 'react-router-dom';
-import { Eraser } from 'lucide-react';
+import { Unlink } from 'lucide-react';
 import { FIELDS, ZALOZKY, type Zalozka } from '@shared/fields';
 import { api, ApiChyba } from '../api';
 import { useAlerts } from '../alerts/AlertsProvider';
@@ -22,6 +22,8 @@ import { VratitDialog } from '../screens/Zarizeni/VratitDialog';
 import { Button, ConfirmDialog, SidePanel, StatusDot, TabPanel, Tabs, useToast } from '../ui';
 import { VysetreniPanel } from '../vysetreni/VysetreniPanel';
 import { PripravaDitete, TichaInformace } from '../vysetreni/PripravaDitete';
+import { cilParovani, duvodOdparovani, ziveParovani, type CilParovani } from '../lib/parovani';
+import { bezSpojeni, OdparovaniDialog } from './OdparovaniDialog';
 import { SpravceBrana } from './SpravceBrana';
 import { VydatDialog } from './VydatDialog';
 import { ChybaMedvidka } from './ChybaMedvidka';
@@ -104,8 +106,10 @@ function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { poh
   const [vydat, setVydat] = useState(false);
   const [vratit, setVratit] = useState(false);
   const [firmware, setFirmware] = useState(false);
-  const [odparovat, setOdparovat] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [odparovat, setOdparovat] = useState<CilParovani | null>(null);
+  const cil = cilParovani(pohled);
+  const duvod = ziveParovani(snapshot, pripojeno, technik)
+    ? duvodOdparovani(cil, snapshot?.cekajiciNaParovani ?? []) : bezSpojeni;
   const [focusInvalid, setFocusInvalid] = useState(false);
   const content = useRef<HTMLDivElement>(null);
   const orientation = useSectionOrientation();
@@ -128,7 +132,7 @@ function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { poh
       setVydat(false);
       setVratit(false);
       setFirmware(false);
-      setOdparovat(false);
+      setOdparovat(null);
     }
   }, [open]);
 
@@ -188,20 +192,6 @@ function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { poh
         toast.show({ tone: 'danger', text: e instanceof ApiChyba ? e.message : 'Změny se nepodařilo vrátit.', durationMs: 0 });
       }
     });
-  }
-
-  async function potvrditOdparovani() {
-    setBusy(true);
-    try {
-      await api.odparovat(device.id);
-      toast.show({ tone: 'ok', text: `${device.nazev} je odpárován. Aby se znovu připojil, musí ho správce spárovat.` });
-      setOdparovat(false);
-      onClose();
-    } catch (e) {
-      toast.show({ tone: 'danger', text: e instanceof ApiChyba ? e.message : 'Medvídka se nepodařilo odpárovat.' });
-    } finally {
-      setBusy(false);
-    }
   }
 
   return (
@@ -266,7 +256,8 @@ function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { poh
                     draft={draft}
                     technik={technik}
                     onUlozit={() => void ulozit()}
-                    onOdparovat={() => setOdparovat(true)}
+                    duvodOdparovani={duvod}
+                    onOdparovat={() => setOdparovat(cil)}
                   />
                 ) : null}
                 {aktivni === 'vysetreni' ? <VysetreniPanel id={device.id} /> : null}
@@ -276,10 +267,10 @@ function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { poh
                 {aktivni === 'diagnostika' ? (
                   <div className="flex flex-col gap-4">
                     <DiagnosticsPanel id={device.id} mac={device.mac} />
-                    {device.mac ? (
+                    {cil.sparovany ? (
                       <div className="border-t border-border pt-4">
-                        <Button icon={<Eraser className="h-4 w-4" />} disabled={pohled.vydan || !!pohled.spojeni?.nepotvrzeno || !pripojeno} onClick={() => setOdparovat(true)}>Odpárovat</Button>
-                        {pohled.vydan ? <p className="mt-2 text-sm text-text-muted">Před odpárováním medvídka nejdřív vraťte.</p> : null}
+                        <Button icon={<Unlink className="h-4 w-4" />} disabled={!!duvod} onClick={() => setOdparovat(cil)}>Odpárovat</Button>
+                        {duvod ? <p className="mt-2 text-sm text-text-muted">{duvod}</p> : null}
                       </div>
                     ) : null}
                   </div>
@@ -314,16 +305,7 @@ function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { poh
       <VydatDialog open={open && vydat} onClose={() => setVydat(false)} zarizeni={device} volni={pripojeno ? volni : []} />
       <VratitDialog pohled={open && vratit ? pohled : null} onClose={() => setVratit(false)} />
       <FirmwareDialog pohled={open && firmware ? pohled : null} onClose={() => setFirmware(false)} />
-      <ConfirmDialog
-        open={open && odparovat}
-        title="Odpárovat medvídka?"
-        text="Medvídek zapomene token a přestane se aplikaci hlásit. Znovu se připojí, až ho správce spáruje."
-        confirmLabel="Odpárovat"
-        danger
-        busy={busy}
-        onCancel={() => setOdparovat(false)}
-        onConfirm={() => void potvrditOdparovani()}
-      />
+      {open && odparovat && <OdparovaniDialog cil={odparovat} zavrit={() => setOdparovat(null)} poOdparovani={onClose} />}
       <ConfirmDialog
         open={blocker.state === 'blocked'}
         title="Zahodit neuložené změny?"

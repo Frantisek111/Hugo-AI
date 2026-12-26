@@ -59,7 +59,7 @@ export function precistUdalost(u: unknown, v: string): Udalost | null {
     case 'krok':
       return krokPro(v, krok) ? { typ, krok, ts } : null;
     case 'pruvodce':
-      if (!krokPro(v, krok) || (u.vysetreni && u.vysetreni !== v)) return null;
+      if (!krokPro(v, krok) || (u.vysetreni !== undefined && u.vysetreni !== v)) return null;
       return { typ, krok, jak: u.jak === 'zkouska' ? 'zkouska' : 'vysvetleno', ts };
     case 'strach': {
       const hodnota = strach(u.hodnota);

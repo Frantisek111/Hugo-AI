@@ -10,7 +10,7 @@ export { KROK_POPIS };
 
 export type StavKroku = 'hotovo' | 'aktualni' | 'dalsi' | 'cekajici';
 
-/** Kroky pro dané vyšetření; prázdné nebo neznámé = odběr. */
+/** Kroky pro dané vyšetření; bez vyšetření nebo u neznámého kódu nic nenabízet. */
 export const krokyVysetreni = (vysetreni: string | null | undefined): readonly Krok[] => krokyPro(vysetreni ?? '');
 
 /** Aktuální krok jen když patří k tomuto vyšetření (medvídek může poslat cokoli). */

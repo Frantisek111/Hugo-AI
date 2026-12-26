@@ -15,7 +15,7 @@
     "start": "tsx src/server/produkce.ts",
     "sim": "tsx scripts/sim.ts",
     "demo-rodic": "tsx scripts/demo-rodic.ts",
-    "iris:up": "docker compose -f iris/docker-compose.yml up -d",
+    "iris:up": "node iris/spustit-demo.mjs",
     "iris:fhir": "node iris/nastavit-fhir.mjs",
     "e2e": "playwright test"
   },

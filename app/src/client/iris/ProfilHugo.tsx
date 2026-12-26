@@ -1,33 +1,9 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useId, useLayoutEffect, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
-import { KONTEXT_MAX, type PacientFhir, type ProfilHugo, type ZdrojProfilu } from '@shared/iris';
+import { KONTEXT_MAX, type ProfilHugo, type ZdrojProfilu } from '@shared/iris';
 import { api, ApiChyba } from '../api';
 import { Badge, Button } from '../ui';
 import { CONTROL_BASE, controlBorder } from '../ui/Field';
-
-const VYSETRENI: Record<string, string> = { odber: 'odběr krve', ekg: 'EKG', uzv: 'echo srdíčka', jine: 'jiné vyšetření' };
-const JAZYK: Record<string, string> = { cs: 'čeština', uk: 'ukrajinština', en: 'angličtina', sk: 'slovenština' };
-
-/** „Tomáš, 6 let · odběr krve · vrací se“ */
-export function popisPacienta(p: PacientFhir): string {
-  const casti = [`${p.jmeno}${p.vek != null ? `, ${p.vek} let` : ''}`];
-  if (p.vysetreni_dnes) casti.push(VYSETRENI[p.vysetreni_dnes] ?? p.vysetreni_dnes);
-  if (p.jazyk && p.jazyk !== 'cs') casti.push(JAZYK[p.jazyk] ?? p.jazyk);
-  if (p.vracejici) casti.push('vrací se');
-  return casti.join(' · ');
-}
-
-/** Děti z nemocničního systému. Prázdný seznam = IRIS vypnutý/nedostupný nebo nikdo: dialog pak vypadá jako dřív. */
-export function usePacientiIris(aktivni: boolean): PacientFhir[] {
-  const [pacienti, setPacienti] = useState<PacientFhir[]>([]);
-  useEffect(() => {
-    if (!aktivni) return;
-    let ziva = true;
-    api.iris.pacienti().then((l) => { if (ziva) setPacienti(l); }, () => { if (ziva) setPacienti([]); });
-    return () => { ziva = false; };
-  }, [aktivni]);
-  return pacienti;
-}
 
 const POPIS_ZDROJE: Record<string, string> = {
   Patient: 'Pacient', ServiceRequest: 'Žádanka', RelatedPerson: 'Doprovod', DocumentReference: 'Záznam',
@@ -63,7 +39,7 @@ export interface ProfilEditorProps {
 }
 
 /**
- * „Profil pro HUGO“: návrh z nemocničního systému (FHIR) a vektorového hledání, který sestra vždy vidí, může upravit
+ * „Profil pro HUGO“: návrh z ověřených údajů nemocničního systému, který sestra vždy vidí, může upravit
  * a teprve pak odešle. Změna zdroje, ruční úprava i zavření zneplatní rozpracovaný požadavek.
  */
 export function ProfilEditor({ patient, zarizeni, vysetreni, text, onText, skrytyNadpis }: ProfilEditorProps) {
@@ -98,8 +74,10 @@ export function ProfilEditor({ patient, zarizeni, vysetreni, text, onText, skryt
   }, [patient, zarizeni, vysetreni]);
 
   useLayoutEffect(() => {
-    void vytvorit();
+    let aktivni = true;
+    queueMicrotask(() => { if (aktivni) void vytvorit(); });
     return () => {
+      aktivni = false;
       dotaz.current?.abort();
       dotaz.current = null;
     };

@@ -1,21 +1,34 @@
-# Protokol medvídek ↔ HUGO Centrum
+# Protokol medvídka a HUGO Centra
 
-Zdrojem pravdy je dokument firmwaru `firmware-arduino/PROTOCOL.md` (firmware je hotový a mění ho jen jeho autor).
-V aplikaci ho přesně popisuje `src/shared/protokol.ts` (typy a validace všech zpráv).
+Implementaci na straně Centra popisuje [src/shared/protokol.ts](../src/shared/protokol.ts). Repozitář obsahuje vzor konfigurace v `firmware-ref/config.h.reference`. Úplný zdrojový kód firmwaru a dokument výrobce `firmware-arduino/PROTOCOL.md` jsou mimo tuto aplikaci. Před nasazením porovnejte konkrétní firmware s tímto rozhraním a ověřte ho na zkušebním medvídkovi.
 
-Pro vývoj bez hardwaru: `npm run sim` (falešní medvídci mluví stejným protokolem: UDP 47800, WebSocket `/ws/zarizeni`,
-párování, stav, rozhovory, upozornění, příkazy, OTA).
+## Spojení
 
-## 9. Rodič
+V provozu naslouchá brána ve výchozím stavu jen na počítači Centra. Povolení `HUGO_BEAR_LAN=1` zpřístupní bránu v síti medvídků, pokud ji nepřepíše `HUGO_LOCAL_ONLY=1`. Stanice personálu a rodiče mají jiné přístupové cesty. Port brány nikdy nezveřejňujte do internetu.
 
-Rodič se připojí ke konkrétní návštěvě jednorázovým kódem od sestry. Kód platí nejvýše sedm dní. Brána jej vymění za náhodný bearer token, jehož hash se uloží na serveru. Token opravňuje jen k jedné návštěvě. Při zavření návštěvy, zneplatnění pozvánky nebo vypršení přístupu se tokeny i rodičovské události smažou.
+Protokol medvídka používá nešifrovaný WebSocket a pro aktualizace HTTP. Náhodný token slouží k přihlášení medvídka. Nešifruje přenos. Před zapojením zařízení musí nemocniční správce vyhodnotit tento způsob přenosu a oddělení sítě, povolit pouze nezbytná spojení a prověřit konkrétní verzi zařízení. Pokud nemocnice vyžaduje šifrované spojení až k medvídkovi, vyžaduje to součinnost s autorem firmwaru.
 
-Rodičovské HTTP API a WebSocket běží na bráně medvídků, standardně na portu 3001. Rodič nikdy nepřistupuje k internímu lokálnímu API na portu 8787. Pro přístup mimo místní síť použijte HTTPS reverse proxy nebo relay.
+1. Při povoleném síťovém provozu vyhledává medvídek Centrum přes UDP 47800 a Centru lze přiřadit pevnou adresu. Brána také ohlašuje službu `_hugo._tcp` přes mDNS.
+2. Medvídek otevře `ws://<adresa>:3001/ws/zarizeni` a vyšle `hello`. Odpověď `sparovani_ceka` znamená, že je nutné schválení správcem. Po `sparovano` si zařízení uloží token a ID pro další připojení. Známý medvídek dostane `vitej`. Po `odmitnuto` spojení končí.
+3. Centrum odešle `config`. Medvídek oznamuje stav, průběh a upozornění v textových zprávách JSON. Čas `ts` je v sekundách od začátku unixové epochy. Ke každému příkazu s číselným `id` očekává Centrum odpověď `ack` se stejným číslem na stejném spojení.
+4. Upozornění má vlastní `id`. Centrum po přijetí vrátí `upozorneni_ack`. Při opakování musí zařízení zachovat původní ID. Nové upozornění vyžaduje nové ID.
 
-Povolené HTTP cesty jsou `POST /api/rodic/pripojit` s tělem `{ "kod": "ABC234" }`, `GET /api/rodic/navsteva` a `POST /api/rodic/priprava`. Poslední dvě vyžadují `Authorization: Bearer <token>`. Příprava může obsahovat statečný plán do 200 znaků a kroky, které dítě doma prošlo.
+## Párování a vrácení
 
-`GET /api/rodic/navsteva` poskytuje snapshot jediné návštěvy. `POST /api/rodic/priprava` uloží rodičovský plán a přípravu. Je-li medvídek online, aktualizace dostane v konfiguraci. Když přijde později, předá se při vydání.
+Správce porovná adresu MAC na medvídkovi s žádostí v **Nastavení → Párování medvídků**. Zdroj platných vazeb je kniha párování, včetně momentálně odpojených zařízení. Ruční zápis adresy do YAML žádný token nevytvoří.
 
-WebSocket `GET /ws/rodic?token=<token>` nejprve odešle snapshot a potom jen události kroku, strachu, průvodce, plánu, stavu Huga, prosby a dokončení. Server posílá `ping` každých 20 sekund. Rodič přes WebSocket nic neposílá. Přepis rozhovoru, souhrn a běžná upozornění jsou mimo rodičovské rozhraní.
+| Interní operace | Co se ověřuje |
+| --- | --- |
+| `POST /api/parovani` | MAC, čas připojení `ceka_od`, předchozí `puvodni_mac`, oddělení a případné ID původního záznamu. Nový záznam nebo záznam bez vazby má prázdnou původní MAC. |
+| `DELETE /api/parovani/:mac` | Tělo `{"od":"…"}` musí odpovídat okamžiku připojení. Odmítnutá adresa se deset minut nenabízí. |
+| `POST /api/zarizeni/:id/odparovat` | Tělo `{"mac":"…"}` musí stále ukazovat na téhož medvídka. Odpárování zruší přístup. Smazání paměti tím není potvrzené. |
 
-Demo bez hardwaru spustíte v `app/` příkazem `npm run demo-rodic`. Nastavte `HUGO_DEMO_OSOBNI_CISLO` a `HUGO_DEMO_HESLO` správce, případně jeho relaci jako `HUGO_DEMO_COOKIE`. Volitelně lze změnit `HUGO_API_URL`, `HUGO_BRANA_URL` a `HUGO_DEMO_ODDELENI`. Skript používá jeden medvídek „Demo medvídek“, vytvoří návštěvu, vypíše kód rodiče a pošle ukázkové události. Po dokončení nebo přerušení návštěvu uzavře a medvídka vrátí. Podrobný popis API a příklady cURL a wscat jsou v [RODIC-API.md](RODIC-API.md).
+Již vydaného medvídka nejdřív vraťte. U zápůjčky ho vraťte na stránce **Rodiče**. Pokud Centrum čeká na potvrzení smazání paměti, nepředávejte ho dalšímu dítěti. Při ztrátě tokenu lze obnovit vazbu na stejné ID se stejnou adresou MAC. Po opětovném připojení Centrum zopakuje čekající vrácení. Náhrada jiným přístrojem toto potvrzení nenahradí.
+
+## Ověření bez hardwaru
+
+Na oddělené vývojové instalaci se smyšlenými daty spusťte z `app` příkaz `npm run sim -- --pocet 1`. Simulátor používá ve výchozím nastavení `ws://127.0.0.1:3001/ws/zarizeni`. Pro jinou zkušební bránu zadejte přes `--url` její soukromou IP adresu, port a cestu `/ws/zarizeni`. Simulátor nevyhledává Centrum přes UDP. Příjem zpráv o vyhledávání ověřte fyzickým medvídkem. Další možnosti uvádí [příručka simulátoru](SIMULATOR.md).
+
+Zkontrolujte port zkušební brány a zvolte **Spárovat**. Při vydání zkontrolujte dítě, vyšetření a volbu **Začít hned**. Vyzkoušejte odpojení během vrácení a opětovné připojení. Po potvrzení smí být medvídek znovu volný.
+
+[Popis rodičovského API a ukázky](RODIC-API.md) vysvětluje pozvánky, přípravu, živé události a samostatné zápůjčky. Další podrobnosti uvádějí [nastavení tunelu](../relay/README.md) a [příprava konfigurace medvídka](FIRMWARE.md).

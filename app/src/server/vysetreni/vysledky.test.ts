@@ -62,9 +62,9 @@ describe('výsledky', () => {
     expect(sestavitVysledky([navsteva({ dite_jmeno, dite_vek })], 'vse').radky[0].popisek).toBe(popisek);
   });
 
-  it('řádek nese čísla, jazyk, souhrn a nevyplněné vyšetření bere jako odběr; nejnovější první', () => {
+  it('řádek nese čísla, jazyk, souhrn, nejnovější první', () => {
     const starsi = navsteva({ zacatek: mistni(27).toISOString() });
-    const novejsi = navsteva({ vysetreni: '', jazyk: 'uk', pred: 4, po: 1, souhrn: { text: 's', cas: mistni(28).toISOString() } });
+    const novejsi = navsteva({ vysetreni: 'odber', jazyk: 'uk', pred: 4, po: 1, souhrn: { text: 's', cas: mistni(28).toISOString() } });
     const v = sestavitVysledky([starsi, novejsi], 'tyden');
     expect(v.radky.map((r) => r.navsteva)).toEqual([novejsi.id, starsi.id]);
     expect(v.radky[0]).toEqual({
@@ -80,13 +80,21 @@ describe('výsledky', () => {
     expect([pocet('den'), pocet('tyden'), pocet('mesic'), pocet('vse')]).toEqual([1, 2, 4, 5]);
   });
 
-  it('filtry oddělení, vyšetření (prázdné = odběr), zařízení a rozsah času', () => {
+  it('návštěvy bez vyšetření a neznámé kódy nemění počty, průměry ani export', () => {
+    const seznam = ['', 'neznáme', 'constructor', '__proto__'].map((vysetreni) =>
+      navsteva({ vysetreni, dite_jmeno: 'Max', pred: 5, po: 0 }));
+    const v = sestavitVysledky([...seznam, navsteva({ pred: 2, po: 2 })], 'den');
+    expect(v).toMatchObject({ pocet_vysetreni: 1, pocet_s_merenim: 1, prumer_pred: 2, prumer_po: 2 });
+    expect(vysledkyCsv(v.radky)).not.toContain('Max');
+  });
+
+  it('filtry oddělení, vyšetření, zařízení a rozsah času zachovají návštěvu bez vyšetření jen mimo filtr výkonu', () => {
     const a = navsteva({ vysetreni: '' });
     const b = navsteva({ vysetreni: 'ekg', oddeleni: 'EKG', zarizeni: 'hugo-02', zacatek: mistni(20).toISOString() });
     const ids = (f: Parameters<typeof filtrovat>[1]) => filtrovat([a, b], f).map((x) => x.id);
     expect(ids({})).toEqual([a.id, b.id]);
     expect(ids({ oddeleni: 'EKG' })).toEqual([b.id]);
-    expect(ids({ vysetreni: 'odber' })).toEqual([a.id]);
+    expect(ids({ vysetreni: 'odber' })).toEqual([]);
     expect(ids({ vysetreni: 'ekg' })).toEqual([b.id]);
     expect(ids({ zarizeni: 'hugo-01' })).toEqual([a.id]);
     expect(ids({ od: mistni(25).getTime() })).toEqual([a.id]);

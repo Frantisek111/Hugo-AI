@@ -10,7 +10,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { ChybaProvozu } from '../podminky.js';
-import type { Device } from '../../shared/schema.js';
+import { PROCEDURA_POPIS, type Device } from '../../shared/schema.js';
 import { HUGO_CS, type FhirOperace, type FhirStav } from '../../shared/iris.js';
 import type { Upozorneni } from '../../shared/udalosti.js';
 import type { Navsteva } from '../../shared/vysetreni.js';
@@ -19,7 +19,8 @@ import type { FhirKlient, Zdroj } from './fhir.js';
 import { coPomohlo, type VektorovaPamet } from './vektory.js';
 
 
-export const VYSETRENI_POPIS: Record<string, string> = { odber: 'Odběr krve', ekg: 'EKG', uzv: 'Echo srdíčka', jine: 'Jiné vyšetření', '': 'Odběr krve' };
+export const VYSETRENI_POPIS: Readonly<Record<string, string>> = PROCEDURA_POPIS;
+const jeVykon = (kod: string) => kod !== '' && Object.hasOwn(VYSETRENI_POPIS, kod);
 
 interface Cil { klic: string; typ: string; zdroj: Zdroj; navsteva?: string }
 interface Op extends FhirOperace { zdroj: Zdroj; otisk: string; dalsi: number; navsteva?: string }
@@ -97,19 +98,22 @@ export class FhirSync {
     for (const n of navstevy) {
       zarizeni.add(n.zarizeni);
       const enc = `encounter:${n.id}`;
+      const vykon = jeVykon(n.vysetreni);
       cile.push({ klic: enc, typ: 'Encounter', navsteva: n.id, zdroj: {
         resourceType: 'Encounter',
         identifier: [{ system: `${HUGO_CS}/navsteva`, value: n.id }],
         status: n.konec ? 'finished' : 'in-progress',
         class: { system: 'http://terminology.hl7.org/CodeSystem/v3-ActCode', code: 'AMB', display: 'ambulatory' },
-        type: [{ coding: [{ system: HUGO_CS, code: n.vysetreni || 'odber' }], text: VYSETRENI_POPIS[n.vysetreni] ?? n.vysetreni }],
+        ...(vykon ? { type: [{ coding: [{ system: HUGO_CS, code: n.vysetreni }], text: VYSETRENI_POPIS[n.vysetreni] }] } : {}),
         ...subjekt(n),
         period: { start: n.zacatek, ...(n.konec ? { end: n.konec } : {}) },
         meta: { tag: [{ system: HUGO_CS, code: 'hugo' }] },
       } });
+      // Encounter.type není povinný. Nevytvářet měření před a po výkonu, který nebyl zvolen.
+      if (!vykon) continue;
       for (const kdy of ['pred', 'po'] as const) {
         const hodnota = n.strach[kdy];
-        if (hodnota === null) continue;
+        if (hodnota === null || !Number.isInteger(hodnota) || hodnota < 0 || hodnota > 5) continue;
         cile.push({ klic: `strach:${n.id}:${kdy}`, typ: 'Observation', navsteva: n.id, zdroj: {
           resourceType: 'Observation', status: 'final',
           category: [{ coding: [{ system: 'http://terminology.hl7.org/CodeSystem/observation-category', code: 'survey' }] }],
@@ -288,15 +292,15 @@ export class FhirSync {
   /** souhrn a „co pomohlo“ do vektorové paměti (jednou na obsah) */
   private async doPameti(navstevaId: string): Promise<void> {
     const n = this.d.navstevy().find((x) => x.id === navstevaId);
-    if (this.zastaveno || !n?.souhrn?.text || n.anonymizovano || !this.d.vektory) return;
+    if (this.zastaveno || !n?.souhrn?.text || !jeVykon(n.vysetreni) || n.anonymizovano || !this.d.vektory) return;
     const o = otisk(n.souhrn.text);
     if (this.mapa.pamet[navstevaId] === o) return;
     const patient = n.fhir_patient ?? `navsteva:${n.id}`;
     const encounter = this.mapa.mapa[`encounter:${n.id}`]?.fhir_id;
     try {
-      await this.d.vektory.vlozit({ patient, encounter, vysetreni: n.vysetreni || 'odber', druh: 'souhrn', text: n.souhrn.text, vytvoreno: n.souhrn.cas });
+      await this.d.vektory.vlozit({ patient, encounter, vysetreni: n.vysetreni, druh: 'souhrn', text: n.souhrn.text, vytvoreno: n.souhrn.cas });
       for (const veta of coPomohlo(n.souhrn.text)) {
-        await this.d.vektory.vlozit({ patient, encounter, vysetreni: n.vysetreni || 'odber', druh: 'co_pomohlo', text: veta, vytvoreno: n.souhrn.cas });
+        await this.d.vektory.vlozit({ patient, encounter, vysetreni: n.vysetreni, druh: 'co_pomohlo', text: veta, vytvoreno: n.souhrn.cas });
       }
       this.mapa.pamet[navstevaId] = o;
       this.ulozit();

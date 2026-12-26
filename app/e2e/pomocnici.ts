@@ -37,12 +37,13 @@ export async function pripravit(): Promise<{ medvidek: string }> {
   let id = '';
   await expect.poll(async () => {
     const stav = (await (await a.get('/api/stav')).json()) as {
-      cekajiciNaParovani?: { mac: string }[]; zarizeni?: { id: string; mac?: string }[]; spojeni?: Record<string, { pripojeno?: boolean }>;
+      cekajiciNaParovani?: { mac: string; od: string }[]; zarizeni?: { id: string; mac?: string }[]; spojeni?: Record<string, { pripojeno?: boolean }>;
     };
     const sparovany = stav.zarizeni?.find((z) => z.mac === MEDVIDEK.mac);
     if (sparovany) { id = sparovany.id; return Boolean(stav.spojeni?.[id]?.pripojeno); }
-    if (stav.cekajiciNaParovani?.some((c) => c.mac === MEDVIDEK.mac)) {
-      const r = await ok(await a.post('/api/parovani', { data: { mac: MEDVIDEK.mac, nazev: MEDVIDEK.nazev, oddeleni: ODDELENI, umisteni: MEDVIDEK.umisteni } }), 'párování');
+    const zadost = stav.cekajiciNaParovani?.find((c) => c.mac === MEDVIDEK.mac);
+    if (zadost) {
+      const r = await ok(await a.post('/api/parovani', { data: { mac: MEDVIDEK.mac, ceka_od: zadost.od, puvodni_mac: '', nazev: MEDVIDEK.nazev, oddeleni: ODDELENI, umisteni: MEDVIDEK.umisteni } }), 'párování');
       id = String((r as { id?: string }).id ?? '');
     }
     return false;

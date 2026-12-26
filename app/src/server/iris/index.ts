@@ -2,22 +2,27 @@
  * FÁZE 7: modul InterSystems IRIS for Health – zápis do FHIR, vektorová paměť, demo data, Profil pro HUGO, Účinek Huga.
  * Bez IRIS (IRIS_ENABLED vypnuto nebo server nedostupný) aplikace běží dál: cesty vrátí prázdno / „nepřipojeno“.
  */
-import type { FastifyPluginAsync } from 'fastify';
+import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { HUGO_CS, type IrisStav, type IrisTest, type PacientFhir, type UcinekHuga } from '../../shared/iris.js';
 import { Procedura, type Device } from '../../shared/schema.js';
 import type { Upozorneni } from '../../shared/udalosti.js';
 import { sendApiError } from '../routes/stav.js';
 import { StorageError, validBody } from '../storage/index.js';
-import { BEZ_OPRAVNENI, requireSpravce, requireUzivatel, vidiOddeleni, zaznamenatCinnost } from '../ucty/pristup.js';
+import {
+  BEZ_OPRAVNENI, NEPRIHLASEN, ZAMCENO, prihlasenyZPozadavku, requireSpravce, requireUzivatel,
+  vidiOddeleni, zaznamenatCinnost, zaznamenatPovinne,
+} from '../ucty/pristup.js';
 import type { KnihaNavstev } from '../vysetreni/kniha.js';
 import { bezpecnaUrl, nactiIrisConfig } from './config.js';
-import { FhirKlient, type Zdroj } from './fhir.js';
-import { filtrDeti, historieZFhir, nactiPodklady, pacientZFhir, sestavitProfil } from './profil.js';
+import { FhirChyba, FhirKlient } from './fhir.js';
+import { ucinekZFhir } from './ucinek.js';
+import { historieZFhir, nactiPodklady, sestavitProfil } from './profil.js';
 import { naplnitDemoData } from './seed.js';
 import { IrisSql } from './sidecar.js';
 import { FhirSync } from './sync.js';
 import { DIMENZE, MODEL, VektorovaPamet } from './vektory.js';
+import { bezPacientu, DotazPacienta, vyhledatPacienty } from './vyhledani.js';
 import { VyberPacienta } from './vyber.js';
 
 export interface VolbyIris {
@@ -30,7 +35,6 @@ export interface VolbyIris {
   demoUceni?: () => unknown;
 }
 
-const kodHugo = (k: unknown) => (k as { coding?: { system?: string; code?: string }[] } | undefined)?.coding?.find((c) => c.system === HUGO_CS)?.code;
 const IdPacienta = z.string().regex(/^(?!\.{1,2}$)[A-Za-z0-9\-.]{1,64}$/, 'Neplatný identifikátor pacienta.');
 
 export function vytvoritIris(v: VolbyIris) {
@@ -38,14 +42,52 @@ export function vytvoritIris(v: VolbyIris) {
   const vyberPacienta = new VyberPacienta(cfg);
   const zapnuto = () => cfg.zapnuto;
   const proOddeleni = (oddeleni?: string) => !cfg.oddeleni || cfg.oddeleni === oddeleni;
-  // Nový výběr patří relaci, návštěva v čekárně nebo na oddělení také další sloužící sestře.
-  function overitPristup(relace: string | undefined, id: string) {
-    if (vyberPacienta.nabidnut(relace, id)) return;
-    const maPacienta = (n: { oddeleni: string; fhir_patient?: string }) => proOddeleni(n.oddeleni) && n.fhir_patient === id;
-    if (Object.values(v.kniha.aktivniVsechny()).some(maPacienta) || v.kniha.vse('ceka').some(maPacienta)) return;
-    throw new StorageError(409, 'Vyberte dítě znovu v nemocničním systému.');
+  function overitRelaci(request: FastifyRequest, oddeleni?: string) {
+    const p = prihlasenyZPozadavku(request);
+    if (!p || p.relace.id !== request.relaceId || p.uzivatel.id !== request.uzivatel?.id) {
+      throw new StorageError(401, NEPRIHLASEN);
+    }
+    if (p.relace.zamceno) throw new StorageError(423, ZAMCENO);
+    if (p.uzivatel.musi_zmenit_heslo || (cfg.oddeleni && !vidiOddeleni(p.uzivatel, cfg.oddeleni))
+        || (oddeleni && !vidiOddeleni(p.uzivatel, oddeleni))) throw new StorageError(403, BEZ_OPRAVNENI);
+    return p;
   }
-  const upozorneni = () => v.upozorneni().filter((u) => proOddeleni(u.oddeleni));
+
+  // Podklady smí číst stejná relace, případně kolegyně z oddělení téže čekající nebo probíhající návštěvy.
+  // Při pomalé odpovědi se nesmí změnit oprávnění, dítě ani návštěva u vybraného medvídka.
+  function pristupKDiteti(request: FastifyRequest, id: string, zarizeni?: string) {
+    const puvodni = zarizeni ? v.kniha.aktivni(zarizeni)?.id : undefined;
+    const nabidka = vyberPacienta.nabidnut(request.relaceId, id);
+    const jineDite = () => new StorageError(409, 'Vyberte dítě znovu v nemocničním systému.');
+    const overit = (dite?: PacientFhir | null) => {
+      if (dite === null) {
+        vyberPacienta.zapomenout(request.relaceId, id);
+        return;
+      }
+      const { uzivatel } = overitRelaci(request);
+      if (zarizeni) {
+        const dev = v.zarizeni(zarizeni);
+        if (!dev || !proOddeleni(dev.oddeleni) || !vidiOddeleni(uzivatel, dev.oddeleni)) {
+          throw new StorageError(403, BEZ_OPRAVNENI);
+        }
+        const ted = v.kniha.aktivni(zarizeni);
+        if (ted?.id !== puvodni || (ted && ted.fhir_patient !== id)) throw jineDite();
+      }
+      if (nabidka) {
+        if (!vyberPacienta.nabidnut(request.relaceId, id)) throw jineDite();
+        if (dite) vyberPacienta.overitCteni(request.relaceId, dite);
+        return;
+      }
+      const navstevy = [...Object.values(v.kniha.aktivniVsechny()), ...v.kniha.vse('ceka')];
+      const souhlasi = navstevy.some((n) => proOddeleni(n.oddeleni) && vidiOddeleni(uzivatel, n.oddeleni)
+        && n.fhir_patient === id && !n.anonymizovano
+        && (!dite || (n.dite_jmeno.trim() === dite.jmeno.trim() && n.dite_vek.trim() === String(dite.vek ?? ''))));
+      if (!souhlasi) throw jineDite();
+    };
+    overit();
+    return overit;
+  }
+  const upozorneni = () => v.upozorneni().filter((u) => !u.domov && !u.predchozi && proOddeleni(u.oddeleni));
   const klient = new FhirKlient(() => cfg);
   const sql = new IrisSql(() => cfg);
   const pamet = new VektorovaPamet(sql);
@@ -96,7 +138,12 @@ export function vytvoritIris(v: VolbyIris) {
   const prvni = setTimeout(() => { if (zapnuto()) void otestovat().then(() => sync.soulad()).catch(() => undefined); }, 3000);
 
   const routes: FastifyPluginAsync = async (app) => {
-    app.setErrorHandler((error, _request, reply) => sendApiError(error, reply));
+    app.setErrorHandler((error, _request, reply) => {
+      if (error instanceof FhirChyba) {
+        return reply.code(502).send({ chyba: 'Údaje z nemocničního systému nelze ověřit. Zkuste to znovu.' });
+      }
+      sendApiError(error, reply);
+    });
     app.addHook('onRequest', async (request, reply) => {
       reply.header('Cache-Control', 'no-store');
       const odmitnuto = await requireUzivatel(request, reply);
@@ -136,79 +183,57 @@ export function vytvoritIris(v: VolbyIris) {
       return op;
     });
 
-    app.get<{ Querystring: { hledat?: string } }>('/api/iris/pacienti', async (request): Promise<PacientFhir[]> => {
-      if (!zapnuto()) return [];
-      const hledat = String(request.query.hledat ?? '').trim().slice(0, 40);
-      try {
-        const [pacienti, zadosti, souhrny] = await Promise.all([
-          // jen děti: dospělí pacienti nemocnice (např. testovací data Synthea) do „Vydat“ nepatří
-          klient.hledat('Patient', { ...(hledat ? { name: hledat } : {}), birthdate: filtrDeti(), _count: '30', _sort: 'given' }),
-          klient.hledat('ServiceRequest', { status: 'active', _count: '200' }),
-          klient.hledat('DocumentReference', { type: `${HUGO_CS}|predavaci-souhrn`, _count: '500' }),
-        ]);
-        const deti = pacienti.filter((p) => p.resourceType === 'Patient' && IdPacienta.safeParse(p.id).success).map((p) => {
-          const patri = (z: Zdroj) => (z.subject as { reference?: string } | undefined)?.reference === `Patient/${p.id}`;
-          const aktivni = zadosti.filter((z) => patri(z) && z.resourceType === 'ServiceRequest' && z.status === 'active');
-          return pacientZFhir(p, {
-            vysetreni: aktivni.length === 1 ? kodHugo(aktivni[0].code) : undefined,
-            vracejici: souhrny.some((d) => patri(d) && d.resourceType === 'DocumentReference' && kodHugo(d.type) === 'predavaci-souhrn'),
-          });
-        });
-        return vyberPacienta.nabidnout(request.relaceId, deti);
-      } catch {
-        return []; // IRIS nedostupný: aplikace jede dál bez personalizace
-      }
+    // Starý klient posílal jméno nebo identifikátor v URL. Ponecháme jen kontrolu oprávnění a návod k obnově.
+    const obnovit = async () => { throw new StorageError(410, 'Obnovte stránku Centra a vyberte dítě znovu.'); };
+    app.get('/api/iris/pacienti', obnovit);
+    app.get('/api/iris/pacienti/:id/historie', obnovit);
+
+    app.post('/api/iris/pacienti', async (request) => {
+      const dotaz = validBody(DotazPacienta, request.body);
+      if (!zapnuto() || (dotaz.oddeleni && !proOddeleni(dotaz.oddeleni))) return bezPacientu(false);
+      if (!cfg.demo && !dotaz.hledat) return bezPacientu(true);
+      const overit = () => overitRelaci(request, dotaz.oddeleni);
+      overit();
+      zaznamenatPovinne(request, { akce: 'iris_hledani', popis: 'Vyhledání dítěte v nemocničním systému' });
+      const vysledek = await vyhledatPacienty(klient, dotaz, !!cfg.demo, new Date(), overit);
+      overit();
+      return { ...vysledek, pacienti: vyberPacienta.nabidnout(request.relaceId, vysledek.pacienti) };
     });
 
-    app.get<{ Params: { id: string } }>('/api/iris/pacienti/:id/historie', async (request) => {
+    const HistorieReq = z.object({ patient: IdPacienta }).strict();
+    app.post('/api/iris/historie', async (request) => {
       vypnuto();
-      const patient = validBody(IdPacienta, request.params.id);
-      overitPristup(request.relaceId, patient);
-      return historieZFhir(klient, patient);
+      const { patient } = validBody(HistorieReq, request.body);
+      const overit = pristupKDiteti(request, patient);
+      zaznamenatPovinne(request, { akce: 'iris_historie', popis: 'Předchozí návštěvy z nemocničního systému' });
+      const navstevy = await historieZFhir(klient, patient, overit);
+      overit();
+      return navstevy;
     });
 
-    const ProfilReq = z.object({ patient: IdPacienta, zarizeni: z.string().max(40).optional(), vysetreni: Procedura.optional() }).strict();
-    app.post('/api/iris/profil', async (request, reply) => {
+    const ProfilReq = z.object({ patient: IdPacienta, zarizeni: z.string().min(1).max(40).optional(), vysetreni: Procedura.optional() }).strict();
+    app.post('/api/iris/profil', async (request) => {
       vypnuto();
       const { patient, zarizeni, vysetreni } = validBody(ProfilReq, request.body);
+      const overit = pristupKDiteti(request, patient, zarizeni);
       const dev = zarizeni ? v.zarizeni(zarizeni) : undefined;
-      if (zarizeni && (!dev || !proOddeleni(dev.oddeleni) || !vidiOddeleni(request.uzivatel!, dev.oddeleni))) {
-        return reply.code(403).send({ chyba: BEZ_OPRAVNENI });
-      }
-      overitPristup(request.relaceId, patient);
-      const podklady = await nactiPodklady(klient, stav.sql.ok ? pamet : null, patient, vysetreni ?? dev?.PROCEDURE);
-      return sestavitProfil(podklady);
+      zaznamenatPovinne(request, { akce: 'iris_profil', popis: 'Návrh profilu z nemocničního systému' });
+      const volba = vysetreni ?? dev?.PROCEDURE ?? (cfg.demo ? undefined : '');
+      const podklady = await nactiPodklady(klient, stav.sql.ok ? pamet : null, patient, volba, overit);
+      overit();
+      const profil = await sestavitProfil(podklady);
+      overit();
+      return profil;
     });
 
-    app.get('/api/iris/ucinek', async (): Promise<UcinekHuga> => {
+    app.get('/api/iris/ucinek', async (request): Promise<UcinekHuga> => {
       // bez IRIS prázdná odpověď (ne 409): Výsledky sekci jen skryjí, bez chyby v konzoli
       if (!zapnuto()) return { zdroj: 'fhir', deti: 0, vyresene_prosby: 0, podle_vysetreni: [] };
-      const vse = await klient.hledat('Observation', {
+      const vse = await klient.hledatVse('Observation', {
         code: `${HUGO_CS}|fear-before,${HUGO_CS}|fear-after`, _count: '1000', _include: 'Observation:encounter',
       });
-      const encs = new Map(vse.filter((z) => z.resourceType === 'Encounter').map((e) => [e.id!, kodHugo((e.type as unknown[] | undefined)?.[0]) ?? 'jine']));
-      const pary = new Map<string, { vysetreni: string; pred?: number; po?: number; subjekt?: string }>();
-      for (const o of vse.filter((z) => z.resourceType === 'Observation')) {
-        const enc = (o.encounter as { reference?: string } | undefined)?.reference?.split('/')[1];
-        if (!enc || typeof o.valueInteger !== 'number') continue;
-        const p = pary.get(enc) ?? { vysetreni: encs.get(enc) ?? 'jine', subjekt: (o.subject as { reference?: string } | undefined)?.reference };
-        if (kodHugo(o.code) === 'fear-before') p.pred = o.valueInteger; else p.po = o.valueInteger;
-        pary.set(enc, p);
-      }
-      const skupiny = new Map<string, { pocet: number; pred: number[]; po: number[] }>();
-      for (const p of pary.values()) {
-        if (p.pred === undefined || p.po === undefined) continue;
-        const s = skupiny.get(p.vysetreni) ?? { pocet: 0, pred: [], po: [] };
-        s.pocet++; s.pred.push(p.pred); s.po.push(p.po);
-        skupiny.set(p.vysetreni, s);
-      }
-      const prumer = (a: number[]) => (a.length ? Math.round((a.reduce((x, y) => x + y, 0) / a.length) * 10) / 10 : null);
-      return {
-        zdroj: 'fhir',
-        deti: [...pary.values()].filter((p) => p.pred !== undefined && p.po !== undefined).length,
-        vyresene_prosby: upozorneni().filter((u) => u.prosba && u.stav === 'vyreseno').length,
-        podle_vysetreni: [...skupiny.entries()].map(([vys, s]) => ({ vysetreni: vys, pocet: s.pocet, prumer_pred: prumer(s.pred), prumer_po: prumer(s.po) })),
-      };
+      overitRelaci(request);
+      return ucinekZFhir(vse, upozorneni().filter((u) => u.prosba && u.stav === 'vyreseno').length);
     });
   };
 

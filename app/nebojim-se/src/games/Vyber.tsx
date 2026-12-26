@@ -1,45 +1,44 @@
-/** Kdo bude s tebou: maminka / tatínek / babička / sám. */
-import { useState } from 'react';
+/** Dítě si může přát doprovod. Hra nic neslibuje a odpověď nikam neposílá. */
+import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { Tlacitko, Telo } from '../components/prvky';
 import { PixelArt } from '../components/PixelArt';
-import type { SpriteId } from '../components/sprites';
 import { hmat, rict } from '../audio/zvuk';
 import { cs } from '../i18n/cs';
 import { barvy } from '../theme';
 import type { HraProps } from './spolecne';
 import { Pokyn } from './spolecne';
 
-const kdo: { id: string; text: string; ikona: SpriteId; veta: string }[] = [
-  { id: 'maminka', text: 'Maminka', ikona: 'maminka', veta: 'Maminka bude s tebou. To je dobrý plán!' },
-  { id: 'tatinek', text: 'Tatínek', ikona: 'tatinek', veta: 'Tatínek bude s tebou. To je dobrý plán!' },
-  { id: 'babicka', text: 'Babička', ikona: 'babicka', veta: 'Babička bude s tebou. To je dobrý plán!' },
-  { id: 'sam', text: cs.hry.sam, ikona: 'dite', veta: 'Zvládneš to sám. A já budu s tebou!' },
-];
+const kdo = cs.hry.doprovod;
 
 export function KdoSedi({ onHotovo }: HraProps) {
-  const [vybrano, setVybrano] = useState<string | null>(null);
+  const [vybrano, setVybrano] = useState<(typeof kdo)[number] | null>(null);
+  useEffect(() => {
+    if (!vybrano) return;
+    const konec = setTimeout(onHotovo, 1800);
+    return () => clearTimeout(konec);
+  }, [vybrano, onHotovo]);
   return (
     <View>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
         {kdo.map((k) => (
           <Tlacitko
             key={k.id}
-            varianta={vybrano === k.id ? 'mint' : 'bila'}
-            vybrane={vybrano === k.id}
-            vyska={136}
+            varianta={vybrano === k ? 'mint' : 'bila'}
+            vybrane={vybrano === k}
+            disabled={vybrano !== null && vybrano !== k}
+            vyska={102}
             label={k.text}
-            style={{ width: '47.5%' }}
+            style={{ flexGrow: 1, flexBasis: '46%' }}
             onPress={() => {
               if (vybrano) return;
-              setVybrano(k.id);
+              setVybrano(k);
               void hmat.uspech();
               rict(`hra.kdo.${k.id}`, k.veta);
-              setTimeout(onHotovo, 1400);
             }}
           >
-            <View style={{ alignItems: 'center', gap: 8 }}>
-              <PixelArt sprite={k.ikona} velikost={64} />
+            <View style={{ alignItems: 'center', flexShrink: 1, gap: 6, paddingVertical: 8 }}>
+              <PixelArt sprite={k.ikona} velikost={48} />
               <Telo tucne velikost={16} barva={barvy.ink} center>
                 {k.text}
               </Telo>
@@ -47,7 +46,7 @@ export function KdoSedi({ onHotovo }: HraProps) {
           </Tlacitko>
         ))}
       </View>
-      <Pokyn>{cs.hry.kdoSedi}</Pokyn>
+      <Pokyn>{vybrano?.veta ?? cs.hry.kdoSedi}</Pokyn>
     </View>
   );
 }

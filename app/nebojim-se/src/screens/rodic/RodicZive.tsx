@@ -6,7 +6,7 @@ import { Maskot, type Nalada } from '../../components/Maskot';
 import { PixelArt } from '../../components/PixelArt';
 import { postupy, textPlanu, type Vysetreni } from '../../content/procedures';
 import { cs } from '../../i18n/cs';
-import { jeVysetreni } from '../../store/obnova';
+import { jeVysetreni, nazevNavstevy } from '../../store/obnova';
 import { useStav } from '../../store/store';
 import { obnovitSpojeni, sdiletPripravu, useZive, zastavitSdileni, type Udalost, type Zive } from '../../net/zive';
 import { barvy, pismo } from '../../theme';
@@ -30,11 +30,12 @@ function nazevKroku(v: Vysetreni | null, krok: string) {
     : krok === 'priprava' ? 'Příprava' : krok === 'hotovo' ? 'Hotovo' : 'Zákrok';
 }
 
-function popisUdalosti(u: Udalost, v: Vysetreni | null) {
+function popisUdalosti(u: Udalost, v: Vysetreni | null, bezVysetreni: boolean) {
   switch (u.typ) {
     case 'krok':
       return nazevKroku(v, u.krok);
     case 'strach':
+      if (bezVysetreni) return `Strach – ${u.hodnota} z 5`;
       return `Strach ${u.kdy === 'po' ? 'po vyšetření' : u.kdy === 'pred' ? 'před vyšetřením' : 'během vyšetření'} – ${u.hodnota} z 5`;
     case 'pruvodce':
       return (u.jak === 'zkouska' ? 'Vyzkoušeno nanečisto – ' : 'Vysvětleno – ') + nazevKroku(v, u.krok);
@@ -43,7 +44,7 @@ function popisUdalosti(u: Udalost, v: Vysetreni | null) {
     case 'prosba':
       return 'Prosba – ' + u.text + (u.vyrizeno ? ' (vyřízeno)' : '');
     case 'hotovo':
-      return c.hotovoNadpis;
+      return bezVysetreni ? 'Návštěva je za vámi' : c.hotovoNadpis;
     default:
       return null;
   }
@@ -70,11 +71,12 @@ function Strach({ pred, po }: { pred: number | null; po: number | null }) {
   );
 }
 
-function StavHuga({ z }: { z: Zive }) {
+function StavHuga({ z, bezVysetreni }: { z: Zive; bezVysetreni: boolean }) {
   const { max, stav } = z;
   const nalada: Nalada = stav === 'hotovo' ? 'hrdy' : max?.online === false ? 'spi'
     : max?.cinnost === 'dycha' ? 'dych' : max?.cinnost === 'povida' ? 'mluvi' : 'klid';
-  const text = stav === 'hotovo' ? c.hotovoNadpis : !max ? (stav === 'ceka' ? c.cekame : 'Návštěva probíhá')
+  const poNavsteve = bezVysetreni ? 'Návštěva je za vámi' : c.hotovoNadpis;
+  const text = stav === 'hotovo' ? poNavsteve : !max ? (stav === 'ceka' ? c.cekame : 'Návštěva probíhá')
     : !max.online ? 'Hugo není připojený' : max.cinnost === 'dycha' ? 'Hugo s dítětem dýchá'
     : max.cinnost === 'povida' ? 'Hugo si s dítětem povídá' : 'Hugo je připojený';
   return (
@@ -144,11 +146,12 @@ export function RodicZive({ kPripojeni }: { kPripojeni: () => void }) {
   useKeepAwake('rodic-zive');
   if (!navsteva) return null;
 
+  const bezVysetreni = navsteva.vysetreni === '';
   const v = jeVysetreni(navsteva.vysetreni) ? navsteva.vysetreni : null;
   const jmeno = navsteva.jmeno || 'Návštěva';
   const zive = z.spojeni === 'ano';
   const probiha = z.spojeni === 'pripojuji';
-  const udalosti = [...z.udalosti].reverse().map((u) => ({ ts: u.ts, text: popisUdalosti(u, v) })).filter((u) => u.text).slice(0, 30);
+  const udalosti = [...z.udalosti].reverse().map((u) => ({ ts: u.ts, text: popisUdalosti(u, v, bezVysetreni) })).filter((u) => u.text).slice(0, 30);
   const pripraveno = z.pripraveno.map((k) => nazevKroku(v, k)).join(', ');
 
   return (
@@ -156,7 +159,7 @@ export function RodicZive({ kPripojeni }: { kPripojeni: () => void }) {
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
         <View style={{ flex: 1, gap: 4 }}>
           <Nadpis velikost={28}>{jmeno}</Nadpis>
-          <Telo velikost={16} barva={barvy.fg2}>{[v ? postupy[v].nazev : 'Jiné vyšetření', termin(navsteva.cas), demo ? 'Ukázka' : null].filter(Boolean).join(' · ')}</Telo>
+          <Telo velikost={16} barva={barvy.fg2}>{[nazevNavstevy(navsteva.vysetreni), termin(navsteva.cas), demo ? 'Ukázka' : null].filter(Boolean).join(' · ')}</Telo>
         </View>
         <Pressable accessibilityRole="button" accessibilityLabel="Připojení a nastavení" onPress={kPripojeni} style={{ minHeight: 48, justifyContent: 'center', maxWidth: '40%' }}>
           <Telo velikost={15} tucne barva={barvy.lavText}>{cs.rodic.pripojeni.nastaveni}</Telo>
@@ -171,7 +174,7 @@ export function RodicZive({ kPripojeni }: { kPripojeni: () => void }) {
       ) : null}
       {z.aktualni || demo ? (
         <Karta barva={barvy.lavPale} style={{ gap: 14 }}>
-          {zive ? <StavHuga z={z} /> : null}
+          {zive ? <StavHuga z={z} bezVysetreni={bezVysetreni} /> : null}
           {z.krok && z.stav !== 'hotovo' ? (
             <Telo tucne>{(zive ? 'Právě teď – ' : 'Poslední krok – ') + nazevKroku(v, z.krok)}</Telo>
           ) : null}

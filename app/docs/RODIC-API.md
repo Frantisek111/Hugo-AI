@@ -1,52 +1,59 @@
-# API pro rodičovskou aplikaci
+# Přístup rodičů k Centru
 
-Rodičovské rozhraní běží na bráně medvídků, obvykle `http://127.0.0.1:3001`. Veřejný provoz veďte přes HTTPS relay nebo reverzní proxy k bráně. Interní API na portu 8787 rodičům nevystavujte. Server povoluje rodičovské cesty přes CORS a odpovědi označuje `Cache-Control: no-store`.
+Aplikace **HUGO – Nebojím se** rozlišuje pozvánku k jedné návštěvě a účet pro zápůjčku domů. Každý používá jiný kód i přístupový token. Kód pro návštěvu nelze použít k ovládání půjčeného medvídka.
 
-## Připojení k návštěvě
+## Kam se připojit
 
-Sestra nejprve v lokálním API založí návštěvu a pozvánku. Kód má šest znaků, platí nejvýše sedm dní a při vydání nového kódu se předchozí kód i přístupy zneplatní.
+Při spuštění `npm start` vede spojení z telefonu na veřejnou adresu HTTPS služby pro rodiče. Centrum se k ní připojuje odchozím tunelem WSS. Nastavení adres `RODIC_URL`, `RELAY_URL` a tajemství `RELAY_TOKEN` popisuje [návod k tunelu](../relay/README.md). Telefonu nikdy nezpřístupňujte interní API na portu 8787 ani bránu medvídků. V produkci brána rodičovské cesty neobsluhuje. Bez nastavené adresy nelze vydat pozvánku. Při výpadku tunelu nelze založit domácí účet, aktivovat telefon ani zahájit zápůjčku. Vrácení zůstává dostupné v Centru.
 
-```sh
-curl -sS -c cookies.txt -H 'Content-Type: application/json' \
-  -d '{"osobni_cislo":"1234","heslo":"TAJNE_HESLO"}' \
-  http://127.0.0.1:8787/api/ucet/prihlasit
+Přesné dvojice metod a cest uvádí [seznam pro tunel](../relay/cesty.json). Následující cesty začínají za názvem serveru. Tělo HTTP požadavku je JSON. Token patří do hlavičky `Authorization: Bearer <token>`. Neukládejte tokeny, QR kódy, přístupové adresy WebSocketu ani těla požadavků do protokolů, diagnostických výpisů nebo snímků obrazovky. Nastavení přístupových protokolů ověřte i před službou pro rodiče.
 
-curl -sS -b cookies.txt -H 'Content-Type: application/json' \
-  -d '{"jmeno":"Ema","vek":"6","vysetreni":"odber","oddeleni":"Dětské oddělení"}' \
-  http://127.0.0.1:8787/api/navstevy
+## Návštěva na oddělení
 
-curl -sS -b cookies.txt -H 'Content-Type: application/json' -X POST -d '{}' \
-  http://127.0.0.1:8787/api/navstevy/ID_NAVSTEVY/rodic
+1. Personál v Centru založí návštěvu a zvolí **Pozvat rodiče**. Před předáním kódu zkontroluje dítě a vyšetření.
+2. První `POST /api/navstevy/:id/rodic` v interním API přijímá `{"revize":null}`. Odpověď obsahuje `kod`, `vyprsi`, `revize` a `qr`. Do QR kódu patří pouze adresa a kód. Při nahrazení i při `DELETE` na stejné cestě musí personál odeslat aktuální hodnotu `revize`. Odpověď 409 znamená, že je nutné načíst pozvánku znovu.
+3. Rodič načte QR kód nebo zadá šest znaků. `POST /api/rodic/pripojit` s tělem `{"kod":"ABC-234"}` vrátí `token` a údaje návštěvy. Pomlčka, mezery a velikost písmen nehrají roli. Kód lze během platnosti použít opakovaně. Server uchovává otisky nejvýše deseti posledních tokenů. Z jedné IP adresy připouští pět pokusů za minutu, po dvaceti chybných pokusech následuje patnáctiminutová přestávka.
+4. Nová pozvánka odvolá starý kód i všechna jeho spojení. Platnost končí nejpozději za sedm dní, při uzavření návštěvy nebo 24 hodin po dokončení vyšetření, podle toho, co přijde dřív. Probíhající návštěvu s medvídkem personál ukončuje jeho vrácením. Čekající návštěvu bez medvídka může přímo uzavřít.
+
+### Příprava a průběh
+
+`GET /api/rodic/navsteva` vrací stav jediné návštěvy, křestní jméno, věk, vyšetření, plánovaný čas, kroky, hodnocení strachu, plán, přípravu, stav medvídka a až 50 posledních událostí. Například po přípravě doma může část odpovědi vypadat takto.
+
+```json
+{
+  "plan": { "text": "Táta mě drží za ruku.", "zdroj": "domov", "cas": "2026-03-16T08:30:00Z" },
+  "pripraveno": [{ "krok": "priprava", "jak": "vysvetleno", "cas": "2026-03-16T08:30:00Z" }],
+  "max": { "online": false }
+}
 ```
 
-Endpoint pozvánky vrací `kod`, `vyprsi` a `qr`. QR obsahuje pouze objekt `{ "url": "…", "kod": "…" }`. Rodič pošle kód na bránu. Odpověď vrací jednorázově zobrazený bearer token a základní údaje návštěvy.
+Volba **Bez vyšetření** se přenáší jako `"vysetreni": ""`. Návštěva nemá kroky výkonu. Rodič vidí stav medvídka a prosby. Může si na telefonu samostatně projít některou z lekcí. K této návštěvě se její kroky neposílají. Kód `jine` znamená jiné vyšetření se samostatným obecným postupem.
 
-```sh
-curl -sS -H 'Content-Type: application/json' \
-  -d '{"kod":"ABC-234"}' \
-  http://127.0.0.1:3001/api/rodic/pripojit
-```
+Při zápisu se posílá pouze text a seznam kroků. `POST /api/rodic/priprava` přijme například `{"plan":"Táta mě drží za ruku.","pripraveno":["priprava","gumicka"]}`. Plán má nejvýše 200 znaků. Kroky musí odpovídat vyšetření. Po dokončení už nelze přípravu měnit. Po odpovědi 409 načtěte aktuální stav a starý zápis automaticky neopakujte.
 
-Kód přijímá malá písmena i pomlčku. Pět pokusů z jedné IP za minutu je limitováno. Po dvaceti chybných pokusech se IP na patnáct minut uzamkne. Klient musí token bezpečně uchovat a posílat jej pouze přes HTTPS.
+Přes `/ws/rodic?token=<token>` dostane aplikace nejprve zprávu `snapshot`, pak pouze události `krok`, `strach`, `pruvodce`, `plan`, `max`, `prosba` a `hotovo`. Kontrolní zpráva `ping` chodí každých 20 sekund. Přepis, předávací souhrn, běžná upozornění ani jména personálu sem nepatří. Při ztrátě spojení ověřte platnost tokenu a načtěte nový stav. Přes WebSocket rodič neposílá příkazy.
 
-## Snapshot, příprava a živé události
+## Hugo domů
 
-```sh
-curl -sS -H "Authorization: Bearer $RODIC_TOKEN" \
-  http://127.0.0.1:3001/api/rodic/navsteva
+Na stránce **Rodiče** personál založí účet na příslušném oddělení a předá jednorázový aktivační kód. Ten platí nejvýše 72 hodin. V aplikaci rodič otevře **Můj Hugo** a **Hugo domů**. Aktivace `POST /api/rodic/aktivovat` přijme `kod` a šestimístný `pin` jako řetězce. Aplikace uchová přijatý token v chráněném úložišti telefonu. Pro další přihlášení vyžaduje `POST /api/rodic/prihlasit` token aktivovaného telefonu i pole `ucet` a `pin`. Po pěti chybných pokusech se přístup zamkne na 15 minut. Při ztrátě telefonu nejdřív odvolejte jeho přístup v Centru.
 
-curl -sS -H 'Content-Type: application/json' \
-  -H "Authorization: Bearer $RODIC_TOKEN" \
-  -d '{"plan":"Tatínek drží za ruku.","pripraveno":["priprava","gumicka"]}' \
-  http://127.0.0.1:3001/api/rodic/priprava
+| Požadavek za `/api/rodic/` | Výsledek nebo potřebné údaje |
+| --- | --- |
+| `GET ja` | Údaje aktivovaného účtu |
+| `GET medvidek` | Stav zapůjčeného medvídka nebo `{"zapujcka":null}` |
+| `GET medvidek/nastaveni` | Nastavení dostupná pro tuto zápůjčku |
+| `PUT medvidek/nastaveni` | Pole `od` a změněné hodnoty |
+| `POST medvidek/najit` | Pole `od` |
+| `GET upozorneni` | Nejvýše 100 nejnovějších zpráv pro rodiče |
+| `POST upozorneni/precteno` | Pole `id` pro jednu zprávu, prázdný objekt pro všechny |
 
-wscat -c "ws://127.0.0.1:3001/ws/rodic?token=$RODIC_TOKEN"
-```
+Hodnotu `od` převezměte přesně ze `zapujcka.od`. Změněnou zápůjčku poznáte podle odpovědi 409. Vyžádejte stav znovu a nechte člověka potvrdit nový záměr. Na stejné cestě WebSocketu dostává domácí účet zprávy `stav`, `upozorneni`, `souhrn` a `strach`. Naléhavé upozornění se může zobrazit také personálu. Zápůjčku uzavírá personál až po připojení medvídka a potvrzení smazání paměti. Uplynutí sjednaného termínu ho samo neuvolní.
 
-`GET /api/rodic/navsteva` vrací stav jediné návštěvy, dítě, typ vyšetření, jeho kroky, strach před a po, statečný plán, přípravu a posledních nejvýše 50 událostí. `POST /api/rodic/priprava` přijímá volitelné `plan` (nejvýše 200 znaků) a `pripraveno`, pole kroků z aktuálního typu vyšetření. Server nepřijme neznámé kroky.
+## Místní ukázka bez hardwaru
 
-WebSocket po připojení pošle zprávu `{ "typ": "snapshot", ... }`, potom pouze povolené události `krok`, `strach`, `pruvodce`, `plan`, `max`, `prosba` a `hotovo`. Zprávy `ping` přicházejí každých 20 sekund. Rodič klientovi nic neposílá. Při zavření návštěvy, zneplatnění přístupu nebo vypršení tokenu server spojení zavře.
+Pracujte jen se smyšlenými údaji na oddělené vývojové instalaci. Ukázka používá místní HTTP a WebSocket na stejném počítači. Adresa 127.0.0.1 v telefonu odkazuje na telefon samotný. Pro spojení z fyzického telefonu použijte zvlášť ověřené prostředí s HTTPS.
 
-Server rodiči nikdy neposkytuje přepis rozhovoru, souhrn, běžná upozornění ani identifikační údaje zdravotníků. Token je náhodný, svázaný s jednou návštěvou a na disku je uložen jen jeho hash. Návštěvu může sestra zavřít nebo pozvánku zneplatnit. Uzavřením se zruší kód, tokeny i rodičovské události.
-
-Lokální ukázku bez skutečného medvídka spustíte příkazem `npm run demo-rodic`. Používá jedno zařízení „Demo medvídek“, které vytvoří jen při prvním spuštění. Po dokončení nebo přerušení uzavře návštěvu a vrátí zařízení. Viz [[PROTOKOL.md#9-rodič]].
+- Pro automatickou kontrolu spusťte ve složce `app` příkaz `node --test e2e/ukazka.mjs`. Test vytvoří dočasnou instalaci se dvěma místními porty, vlastními účty a prázdným nastavením služeb. Po skončení ji odstraní.
+- Pro ruční ukázku spusťte samostatné vývojové Centrum s `HUGO_DEMO=1` a `HUGO_LOCAL_ONLY=1`, bez tunelu, IRIS a klíčů externích služeb. Ponechte místní adresu rodiče. Připravte ukázkový účet správce a oddělení. Příkaz `npm start` je určen pro provoz a ukázku odmítne.
+- V druhém terminálu nastavte v prostředí procesu `HUGO_DEMO=1` a přihlašovací údaje ukázkového správce `HUGO_DEMO_OSOBNI_CISLO` a `HUGO_DEMO_HESLO`, případně jen jeho dočasnou relaci `HUGO_DEMO_COOKIE`. Do souborů projektu je neukládejte. Výchozí oddělení je „Dětské oddělení“. Změnit ho lze přes `HUGO_DEMO_ODDELENI`. Pro jiný místní port nastavte `HUGO_API_URL`. Skript ověří port brány u Centra a zkontroluje případnou hodnotu `HUGO_BRANA_URL`.
+- Spusťte `npm run demo-rodic`. Skript ověří spárování a klidový stav, vytvoří návštěvu, vypíše dočasný kód pro rodiče a předvede průběh. Při běžném dokončení nebo po Ctrl+C vrátí ukázkového medvídka a uzavře návštěvu. Po násilném ukončení procesu nebo při poruše spojení stav ověřte v Centru. Před dalším pokusem zkontrolujte návštěvu, přístup rodiče a případné čekající potvrzení vrácení. Nikdy kvůli ukázce nemažte provozní data.

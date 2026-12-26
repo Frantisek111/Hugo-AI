@@ -4,7 +4,7 @@ import { normalizovat } from '../../components/vydat/model';
 import type { PohledZarizeni } from '../../lib/zarizeni';
 
 export function vysetreniText(n: Navsteva): string {
-  return PROCEDURA_POPIS[PROCEDURY.find((typ) => typ === n.vysetreni) || 'odber'];
+  return PROCEDURA_POPIS[PROCEDURY.find((typ) => typ === n.vysetreni) ?? ''];
 }
 
 const datum = new Intl.DateTimeFormat('cs-CZ', { day: 'numeric', month: 'numeric', year: 'numeric' });

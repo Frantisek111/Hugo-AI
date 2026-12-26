@@ -16,16 +16,13 @@ export function zacatekObdobi(obdobi: Obdobi, ted: number): number | undefined {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate() - zpet).getTime();
 }
 
-/** nevyplněné vyšetření = odběr (kontrakt) */
-const druh = (n: Pick<Navsteva, 'vysetreni'>) => n.vysetreni || 'odber';
-
 export interface Filtr { od?: number; do?: number; oddeleni?: string; vysetreni?: string; zarizeni?: string }
 
 export function filtrovat(navstevy: Navsteva[], f: Filtr): Navsteva[] {
   return navstevy.filter((n) => {
     const cas = Date.parse(n.zacatek);
     return (f.od === undefined || cas >= f.od) && (f.do === undefined || cas <= f.do)
-      && (!f.oddeleni || n.oddeleni === f.oddeleni) && (!f.vysetreni || druh(n) === f.vysetreni)
+      && (!f.oddeleni || n.oddeleni === f.oddeleni) && (!f.vysetreni || n.vysetreni === f.vysetreni)
       && (!f.zarizeni || n.zarizeni === f.zarizeni);
   });
 }
@@ -47,7 +44,7 @@ function popisek(n: Navsteva): string {
 const hodnoceni = (n: number | null) => n != null && Number.isInteger(n) && n >= 0 && n <= 5 ? n : null;
 
 const radek = (n: Navsteva): VysledkyRadek => ({
-  navsteva: n.id, popisek: popisek(n), vysetreni: druh(n), oddeleni: n.oddeleni, jazyk: n.jazyk, cas: n.zacatek,
+  navsteva: n.id, popisek: popisek(n), vysetreni: n.vysetreni, oddeleni: n.oddeleni, jazyk: n.jazyk, cas: n.zacatek,
   pred: hodnoceni(n.strach?.pred), po: hodnoceni(n.strach?.po), souhrn: n.anonymizovano ? null : n.souhrn?.text ?? null,
 });
 
@@ -55,7 +52,9 @@ const na1 = (x: number) => Math.round(x * 10) / 10;
 const prumer = (cisla: number[]) => cisla.reduce((a, b) => a + b, 0) / cisla.length;
 
 export function sestavitVysledky(navstevy: Navsteva[], obdobi: Obdobi): Vysledky {
-  const radky = [...navstevy].sort((a, b) => b.zacatek.localeCompare(a.zacatek)).map(radek);
+  // Návštěvy bez výkonu zůstávají v knize, do srovnání vyšetření ani do CSV nepatří.
+  const radky = navstevy.filter((n) => n.vysetreni && Object.hasOwn(PROCEDURA_POPIS, n.vysetreni))
+    .sort((a, b) => b.zacatek.localeCompare(a.zacatek)).map(radek);
   const merene = radky.filter((r): r is VysledkyRadek & { pred: number; po: number } => r.pred !== null && r.po !== null);
   const zaklad = { obdobi, pocet_vysetreni: radky.length, pocet_s_merenim: merene.length, radky };
   if (!merene.length) return { ...zaklad, prumer_pred: null, prumer_po: null, snizeni_body: null, snizeni_procent: null };

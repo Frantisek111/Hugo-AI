@@ -1,7 +1,24 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import scenar from '../mock-server/scenar.json';
+import { nazevNavstevy } from '../src/store/obnova';
 import { poUdalosti, prazdnyPohled, precistSnimek, precistUdalost } from '../src/net/snapshot';
+
+test('kód bez vyšetření zachová spojení, bez náhradních kroků nebo nálepek', () => {
+  assert.equal(nazevNavstevy(''), 'Bez vyšetření');
+  assert.equal(nazevNavstevy('jine'), 'Jiné vyšetření');
+  assert.equal(nazevNavstevy('constructor'), 'Vyšetření neuvedeno');
+  assert.equal(nazevNavstevy('odber'), 'Odběr krve');
+  const z = precistSnimek({
+    stav: 'probiha', vysetreni: '', krok: 'vpich', pripraveno: ['priprava'],
+    udalosti: [{ typ: 'krok', krok: 'vpich', ts: 1 }, { typ: 'pruvodce', krok: 'vpich', jak: 'zkouska', ts: 2 }],
+  }, '');
+  assert.equal(z?.stav, 'probiha');
+  assert.equal(z?.krok, null);
+  assert.deepEqual(z?.pripraveno, []);
+  assert.deepEqual(z?.udalosti, []);
+  assert.equal(precistUdalost({ typ: 'pruvodce', krok: 'vpich', jak: 'zkouska', vysetreni: '', ts: 2 }, 'odber'), null);
+});
 
 test('RodicSnapshot přečte plán, skutečné kroky, stav medvídka a hodnotu 0', () => {
   const snimek = precistSnimek({

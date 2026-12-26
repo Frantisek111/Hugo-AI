@@ -112,7 +112,7 @@ export const AKCE = [
   /* FÁZE 5 */
   'faze', 'souhrn_vyzadan', 'zprava_diteti', 'jazyk', 'export_vysledku',
   /* FÁZE 7 */
-  'iris_test', 'iris_seed', 'fhir_znovu', 'profil_odeslan',
+  'iris_test', 'iris_seed', 'iris_hledani', 'iris_historie', 'iris_profil', 'fhir_znovu', 'profil_odeslan',
   /* FÁZE 10 */
   'hlas_zmenen', 'hlas_zkouska', 'lekce_schvaleny', 'lekce_upraveny',
   /* Hugo domů */

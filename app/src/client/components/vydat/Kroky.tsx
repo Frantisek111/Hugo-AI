@@ -5,6 +5,9 @@ import { KONTEXT_MAX } from '@shared/iris';
 import { PROCEDURA_POPIS, type Device, type Procedura } from '@shared/schema';
 import type { PohledZarizeni } from '../../lib/zarizeni';
 import { ProfilEditor } from '../../iris/ProfilHugo';
+import { jednotkaVeku } from '../../iris/pacient';
+import type { HledaniDitete } from '../../iris/usePacienti';
+import { VyhledatDite } from '../../iris/VyhledatDite';
 import { cn, Field, Select, TextInput } from '../../ui';
 import { CONTROL_BASE, controlBorder } from '../../ui/Field';
 import {
@@ -25,9 +28,11 @@ export function UkazatelKroku({ krok, onKrok }: { krok: Krok; onKrok: (k: Krok) 
           const obsah = (
             <>
               <span aria-hidden className={cn('block h-1 w-full rounded-sm', hotovo || aktualni ? 'bg-accent' : 'bg-surface-3')} />
-              <span className="flex items-start gap-1.5 pt-1.5 text-sm leading-tight">
-                {hotovo ? <Check className="mt-px h-4 w-4 shrink-0 text-accent-ink" aria-hidden /> : <span className="num shrink-0" aria-hidden>{s.cislo}</span>}
-                <span>{s.nazev}</span>
+              <span className="flex min-w-0 items-start gap-1.5 pt-1.5 text-sm leading-tight">
+                {hotovo ? <Check className="mt-px h-4 w-4 shrink-0 text-accent-ink max-[429px]:hidden" aria-hidden /> : <span className="num shrink-0 max-[429px]:hidden" aria-hidden>{s.cislo}</span>}
+                <span className="min-w-0 [overflow-wrap:anywhere]">
+                  {s.cislo === 3 ? <>Profil<span className="max-[429px]:sr-only"> pro Huga</span></> : s.nazev}
+                </span>
                 {hotovo ? <span className="sr-only">, hotovo</span> : null}
               </span>
             </>
@@ -76,6 +81,7 @@ export interface KrokDiteProps {
   f: Formular;
   chyby: Chyby;
   polozky: PolozkaDitete[];
+  nemocnice: HledaniDitete;
   hledat: string;
   onHledat: (text: string) => void;
   onMedvidek: (id: string) => void;
@@ -86,10 +92,10 @@ export interface KrokDiteProps {
   zCekarny?: boolean;
 }
 
-export function KrokDite({ zarizeni, volni, f, chyby, polozky, hledat, onHledat, onMedvidek, onVybrat, onJmeno, onVek, autoFocusJmeno, zCekarny }: KrokDiteProps) {
+export function KrokDite({ zarizeni, volni, f, chyby, polozky, nemocnice, hledat, onHledat, onMedvidek, onVybrat, onJmeno, onVek, autoFocusJmeno, zCekarny }: KrokDiteProps) {
   const name = useId();
   const vybrano = klicZdroje(f.zdroj);
-  const viditelne = filtrovatDeti(polozky, hledat, vybrano);
+  const viditelne = nemocnice.otevreno ? polozky : filtrovatDeti(polozky, hledat, vybrano);
   const zamceno = udajeZamcene(f) || f.zdroj.typ === 'iris';
   const vybrany = volni.find((p) => p.device.id === f.medvidek)?.device;
   const legenda = f.zdroj.typ === 'iris' ? 'Údaje z nemocnice' : f.zdroj.typ === 'navsteva' ? 'Údaje z čekající návštěvy' : polozky.length > 0 ? 'Jméno a věk' : 'Nové dítě';
@@ -115,10 +121,12 @@ export function KrokDite({ zarizeni, volni, f, chyby, polozky, hledat, onHledat,
         )
       ) : null}
 
+      <VyhledatDite hledani={nemocnice} zpet="Zpět k zadání dítěte"
+        zrusitVyber={() => { if (f.zdroj.typ === 'iris') onVybrat(null); }} />
       {polozky.length > 0 ? (
         <fieldset className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
           <legend className="mb-2 font-medium">Kdo dostane medvídka</legend>
-          <Field label="Hledat podle jména">
+          {!nemocnice.otevreno && <Field label="Hledat podle jména">
             <TextInput
               type="search"
               icon={<Search className="h-4 w-4" />}
@@ -134,11 +142,11 @@ export function KrokDite({ zarizeni, volni, f, chyby, polozky, hledat, onHledat,
                 if (hledat.trim() && shoda.length === 1) onVybrat(shoda[0]);
               }}
             />
-          </Field>
+          </Field>}
           {chyby.navsteva ? <p role="alert" className="text-sm font-medium text-danger-ink">{chyby.navsteva}</p> : null}
           <div className="max-h-72 overflow-y-auto rounded-lg border border-border">
             {viditelne.length === 0 ? (
-              <p className="px-3 py-3 text-text-muted">Nikoho takového tu nemáme. Zadejte dítě jako nové.</p>
+              <p className="px-3 py-3 text-text-muted">Žádná čekající návštěva neodpovídá zadanému jménu.</p>
             ) : (
               <ul className="m-0 list-none divide-y divide-border p-0">
                 {viditelne.map((p) => (
@@ -148,23 +156,23 @@ export function KrokDite({ zarizeni, volni, f, chyby, polozky, hledat, onHledat,
                         <span className="font-medium">{diteSVekem(p.jmeno, p.vek)}</span>
                         {p.doplnek ? <span className="text-sm text-text-muted">{p.doplnek}</span> : null}
                       </span>
-                      <span className="max-w-[42%] text-sm text-text-muted">{p.puvod}</span>
+                      {!nemocnice.otevreno && <span className="max-w-[42%] text-sm text-text-muted">{p.puvod}</span>}
                     </RadekDitete>
                   </li>
                 ))}
               </ul>
             )}
           </div>
-          <div className="rounded-lg border border-border">
+          {!nemocnice.otevreno && <div className="rounded-lg border border-border">
             <RadekDitete name={name} checked={f.zdroj.typ === 'nove'} onChange={() => onVybrat(null)}>
               <UserRoundPlus className="h-5 w-5 shrink-0 text-text-muted" aria-hidden />
               <span className="font-medium">Nové dítě</span>
             </RadekDitete>
-          </div>
+          </div>}
         </fieldset>
       ) : null}
 
-      {!zCekarny && <fieldset className="m-0 flex min-w-0 flex-col gap-3 border-0 p-0">
+      {!zCekarny && !nemocnice.otevreno && <fieldset className="m-0 flex min-w-0 flex-col gap-3 border-0 p-0">
         <legend className={cn('font-medium', polozky.length > 0 ? 'mb-1 text-sm text-text-muted' : 'mb-2')}>{legenda}</legend>
         {zamceno ? <p className="-mt-1 text-sm text-text-muted">{f.zdroj.typ === 'iris' ? 'Jméno a věk přebíráme z nemocničního systému.' : 'Jméno a věk přebíráme z návštěvy.'}</p> : null}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-[minmax(0,1fr)_8rem]">
@@ -172,7 +180,7 @@ export function KrokDite({ zarizeni, volni, f, chyby, polozky, hledat, onHledat,
             <TextInput value={f.jmeno} readOnly={zamceno} onChange={(e) => onJmeno(e.target.value)} maxLength={40} autoFocus={autoFocusJmeno} autoComplete="off" enterKeyHint="next" />
           </Field>
           <Field label="Věk" error={chyby.vek}>
-            <TextInput value={f.vek} readOnly={zamceno} onChange={(e) => onVek(e.target.value)} inputMode="numeric" suffix="let" autoComplete="off" enterKeyHint="next" />
+            <TextInput value={f.vek} readOnly={zamceno} onChange={(e) => onVek(e.target.value)} inputMode="numeric" suffix={jednotkaVeku(Number(f.vek))} autoComplete="off" enterKeyHint="next" />
           </Field>
         </div>
       </fieldset>}

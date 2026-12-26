@@ -3,7 +3,7 @@
  * Návštěva má přednost, protože je pravda serveru pro tohoto malého pacienta. Bez ní (starší server)
  * se použije jen to, co medvídek poslal ve stavu.
  */
-import { PROCEDURA_POPIS, type Device, type Snapshot } from '@shared/schema';
+import { PROCEDURA_POPIS, PROCEDURY, type Procedura, type Device, type Snapshot } from '@shared/schema';
 import type { Jazyk, Krok } from '@shared/protokol';
 import type { SpojeniZarizeni, UlozenaUdalost } from '@shared/udalosti';
 import type { KrokCas, Navsteva } from '@shared/vysetreni';
@@ -16,7 +16,7 @@ export interface PohledVysetreni {
   spojeni: SpojeniZarizeni | null;
   navsteva: Navsteva | null;
   /** klíč vyšetření (vždy platný: prázdné = odber) */
-  vysetreni: 'odber' | 'ekg' | 'uzv' | 'jine';
+  vysetreni: Procedura;
   vysetreniText: string;
   kroky: readonly Krok[];
   /** aktuální krok, nebo null, dokud nic nezačalo */
@@ -34,7 +34,6 @@ export interface PohledVysetreni {
 }
 
 const cislo = (n: number | null | undefined) => (typeof n === 'number' ? n : null);
-const KLICE = ['odber', 'ekg', 'uzv', 'jine'] as const;
 
 /** Čistá část: složí pohled ze snapshotu. Vrací null, když zařízení neexistuje. */
 export function slozitVysetreni(snapshot: Pick<Snapshot, 'zarizeni' | 'spojeni' | 'navstevy'> | null, id: string): PohledVysetreni | null {
@@ -42,8 +41,8 @@ export function slozitVysetreni(snapshot: Pick<Snapshot, 'zarizeni' | 'spojeni' 
   if (!snapshot || !device) return null;
   const spojeni = snapshot.spojeni?.[id] ?? null;
   const navsteva = snapshot.navstevy?.[id] ?? null;
-  const surove = navsteva?.vysetreni || device.PROCEDURE || 'odber';
-  const vysetreni = (KLICE as readonly string[]).includes(surove) ? (surove as PohledVysetreni['vysetreni']) : 'odber';
+  const surove = navsteva ? navsteva.vysetreni : device.PROCEDURE;
+  const vysetreni = PROCEDURY.find((typ) => typ === surove) ?? '';
   const kroky = krokyVysetreni(vysetreni);
   const faze = platnyKrok(kroky, navsteva ? navsteva.faze_aktualni : spojeni?.faze);
   const jazyk = [navsteva?.jazyk, spojeni?.jazyk, device.jazyk].find(jeJazyk) ?? 'cs';

@@ -77,7 +77,7 @@ export function spocitatLekce(hodnoceni: UlozeneHodnoceni[], vypnute: ReadonlySe
   return lekce.sort((a, b) => b.pocet_rozhovoru - a.pocet_rozhovoru || a.text.localeCompare(b.text, 'cs'));
 }
 
-const SKUPINA: Record<SkupinaLekce, string> = { odber: 'Při odběru', ekg: 'Při EKG', uzv: 'Při echu srdíčka', obecne: 'Při vyšetření' };
+const SKUPINA: Record<SkupinaLekce, string> = { odber: 'Při odběru', ekg: 'Při EKG', uzv: 'Při ultrazvuku', obecne: 'Při vyšetření' };
 
 function veta(l: Lekce): string | undefined {
   const rada = RADY[l.druh].get(l.text);

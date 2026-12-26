@@ -184,12 +184,12 @@ describe('Vydat dítěti', () => {
 });
 
 describe('Vrátit', () => {
-  it('smaže jméno, věk a paměť (vyšetření nechá), data fáze 2 a pošle vratit', async () => {
+  it('smaže jméno, věk a paměť (obnoví výchozí vyšetření), data fáze 2 a pošle vratit', async () => {
     const s = await server();
     s.link.pripojene.add('hugo-01');
     const r = await post(s, '/api/zarizeni/hugo-01/vratit');
     expect(r.json()).toEqual({ ok: true, zprava: '', odlozeno: false });
-    expect(s.zarizeni()).toMatchObject({ CHILD_NAME: '', CHILD_AGE: '', pamet: [], PROCEDURE: 'ekg' });
+    expect(s.zarizeni()).toMatchObject({ CHILD_NAME: '', CHILD_AGE: '', pamet: [], PROCEDURE: s.store.getSettings().vychozi.PROCEDURE });
     expect(s.volaniFaze2).toEqual([['noveDite', 'hugo-01', 0]]);
     expect(s.link.prikazy).toEqual([['hugo-01', { prikaz: 'vratit' }]]);
   });

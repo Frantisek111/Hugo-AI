@@ -70,7 +70,7 @@ function useVysledky({ obdobi, oddeleni, vysetreni }: FiltrVysledku) {
 
   const aktualni = dotaz && vysledek?.dotaz === dotaz ? vysledek : null;
   const chyba = spojeni === 'odpojeno' ? 'Připojení k Centru se přerušilo. Po obnovení načteme aktuální výsledky.' : aktualni?.chyba ?? '';
-  return { v: aktualni?.v ?? null, chyba, obnovit };
+  return { v: aktualni?.v ?? null, chyba, obnovit, pristup };
 }
 
 function VyberObdobi({ hodnota, onChange }: { hodnota: Obdobi; onChange: (o: Obdobi) => void }) {
@@ -162,7 +162,7 @@ export default function VysledkyScreen() {
   const obdobi: Obdobi = jeObdobi(zAdresy) ? zAdresy : VYCHOZI_OBDOBI;
   const vysetreni = VYSETRENI.some((x) => x.value === params.get('vysetreni')) ? params.get('vysetreni')! : '';
   const filtr: FiltrVysledku = { obdobi, oddeleni, vysetreni };
-  const { v, chyba, obnovit } = useVysledky(filtr);
+  const { v, chyba, obnovit, pristup } = useVysledky(filtr);
 
   const nastavitParam = (klic: string, hodnota: string) => {
     const next = new URLSearchParams(params);
@@ -267,11 +267,11 @@ export default function VysledkyScreen() {
                 <p className="text-sm text-text-muted lg:hidden">Posunutím tabulky doprava zobrazíte obě hodnocení i předání.</p>
                 <Table className="relative print:max-h-none print:overflow-visible" columns={SLOUPCE} rows={v.radky} rowKey={(r) => r.navsteva} caption="Vyšetření s medvídkem ve zvoleném období, nejnovější nahoře" />
               </section>
-              <UcinekHuga />
             </>
           )}
         </div>
       )}
+      {pristup ? <UcinekHuga /> : null}
     </div>
   );
 }

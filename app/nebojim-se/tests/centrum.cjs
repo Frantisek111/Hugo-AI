@@ -125,6 +125,15 @@ test('Centrum a Nebojím se sdílejí přípravu jen do dokončení a oddělují
   assert.equal(navsteva.stavNavstevy().pozdniZmena, false);
   rodice.sluzba.zneplatnit(v.id);
   await overit(() => !postup.ziskat().navsteva, 'Odpojení od návštěvy');
+  // Na stejném telefonu se po připojení nové návštěvy nesmí znovu otevřít návod na odběr.
+  const dalsi = kniha.naplanovat({ jmeno: 'Tereza', vek: '9', vysetreni: '', oddeleni: 'Odběry' });
+  const bezVykonu = rodice.sluzba.pozvat(dalsi.id).qr;
+  await navsteva.pripojitKodem(bezVykonu.url, bezVykonu.kod);
+  await overit(() => navsteva.stavNavstevy().spojeni === 'ano', 'Návštěva bez vyšetření');
+  assert.equal(postup.ziskat().navsteva.vysetreni, '');
+  assert.equal(postup.ziskat().vysetreni, null);
+  assert.deepEqual(navsteva.stavNavstevy().pripraveno, []);
+  assert.equal(navsteva.stavNavstevy().krok, null);
   assert.equal(doma.stavDomova().odemceno, true);
   ucty.odhlasit(ucet.id);
   await overit(() => !doma.stavDomova().odemceno, 'Odpojení domácího účtu');

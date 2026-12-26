@@ -4,7 +4,7 @@
  * přepíše celý, jinak by jméno a souhrn zůstaly na disku ve starších řádcích.
  */
 import { randomUUID } from 'node:crypto';
-import type { Jazyk, Krok } from '../../shared/protokol.js';
+import { jeKrokPro, type Jazyk, type Krok } from '../../shared/protokol.js';
 import type { NovaNavsteva, PripravaKrok, StavNavstevy } from '../../shared/rodic.js';
 import type { Navsteva } from '../../shared/vysetreni.js';
 import { jakoRadky, nactiRadky, pridejRadek, zapisAtomicky } from '../events/soubory.js';
@@ -90,6 +90,10 @@ export class KnihaNavstev {
   /** výstup ven: kopie + odvozený stav + doplňky (FHIR, rodič, poslední věta Huga) */
   private vystup(z: Zaznam): Navsteva {
     const n = structuredClone(z.navsteva);
+    // Starší Centrum přijalo i kroky jiného výkonu. Původní záznam na disku neměníme.
+    if (!jeKrokPro(n.vysetreni, n.faze_aktualni)) n.faze_aktualni = null;
+    n.casova_osa = (n.casova_osa ?? []).filter((bod) => jeKrokPro(n.vysetreni, bod.krok));
+    if (n.priprava) n.priprava = n.priprava.filter((bod) => jeKrokPro(n.vysetreni, bod.krok));
     n.stav = stavNavstevy(n);
     const fhir = n.zarizeni && !n.anonymizovano ? this.stavFhir(n.id, n.oddeleni) : undefined;
     if (fhir) n.fhir_stav = fhir;
@@ -254,6 +258,7 @@ export class KnihaNavstev {
     const priprava = [...(z.navsteva.priprava ?? [])];
     let zmena = false;
     for (const { krok, jak } of kroky) {
+      if (!jeKrokPro(z.navsteva.vysetreni, krok)) continue;
       const i = priprava.findIndex((p) => p.krok === krok);
       if (i === -1) { priprava.push({ krok, jak, cas: iso(cas) }); zmena = true; }
       else if (jak === 'zkouska' && priprava[i].jak !== 'zkouska') { priprava[i] = { krok, jak, cas: iso(cas) }; zmena = true; }
@@ -264,7 +269,7 @@ export class KnihaNavstev {
   /** medvídek: krok vysvětlený nebo zkoušený nanečisto */
   pruvodce(zarizeni: ZarizeniNavstevy, p: { krok: Krok; jak: PripravaKrok['jak'] }, cas: number): void {
     const z = this.cil(zarizeni, cas, false);
-    if (z) this.pridatPripravu(z, [p], cas);
+    if (z && zarizeni.vysetreni === z.navsteva.vysetreni) this.pridatPripravu(z, [p], cas);
   }
 
   /** statečný plán od Huga (medvídek) nebo z domova (aplikace rodiče) */
@@ -315,7 +320,7 @@ export class KnihaNavstev {
 
   faze(zarizeni: ZarizeniNavstevy, krok: Krok, cas: number): void {
     const z = this.cil(zarizeni, cas, false);
-    if (!z || z.navsteva.faze_aktualni === krok) return;
+    if (!z || z.navsteva.faze_aktualni === krok || !jeKrokPro(z.navsteva.vysetreni, krok)) return;
     const casova_osa = [...z.navsteva.casova_osa, { krok, cas: iso(cas) }].slice(-MAX_ZAZNAMU);
     this.zmenit(z, { faze_aktualni: krok, casova_osa }, cas);
   }

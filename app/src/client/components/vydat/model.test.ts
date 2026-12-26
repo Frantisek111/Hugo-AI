@@ -28,10 +28,10 @@ describe('Vydat: kroky', () => {
     expect(textVydat(false)).toBe('Vydat medvídka');
   });
 
-  it('nový formulář: výchozí vyšetření medvídka, jinak odběr; začít hned zapnuto', () => {
+  it('nový formulář: použije nastavenou výchozí volbu včetně možnosti bez vyšetření', () => {
     expect(novyFormular('a', 'ekg', '').vysetreni).toBe('ekg');
-    expect(novyFormular('a', '', '').vysetreni).toBe('odber');
-    expect(novyFormular('a', undefined, 'x')).toMatchObject({ zdroj: { typ: 'nove' }, jazyk: 'cs', zacit: true, umisteni: 'x' });
+    expect(novyFormular('a', '', '').vysetreni).toBe('');
+    expect(novyFormular('a', undefined, 'x')).toMatchObject({ vysetreni: '', zdroj: { typ: 'nove' }, jazyk: 'cs', zacit: true, umisteni: 'x' });
   });
 });
 
@@ -80,14 +80,23 @@ describe('Vydat: předvyplnění', () => {
     expect(f).toMatchObject({ zdroj: { typ: 'iris', id: 'pat-1' }, jmeno: 'Tomáš', vek: '6', jazyk: 'uk', vysetreni: 'ekg', profil: '' });
   });
 
-  it('dítě z IRIS bez věku, s neznámým jazykem a bez vyšetření: zůstane vyšetření formuláře, jazyk čeština', () => {
-    const f = zPacienta(zaklad({ vysetreni: 'uzv' }), pacient({ vek: null, jazyk: 'de', vysetreni_dnes: '' }));
-    expect(f).toMatchObject({ vek: '', jazyk: 'cs', vysetreni: 'uzv' });
+  it('ukáže datum narození ve výběru a potvrzení, nikdy je neposílá do návštěvy ani medvídkovi', () => {
+    const p = pacient({ vek: 1, narozeni: '2025-03-16' });
+    const f = zPacienta(zaklad(), p);
+    expect(polozkyDeti([], [p])[0].doplnek).toContain('nar. 16. 3. 2025');
+    expect(rekapitulace(f)).toContain('Tomáš, 1 rok, nar. 16. 3. 2025');
+    expect(JSON.stringify(teloVydani(f))).not.toMatch(/narozeni|2025|16\. 3\./);
+    expect(rekapitulace(zNoveho(f, 'ekg'))).not.toContain('2025');
   });
 
-  it('čekající návštěva: údaje z návštěvy, prázdné vyšetření = odběr', () => {
+  it('dítě z IRIS bez objednávky nepřevezme vyšetření předchozího dítěte', () => {
+    const f = zPacienta(zaklad({ vysetreni: 'uzv' }), pacient({ vek: null, jazyk: 'de', vysetreni_dnes: '' }));
+    expect(f).toMatchObject({ vek: '', jazyk: 'cs', vysetreni: '' });
+  });
+
+  it('čekající návštěva: údaje z návštěvy, i bez vyšetření', () => {
     expect(zNavstevy(zaklad(), navsteva())).toMatchObject({ zdroj: { typ: 'navsteva' }, jmeno: 'Ema', vek: '5', jazyk: 'sk', vysetreni: 'uzv' });
-    expect(zNavstevy(zaklad({ vysetreni: 'ekg' }), navsteva({ vysetreni: '' })).vysetreni).toBe('odber');
+    expect(zNavstevy(zaklad({ vysetreni: 'ekg' }), navsteva({ vysetreni: '' })).vysetreni).toBe('');
   });
 
   it('zpět na nové dítě vyčistí jméno, věk a profil, místnost a medvídek zůstanou', () => {
@@ -150,8 +159,8 @@ describe('Vydat: seznam dětí a profil', () => {
 
   it('nejdřív čekající návštěvy, pak děti z nemocnice, s krátkým doplňkem odděleným pomlčkou', () => {
     expect(polozky.map((p) => [p.klic, p.jmeno, p.vek, p.doplnek, p.puvod])).toEqual([
-      ['navsteva:6f1c0d8e-0000-4000-8000-000000000001', 'Ema', '5', 'echo srdíčka – slovenština', 'Čekající návštěva'],
-      ['navsteva:n-2', 'Tomáš', '6', 'odběr krve – 10:30', 'Čekající návštěva'],
+      ['navsteva:6f1c0d8e-0000-4000-8000-000000000001', 'Ema', '5', 'ultrazvuk – slovenština', 'Čekající návštěva'],
+      ['navsteva:n-2', 'Tomáš', '6', 'bez vyšetření – 10:30', 'Čekající návštěva'],
       ['iris:pat-1', 'Tomáš', '6', 'EKG – ukrajinština – vrací se', 'Z nemocnice'],
       ['iris:pat-2', 'Žofie', '', '', 'Z nemocnice'],
     ]);
@@ -163,7 +172,7 @@ describe('Vydat: seznam dětí a profil', () => {
     expect(casNavstevy(null, ted)).toBe('');
     expect(casNavstevy('nesmysl', ted)).toBe('');
     const [, druha] = polozkyDeti([navsteva(), navsteva({ id: 'n-3', planovano: zitra0905 })], [], ted);
-    expect(druha.doplnek).toBe('echo srdíčka – slovenština – 30. 11. 09:05');
+    expect(druha.doplnek).toBe('ultrazvuk – slovenština – 30. 11. 09:05');
   });
 
   it('hledání bez diakritiky; vybrané dítě zůstane vidět', () => {

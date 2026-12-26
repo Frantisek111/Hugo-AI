@@ -3,9 +3,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Alert, Modal, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { Karta, Nadpis, Telo, Tlacitko } from '../../components/prvky';
-import { postupy } from '../../content/procedures';
 import { cs } from '../../i18n/cs';
-import { jeVysetreni } from '../../store/obnova';
+import { nazevNavstevy } from '../../store/obnova';
 import { useStav, zmenit, VYCHOZI_SERVER } from '../../store/store';
 import { adresaCentra, ApiChyba, precistQr, upravitKod } from '../../net/api';
 import { odpojit, pripojitKodem, useZive, zapnoutDemo, zrusitParovani } from '../../net/zive';
@@ -186,7 +185,7 @@ export function RodicPripojeni({ pripojeno }: { pripojeno: () => void }) {
         <Karta style={{ gap: 10 }}>
           <Telo barva={barvy.fg2} velikost={15}>{demo ? c.demo : c.pripojeno}</Telo>
           <Nadpis velikost={23}>{navsteva.jmeno}</Nadpis>
-          <Telo velikost={16}>{jeVysetreni(navsteva.vysetreni) ? postupy[navsteva.vysetreni].nazev : 'Jiné vyšetření'}</Telo>
+          <Telo velikost={16}>{nazevNavstevy(navsteva.vysetreni)}</Telo>
           {!demo ? <Telo velikost={14} barva={barvy.fg2}>{server}</Telo> : null}
           <Tlacitko
             text={demo ? 'Ukončit ukázku' : c.odpojit}

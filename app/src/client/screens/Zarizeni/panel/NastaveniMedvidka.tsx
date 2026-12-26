@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type ReactNode } from 'react';
-import { Eraser, LocateFixed, Play, RotateCcw } from 'lucide-react';
+import { LocateFixed, Play, RotateCcw, Unlink } from 'lucide-react';
 import type { Device, DevicePatch, Settings } from '@shared/schema';
 import { JAZYK_POPIS, type Jazyk } from '@shared/protokol';
 import { api, ApiChyba } from '../../../api';
@@ -28,6 +28,7 @@ export interface NastaveniMedvidkaProps {
   onUlozit: () => void;
   /** otevře potvrzení odpárování, které má panel */
   onOdparovat: () => void;
+  duvodOdparovani: string;
 }
 
 const textChyby = (e: unknown, nahrada: string) => (e instanceof ApiChyba ? e.message : nahrada);
@@ -89,7 +90,7 @@ function Sekce({ id, nadpis, popis, children }: { id: string; nadpis: string; po
  * Nastavení medvídka pro správce na jednom místě. Zvuk, světlo, jazyk a přerušení jdou do medvídka hned
  * (po puštění posuvníku, přepnutí, výběru); Chování rozhovoru se ukládá spodní lištou panelu.
  */
-export function NastaveniMedvidka({ pohled, now, settings, draft, technik, onUlozit, onOdparovat }: NastaveniMedvidkaProps) {
+export function NastaveniMedvidka({ pohled, now, settings, draft, technik, onUlozit, onOdparovat, duvodOdparovani }: NastaveniMedvidkaProps) {
   const { device, spojeni, navstevaId = null } = pohled;
   const spojeno = useLive().spojeni === 'pripojeno';
   const toast = useToast();
@@ -290,13 +291,13 @@ export function NastaveniMedvidka({ pohled, now, settings, draft, technik, onUlo
             Restartovat
           </Button>
         </div>
-        {device.mac ? (
+        {spojeni ? (
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
             <div className="min-w-0 flex-1 basis-60">
               <p className="font-medium">Odpárovat</p>
-              <p className="text-sm text-text-muted">{pohled.vydan ? 'Před odpárováním medvídka nejdřív vraťte.' : 'Medvídek se odpojí. Připojit ho bude možné až po novém spárování.'}</p>
+              <p className="text-sm text-text-muted">{duvodOdparovani || 'Medvídek ztratí přístup k Centru. Odpárování nepotvrzuje smazání paměti.'}</p>
             </div>
-            <Button icon={<Eraser className="h-4 w-4" />} disabled={pohled.vydan} onClick={onOdparovat}>Odpárovat</Button>
+            <Button icon={<Unlink className="h-4 w-4" />} disabled={!!duvodOdparovani} onClick={onOdparovat}>Odpárovat</Button>
           </div>
         ) : null}
       </section>

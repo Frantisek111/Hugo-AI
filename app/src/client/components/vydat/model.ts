@@ -3,14 +3,19 @@
  * Bez Reactu a bez sítě, aby šla testovat (model.test.ts). Tělo požadavku je stejné jako u původního formuláře.
  */
 import { JAZYKY, type Jazyk } from '@shared/protokol';
+import { datumNarozeni, jednotkaVeku } from '../../iris/pacient';
 import { KONTEXT_MAX, type PacientFhir } from '@shared/iris';
-import { PROCEDURY, type Procedura } from '@shared/schema';
+import { PROCEDURA_POPIS, PROCEDURY, type Procedura } from '@shared/schema';
 import type { VydatRequest } from '@shared/udalosti';
 import type { Navsteva } from '@shared/vysetreni';
 
 export type Krok = 1 | 2 | 3;
 
-const VYSETRENI_MALE: Record<string, string> = { odber: 'odběr krve', ekg: 'EKG', uzv: 'echo srdíčka', jine: 'jiné vyšetření' };
+function vysetreniVeVete(kod: string): string {
+  const typ = PROCEDURY.find((v) => v === kod);
+  if (typ === undefined) return '';
+  return typ === 'ekg' ? PROCEDURA_POPIS[typ] : PROCEDURA_POPIS[typ].toLocaleLowerCase('cs-CZ');
+}
 
 export const KROKY: readonly { cislo: Krok; nazev: string }[] = [
   { cislo: 1, nazev: 'Dítě' },
@@ -25,7 +30,7 @@ export function textKroku(krok: Krok): string {
 
 /** Odkud dítě je: ručně zadané, z nemocničního systému (IRIS, FHIR Patient id), nebo čekající návštěva (id). */
 /** navsteva.fhir: návštěva založená s dítětem z IRIS → stejný Profil pro Huga a vazba na pacienta jako u výběru z IRIS */
-export type Zdroj = { typ: 'nove' } | { typ: 'iris'; id: string } | { typ: 'navsteva'; id: string; fhir?: string };
+export type Zdroj = { typ: 'nove' } | { typ: 'iris'; id: string; narozeni?: string } | { typ: 'navsteva'; id: string; fhir?: string };
 
 /** id pacienta v nemocničním systému (IRIS FHIR), je-li dítě odtud */
 export function pacientIris(z: Zdroj): string | undefined {
@@ -59,7 +64,7 @@ export function novyFormular(medvidek: string, vychoziVysetreni: Procedura | und
     zdroj: { typ: 'nove' },
     jmeno: '',
     vek: '',
-    vysetreni: vychoziVysetreni || 'odber',
+    vysetreni: vychoziVysetreni ?? '',
     umisteni,
     jazyk: 'cs',
     zacit: true,
@@ -75,11 +80,11 @@ function jazykZ(text: string | undefined): Jazyk {
 
 /** Výběr dítěte z IRIS: jméno, věk, jazyk a dnešní vyšetření (je-li známé), profil se načte znovu. */
 export function zPacienta(f: Formular, p: PacientFhir): Formular {
-  const vysetreni = p.vysetreni_dnes && (PROCEDURY as readonly string[]).includes(p.vysetreni_dnes) ? (p.vysetreni_dnes as Procedura) : f.vysetreni;
-  return { ...f, zdroj: { typ: 'iris', id: p.id }, jmeno: p.jmeno, vek: p.vek != null ? String(p.vek) : '', jazyk: jazykZ(p.jazyk), vysetreni, profil: '', profilSchvalen: false, pas: false };
+  const vysetreni = PROCEDURY.find((typ) => typ === p.vysetreni_dnes) ?? '';
+  return { ...f, zdroj: { typ: 'iris', id: p.id, ...(p.narozeni ? { narozeni: p.narozeni } : {}) }, jmeno: p.jmeno, vek: p.vek != null ? String(p.vek) : '', jazyk: jazykZ(p.jazyk), vysetreni, profil: '', profilSchvalen: false, pas: false };
 }
 
-/** Výběr čekající návštěvy: údaje jsou dané návštěvou ('' vyšetření = odběr, jako všude jinde). */
+/** Výběr čekající návštěvy: údaje jsou dané návštěvou včetně možnosti „Bez vyšetření“. */
 export function zNavstevy(f: Formular, n: Navsteva): Formular {
   return {
     ...f,
@@ -87,7 +92,7 @@ export function zNavstevy(f: Formular, n: Navsteva): Formular {
     jmeno: n.dite_jmeno ?? '',
     vek: n.dite_vek ?? '',
     jazyk: n.jazyk ?? 'cs',
-    vysetreni: PROCEDURY.find((p) => p === n.vysetreni) || 'odber',
+    vysetreni: PROCEDURY.find((p) => p === n.vysetreni) ?? '',
     profil: '',
     profilSchvalen: false,
     pas: false,
@@ -96,7 +101,7 @@ export function zNavstevy(f: Formular, n: Navsteva): Formular {
 
 /** Zpět na „Nové dítě“: prázdné jméno a věk, čeština, výchozí vyšetření medvídka. */
 export function zNoveho(f: Formular, vychoziVysetreni: Procedura | undefined): Formular {
-  return { ...f, zdroj: { typ: 'nove' }, jmeno: '', vek: '', jazyk: 'cs', vysetreni: vychoziVysetreni || 'odber', profil: '', profilSchvalen: false, pas: false };
+  return { ...f, zdroj: { typ: 'nove' }, jmeno: '', vek: '', jazyk: 'cs', vysetreni: vychoziVysetreni ?? '', profil: '', profilSchvalen: false, pas: false };
 }
 
 export function cekaNaSchvaleni(f: Formular): boolean {
@@ -173,7 +178,7 @@ export function textVydat(zacit: boolean): string {
 export function diteSVekem(jmeno: string, vek: string): string {
   const j = jmeno.trim();
   const v = vek.trim();
-  const roky = Number(v) === 1 ? 'rok' : Number(v) >= 2 && Number(v) <= 4 ? 'roky' : 'let';
+  const roky = jednotkaVeku(Number(v));
   return v ? `${j}, ${v} ${roky}` : j;
 }
 
@@ -181,14 +186,15 @@ const JAZYK_REKAP: Record<Jazyk, string> = { cs: 'čeština', uk: 'ukrajinština
 
 /** Rekapitulace před vydáním: „Ema, 6 let, odběr krve, čeština“ */
 export function rekapitulace(f: Formular): string {
-  return [diteSVekem(f.jmeno, f.vek), f.vysetreni ? VYSETRENI_MALE[f.vysetreni] : 'bez vyšetření', JAZYK_REKAP[f.jazyk]].filter(Boolean).join(', ');
+  const datum = f.zdroj.typ === 'iris' ? datumNarozeni(f.zdroj.narozeni) : '';
+  return [diteSVekem(f.jmeno, f.vek), datum, vysetreniVeVete(f.vysetreni), JAZYK_REKAP[f.jazyk]].filter(Boolean).join(', ');
 }
 
 /** Zástupný text prázdného profilu: podle jména, věku a vyšetření, aby sestra věděla, co sem patří. Neodesílá se. */
 export function zastupnyProfil(jmeno: string, vek: string, vysetreni: Procedura): string {
   const kdo = jmeno.trim() || 'Dítě';
-  const kolik = vek.trim() ? ` (${vek.trim()} let)` : '';
-  const co = vysetreni ? `jde na ${VYSETRENI_MALE[vysetreni]}` : 'dnes nemá vyšetření';
+  const kolik = vek.trim() ? ` (${vek.trim()} ${jednotkaVeku(Number(vek))})` : '';
+  const co = vysetreni ? `jde na ${vysetreniVeVete(vysetreni)}` : 'dnes nemá vyšetření';
   return `${kdo}${kolik} ${co}. Co dítě baví, čeho se bojí a co mu pomáhá. Bez diagnóz, léků a výsledků.`;
 }
 
@@ -231,7 +237,7 @@ export function polozkyDeti(cekajici: readonly Navsteva[], pacienti: readonly Pa
     jmeno: n.dite_jmeno,
     vek: n.dite_vek ?? '',
     doplnek: [
-      VYSETRENI_MALE[n.vysetreni || 'odber'],
+      vysetreniVeVete(n.vysetreni),
       n.jazyk && n.jazyk !== 'cs' ? JAZYK_MALE[n.jazyk] : '',
       casNavstevy(n.planovano, ted),
     ].filter(Boolean).join(ODDELOVAC),
@@ -243,7 +249,8 @@ export function polozkyDeti(cekajici: readonly Navsteva[], pacienti: readonly Pa
     jmeno: p.jmeno,
     vek: p.vek != null ? String(p.vek) : '',
     doplnek: [
-      p.vysetreni_dnes ? VYSETRENI_MALE[p.vysetreni_dnes] ?? p.vysetreni_dnes : '',
+      datumNarozeni(p.narozeni),
+      p.vysetreni_dnes ? vysetreniVeVete(p.vysetreni_dnes) : '',
       p.jazyk && p.jazyk !== 'cs' ? JAZYK_MALE[p.jazyk] ?? p.jazyk : '',
       p.vracejici ? 'vrací se' : '',
     ].filter(Boolean).join(ODDELOVAC),

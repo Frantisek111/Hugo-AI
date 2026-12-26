@@ -25,7 +25,7 @@ const obava: Zdroj = {
   resourceType: 'Observation', status: 'final', subject, encounter: ref('Encounter/E1'),
   code: kod('fear-before'), valueInteger: 4,
 };
-const zadost = (typ: string): Zdroj => ({ resourceType: 'ServiceRequest', status: 'active', subject, code: kod(typ) });
+const zadost = (typ: string): Zdroj => ({ resourceType: 'ServiceRequest', status: 'active', subject, code: kod(typ), intent: 'order', occurrenceDateTime: '2026-03-16' });
 const doprovod = (text: string): Zdroj => ({ resourceType: 'RelatedPerson', active: true, patient: subject, relationship: [{ text }] });
 const dokument = (text: string, souhrn = true): Zdroj => ({
   resourceType: 'DocumentReference', status: 'current', subject, type: kod(souhrn ? 'predavaci-souhrn' : 'poznamky-personalu'),
@@ -36,8 +36,9 @@ const dokument = (text: string, souhrn = true): Zdroj => ({
 /** Záměrně ignoruje filtry serveru, žádný dotaz nemůže odejít do nemocnice. */
 function fhir(radky: Zdroj[], p = pacient) {
   const klient = new FhirKlient(() => { throw new Error('Pouze umělá data'); }, vi.fn());
-  vi.spyOn(klient, 'cist').mockResolvedValue(p);
-  vi.spyOn(klient, 'hledat').mockImplementation(async (typ) => radky.filter((z) => z.resourceType === typ));
+  vi.spyOn(klient, 'hledatSoukrome').mockImplementation(async (typ) => ({
+    zaznamy: typ === 'Patient' ? [p] : radky.filter((z) => z.resourceType === typ), dalsi: false,
+  }));
   return klient;
 }
 
@@ -63,8 +64,7 @@ describe('Vazby nemocničních záznamů', () => {
     const chyba = { statusCode: 409, message: 'Vybrané dítě se nepodařilo ověřit. Vyberte je znovu.' };
     await expect(nactiPodklady(klient, null, 'P1')).rejects.toMatchObject(chyba);
     await expect(historieZFhir(klient, 'P1')).rejects.toMatchObject(chyba);
-    expect(klient.cist).toHaveBeenCalledTimes(2);
-    expect(klient.hledat).not.toHaveBeenCalled();
+    expect(vi.mocked(klient.hledatSoukrome).mock.calls.map(([typ]) => typ)).toEqual(['Patient', 'Patient']);
   });
 
   it('pro profil i seznam zvolí stejné aktuální jméno bez příjmení a data narození v návrhu', async () => {
@@ -86,10 +86,10 @@ describe('Vazby nemocničních záznamů', () => {
     const klient = fhir([], { ...pacient, birthDate: '2007-03-17' });
     vi.setSystemTime(new Date('2026-03-16T22:59:59.999Z'));
     expect((await nactiPodklady(klient, null, 'P1')).pacient.vek).toBe(18);
-    vi.mocked(klient.hledat).mockClear();
+    vi.mocked(klient.hledatSoukrome).mockClear();
     vi.setSystemTime(new Date('2026-03-16T23:00:00.000Z'));
     await expect(nactiPodklady(klient, null, 'P1')).rejects.toMatchObject({ statusCode: 409 });
-    expect(klient.hledat).not.toHaveBeenCalled();
+    expect(vi.mocked(klient.hledatSoukrome).mock.calls.map(([typ]) => typ)).toEqual(['Patient']);
   });
 
   it('ověřuje pacienta i konkrétní návštěvu u každého měření a souhrnu', async () => {
@@ -114,19 +114,30 @@ describe('Vazby nemocničních záznamů', () => {
     const klient = fhir([
       { ...zadost('odber'), subject: cizi }, { ...zadost('jine'), status: 'cancelled' },
       zadost('ekg'), { ...doprovod('tatínek'), patient: cizi }, doprovod('výsledek 99'), doprovod('babička'),
-    ]);
+    ], demo);
     const p = await nactiPodklady(klient, null, 'P1');
     expect(p).toMatchObject({ vysetreni: 'ekg', doprovod: 'babička' });
     expect(p.zdroje.map((z) => z.typ)).toEqual(['Patient', 'ServiceRequest', 'RelatedPerson']);
     expect((await sestavitProfil(p)).text).toContain('Dnes EKG, je s ní babička.');
   });
 
+  it('nepřebírá budoucí ani zamítnuté žádanky a nevybírá jeden z více doprovodů', async () => {
+    const klient = fhir([
+      { ...zadost('odber'), occurrenceDateTime: '2026-03-17' }, { ...zadost('odber'), doNotPerform: true },
+      doprovod('tatínek'), doprovod('babička'),
+    ], demo);
+    const p = await nactiPodklady(klient, null, 'P1');
+    expect(p).toMatchObject({ vysetreni: '', doprovod: null });
+    expect(p.zdroje.map((z) => z.typ)).toEqual(['Patient']);
+  });
+
   it('volba personálu má přednost, bez ní při více žádankách nevybírá první ani nevymýšlí odběr', async () => {
     const klient = fhir([zadost('odber'), zadost('ekg')]);
     const p = await nactiPodklady(klient, null, 'P1', 'uzv');
+    expect(klient.hledatSoukrome).not.toHaveBeenCalledWith('ServiceRequest', expect.anything());
     expect(p.vysetreni).toBe('uzv');
     expect(p.zdroje.map((z) => z.typ)).not.toContain('ServiceRequest');
-    expect((await sestavitProfil(p)).text).toContain('Dnes echo srdíčka.');
+    expect((await sestavitProfil(p)).text).toContain('Dnes ultrazvuk.');
     expect((await nactiPodklady(klient, null, 'P1', 'ekg')).vysetreni).toBe('ekg');
     expect((await nactiPodklady(klient, null, 'P1')).vysetreni).toBe('');
     expect((await nactiPodklady(fhir([zadost('ekg'), zadost('neznámé')]), null, 'P1')).vysetreni).toBe('');
@@ -142,9 +153,11 @@ describe('Návrh pro Huga bez cizích zpráv', () => {
     vi.stubEnv('HUGO_AI_ALLOWED', '1');
     const klic = vi.spyOn(secrets, 'getSecret').mockReturnValue('zkouska');
     const pamet = { hledat: vi.fn() };
-    const klient = fhir([navsteva, obava, zadost('ekg'), dokument('Diagnóza'), dokument('Výsledek', false)], demo);
+    const klient = fhir([navsteva, obava, zadost('ekg'), doprovod('maminka'), dokument('Diagnóza'), dokument('Výsledek', false)], demo);
     const p = await nactiPodklady(klient, pamet as unknown as VektorovaPamet, 'P1');
-    expect(klient.hledat).not.toHaveBeenCalledWith('DocumentReference', expect.anything());
+    expect(klient.hledatSoukrome).not.toHaveBeenCalledWith('DocumentReference', expect.anything());
+    expect(klient.hledatSoukrome).not.toHaveBeenCalledWith('RelatedPerson', expect.anything());
+    expect(p.doprovod).toBeNull();
     expect(pamet.hledat).not.toHaveBeenCalled();
     expect(p.pacient.narozeni).toBeNull();
     expect(p.navstevy[0].souhrn).toBeNull();
@@ -157,7 +170,7 @@ describe('Návrh pro Huga bez cizích zpráv', () => {
     expect(JSON.stringify(navrh)).not.toMatch(/Příjmení|2021-03|Diagnóza|Výsledek|P1|E1/);
     const ciziText = 'JinýPacient, diagnóza, léky a výsledek 999.';
     const stare = {
-      ...p, demo: true, poznamky: [ciziText], nefungovalo: [ciziText], podobneFraze: [ciziText],
+      ...p, demo: true, doprovod: 'babička', poznamky: [ciziText], nefungovalo: [ciziText], podobneFraze: [ciziText],
       podobne: [{ patient: 'P2', druh: 'co_pomohlo', text: ciziText, vysetreni: 'ekg', skore: 1 }],
       navstevy: [{ ...p.navstevy[0], souhrn: 'Pomohla ' + ciziText }],
       zdroje: [{ typ: 'vektor', popis: ciziText }, { typ: 'Patient', popis: ciziText, id: 'P2' }],
@@ -167,6 +180,19 @@ describe('Návrh pro Huga bez cizích zpráv', () => {
     expect(znovu.zdroje).toEqual([{ typ: 'Patient', popis: 'Údaje dítěte' }]);
     expect(klic).not.toHaveBeenCalled();
     expect(model).not.toHaveBeenCalled();
+  });
+
+  it('neodhaduje jazyk, doprovod ani rod z křestního jména a nenačítá příbuzné', async () => {
+    const klient = fhir([doprovod('babička'), obava, navsteva], { ...pacient, communication: undefined, gender: undefined });
+    const podklady = await nactiPodklady(klient, null, 'P1');
+    expect(klient.hledatSoukrome).not.toHaveBeenCalledWith('RelatedPerson', expect.anything());
+    expect(podklady.pacient.jazyk).toBe('');
+    const navrh = await sestavitProfil(podklady);
+    expect(navrh.text).toContain('byl strach před vyšetřením');
+    expect(navrh.text).not.toMatch(/mluví|babička|bála/);
+    const rec = (code: string, preferred?: boolean) => ({ language: { coding: [{ code }] }, preferred });
+    expect(pacientZFhir({ ...pacient, communication: [rec('uk'), rec('en')] }).jazyk).toBe('');
+    expect(pacientZFhir({ ...pacient, communication: [rec('uk'), rec('sk', true)] }).jazyk).toBe('sk');
   });
 
   it('u starších podkladů bez jména a věku nepřenese volný text ze jména, jazyka, doprovodu ani vyšetření', async () => {

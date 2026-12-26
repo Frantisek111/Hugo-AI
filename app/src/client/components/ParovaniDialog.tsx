@@ -118,11 +118,12 @@ function Zadost({ medvidek, onClose, spravce }: { medvidek: CekajiciMedvidek; on
     setChyby({});
     try {
       if (krok === 'odmitnout') {
-        await api.odmitnout(zadost.mac);
+        await api.odmitnout(zadost.mac, zadost.od);
         toast.show({ tone: 'neutral', text: 'Centrum nebude žádost z této adresy nabízet 10 minut.' });
       } else {
         const d = await api.sparovat({
-          mac: zadost.mac, id: cil?.id, nazev: udaje.nazev.trim(), oddeleni: udaje.oddeleni, umisteni: udaje.umisteni.trim(),
+          mac: zadost.mac, ceka_od: zadost.od, puvodni_mac: cil?.sparovany ? cil.mac : '',
+          id: cil?.id, nazev: udaje.nazev.trim(), oddeleni: udaje.oddeleni, umisteni: udaje.umisteni.trim(),
         });
         toast.show(cil?.ceka === 'vratit'
           ? { tone: 'warn', text: 'Párování obnoveno. Před vydáním ověřte potvrzení smazání paměti.' }

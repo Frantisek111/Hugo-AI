@@ -20,7 +20,7 @@ import { firmwareRoutes, otaBrana } from '../routes/firmware.js';
 import { parovaniRoutes } from '../routes/parovani.js';
 import { publishSse, requireLocalRequest, sendApiError } from '../routes/stav.js';
 import { getSecret, readSecrets } from '../secrets.js';
-import { adresaRodicu, ChybaProvozu, jenMistniBrana, produkce } from '../podminky.js';
+import { adresaRodicu, ChybaProvozu, demoPovoleno, jenMistniBrana, produkce } from '../podminky.js';
 import { zaznamenej, zaznamenejUpozorneni } from '../statistiky.js';
 import { registrovatNavstevy } from '../vysetreni/hooks.js';
 import { navstevyRoutes } from '../vysetreni/routes.js';
@@ -143,6 +143,12 @@ export async function spustitFazi2(app: FastifyInstance) {
   });
   await app.register(async (mistni) => {
     mistni.addHook('onRequest', async (request) => requireLocalRequest(request));
+    // Skript ukázky nikdy nevytváří záznamy v běžném Centru, ani na produkčním počítači správce.
+    if (demoPovoleno(env) && jenMistne && !env.RELAY_URL && !env.RELAY_TOKEN
+        && (!env.IRIS_ENABLED || env.IRIS_ENABLED === '0') && verejnaUrl() === 'http://127.0.0.1:' + getSettings().brana.port) {
+      const port = getSettings().brana.port;
+      mistni.get('/api/ukazka/rodic', { onRequest: requireSpravce }, async () => ({ port }));
+    }
     await mistni.register(rodice.sestraRoutes);
     await mistni.register(domov.sestraRoutes);
   });
