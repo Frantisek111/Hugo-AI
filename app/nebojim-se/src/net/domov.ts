@@ -47,6 +47,7 @@ export function popisChyby(e: unknown) {
   if (kod === 0) return 'Centrum neodpovídá. Zkontrolujte připojení a zkuste to znovu.';
   if (kod === 404 || kod === 405 || kod === 501) return 'Kód neplatí nebo Hugo domů zde není dostupný. Ověřte kód a adresu u sestřičky. Přípravu i návštěvu můžete dál používat.';
   if (kod === 429 || kod === 423) return 'Příliš mnoho pokusů. Počkejte prosím a zkuste to znovu později.';
+  if (kod === 409) return 'Zápůjčka se změnila. Zkontrolujte aktuální stav medvídka.';
   if (kod === 401 || kod === 403 || kod === 410) return 'Ověřte PIN nebo požádejte sestřičku o nový aktivační kód.';
   if (kod === -1) return 'Zkontrolujte adresu centra. Použijte HTTPS.';
   if (kod === -3) return 'Telefon nemá přístup k uloženému přihlášení. Zkuste to znovu nebo telefon znovu aktivujte.';
@@ -174,6 +175,24 @@ async function pozadavek<T>(r: Relace, cesta: string, method = 'GET', telo?: unk
   }
 }
 
+/** Odpověď na příkaz patří pouze zápůjčce, pro kterou byl vydán. */
+async function proMedvidka<T>(r: Relace, cesta: string, method: 'GET' | 'PUT' | 'POST', telo?: unknown) {
+  const od = stav.medvidek?.zapujcka.od;
+  if (!od) throw new ApiChyba(409, 'Bez zápůjčky.');
+  if (method !== 'GET' && stav.spojeni !== 'ano') throw new ApiChyba(0, 'Bez spojení.');
+  try {
+    const data = await pozadavek<T>(r, '/medvidek/' + cesta, method, telo);
+    if (stav.medvidek?.zapujcka.od !== od) throw new ApiChyba(409, 'Zápůjčka se změnila.');
+    return data;
+  } catch (e) {
+    // Termín může uplynout dřív, než Centrum pošle další živý stav. Účet i schránka zůstávají.
+    if (relace === r && stav.medvidek?.zapujcka.od === od && e instanceof ApiChyba && e.status === 409) {
+      nastavit({ medvidek: null, nastaveni: null, chyba: null, aktualni: new Date().toISOString() });
+    }
+    throw e;
+  }
+}
+
 function jePolozka(p: unknown): p is PolozkaDomov {
   return jeObjekt(p) && typeof p.id === 'string' && typeof p.cas === 'string' && typeof p.nadpis === 'string'
     && typeof p.text === 'string' && typeof p.nalehave === 'boolean' && typeof p.precteno === 'boolean'
@@ -182,6 +201,7 @@ function jePolozka(p: unknown): p is PolozkaDomov {
 
 function jeMedvidek(m: unknown): m is StavMedvidkaDomov {
   return jeObjekt(m) && jeObjekt(m.zapujcka) && typeof m.zapujcka.do === 'string'
+    && typeof m.zapujcka.od === 'string' && m.zapujcka.od.length > 0
     && typeof m.nazev === 'string' && typeof m.online === 'boolean';
 }
 
@@ -209,17 +229,20 @@ export async function obnovit() {
     const zpravy = polozky.filter(jePolozka);
     const nove = stav.schranka.filter((p) => !pred.schranka.includes(p));
     const schranka = [...nove, ...zpravy.filter((p) => !nove.some((x) => p.id === x.id))].slice(0, 100);
+    const stejna = medvidek && medvidek.zapujcka.od === stav.medvidek?.zapujcka.od;
     nastavit({ medvidek, schranka, chyba: null, aktualni: new Date().toISOString(),
-      ...(medvidek ? {} : { nastaveni: null }) });
+      nastaveni: stejna ? stav.nastaveni : null });
     if (!r.ws) otevrit(r);
     if (medvidek) {
-      const n = await pozadavek<unknown>(r, '/medvidek/nastaveni');
-      if (relace !== r || poradi !== r.nacteni || !stav.medvidek || pred.nastaveni !== stav.nastaveni) return;
+      const predNastaveni = stav.nastaveni;
+      const n = await proMedvidka<unknown>(r, 'nastaveni', 'GET');
+      if (relace !== r || poradi !== r.nacteni || !stav.medvidek || predNastaveni !== stav.nastaveni) return;
       if (!jeNastaveni(n)) throw new ApiChyba(-2, 'Neplatná odpověď.');
       nastavit({ nastaveni: n });
     }
   } catch (e) {
     if (relace !== r || poradi !== r.nacteni) return;
+    if (e instanceof ApiChyba && e.status === 409 && !stav.medvidek) return;
     nastavit({ chyba: popisChyby(e) });
     if (!r.ws && e instanceof ApiChyba && (e.status === 0 || e.status >= 500)) naplanovat(r);
   } finally {
@@ -229,14 +252,14 @@ export async function obnovit() {
 
 export async function ulozitNastaveni(z: Partial<ZmenaNastaveni>) {
   const r = odemcenaRelace();
-  const n = await pozadavek<unknown>(r, '/medvidek/nastaveni', 'PUT', z);
+  const n = await proMedvidka<unknown>(r, 'nastaveni', 'PUT', z);
   if (relace !== r || !stav.medvidek || !jeNastaveni(n)) throw new ApiChyba(-2, 'Nastavení se nepodařilo uložit.');
   nastavit({ nastaveni: n });
   return n;
 }
 
 export async function najit() {
-  return pozadavek<{ ok: boolean; online: boolean }>(odemcenaRelace(), '/medvidek/najit', 'POST', {});
+  return proMedvidka<{ ok: boolean; online: boolean }>(odemcenaRelace(), 'najit', 'POST', {});
 }
 
 export async function precteno(id?: string) {
@@ -259,10 +282,11 @@ function prijato(data: unknown) {
   if (data.typ === 'stav' && (data.medvidek === null || jeMedvidek(data.medvidek))) {
     const medvidek = data.medvidek;
     const zmena = medvidek?.zapujcka.od !== stav.medvidek?.zapujcka.od;
-    nastavit({ medvidek, aktualni: new Date().toISOString(), ...(zmena ? { nastaveni: null } : {}) });
-    if (medvidek && zmena) void obnovit();
+    nastavit({ medvidek, spojeni: 'ano', aktualni: new Date().toISOString(), ...(zmena ? { nastaveni: null } : {}) });
+    if (zmena) void obnovit();
     return;
   }
+  if (stav.spojeni !== 'ano') return;
   if (data.typ !== 'upozorneni' && data.typ !== 'souhrn' && data.typ !== 'strach') return;
   const p = data.polozka;
   if (!jePolozka(p) || stav.schranka.some((x) => x.id === p.id)) return;
@@ -293,19 +317,17 @@ function otevrit(r: Relace) {
         naplanovat(r);
       }, ms);
     }
+    // Relay může socket otevřít před ověřením účtu. Čekáme na úvodní stav z Centra.
     hlidat(10000);
-    sock.onopen = () => {
-      if (!aktivni()) return;
-      r.pokus = 0;
-      nastavit({ spojeni: 'ano' });
-      hlidat(50000);
-    };
     sock.onmessage = (e) => {
       if (!aktivni()) return;
-      hlidat(50000);
       let data: unknown;
       try { data = JSON.parse(String(e.data)); } catch { return; }
       prijato(data);
+      if (aktivni() && stav.spojeni === 'ano') {
+        r.pokus = 0;
+        hlidat(50000);
+      }
     };
     sock.onclose = (e) => {
       if (!aktivni()) return;

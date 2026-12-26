@@ -28,6 +28,8 @@ V záložce **Příprava** najdete postup vyšetření, tipy pro rodiče, seznam
 Pokud nemocnice nabízí zápůjčku domů, vyžádejte si samostatný aktivační kód. V **Můj Hugo** naskenujte aktivační QR kód nebo jej zadejte ručně. Ověřte adresu centra a dvakrát zadejte šestimístný PIN. Pro další odemčení potřebujete PIN i spojení s centrem. Při ztrátě přístupu vyžádejte nový kód a zvolte **Aktivovat znovu**.
 
 - Po zapůjčení uvidíte termín vrácení a stav medvídka. Připojeného Huga můžete vyhledat tlačítkem **Najít medvídka**. Změny hlasitosti, jasu srdíčka, hlasu a jazyka potvrďte společně tlačítkem **Uložit nastavení**.
+- Když se telefon nemůže spojit s centrem, ukáže čas poslední aktualizace. Hledání a ukládání se zpřístupní po obnovení spojení. Pokud se odpojí jen medvídek, můžete nastavení dál uložit v centru.
+- Po uplynutí termínu nebo vrácení Huga ovládání zmizí. Vlastní zprávy si dál přečtete po zadání PINu. Pokud máte medvídka po termínu ještě u sebe, domluvte se se sestřičkou na vrácení.
 - **Zprávy** se aktualizují jen při odemčeném přístupu k Hugovi doma. Při výpadku zůstávají poslední údaje dostupné v odemčené rodičovské části. Přepnutí do jiné aplikace, **Zamknout** i **K dítěti** ukončí domácí spojení a odstraní zprávy a naléhavou kartu z paměti. Po návratu zadejte znovu PIN. Aplikace načte aktuální údaje z centra.
 - Pokud centrum tuto službu neposkytuje, příprava a návštěva dál fungují samostatně.
 
@@ -60,9 +62,20 @@ npm test
 npx expo export --platform android --output-dir dist
 ```
 
-Testy v [tests](tests) používají místní náhrady sítě a nativních služeb. Ověřují obnovu postupu, oba formáty snímků, výpadky, souhlas, pozdní odpovědi, PIN a smazání. Na počítači bez spustitelného kompilátoru Hermes lze pro kontrolu balíčku JavaScriptu přidat k exportu `--no-bytecode`.
+`npm test` používá místní náhrady sítě a nativních služeb. Ověřuje obnovu postupu, oba formáty snímků, výpadky, souhlas, pozdní odpovědi, PIN a smazání. Na počítači bez spustitelného kompilátoru Hermes lze pro kontrolu balíčku JavaScriptu přidat k exportu `--no-bytecode`.
 
-Volitelný `npm run test:centrum` vyžaduje také nainstalované závislosti v nadřazeném adresáři `app` a zdroje Centra s podporou zápůjček. Spustí skutečné obsluhy HTTP a WebSocketu přímo v testovacím procesu. Používá smyšlenou rodinu, dočasný adresář a žádné síťové porty. Ověří i opožděné uložení po vyšetření, výměnu pozvánky, zamknutí při odchodu z aplikace a nezávislé odpojení obou přístupů.
+### Ověření dvou rodin bez internetu
+
+Potřebujete zdroje z téhož vydání a nainstalované závislosti v `app` i `app/nebojim-se`. V adresáři `app/nebojim-se` spusťte `npm run test:centrum`. Očekávejte dva úspěšné testy. Nemusíte spouštět Centrum, zkušební server ani připravovat `.env`.
+
+1. [Přímá brána](tests/centrum.cjs) volá Fastify a obsluhy WebSocketu bez síťového portu. Kontroluje i opožděný zápis po vyšetření, výměnu pozvánky a samostatné odpojení návštěvy a domácího účtu.
+2. [Spojení přes relay](tests/relay.cjs) otevře náhodný port na `127.0.0.1` a připojí skutečného klienta Centra. Dvě smyšlené rodiny používají různé návštěvy a účty. Test přeruší tunel, ověří obnovu fronty a schránky, zámek po chybných PINech, konec přístupu při vypršení termínu a následné předání stejného medvídka další rodině. Záměna tokenu návštěvy za domácí musí selhat.
+
+Pouze v testu se požadavky na `rodice.test` přesměrují na místní HTTP a WebSocket. Klíč tunelu vzniká pro jediný běh, data jsou v dočasné složce. Test nahrazuje služby telefonu a odezvu medvídka. Veřejnou adresu, Caddy a certifikát TLS ověřte samostatně.
+
+### Kontrola na telefonu
+
+Na zkušebním účtu rozepište PIN a přepněte aplikaci do pozadí. Po návratu mají být všechna políčka prázdná. Po odemčení přerušte spojení s centrem. Ověřte čas posledního stavu a nedostupnost hledání a ukládání. Po návratu spojení zkuste nastavení změnit. Po ukončení zápůjčky otevřete **Zprávy** a ověřte potvrzení o vrácení.
 
 Před vydáním ověřte na fyzickém telefonu přechod ze starší verze, ukončení procesu během lekce, režim letadlo, obnovení po návratu z pozadí, odebrání přístupu a smazání obou přihlášení. Vyzkoušejte TalkBack, velké písmo, omezení pohybu, kameru i její zamítnutí, senzory, český hlas bez sítě, ztlumení, oznámení na zamčené obrazovce a skutečného zapůjčeného medvídka.
 

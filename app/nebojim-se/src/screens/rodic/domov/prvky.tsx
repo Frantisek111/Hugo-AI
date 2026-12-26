@@ -1,7 +1,7 @@
 /* eslint-disable react-hooks/refs -- PanResponder: obsluha gest čte refy, nevolá se při vykreslení */
 /** Hugo domů: PIN klávesnice, posuvník ve stylu aplikace, naléhavá karta a kostra při načítání. */
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Linking, Modal, PanResponder, Pressable, ScrollView, Text, View, type LayoutChangeEvent } from 'react-native';
+import { Alert, AppState, Linking, Modal, PanResponder, Pressable, ScrollView, Text, View, type LayoutChangeEvent } from 'react-native';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
 import { Maskot } from '../../../components/Maskot';
 import { Nadpis, Telo, Tlacitko } from '../../../components/prvky';
@@ -15,6 +15,12 @@ import { barvy, pismo } from '../../../theme';
 
 export function PinPad({ onHotovo, chyba, zaneprazdneno }: { onHotovo: (pin: string) => void; chyba?: string | null; zaneprazdneno?: boolean }) {
   const [pin, setPin] = useState('');
+  useEffect(() => {
+    const odber = AppState.addEventListener('change', (s) => {
+      if (s !== 'active') setPin('');
+    });
+    return () => odber.remove();
+  }, []);
   const stisk = (c: string) => {
     if (zaneprazdneno) return;
     void hmat.lehce();

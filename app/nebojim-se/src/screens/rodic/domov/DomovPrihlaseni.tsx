@@ -1,6 +1,6 @@
 /** Hugo domů se odemyká samostatným PINem, i na společném telefonu. */
 import { useEffect, useState } from 'react';
-import { Alert, Pressable, ScrollView, View } from 'react-native';
+import { Alert, AppState, Pressable, ScrollView, View } from 'react-native';
 import { Nadpis, Telo, Tlacitko } from '../../../components/prvky';
 import { Maskot } from '../../../components/Maskot';
 import { cs } from '../../../i18n/cs';
@@ -54,6 +54,19 @@ export function DomovAktivace() {
   const [chyba, setChyba] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => zrusitPrihlaseni, []);
+
+  // Během druhého zadání je první PIN ještě v paměti. Při odchodu zrušíme i potvrzení.
+  useEffect(() => {
+    if (krok === 'kod') return;
+    const odber = AppState.addEventListener('change', (s) => {
+      if (s === 'active') return;
+      setPin('');
+      setKod('');
+      setChyba(null);
+      setKrok('kod');
+    });
+    return () => odber.remove();
+  }, [krok]);
 
   if (krok !== 'kod') {
     return (
