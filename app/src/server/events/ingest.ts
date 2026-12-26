@@ -53,6 +53,11 @@ export class Prijem {
     jadro: Jadro; prepisy: Prepisy; zive: Zive; kniha: KnihaUpozorneni; klasifikator: Klasifikator; now: () => number;
   }) {}
 
+  /** Smazaný medvídek může později dostat stejné id i stejné číslo startu. */
+  zrusit(id: string): void {
+    this.videne.delete(id);
+  }
+
   /** id zařízení musí patřit existujícímu zařízení. Chyba zápisu vyhodí výjimku -> medvídek pošle znovu. */
   prijmout(id: string, telo: unknown): VysledekPrijmu {
     const zarizeni = this.d.jadro.getDevice(id);
@@ -66,6 +71,8 @@ export class Prijem {
 
     const prijato = this.d.now();
     const videne = this.videneProZarizeni(id);
+    const dite = this.d.zive.seq(id);
+    const aktualni = () => this.videne.get(id) === videne && this.d.zive.seq(id) === dite && !!this.d.jadro.getDevice(id);
     const odPrevzeti = this.d.zive.casNovehoDitete(id);
     const klasifikace: Promise<void>[] = [];
     const konce: string[] = [];
@@ -98,7 +105,7 @@ export class Prijem {
           if (u.typ === 'pamet' && u.fakt.trim()) this.bezpecne('paměť zařízení', () => this.d.jadro.pridatFakt(id, u.fakt.trim()));
           if (u.typ === 'rozhovor_konec') konce.push(u.cas);
         }
-        if (u.typ === 'replika' && u.kdo === 'dite') klasifikace.push(this.naPozadi(this.klasifikovat(zarizeni, u, predchozi)));
+        if (u.typ === 'replika' && u.kdo === 'dite') klasifikace.push(this.naPozadi(this.klasifikovat(zarizeni, u, predchozi, aktualni)));
       }
       this.zapamatovat(videne, klic);
       pocet++;
@@ -107,7 +114,9 @@ export class Prijem {
     if (novaReplika) this.d.jadro.publishSse('rozhovor', { zarizeni: id });
     for (const cas of konce) {
       // souhrn až po klasifikaci replik z téže dávky, ať v něm jsou zvýrazněné
-      this.naPozadi(Promise.all(klasifikace).then(async () => { await this.dalsi?.onRozhovorKonec(id, cas); }));
+      this.naPozadi(Promise.all(klasifikace).then(async () => {
+        if (aktualni()) await this.dalsi?.onRozhovorKonec(id, cas);
+      }));
     }
     return { ok: true, prijato: pocet };
   }
@@ -135,19 +144,22 @@ export class Prijem {
     while (this.bezici.size) await Promise.all(this.bezici);
   }
 
-  private async klasifikovat(zarizeni: Device, u: UlozenaUdalost & { typ: 'replika' }, uzPredchozi: boolean): Promise<void> {
-    const dite = this.d.zive.seq(zarizeni.id);
-    const vysledek = await this.d.klasifikator(u.text).catch(() => heuristika(u.text));
+  private async klasifikovat(zarizeni: Device, u: UlozenaUdalost & { typ: 'replika' }, uzPredchozi: boolean, aktualni: () => boolean): Promise<void> {
+    const vysledek = uzPredchozi ? heuristika(u.text) : await this.d.klasifikator(u.text).catch(() => heuristika(u.text));
     if (vysledek.uroven === 'zadne') return;
-    // mezitím mohlo přijít „Nové dítě" nebo smazání zařízení
-    const predchozi = uzPredchozi || this.d.zive.seq(zarizeni.id) !== dite || !this.d.jadro.getDevice(zarizeni.id);
-    if (predchozi && vysledek.uroven !== 'nalehave') return;
+    if (uzPredchozi || !aktualni()) {
+      // Naléhavou výzvu zachováme bez slov předchozího dítěte, odkazu na repliku a odůvodnění modelu.
+      if (vysledek.uroven === 'nalehave') this.nahlasit(zarizeni, {
+        cas: u.cas, uroven: 'nalehave', popis: 'Naléhavé upozornění z předchozího rozhovoru.', citace: '', zdroj: 'klasifikator',
+      });
+      return;
+    }
     this.nahlasit(zarizeni, {
       cas: u.cas, uroven: vysledek.uroven, popis: vysledek.duvod, duvod: vysledek.duvod, citace: u.text,
-      replika_id: predchozi ? undefined : u.id, zdroj: 'klasifikator',
-      konverzaceOd: predchozi ? undefined : this.konverzaceOd(zarizeni.id, Date.parse(u.cas)),
+      replika_id: u.id, zdroj: 'klasifikator',
+      konverzaceOd: this.konverzaceOd(zarizeni.id, Date.parse(u.cas)),
     });
-    if (!predchozi) this.d.jadro.publishSse('rozhovor', { zarizeni: zarizeni.id });
+    this.d.jadro.publishSse('rozhovor', { zarizeni: zarizeni.id });
   }
 
   private nahlasit(zarizeni: Device, h: Omit<Hlaseni, 'zarizeni' | 'nazev_zarizeni' | 'umisteni'>): void {

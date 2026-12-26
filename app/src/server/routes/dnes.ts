@@ -1,14 +1,16 @@
 import type { FastifyPluginAsync } from 'fastify';
 import type { Dnes, DnesKarta, PasOddeleni, UlozenaUdalost, Upozorneni } from '../../shared/udalosti.js';
-import { nastavZdrojeSouhrnu, souhrny } from '../ai/souhrn.js';
+import { nastavZdrojeSouhrnu, odpovidaPrepisu, souhrny } from '../ai/souhrn.js';
 import { denUdalosti, statistiky } from '../statistiky.js';
 import { getSnapshot, storage, StorageError } from '../storage/index.js';
-import { BEZ_OPRAVNENI, requireUzivatel, vidiOddeleni, vidiUpozorneni } from '../ucty/pristup.js';
+import { BEZ_OPRAVNENI, requireUzivatel, uzivatelZRelace, vidiOddeleni, vidiUpozorneni } from '../ucty/pristup.js';
 import { requireLocalRequest, sendApiError } from './stav.js';
 
 export type DnesRouteOptions = {
   getUpozorneni: () => Upozorneni[];
   nactiPrepis: (id: string) => readonly UlozenaUdalost[];
+  odPrevzeti?: (id: string) => number;
+  rezervovano?: (id: string) => boolean;
 };
 
 /**
@@ -33,7 +35,14 @@ function pasZ(prepisy: (readonly UlozenaUdalost[])[], upozorneni: Upozorneni[]):
 }
 
 export const dnesRoutes: FastifyPluginAsync<DnesRouteOptions> = async (app, options) => {
-  nastavZdrojeSouhrnu(options.getUpozorneni, options.nactiPrepis);
+  const odPrevzeti = (id: string) => options.odPrevzeti?.(id) ?? 0;
+  const upozorneniOddeleni = () => options.getUpozorneni().filter((u) =>
+    !u.domov && !options.rezervovano?.(u.zarizeni) && Date.parse(u.cas) >= odPrevzeti(u.zarizeni));
+  nastavZdrojeSouhrnu(upozorneniOddeleni, (id) => {
+    if (options.rezervovano?.(id)) return [];
+    const od = odPrevzeti(id);
+    return options.nactiPrepis(id).filter((r) => Date.parse(r.cas) >= od && Date.parse(r.prijato) >= od);
+  });
   app.setErrorHandler((error, _request, reply) => sendApiError(error, reply));
   app.addHook('onRequest', async (request, reply) => {
     reply.header('Cache-Control', 'no-store');
@@ -44,28 +53,41 @@ export const dnesRoutes: FastifyPluginAsync<DnesRouteOptions> = async (app, opti
   app.get('/api/dnes', async (request): Promise<Dnes> => {
     const u = request.uzivatel!;
     const den = denUdalosti();
-    const zarizeni = getSnapshot().zarizeni;
-    const oddeleni = new Map(zarizeni.map((d) => [d.id, d.oddeleni]));
-    const alerts = options.getUpozorneni()
-      .filter((alert) => denUdalosti(alert.cas) === den && vidiUpozorneni(u, alert, oddeleni.get(alert.zarizeni)));
+    const zarizeni = getSnapshot().zarizeni.filter((d) => !options.rezervovano?.(d.id) && vidiOddeleni(u, d.oddeleni));
+    const alerts = upozorneniOddeleni().filter((alert) => denUdalosti(alert.cas) === den);
+    const viditelne: Upozorneni[] = [];
     const prepisy: (readonly UlozenaUdalost[])[] = [];
-    const karty = zarizeni.filter((d) => vidiOddeleni(u, d.oddeleni)).flatMap((device): DnesKarta[] => {
+    const karty = zarizeni.flatMap((device): DnesKarta[] => {
       const { id, nazev, umisteni, oddeleni, CHILD_NAME, CHILD_AGE, PROCEDURE } = device;
       const transcript = souhrny.transcript(id, den);
       prepisy.push(transcript);
       const repliky = transcript.filter((event) => event.typ === 'replika').length;
-      const upozorneni = alerts.filter((alert) => alert.zarizeni === id);
+      // Chráněná výzva zůstává v seznamu upozornění. Na kartě po předání musí mít zdroj v tomto přepisu.
+      const od = odPrevzeti(id);
+      const upozorneni = alerts.filter((a) => a.zarizeni === id && (!a.oddeleni || a.oddeleni === oddeleni)
+        && vidiUpozorneni(u, a, oddeleni) && (!od || odpovidaPrepisu(a, transcript)));
+      viditelne.push(...upozorneni);
       if (!repliky && !upozorneni.length && !transcript.some((event) => event.typ === 'rozhovor_start' || event.typ === 'rozhovor_konec')) return [];
       return [{
         zarizeni: id, nazev, umisteni, oddeleni, dite: { jmeno: CHILD_NAME, vek: CHILD_AGE, procedura: PROCEDURE },
-        ...souhrny.state(id, den, repliky > 0), repliky, upozorneni,
+        ...souhrny.state(id, den, repliky > 0, transcript), repliky, upozorneni,
       }];
     });
-    return { den, pas: u.role === 'spravce' ? statistiky.pas(den) : pasZ(prepisy, alerts), karty };
+    return { den, pas: u.role === 'spravce' ? statistiky.pas(den) : pasZ(prepisy, viditelne), karty };
   });
 
-  app.post<{ Params: { id: string } }>('/api/dnes/:id/pregenerovat', async ({ params, uzivatel }) => {
-    if (!vidiOddeleni(uzivatel!, storage.requireDevice(params.id).oddeleni)) throw new StorageError(403, BEZ_OPRAVNENI);
-    return souhrny.refresh(params.id);
+  app.post<{ Params: { id: string } }>('/api/dnes/:id/pregenerovat', async (request) => {
+    const { params, uzivatel } = request;
+    const oddeleni = storage.requireDevice(params.id).oddeleni;
+    if (!vidiOddeleni(uzivatel!, oddeleni)) throw new StorageError(403, BEZ_OPRAVNENI);
+    const od = odPrevzeti(params.id);
+    if (options.rezervovano?.(params.id)) throw new StorageError(409, 'Medvídek není k dispozici na oddělení.');
+    const souhrn = await souhrny.refresh(params.id);
+    const ted = uzivatelZRelace(request);
+    if (!ted || ted.id !== uzivatel!.id || !vidiOddeleni(ted, oddeleni)) throw new StorageError(403, BEZ_OPRAVNENI);
+    if (options.rezervovano?.(params.id) || od !== odPrevzeti(params.id) || storage.requireDevice(params.id).oddeleni !== oddeleni) {
+      throw new StorageError(409, 'Medvídek byl mezitím předán. Obnovte přehled.');
+    }
+    return souhrn;
   });
 };

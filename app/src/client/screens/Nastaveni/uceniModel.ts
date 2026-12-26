@@ -21,7 +21,7 @@ export function seskupitLekce(lekce: readonly Lekce[]): { id: SkupinaLekce; naze
   return SKUPINY.map((s) => ({ ...s, lekce: lekce.filter((l) => l.skupina === s.id) })).filter((s) => s.lekce.length > 0);
 }
 
-/** Odrážka = řádek začínající „- “ (tak je píše server i Claude), případně „• “ nebo „* “. */
+/** Odrážka = řádek začínající „- “, případně „• “ nebo „* “. */
 export function pocetOdrazek(text: string): number {
   return text.split('\n').filter((r) => /^\s*[-•*]\s/.test(r)).length;
 }
@@ -33,27 +33,29 @@ export interface KontrolaNavrhu {
   chyba: string | null;
 }
 
-/**
- * Počítá s oříznutým textem, protože ten server uloží. Věta chyby je stálá (bez čísel), aby ji čtečka v živé oblasti
- * neohlašovala při každém stisku klávesy; čísla ukazuje počítadlo.
- */
 export function zkontrolovatNavrh(text: string): KontrolaNavrhu {
-  const t = text.trim();
-  const znaku = t.length;
-  const odrazek = pocetOdrazek(t);
+  const znaku = text.length;
+  const odrazek = pocetOdrazek(text);
   let chyba: string | null = null;
-  if (!znaku) chyba = 'Návrh je prázdný. Vytvořte nový návrh nebo napište rady ručně.';
-  else if (znaku > LEKCE_MAX) chyba = `Návrh je delší než ${LEKCE_MAX} znaků, medvídek by ho nepřijal celý. Zkraťte ho.`;
-  else if (odrazek > MAX_ODRAZEK) chyba = `Návrh má víc než ${MAX_ODRAZEK} odrážek. Některé spojte nebo smažte.`;
+  if (!text.trim()) chyba = 'Návrh je prázdný. Správce může zapnout některou z lekcí.';
+  else if (znaku > LEKCE_MAX) chyba = `Návrh je delší než ${LEKCE_MAX} znaků, medvídek by ho nepřijal celý. Obnovte seznam.`;
+  else if (odrazek > MAX_ODRAZEK) chyba = `Návrh má víc než ${MAX_ODRAZEK} odrážek. Obnovte seznam.`;
   return { znaku, odrazek, chyba };
+}
+
+/** Přepínače jen připraví změnu. Odvolání je samostatné rozhodnutí správce. */
+export function akceNavrhu(stav: Pick<StavUceni, 'navrh' | 'schvaleno' | 'lekce'>) {
+  if (stav.navrh !== '') return 'schvalit';
+  if (stav.schvaleno?.text && stav.lekce.every((l) => !l.zapnuto)) return 'odvolat';
+  return null;
 }
 
 const desetinne = (n: number) => n.toLocaleString('cs-CZ', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
-/** „pokles strachu s tím 2,3, bez toho 1,0“; když chybí jedna strana, porovnání nedává smysl. */
+/** „pokles strachu s postupem 2,3 bodu, bez něj 1,0 bodu“; když chybí jedna strana, porovnání nedává smysl. */
 export function popisEfektu(efekt: Lekce['efekt']): string {
   if (efekt.s == null || efekt.bez == null) return 'pokles strachu zatím nelze porovnat';
-  return `pokles strachu s tím ${desetinne(efekt.s)}, bez toho ${desetinne(efekt.bez)}`;
+  return `pokles strachu s postupem ${desetinne(efekt.s)} bodu, bez něj ${desetinne(efekt.bez)} bodu`;
 }
 
 /** „v 1 rozhovoru“, „v 3 rozhovorech“ */

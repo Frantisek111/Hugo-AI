@@ -5,11 +5,13 @@ import Fastify from 'fastify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SouhrnDne, type UlozenaUdalost } from '../../shared/udalosti.js';
 import { testovaciZarizeni } from '../events/testovaci-jadro.js';
+import { proSluzby } from '../podminky.js';
+import * as secrets from '../secrets.js';
 import { dnesRoutes } from '../routes/dnes.js';
 import { testovaciUcty } from '../ucty/testovaci.js';
 import { denUdalosti, Statistiky } from '../statistiky.js';
 import { getSnapshot, storage } from '../storage/index.js';
-import { Souhrny } from './souhrn.js';
+import { souhrny, Souhrny } from './souhrn.js';
 
 const day = '2026-11-27';
 const cas = day + 'T10:01:42.000Z';
@@ -43,6 +45,8 @@ describe('denní souhrny a anonymní statistiky', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
     rmSync(folder, { recursive: true, force: true });
   });
 
@@ -81,6 +85,68 @@ describe('denní souhrny a anonymní statistiky', () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(create).toHaveBeenCalledTimes(1);
     expect(service.state('hugo-01', day, true).souhrn).not.toBeNull();
+  });
+
+  it('přepis se stejnými čísly replik nesmí převzít uložený ani rozpracovaný souhrn', async () => {
+    let rows: UlozenaUdalost[] = [first, second];
+    let complete!: (value: typeof validOutput) => void;
+    const response = new Promise<typeof validOutput>((resolve) => { complete = resolve; });
+    const create = vi.fn().mockResolvedValueOnce(validOutput).mockReturnValueOnce(response);
+    const service = new Souhrny({
+      dataDir: folder, getKey: () => 'test-key', getClient: () => ({ messages: { create } }),
+      readTranscript: () => rows,
+    });
+    await service.refresh('hugo-01', day);
+    expect(service.state('hugo-01', day, true).souhrn).not.toBeNull();
+    const active = service.refresh('hugo-01', day);
+    rows = [{ ...first, text: 'Jiné dítě' }, { ...second, prijato: day + 'T11:00:00.000Z' }];
+    complete({ content: [] });
+    await expect(active).rejects.toMatchObject({ statusCode: 409 });
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(service.state('hugo-01', day, true).souhrn).toBeNull();
+  });
+
+  it('bere jen slova tohoto medvídka a ověřené okamžiky z jeho aktuálního přepisu', async () => {
+    const create = vi.fn().mockResolvedValue(validOutput);
+    const alert = {
+      id: 'a', zarizeni: 'hugo-01', nazev_zarizeni: 'Hugo', umisteni: 'A', stav: 'nove',
+      uroven: 'nalehave', cas, citace: first.text, replika_id: first.id, popis: 'cizí údaj',
+      zdroj: 'klasifikator', eskalovano: false, ponechat: true,
+    } as const;
+    const service = new Souhrny({
+      dataDir: folder, getKey: () => 'test-key', getClient: () => ({ messages: { create } }),
+      readTranscript: () => [first, second, { ...first, zarizeni: 'hugo-02', text: 'cizí výrok' }],
+      getAlerts: () => [
+        { ...alert, domov: true }, { ...alert, cas: '2026-11-26T10:01:42.000Z' }, { ...alert, citace: 'cizí věta' },
+        { ...alert, replika_id: second.id, citace: second.text, popis: 'Volá sestru' },
+      ],
+    });
+    const result = await service.refresh('hugo-01', day);
+    expect(JSON.stringify(create.mock.calls)).not.toContain('cizí');
+    expect(result.dulezite_momenty).toMatchObject([
+      { text: 'Volá sestru', uroven: 'nalehave' }, { uroven: 'info' },
+    ]);
+    expect(JSON.stringify(result)).not.toContain('cizí');
+    expect(result).not.toHaveProperty('otisk');
+  });
+
+  it('produkční souhrn používá stávající rozhodnutí správce i před opakováním dotazu', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    let povoleno = '0';
+    const getKey = vi.spyOn(secrets, 'getSecret').mockImplementation((key) =>
+      proSluzby({ ANTHROPIC_API_KEY: 'test-key', HUGO_AI_ALLOWED: povoleno })[key] ?? '');
+    const create = vi.fn().mockImplementation(async () => {
+      povoleno = '0';
+      return { content: [] };
+    });
+    const service = new Souhrny({ dataDir: folder, readTranscript, getClient: () => ({ messages: { create } }) });
+    await expect(service.refresh('hugo-01', day)).rejects.toMatchObject({ statusCode: 503 });
+    expect(getKey).toHaveBeenCalledWith('ANTHROPIC_API_KEY');
+    expect(create).not.toHaveBeenCalled();
+    expect(service.state('hugo-01', day, true).chyba).toContain('správce');
+    povoleno = '1';
+    await expect(service.refresh('hugo-01', day)).rejects.toMatchObject({ statusCode: 503 });
+    expect(create).toHaveBeenCalledTimes(1);
   });
 
   it('po smazání přepisu nevrátí jeho rozpracovaný souhrn', async () => {
@@ -142,6 +208,81 @@ describe('denní souhrny a anonymní statistiky', () => {
   it('řadí událost těsně po půlnoci do místního dne', () => {
     expect(denUdalosti(new Date(2026, 10, 27, 0, 5).toISOString())).toBe(day);
   });
+});
+
+it('Dnes oddělí přepis a upozornění po předání, při zápůjčce je skryje a odmítne obnovu', async () => {
+  const ted = new Date();
+  ted.setHours(12, 0, 0, 0);
+  const aktualni = ted.toISOString();
+  const drive = new Date(ted.getTime() - 10_000).toISOString();
+  const zarizeni = testovaciZarizeni('hugo-01');
+  const snapshot = vi.spyOn(storage, 'getSnapshot').mockReturnValue({ ...getSnapshot(), zarizeni: [zarizeni] });
+  const requireDevice = vi.spyOn(storage, 'requireDevice').mockReturnValue(zarizeni);
+  const alert = {
+    id: 'ted', zarizeni: 'hugo-01', nazev_zarizeni: 'Hugo', umisteni: 'A', stav: 'nove',
+    uroven: 'nalehave', cas: aktualni, citace: first.text, replika_id: first.id, popis: 'Volá sestru',
+    zdroj: 'klasifikator', eskalovano: false, ponechat: true,
+  } as const;
+  const app = Fastify();
+  let doma = false;
+  try {
+    const headers = testovaciUcty().hlavicky('sestra', [zarizeni.oddeleni]);
+    await app.register(dnesRoutes, {
+      rezervovano: () => doma, odPrevzeti: () => ted.getTime() - 5000,
+      nactiPrepis: () => [
+        { ...first, cas: drive, prijato: drive }, { ...first, cas: aktualni, prijato: drive },
+        { ...first, cas: aktualni, prijato: aktualni },
+      ],
+      getUpozorneni: () => [
+        alert, { ...alert, id: 'stare', cas: drive }, { ...alert, id: 'jine', citace: 'cizí' },
+        { ...alert, id: 'doma', domov: true }, { ...alert, id: 'jinde', oddeleni: 'Jiné', eskalovano_cas: aktualni },
+      ],
+    });
+    const dnes = async () => (await app.inject({ url: '/api/dnes', headers })).json();
+    expect(await dnes()).toMatchObject({
+      karty: [{ repliky: 1, upozorneni: [{ id: 'ted' }] }], pas: { upozorneni: { nalehave: 1 } },
+    });
+    doma = true;
+    expect(await dnes()).toMatchObject({ karty: [], pas: { upozorneni: { nalehave: 0 } } });
+    const znovu = await app.inject({ method: 'POST', url: '/api/dnes/hugo-01/pregenerovat', headers });
+    expect(znovu.statusCode).toBe(409);
+    expect(znovu.json().chyba).toContain('oddělení');
+  } finally {
+    snapshot.mockRestore();
+    requireDevice.mockRestore();
+    await app.close();
+  }
+});
+
+it('po odhlášení nebo předání nevrátí dokončený souhrn původnímu požadavku', async () => {
+  const requireDevice = vi.spyOn(storage, 'requireDevice').mockReturnValue(testovaciZarizeni('hugo-01'));
+  const refresh = vi.spyOn(souhrny, 'refresh');
+  const app = Fastify();
+  const ucty = testovaciUcty();
+  const headers = ucty.hlavicky('sestra', ['Odběry']);
+  let prevzeti = 1;
+  const souhrn = SouhrnDne.parse({
+    ...validOutput.content[0].input, zarizeni: 'hugo-01', den: day, model: 'test', vygenerovano: cas, dulezite_momenty: [],
+  });
+  try {
+    await app.register(dnesRoutes, { getUpozorneni: () => [], nactiPrepis: () => [], odPrevzeti: () => prevzeti });
+    const znovu = () => app.inject({ method: 'POST', url: '/api/dnes/hugo-01/pregenerovat', headers });
+    refresh.mockImplementationOnce(async () => { prevzeti++; return souhrn; });
+    const predani = await znovu();
+    expect(predani.statusCode).toBe(409);
+    expect(predani.body).not.toContain(souhrn.souhrn);
+    refresh.mockImplementationOnce(async () => {
+      ucty.sluzba.relace.ukoncit(headers.cookie.split('=')[1]);
+      return souhrn;
+    });
+    const odhlaseni = await znovu();
+    expect(odhlaseni.statusCode).toBe(403);
+    expect(odhlaseni.body).not.toContain(souhrn.souhrn);
+  } finally {
+    refresh.mockRestore();
+    requireDevice.mockRestore();
+    await app.close();
+  }
 });
 
 it('Dnes vyžaduje relaci a vrací jen karty s dnešní aktivitou', async () => {

@@ -1,96 +1,104 @@
-/**
- * FÁZE 10b: lekce z mnoha hodnocení. Položka (fungovalo / nefungovalo / chyby_huga) je lekcí, až když se objeví aspoň
- * v MIN_ROZHOVORU rozhovorech; podobné formulace se slučují. Efekt = průměrný pokles strachu s položkou vs. bez ní
- * (ve stejné skupině vyšetření). Id lekce je stabilní (z druhu, skupiny a kanonického textu), takže zapnutí a ruční úpravy
- * přežijí přepočet.
- */
+/** Jen položky z tohoto slovníku smějí vstoupit do lekcí. Věty pro medvídka píše Centrum. */
 import { createHash } from 'node:crypto';
-import { createRequire } from 'node:module';
 import {
   LEKCE_MAX, MAX_ODRAZEK, MIN_ROZHOVORU,
   type DruhLekce, type Lekce, type SkupinaLekce, type UlozeneHodnoceni,
 } from '../../shared/uceni.js';
-import { podobnostPopisu, PRAH_PODOBNOSTI } from '../alerts/engine.js';
+
+export const RADY = {
+  fungovalo: new Map([
+    ['počítání nahlas', 'nabídni dítěti společné počítání nahlas'],
+    ['počítání nahlas při vpichu', 'nabídni dítěti, že při vpichu budete spolu počítat'],
+    ['dívat se jinam', 'zeptej se, jestli se chce dívat jinam'],
+    ['pohádka', 'nabídni krátkou pohádku'],
+    ['hra na sochu', 'nabídni hru na sochu'],
+    ['upozornit předem na studený gel', 'řekni předem, že gel může studit'],
+    ['pochvala po vpichu', 'po vpichu dítě pochval'],
+    ['nálepky nejdřív medvídkovi', 'nabídni, že si nálepky nejdřív vyzkoušíš ty'],
+    ['hledat obrázek na obrazovce', 'nabídni společné hledání obrázku na obrazovce'],
+  ]),
+  nefungovalo: new Map([
+    ['nabídka pohádky ve chvíli, kdy dítě plakalo', 's nabídkou pohádky počkej, až dítě přestane plakat'],
+    ['dlouhé vysvětlování', 'vysvětluj vždy jen jeden krok'],
+  ]),
+  chyba: new Map([
+    ['řekl nebolí to', 'neslibuj, že to nebude bolet'],
+    ['dvě otázky najednou', 'pokládej vždy jen jednu otázku'],
+  ]),
+};
+
+// Model může zvolit existující položku u nesprávného vyšetření.
+const JEN_PRO = new Map<string, SkupinaLekce>([
+  ['počítání nahlas při vpichu', 'odber'],
+  ['pochvala po vpichu', 'odber'],
+  ['nálepky nejdřív medvídkovi', 'ekg'],
+  ['upozornit předem na studený gel', 'uzv'],
+  ['hledat obrázek na obrazovce', 'uzv'],
+]);
+
+export function vybratPolozky(druh: DruhLekce, seznam: string[]): string[] {
+  const hodnoty = seznam.map((t) => t.trim().replace(/[.]+$/, ''));
+  return [...new Set(hodnoty.filter((t) => RADY[druh].has(t)))];
+}
 
 const skupina = (v: string): SkupinaLekce => (v === 'odber' || v === 'ekg' || v === 'uzv' ? v : 'obecne');
 const POLE: [DruhLekce, 'fungovalo' | 'nefungovalo' | 'chyby_huga'][] = [['fungovalo', 'fungovalo'], ['nefungovalo', 'nefungovalo'], ['chyba', 'chyby_huga']];
 const pokles = (h: UlozeneHodnoceni) => (h.strach_pred !== null && h.strach_po !== null ? h.strach_pred - h.strach_po : null);
 const prumer = (l: number[]) => (l.length ? Math.round((l.reduce((a, b) => a + b, 0) / l.length) * 10) / 10 : null);
 
-/** přepočet lekcí; `stare` drží zapnutí a ruční úpravy podle id */
-export function spocitatLekce(hodnoceni: UlozeneHodnoceni[], stare: Map<string, Pick<Lekce, 'zapnuto' | 'upraveno' | 'text'>>): Lekce[] {
+export function spocitatLekce(hodnoceni: UlozeneHodnoceni[], vypnute: ReadonlySet<string>): Lekce[] {
   const pouzitelna = hodnoceni.filter((h) => !h.dulezite);
   const lekce: Lekce[] = [];
-  for (const sk of ['odber', 'ekg', 'uzv', 'obecne'] as SkupinaLekce[]) {
+  for (const sk of ['odber', 'ekg', 'uzv', 'obecne'] as const) {
     const vSkupine = pouzitelna.filter((h) => skupina(h.vysetreni) === sk);
     for (const [druh, pole] of POLE) {
-      // shluky podobných formulací: [kanonický text, množina id hodnocení]
-      const shluky: { text: string; kde: Set<string> }[] = [];
+      const vyskyt = new Map<string, Set<string>>();
       for (const h of vSkupine) {
-        for (const polozka of h[pole]) {
-          const s = shluky.find((x) => podobnostPopisu(x.text, polozka) >= PRAH_PODOBNOSTI);
-          if (s) s.kde.add(h.id);
-          else shluky.push({ text: polozka, kde: new Set([h.id]) });
+        for (const text of vybratPolozky(druh, h[pole])) {
+          const omezeni = JEN_PRO.get(text);
+          if (omezeni && omezeni !== sk) continue;
+          const kde = vyskyt.get(text) ?? new Set<string>();
+          kde.add(h.id);
+          vyskyt.set(text, kde);
         }
       }
-      for (const s of shluky) {
-        if (s.kde.size < MIN_ROZHOVORU) continue;
-        const id = createHash('sha256').update(`${druh}|${sk}|${s.text.toLowerCase()}`).digest('hex').slice(0, 12);
-        const sNim = vSkupine.filter((h) => s.kde.has(h.id)).map(pokles).filter((x): x is number => x !== null);
-        const bezNej = vSkupine.filter((h) => !s.kde.has(h.id)).map(pokles).filter((x): x is number => x !== null);
-        const st = stare.get(id);
+      for (const [text, kde] of vyskyt) {
+        if (kde.size < MIN_ROZHOVORU) continue;
+        const id = createHash('sha256').update(`${druh}|${sk}|${text}`).digest('hex').slice(0, 12);
+        const sNim = vSkupine.filter((h) => kde.has(h.id)).map(pokles).filter((x): x is number => x !== null);
+        const bezNej = vSkupine.filter((h) => !kde.has(h.id)).map(pokles).filter((x): x is number => x !== null);
         lekce.push({
-          id, druh, skupina: sk, text: st?.upraveno ? st.text : s.text, pocet_rozhovoru: s.kde.size,
-          efekt: { s: prumer(sNim), bez: prumer(bezNej) }, zapnuto: st?.zapnuto ?? true, upraveno: st?.upraveno ?? false,
+          id, druh, skupina: sk, text, pocet_rozhovoru: kde.size,
+          efekt: { s: prumer(sNim), bez: prumer(bezNej) }, zapnuto: !vypnute.has(id),
         });
       }
     }
   }
-  return lekce.sort((a, b) => b.pocet_rozhovoru - a.pocet_rozhovoru || a.text.localeCompare(b.text));
+  return lekce.sort((a, b) => b.pocet_rozhovoru - a.pocet_rozhovoru || a.text.localeCompare(b.text, 'cs'));
 }
 
-const SKUPINA: Record<SkupinaLekce, string> = { odber: 'U odběru', ekg: 'U EKG', uzv: 'U echa srdíčka', obecne: 'Obecně' };
+const SKUPINA: Record<SkupinaLekce, string> = { odber: 'Při odběru', ekg: 'Při EKG', uzv: 'Při echu srdíčka', obecne: 'Při vyšetření' };
 
-/** šablona bez AI (druhá osoba, nejvýš 12 odrážek, ≤ 1800 znaků) */
+function veta(l: Lekce): string | undefined {
+  const rada = RADY[l.druh].get(l.text);
+  if (rada) return `- ${SKUPINA[l.skupina]} ${rada}.`;
+}
+
 export function textSablonou(lekce: Lekce[]): string {
-  const radky = lekce.filter((l) => l.zapnuto).slice(0, MAX_ODRAZEK).map((l) => {
-    const co = l.text.replace(/[.]+$/, '');
-    if (l.druh === 'fungovalo') return `- ${SKUPINA[l.skupina]} děti uklidní: ${co}.`;
-    if (l.druh === 'nefungovalo') return `- ${SKUPINA[l.skupina]} nepomáhá: ${co}.`;
-    return `- Vyhni se: ${co}.`;
-  });
-  return zkratitLekce(radky.join('\n'));
-}
-
-export function zkratitLekce(text: string): string {
-  if (text.length <= LEKCE_MAX) return text;
-  const radky = text.split('\n');
-  while (radky.join('\n').length > LEKCE_MAX && radky.length > 1) radky.pop();
-  return radky.join('\n').slice(0, LEKCE_MAX);
-}
-
-type Klient = { messages: { create(p: unknown): Promise<{ content: { type: string; text?: string }[] }> } };
-const require = createRequire(import.meta.url);
-
-/** Claude napíše text pro Huga (druhá osoba, stabilní: nezměněné lekce převezme z minulé verze); bez klíče šablona */
-export async function navrhnoutText(lekce: Lekce[], minula: string | null, apiKey: string, klient?: Klient): Promise<string> {
-  const zapnute = lekce.filter((l) => l.zapnuto);
-  if (!zapnute.length) return '';
-  if (!apiKey && !klient) return textSablonou(lekce);
-  try {
-    const k = klient ?? (() => {
-      const { default: Anthropic } = require('@anthropic-ai/sdk') as { default: new (o: Record<string, unknown>) => Klient };
-      return new Anthropic({ apiKey, maxRetries: 1, timeout: 30_000, logLevel: 'off' });
-    })();
-    const r = await k.messages.create({
-      model: 'claude-sonnet-5-5', max_tokens: 900,
-      system: `Píšeš krátké rady pro mluvícího medvídka Huga, který uklidňuje děti při vyšetření. Napiš nejvýš ${MAX_ODRAZEK} odrážek začínajících „- “, česky, ve druhé osobě („Při vpichu počítej nahlas…“), každá jedna krátká věta, bez jmen a citací, celkem nejvýš ${LEKCE_MAX} znaků. Rady, které jsou už v minulé verzi a nezměnily se, převezmi doslova. Jen text odrážek.`,
-      messages: [{ role: 'user', content: JSON.stringify({ minula_verze: minula ?? '', lekce: zapnute.map((l) => ({ druh: l.druh, vysetreni: l.skupina, text: l.text, rozhovoru: l.pocet_rozhovoru, efekt: l.efekt })) }) }],
-    });
-    const text = r.content.filter((c) => c.type === 'text').map((c) => c.text ?? '').join('').trim();
-    const odrazky = text.split('\n').map((x) => x.trim()).filter((x) => x.startsWith('- ')).slice(0, MAX_ODRAZEK);
-    return odrazky.length ? zkratitLekce(odrazky.join('\n')) : textSablonou(lekce);
-  } catch {
-    return textSablonou(lekce);
+  const radky: string[] = [];
+  for (const l of lekce) {
+    const radek = l.zapnuto && veta(l);
+    if (!radek) continue;
+    if (radky.length === MAX_ODRAZEK || [...radky, radek].join('\n').length > LEKCE_MAX) break;
+    radky.push(radek);
   }
+  return radky.join('\n');
+}
+
+/** Po restartu musí mít každý schválený řádek oporu v hodnoceních i v aktuálním slovníku.
+ * Přepínače platí až pro další návrh. Dříve schválenou verzi samy o sobě nemění. */
+export function platnaVerze(text: string, lekce: Lekce[]): boolean {
+  const povolene = new Set(lekce.map(veta));
+  const radky = text.split('\n');
+  return radky.length <= MAX_ODRAZEK && text.length <= LEKCE_MAX && radky.every((r) => povolene.has(r));
 }

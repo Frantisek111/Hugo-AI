@@ -1,17 +1,13 @@
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { ClipboardCopy, Database, GraduationCap, Pencil, RefreshCw, Send } from 'lucide-react';
-import { LEKCE_MAX, MAX_ODRAZEK, MIN_ROZHOVORU, type Lekce, type StavUceni, type VerzeLekci } from '@shared/uceni';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { Database, GraduationCap, RefreshCw, Send } from 'lucide-react';
+import { MIN_ROZHOVORU, type Lekce, type StavUceni, type VerzeLekci } from '@shared/uceni';
 import { api, ApiChyba } from '../../api';
 import { useRole } from '../../hooks/useRole';
 import { datumCas, sklonuj } from '../../lib/format';
-import { Badge, Banner, Button, Card, EmptyState, IconButton, Skeleton, SkeletonRows, Switch, TextInput, cn, useToast } from '../../ui';
-import { CONTROL_BASE, controlBorder } from '../../ui/Field';
-import { DRUH_POPIS, popisEfektu, seskupitLekce, souhrnHodnoceni, vRozhovorech, zkontrolovatNavrh } from './uceniModel';
+import { Badge, Banner, Button, Card, EmptyState, Skeleton, SkeletonRows, Switch, cn, useToast } from '../../ui';
+import { akceNavrhu, DRUH_POPIS, popisEfektu, seskupitLekce, souhrnHodnoceni, vRozhovorech, zkontrolovatNavrh } from './uceniModel';
 
-/** stejná mez jako na serveru (PUT /api/uceni/lekce/:id) */
-const LEKCE_TEXT_MAX = 200;
-
-type ZmenaLekce = { zapnuto?: boolean; text?: string };
+type ZmenaLekce = { zapnuto: boolean };
 
 /** 403 přeloží na srozumitelnou větu; jinak česká chyba ze serveru. */
 function zpravaChyby(e: unknown, jinak: string): string {
@@ -29,145 +25,45 @@ interface LekceRadekProps {
 }
 
 function LekceRadek({ lekce, smiUpravit, onZmena }: LekceRadekProps) {
-  const id = useId();
-  const [upravuji, setUpravuji] = useState(false);
-  const [text, setText] = useState(lekce.text);
-  const [busy, setBusy] = useState<'prepinac' | 'text' | null>(null);
   const [chyba, setChyba] = useState<string | null>(null);
-  const upravitRef = useRef<HTMLButtonElement>(null);
-  const vstupRef = useRef<HTMLInputElement>(null);
-  const vratitFokus = useRef(false);
-
-  // po otevření úprav fokus do pole, po zavření zpět na tužku
-  useEffect(() => {
-    if (upravuji) vstupRef.current?.focus();
-    else if (vratitFokus.current) {
-      vratitFokus.current = false;
-      upravitRef.current?.focus();
-    }
-  }, [upravuji]);
-
-  function otevrit() {
-    setText(lekce.text);
-    setChyba(null);
-    setUpravuji(true);
-  }
-
-  function zavrit() {
-    vratitFokus.current = true;
-    setUpravuji(false);
-    setChyba(null);
-  }
-
   async function prepnout(zapnuto: boolean) {
-    setBusy('prepinac');
     setChyba(null);
-    const c = await onZmena(lekce.id, { zapnuto });
-    setBusy(null);
-    if (c) setChyba(c);
+    setChyba(await onZmena(lekce.id, { zapnuto }));
   }
-
-  async function ulozit(ev: FormEvent) {
-    ev.preventDefault();
-    const t = text.trim();
-    if (!t) {
-      setChyba('Text lekce nesmí být prázdný.');
-      return;
-    }
-    if (t === lekce.text) {
-      zavrit();
-      return;
-    }
-    setBusy('text');
-    setChyba(null);
-    const c = await onZmena(lekce.id, { text: t });
-    setBusy(null);
-    if (c) setChyba(c);
-    else zavrit();
-  }
-
   const druh = DRUH_POPIS[lekce.druh];
-  const textId = `${id}-text`;
-  const vstupId = `${id}-vstup`;
-  const pocetId = `${id}-pocet`;
-  const chybaId = `${id}-chyba`;
-
+  const popis = lekce.text === 'řekl nebolí to' ? 'slib, že to nebude bolet' : lekce.text;
   return (
-    <li className="flex flex-col gap-3 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-start sm:justify-between sm:gap-6" aria-busy={busy ? true : undefined}>
+    <li className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
       <div className="min-w-0 flex-1">
-        {upravuji ? (
-          <form
-            onSubmit={(e) => void ulozit(e)}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape' && busy !== 'text') {
-                e.stopPropagation();
-                zavrit();
-              }
-            }}
-            className="flex flex-col gap-2"
-          >
-            <label htmlFor={vstupId} className="text-sm font-medium">Text lekce</label>
-            <TextInput
-              ref={vstupRef}
-              id={vstupId}
-              value={text}
-              maxLength={LEKCE_TEXT_MAX}
-              invalid={Boolean(chyba)}
-              aria-describedby={chyba ? `${pocetId} ${chybaId}` : pocetId}
-              onChange={(e) => setText(e.target.value)}
-            />
-            <div className="flex flex-wrap items-center gap-2">
-              <Button type="submit" loading={busy === 'text'}>Uložit text</Button>
-              <Button variant="ghost" onClick={zavrit} disabled={busy === 'text'}>Zrušit</Button>
-              <span id={pocetId} className="num ml-auto text-sm text-text-muted">{text.length} z {LEKCE_TEXT_MAX} znaků</span>
-            </div>
-          </form>
-        ) : (
-          <p id={textId} className={cn(!lekce.zapnuto && 'text-text-muted')}>{lekce.text}</p>
-        )}
+        <p className={cn(!lekce.zapnuto && 'text-text-muted')}>{popis}</p>
         <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-text-muted">
           <Badge tone={druh.tone}>{druh.text}</Badge>
-          {lekce.upraveno ? <Badge tone="info" title="Text upravil správce, nový návrh ho nepřepíše.">Upraveno</Badge> : null}
           <span className="num">{vRozhovorech(lekce.pocet_rozhovoru)}</span>
           <span className="num">{popisEfektu(lekce.efekt)}</span>
         </div>
-        {chyba ? <p id={chybaId} role="alert" className="mt-1.5 text-sm font-medium text-danger-ink">{chyba}</p> : null}
+        {chyba ? <p role="alert" className="mt-1.5 text-sm font-medium text-danger-ink">{chyba}</p> : null}
       </div>
-      <div className="flex shrink-0 items-center gap-2">
-        <Switch checked={lekce.zapnuto} onChange={(v) => void prepnout(v)} disabled={!smiUpravit || busy !== null}>
-          <span className="font-medium">
-            {lekce.zapnuto ? 'Zapnuto' : 'Vypnuto'}
-            <span className="sr-only">, lekce: {lekce.text}</span>
-          </span>
-        </Switch>
-        <IconButton
-          ref={upravitRef}
-          label="Upravit text"
-          aria-describedby={textId}
-          icon={<Pencil className="h-4 w-4" />}
-          onClick={otevrit}
-          disabled={!smiUpravit || upravuji || busy !== null}
-        />
-      </div>
+      <Switch
+        checked={lekce.zapnuto}
+        ariaLabel={popis}
+        onChange={(v) => void prepnout(v)}
+        disabled={!smiUpravit}
+        className="shrink-0"
+      />
     </li>
   );
 }
 
 /* ------------------------------------------------------------------ schválená verze a historie */
 
-interface VerzeSekceProps {
-  stav: StavUceni;
-  smiKopirovat: boolean;
-  onKopirovat: (v: VerzeLekci) => void;
-}
-
-function VerzeSekce({ stav, smiKopirovat, onKopirovat }: VerzeSekceProps) {
+function VerzeSekce({ stav }: { stav: StavUceni }) {
   const id = useId();
   const [vybrana, setVybrana] = useState<number | null>(null);
   const [detail, setDetail] = useState<VerzeLekci | null>(null);
   const [chyba, setChyba] = useState<string | null>(null);
   const posledni = useRef<number | null>(null);
   const { schvaleno, historie } = stav;
+  const odebrat = !schvaleno && (historie[0]?.odvolano || stav.vynechano);
 
   async function nacist(cislo: number) {
     posledni.current = cislo;
@@ -195,19 +91,23 @@ function VerzeSekce({ stav, smiKopirovat, onKopirovat }: VerzeSekceProps) {
     <Card as="section" padding="lg" aria-labelledby={`${id}-nadpis`} className="flex flex-col gap-4">
       <div>
         <h2 id={`${id}-nadpis`} className="text-lg">Schválená verze</h2>
-        <p className="mt-1 max-w-2xl text-text-muted">Tento text mají medvídci. Dostanou ho při každém připojení a hned po schválení nové verze.</p>
+        {schvaleno ? (
+          <p className="mt-1 max-w-2xl text-text-muted">Po schválení a při každém připojení Centrum žádá medvídky v nemocnici o použití těchto rad. Přijetí nepotvrzují.</p>
+        ) : null}
       </div>
       {schvaleno ? (
         <>
-          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm sm:flex sm:flex-wrap sm:gap-x-6">
+          <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm sm:flex sm:flex-wrap sm:gap-x-6">
             <div className="contents sm:flex sm:gap-2"><dt className="text-text-muted">Verze</dt><dd className="num font-medium">{schvaleno.cislo}</dd></div>
             <div className="contents sm:flex sm:gap-2"><dt className="text-text-muted">Schváleno</dt><dd><time dateTime={schvaleno.cas}>{datumCas(schvaleno.cas)}</time></dd></div>
-            <div className="contents sm:flex sm:gap-2"><dt className="text-text-muted">Kdo schválil</dt><dd>{schvaleno.kdo || '—'}</dd></div>
+            <div className="contents sm:flex sm:gap-2"><dt className="text-text-muted">Kdo schválil</dt><dd className="break-words">{schvaleno.kdo || '—'}</dd></div>
           </dl>
           <pre className="whitespace-pre-wrap break-words rounded border border-border bg-surface-2 p-3 font-sans leading-relaxed">{schvaleno.text}</pre>
         </>
+      ) : odebrat ? (
+        <p className="max-w-2xl text-text-muted">Žádné rady teď neplatí. Při každém připojení Centrum žádá medvídky v nemocnici o odstranění dřívějších rad. Přijetí požadavku nepotvrzují.</p>
       ) : (
-        <p className="text-text-muted">Zatím není schválená žádná verze. Medvídci se řídí jen základními pokyny.</p>
+        <p className="text-text-muted">Centrum začne posílat rady po schválení první verze.</p>
       )}
 
       {historie.length > 0 ? (
@@ -215,6 +115,14 @@ function VerzeSekce({ stav, smiKopirovat, onKopirovat }: VerzeSekceProps) {
           <h3 className="text-base">Historie verzí</h3>
           <ul className="flex flex-col divide-y divide-border rounded-lg border border-border">
             {historie.map((v) => {
+              if (v.odvolano) return (
+                <li key={v.cislo} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2">
+                  <span className="num font-medium">Verze {v.cislo}</span>
+                  <time className="num text-sm text-text-muted" dateTime={v.cas}>{datumCas(v.cas)}</time>
+                  <span className="min-w-0 break-words text-sm text-text-muted">{v.kdo || '—'}</span>
+                  <Badge tone="info">Odvolání všech rad</Badge>
+                </li>
+              );
               const otevrena = vybrana === v.cislo;
               const detailId = `${id}-verze-${v.cislo}`;
               return (
@@ -231,7 +139,7 @@ function VerzeSekce({ stav, smiKopirovat, onKopirovat }: VerzeSekceProps) {
                   >
                     <span className="num font-medium">Verze {v.cislo}</span>
                     <time className="num text-sm text-text-muted" dateTime={v.cas}>{datumCas(v.cas)}</time>
-                    <span className="text-sm text-text-muted">{v.kdo || '—'}</span>
+                    <span className="min-w-0 break-words text-sm text-text-muted">{v.kdo || '—'}</span>
                     {schvaleno?.cislo === v.cislo ? <Badge tone="ok">Platí</Badge> : null}
                     <span className="ml-auto text-sm text-accent-ink">{otevrena ? 'Skrýt text' : 'Zobrazit text'}</span>
                   </button>
@@ -246,15 +154,7 @@ function VerzeSekce({ stav, smiKopirovat, onKopirovat }: VerzeSekceProps) {
                           <Skeleton className="w-1/2" />
                         </div>
                       ) : (
-                        <>
-                          <pre className="whitespace-pre-wrap break-words rounded border border-border bg-surface-2 p-3 font-sans leading-relaxed">{detail.text}</pre>
-                          <div className="flex flex-wrap items-center gap-3">
-                            <Button icon={<ClipboardCopy className="h-4 w-4" />} disabled={!smiKopirovat} onClick={() => onKopirovat(detail)}>
-                              Zkopírovat do návrhu
-                            </Button>
-                            {!smiKopirovat ? <span className="text-sm text-text-muted">Návrh upravuje správce.</span> : null}
-                          </div>
-                        </>
+                        <pre className="whitespace-pre-wrap break-words rounded border border-border bg-surface-2 p-3 font-sans leading-relaxed">{detail.text}</pre>
                       )}
                     </div>
                   ) : null}
@@ -280,19 +180,27 @@ export default function UceniScreen() {
   const [stav, setStav] = useState<StavUceni | null>(null);
   const [chyba, setChyba] = useState<string | null>(null);
   const [obnovuji, setObnovuji] = useState(false);
-  /** null = návrh se řídí serverem; jinak ruční úpravy (nebo zkopírovaná verze) */
-  const [vlastniNavrh, setVlastniNavrh] = useState<string | null>(null);
-  const [lekceZmeneny, setLekceZmeneny] = useState(false);
-  const [akce, setAkce] = useState<'pregenerovat' | 'schvalit' | 'demo' | null>(null);
+  const [akce, setAkce] = useState<'lekce' | 'schvalit' | 'demo' | null>(null);
   const [hlaseni, setHlaseni] = useState<Hlaseni | null>(null);
-  const navrhRef = useRef<HTMLTextAreaElement>(null);
+  const [zastaraly, setZastaraly] = useState(false);
+  const pozadavek = useRef(0);
 
   const nacist = useCallback(async () => {
+    const cislo = ++pozadavek.current;
     try {
-      setStav(await api.uceni.stav());
+      const data = await api.uceni.stav();
+      if (cislo !== pozadavek.current) return;
+      if (!data.revize) {
+        setStav(null);
+        setChyba('Tato verze Centra neumí ověřit návrh. Požádejte správce o aktualizaci.');
+        return;
+      }
+      setStav(data);
+      setHlaseni(null);
+      setZastaraly(false);
       setChyba(null);
     } catch (e) {
-      setChyba(zpravaChyby(e, 'Lekce se nepodařilo načíst.'));
+      if (cislo === pozadavek.current) setChyba(zpravaChyby(e, 'Lekce se nepodařilo načíst.'));
     }
   }, []);
 
@@ -307,44 +215,33 @@ export default function UceniScreen() {
   }
 
   const zmenitLekci = useCallback(async (lekce: string, zmena: ZmenaLekce): Promise<string | null> => {
+    setAkce('lekce');
+    setHlaseni(null);
     try {
       setStav(await api.uceni.upravitLekci(lekce, zmena));
-      setLekceZmeneny(true);
       return null;
     } catch (e) {
       return zpravaChyby(e, 'Lekci se nepodařilo uložit.');
-    }
-  }, []);
-
-  async function pregenerovat() {
-    const predchozi = vlastniNavrh;
-    setAkce('pregenerovat');
-    setHlaseni(null);
-    try {
-      const s = await api.uceni.pregenerovat();
-      setStav(s);
-      setVlastniNavrh(null);
-      setLekceZmeneny(false);
-      if (predchozi !== null && predchozi !== s.navrh) {
-        toast.undo('Nový návrh nahradil vaše úpravy.', () => setVlastniNavrh(predchozi));
-      }
-      setHlaseni({ tone: 'ok', text: 'Nový návrh vychází ze zapnutých lekcí. Medvídci ho dostanou až po schválení.' });
-    } catch (e) {
-      setHlaseni({ tone: 'danger', text: zpravaChyby(e, 'Nový návrh se nepodařilo vytvořit.') });
     } finally {
       setAkce(null);
     }
-  }
+  }, []);
 
-  async function schvalit(text: string) {
+  async function schvalit({ navrh, revize }: StavUceni) {
     setAkce('schvalit');
     setHlaseni(null);
     try {
-      const s = await api.uceni.schvalit(text.trim());
+      const odeslat: (text: string, revize: string) => Promise<StavUceni> = api.uceni.schvalit;
+      const s = await odeslat(navrh, revize);
       setStav(s);
-      setHlaseni({ tone: 'ok', text: `Verze ${s.schvaleno?.cislo ?? ''} schválena, posláno připojeným medvídkům.` });
+      setHlaseni({
+        tone: 'ok', text: s.schvaleno
+          ? `Verze ${s.schvaleno.cislo} je schválená.`
+          : 'Rady jsou v Centru odvolané. Centrum žádá medvídky o jejich odstranění.',
+      });
     } catch (e) {
-      setHlaseni({ tone: 'danger', text: zpravaChyby(e, 'Návrh se nepodařilo schválit.') });
+      setZastaraly(true);
+      setHlaseni({ tone: 'danger', text: zpravaChyby(e, 'Změnu se nepodařilo ověřit. Obnovte seznam a zkontrolujte schválenou verzi.') });
     } finally {
       setAkce(null);
     }
@@ -364,12 +261,6 @@ export default function UceniScreen() {
     } finally {
       setAkce(null);
     }
-  }
-
-  function kopirovatVerzi(v: VerzeLekci) {
-    setVlastniNavrh(v.text);
-    setHlaseni({ tone: 'ok', text: `Text verze ${v.cislo} je v návrhu. Schválením z něj vznikne nová verze.` });
-    navrhRef.current?.focus();
   }
 
   if (chyba && !stav) {
@@ -394,16 +285,12 @@ export default function UceniScreen() {
 
   const prazdno = stav.hodnoceni.celkem === 0;
   const skupiny = seskupitLekce(stav.lekce);
-  const navrh = vlastniNavrh ?? stav.navrh;
-  const upraveny = vlastniNavrh !== null && vlastniNavrh !== stav.navrh;
-  const kontrola = zkontrolovatNavrh(navrh);
-  const presZnaky = kontrola.znaku > LEKCE_MAX;
-  const presOdrazky = kontrola.odrazek > MAX_ODRAZEK;
-  const ukazChybu = spravce && kontrola.chyba !== null;
-  const navrhId = `${id}-navrh`;
-  const pocitadloId = `${id}-pocitadlo`;
-  const chybaNavrhuId = `${id}-chyba-navrhu`;
-  const napovedaId = `${id}-napoveda`;
+  const kontrola = zkontrolovatNavrh(stav.navrh);
+  const moznost = akceNavrhu(stav);
+  const odvolat = moznost === 'odvolat';
+  const schvaleny = stav.navrh === stav.schvaleno?.text;
+  const pracuji = obnovuji || akce !== null;
+  const smiUpravit = spravce && !pracuji && !zastaraly && !chyba;
 
   return (
     <div className="flex flex-col gap-6">
@@ -411,6 +298,7 @@ export default function UceniScreen() {
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 id={`${id}-nadpis`} className="text-lg">Co se Hugo naučil</h2>
+            {stav.demo ? <Badge tone="info">Zkušební režim</Badge> : null}
             <p className="mt-1 max-w-3xl text-text-muted">
               {souhrnHodnoceni(stav.hodnoceni)}
               {stav.hodnoceni.posledni ? (
@@ -420,11 +308,14 @@ export default function UceniScreen() {
               ) : null}
             </p>
           </div>
-          <Button icon={<RefreshCw className="h-4 w-4" />} loading={obnovuji} onClick={() => void obnovit()}>Obnovit</Button>
+          <Button icon={<RefreshCw className="h-4 w-4" />} loading={obnovuji} disabled={akce !== null} onClick={() => void obnovit()}>Obnovit</Button>
         </div>
         {chyba ? <Banner tone="danger" title="Obnovení se nepodařilo">{chyba}</Banner> : null}
+        {stav.vynechano ? (
+          <Banner tone="info">Centrum vynechalo starší záznamy, u kterých nelze ověřit původ textu.</Banner>
+        ) : null}
         {!spravce ? (
-          <Banner tone="info">Lekce zapíná, upravuje a schvaluje správce. Tady je vidíte jen pro čtení.</Banner>
+          <Banner tone="info">Lekce vybírá a schvaluje správce. Tady si je můžete přečíst.</Banner>
         ) : null}
       </Card>
 
@@ -435,7 +326,7 @@ export default function UceniScreen() {
           text="Lekce vznikají z opakovaných zkušeností v hodnocení rozhovorů. Po dalších návštěvách zvolte „Obnovit“."
           action={
             spravce && 'demo' in stav && stav.demo === true ? (
-              <Button variant="primary" icon={<Database className="h-4 w-4" />} loading={akce === 'demo'} onClick={() => void naplnitDemo()}>
+              <Button variant="primary" icon={<Database className="h-4 w-4" />} disabled={!smiUpravit} loading={akce === 'demo'} onClick={() => void naplnitDemo()}>
                 Přidat ukázková hodnocení
               </Button>
             ) : null
@@ -448,7 +339,7 @@ export default function UceniScreen() {
               <h2 id={`${id}-lekce`} className="text-lg">Lekce z rozhovorů</h2>
               <p className="mt-1 max-w-3xl text-text-muted">
                 Lekce vznikne, když se stejná zkušenost objeví aspoň ve {MIN_ROZHOVORU} rozhovorech. Pokles strachu je průměrný rozdíl
-                před a po vyšetření na stupnici 0 až 5. Do návrhu jdou jen zapnuté lekce.
+                před a po vyšetření na stupnici 0 až 5. Přepínače mění jen návrh.
               </p>
             </div>
             {skupiny.length === 0 ? (
@@ -464,7 +355,7 @@ export default function UceniScreen() {
                   </h3>
                   <ul aria-labelledby={`${id}-sk-${s.id}`} className="flex flex-col divide-y divide-border rounded-lg border border-border px-3 py-3">
                     {s.lekce.map((l) => (
-                      <LekceRadek key={l.id} lekce={l} smiUpravit={spravce} onZmena={zmenitLekci} />
+                      <LekceRadek key={l.id} lekce={l} smiUpravit={smiUpravit} onZmena={zmenitLekci} />
                     ))}
                   </ul>
                 </div>
@@ -475,71 +366,42 @@ export default function UceniScreen() {
           <Card as="section" padding="lg" aria-labelledby={`${id}-navrh-nadpis`} className="flex flex-col gap-4">
             <div>
               <h2 id={`${id}-navrh-nadpis`} className="text-lg">Návrh pro medvídky</h2>
-              <p className="mt-1 max-w-3xl text-text-muted">
-                Návrh vzniká ze zapnutých lekcí. Medvídkům jde až schválená verze, do té doby se nic nemění.
-              </p>
-            </div>
-            {lekceZmeneny ? (
-              <Banner tone="info">Lekce se změnily. Pro aktualizaci návrhu zvolte „Vytvořit nový návrh“.</Banner>
-            ) : null}
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor={navrhId} className="font-medium">Text pro medvídky</label>
-              <p id={napovedaId} className="-mt-0.5 text-sm text-text-muted">
-                Každá rada na vlastním řádku začínajícím „- “, ve druhé osobě, bez jmen.
-              </p>
-              <textarea
-                ref={navrhRef}
-                id={navrhId}
-                rows={12}
-                value={navrh}
-                readOnly={!spravce}
-                aria-invalid={ukazChybu || undefined}
-                aria-describedby={[napovedaId, pocitadloId, ukazChybu ? chybaNavrhuId : ''].filter(Boolean).join(' ')}
-                onChange={(e) => {
-                  setVlastniNavrh(e.target.value);
-                  // staré potvrzení („Verze N schválena…“) by k rozepsanému textu už neplatilo
-                  setHlaseni(null);
-                }}
-                placeholder={spravce ? 'Napište rady nebo zvolte „Vytvořit nový návrh“.' : 'Zatím prázdné.'}
-                className={cn(CONTROL_BASE, controlBorder(ukazChybu), 'resize-y py-2 leading-relaxed', !spravce && 'bg-surface-2')}
-              />
-              <p id={pocitadloId} className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-                <span className={cn('num', presZnaky ? 'font-medium text-danger-ink' : 'text-text-muted')}>
-                  {kontrola.znaku} z {LEKCE_MAX} znaků{presZnaky ? ', přes limit' : ''}
-                </span>
-                <span className={cn('num', presOdrazky ? 'font-medium text-danger-ink' : 'text-text-muted')}>
-                  {kontrola.odrazek} z {MAX_ODRAZEK} odrážek{presOdrazky ? ', přes limit' : ''}
-                </span>
-                {upraveny ? <span className="text-text-muted">Upraveno ručně, zatím neschváleno</span> : null}
-              </p>
-              {/* živá oblast zůstává ve stromu přístupnosti; prázdná je sr-only, aby nedělala mezeru */}
-              <p id={chybaNavrhuId} aria-live="polite" className={ukazChybu ? 'text-sm font-medium text-danger-ink' : 'sr-only'}>
-                {ukazChybu ? kontrola.chyba : ''}
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2 border-t border-border pt-4">
-              <Button
-                variant="primary"
-                icon={<Send className="h-4 w-4" />}
-                loading={akce === 'schvalit'}
-                disabled={!spravce || kontrola.chyba !== null || (akce !== null && akce !== 'schvalit')}
-                onClick={() => void schvalit(navrh)}
-              >
-                Schválit a poslat medvídkům
-              </Button>
-              <Button
-                icon={<RefreshCw className="h-4 w-4" />}
-                loading={akce === 'pregenerovat'}
-                disabled={!spravce || (akce !== null && akce !== 'pregenerovat')}
-                onClick={() => void pregenerovat()}
-              >
-                Vytvořit nový návrh
-              </Button>
-              {upraveny && spravce ? (
-                <Button variant="ghost" disabled={akce !== null} onClick={() => setVlastniNavrh(null)}>Zahodit úpravy</Button>
+              {odvolat ? (
+                <p className="mt-1 max-w-3xl text-text-muted">
+                  Všechny lekce jsou vypnuté. Dříve schválené rady dál platí, dokud je správce neodvolá.
+                  Potom Centrum požádá medvídky v nemocnici o odstranění rad. Přijetí požadavku nepotvrzují.
+                </p>
+              ) : stav.navrh ? (
+                <p className="mt-1 max-w-3xl text-text-muted">
+                  Centrum používá jen předem připravené věty. Po schválení požádá připojené medvídky v nemocnici o použití tohoto textu.
+                </p>
               ) : null}
-              {!spravce ? <span className="text-sm text-text-muted">Nový návrh může vytvořit a schválit jen správce.</span> : null}
             </div>
+            {stav.navrh ? (
+              <pre className="whitespace-pre-wrap break-words rounded border border-border bg-surface-2 p-3 font-sans leading-relaxed">{stav.navrh}</pre>
+            ) : null}
+            {kontrola.odrazek < stav.lekce.filter((l) => l.zapnuto).length ? (
+              <Banner tone="info">Do návrhu se vešly jen nejčastější rady. Výběr můžete změnit vypnutím některých lekcí.</Banner>
+            ) : null}
+            {schvaleny && !hlaseni ? <p className="text-ok-ink">Tento text už je schválený.</p> : null}
+            {!odvolat && kontrola.chyba && stav.lekce.length > 0 ? <p className="text-text-muted">{kontrola.chyba}</p> : null}
+            {!stav.lekce.length ? <p className="text-text-muted">Návrh se zobrazí po první lekci.</p> : null}
+            {spravce && moznost ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  variant={odvolat ? 'danger' : 'primary'}
+                  icon={odvolat ? undefined : <Send className="h-4 w-4" />}
+                  loading={akce === 'schvalit'}
+                  disabled={!smiUpravit || (!odvolat && !!kontrola.chyba) || schvaleny}
+                  onClick={() => void schvalit(stav)}
+                >
+                  {odvolat ? 'Odvolat všechny rady' : 'Schválit a poslat'}
+                </Button>
+                {zastaraly ? (
+                  <Button loading={obnovuji} onClick={() => void obnovit()}>Obnovit návrh</Button>
+                ) : null}
+              </div>
+            ) : null}
             <p
               role="status"
               aria-live="polite"
@@ -551,7 +413,7 @@ export default function UceniScreen() {
         </>
       )}
 
-      {!prazdno || stav.schvaleno ? <VerzeSekce stav={stav} smiKopirovat={spravce && !prazdno} onKopirovat={kopirovatVerzi} /> : null}
+      {!prazdno || stav.schvaleno || stav.vynechano ? <VerzeSekce stav={stav} /> : null}
     </div>
   );
 }
