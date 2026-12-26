@@ -44,7 +44,10 @@ describe('YAML úložiště', () => {
     storage = new YamlStorage({ settings: settingsFile, devices }, (changes) => appendHistory(changes, history));
   });
 
-  afterEach(() => rmSync(folder, { recursive: true, force: true }));
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    rmSync(folder, { recursive: true, force: true });
+  });
 
   it('zachová komentáře, pořadí, neznámá pole a zapíše jen změněné pole', () => {
     expect(storage.getDevice('hugo-01')?.VOICE_SPEED).toBe(0.95);
@@ -123,6 +126,94 @@ describe('YAML úložiště', () => {
     expect(readFileSync(history, 'utf8')).not.toMatch(/Jméno dítěte|Soukromá poznámka/);
     storage.remove(added.id);
     expect(storage.getDevice(added.id)).toBeUndefined();
+  });
+
+  it('do kopie přenese technické nastavení, nikoli dítě, umístění a údaje původního zařízení', () => {
+    const audit = vi.fn();
+    storage = new YamlStorage({ settings: settingsFile, devices }, audit);
+    const puvodni = storage.patch('hugo-01', {
+      nazev: 'SOUKROME', oddeleni: 'Odběry', poznamka: 'SOUKROME', umisteni: 'SOUKROME',
+      CHILD_NAME: 'SOUKROME', CHILD_AGE: '7', PROCEDURE: 'ekg', pamet: ['SOUKROME'], pas: true, jazyk: 'uk',
+      mac: '11:22:33:44:55:66', wifi_profil: 'SOUKROME', firmware_verze: 'SOUKROME',
+      hlas_vlastni: true, VOICE_ID: 'SOUKROME12345678', DEFAULT_VOLUME: 34, LED_BRIGHTNESS: 198,
+    });
+    const kopie = storage.add({ zdroj: puvodni.id });
+    expect(kopie).toMatchObject({
+      id: 'hugo-02', nazev: 'Medvídek hugo-02', oddeleni: 'Odběry', umisteni: '', poznamka: '', pamet: [],
+      CHILD_NAME: '', CHILD_AGE: '', PROCEDURE: storage.getSettings().vychozi.PROCEDURE, jazyk: 'cs', pas: false,
+      mac: '', wifi_profil: '', firmware_verze: '', hlas_vlastni: false, VOICE_ID: storage.getSettings().vychozi.VOICE_ID,
+      DEFAULT_VOLUME: 34, LED_BRIGHTNESS: 198,
+    });
+    expect(storage.getDevice(puvodni.id)).toEqual(puvodni);
+    expect(storage.getDevice(kopie.id)).toEqual(kopie);
+    expect(JSON.stringify(audit.mock.calls)).not.toMatch(/SOUKROME|11:22:33:44:55:66/);
+  });
+
+  it('v provozu ignoruje staré jméno a věk ve výchozích hodnotách, konkrétní vydání zachová', () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    const obsah = YAML.parse(readFileSync(settingsFile, 'utf8'));
+    Object.assign(obsah.vychozi, { CHILD_NAME: 'SOUKROME', CHILD_AGE: '8', PROCEDURE: 'uzv' });
+    const puvodni = YAML.stringify(obsah);
+    writeFileSync(settingsFile, puvodni);
+    expect(storage.getSettings().vychozi).toMatchObject({ CHILD_NAME: '', CHILD_AGE: '', PROCEDURE: 'uzv' });
+    expect(storage.getDevice('hugo-01')).toMatchObject({ CHILD_NAME: '', CHILD_AGE: '' });
+    expect(storage.add({})).toMatchObject({ CHILD_NAME: '', CHILD_AGE: '', PROCEDURE: 'uzv' });
+    expect(storage.patch('hugo-01', { CHILD_NAME: 'Zkouška', CHILD_AGE: '6' })).toMatchObject({ CHILD_NAME: 'Zkouška' });
+    expect(() => storage.patchSettings({ vychozi: obsah.vychozi })).toThrow('při vydání');
+    expect(readFileSync(settingsFile, 'utf8')).toBe(puvodni);
+    const zmena = storage.patchSettings({ vychozi: { ...storage.getSettings().vychozi, DEFAULT_VOLUME: 54 } });
+    expect(zmena.vychozi.DEFAULT_VOLUME).toBe(54);
+    expect(readFileSync(settingsFile, 'utf8')).not.toContain('SOUKROME');
+    expect(storage.getDevice('hugo-01')?.CHILD_NAME).toBe('Zkouška');
+    expect(readFileSync(history, 'utf8')).not.toMatch(/SOUKROME|Zkouška/);
+  });
+
+  it('neodebere používané oddělení a po zrušení jeho hlasu se obnoví obecná volba', () => {
+    storage.patchSettings({
+      oddeleni: ['Odběry', 'Echo'],
+      hlas_oddeleni: { Odběry: { voice_id: 'PlatnyHlas12345678', rychlost: 1.1 } },
+    });
+    expect(() => storage.patchSettings({ oddeleni: ['Echo'] })).toThrow('přesuňte');
+    expect(storage.getSettings().oddeleni).toEqual(['Odběry', 'Echo']);
+    storage.patchSettings({ hlas_oddeleni: {} });
+    expect(new YamlStorage({ settings: settingsFile, devices }).getSettings().hlas_oddeleni).toEqual({});
+    storage.patch('hugo-01', { oddeleni: 'Echo' });
+    expect(storage.patchSettings({ oddeleni: ['Echo'] }).oddeleni).toEqual(['Echo']);
+  });
+
+  it('zpráva o chybě YAML ukáže řádek bez obsahu a nejistý stav neumožní odebrat oddělení', () => {
+    storage.patchSettings({ oddeleni: ['Odběry', 'Echo'] });
+    writeFileSync(devices, 'zarizeni:\n  - nazev: [SOUKROME\n');
+    storage.reload();
+    const { chybySouboru } = storage.getSnapshot();
+    expect(chybySouboru[0]).toMatchObject({ soubor: 'zarizeni.yaml', radek: expect.any(Number) });
+    expect(chybySouboru[0].zprava).toContain('YAML');
+    expect(JSON.stringify(chybySouboru)).not.toContain('SOUKROME');
+    expect(() => storage.patchSettings({ oddeleni: ['Echo'] })).toThrow('YAML');
+    expect(storage.getDevice('hugo-01')?.nazev).toBe('Bruno');
+    const obsah = YAML.parse(readFileSync(settingsFile, 'utf8'));
+    obsah.hlas_oddeleni = { SOUKROME: 'vadné' };
+    writeFileSync(settingsFile, YAML.stringify(obsah));
+    storage.reload();
+    expect(storage.getSnapshot().chybySouboru).toHaveLength(2);
+    expect(JSON.stringify(storage.getSnapshot().chybySouboru)).not.toContain('SOUKROME');
+  });
+
+  it('při ručním odebrání používaného oddělení počká i s dalšími změnami, dokud není medvídek přesunutý', () => {
+    storage.patchSettings({ oddeleni: ['Odběry', 'Echo'] });
+    const obsah = YAML.parse(readFileSync(settingsFile, 'utf8'));
+    obsah.oddeleni = ['Echo'];
+    obsah.vychozi.VOICE_SPEED = 1.12;
+    writeFileSync(settingsFile, YAML.stringify(obsah));
+    storage.reload();
+    expect(storage.getSettings().oddeleni).toEqual(['Odběry', 'Echo']);
+    expect(storage.getDevice('hugo-01')?.VOICE_SPEED).toBe(0.95);
+    expect(storage.getSnapshot().chybySouboru[0]?.zprava).toContain('přesuňte');
+    writeFileSync(devices, seed.replace('oddeleni: Odběry', 'oddeleni: Echo'));
+    storage.reload();
+    expect(storage.getSettings().oddeleni).toEqual(['Echo']);
+    expect(storage.getDevice('hugo-01')?.VOICE_SPEED).toBe(1.12);
+    expect(storage.getSnapshot().chybySouboru).toEqual([]);
   });
 
   it('žádná demo data: stav z yaml se v čase sám nemění a nové zařízení nemá vymyšlenou baterii', () => {
