@@ -53,6 +53,7 @@ async function server(fetch: typeof globalThis.fetch, now: () => number = Date.n
   const prikazy: [string, unknown][] = [];
   const online = new Set<string>();
   const link: Link = {
+    pripravitVraceni: () => {},
     pripojeno: (id) => online.has(id),
     spojeni: () => undefined,
     prikaz: async (id, p) => { prikazy.push([id, p]); return online.has(id) ? { ok: true, zprava: '' } : { ok: false, zprava: 'Medvídek je offline.' }; },
@@ -143,6 +144,18 @@ describe('hlasové API', () => {
     expect(s.prikazy.at(-1)).toEqual(['hugo-01', { prikaz: 'rict', text: 'Ahoj, tohle je můj nový hlas.', hlas: 'hugo' }]);
     expect(s.zaznamy.at(-1)).toMatchObject({ akce: 'hlas_zkouska', zarizeni: 'hugo-01' });
     expect((await s.app.inject({ method: 'POST', url: '/api/zarizeni/hugo-02/zkusit-hlas', headers: s.sestra })).statusCode).toBe(409);
+  });
+
+  it('nepřehraje zkoušku hlasu jiné návštěvě ani při čekání na potvrzení smazání', async () => {
+    const s = await server(fetchHlasy());
+    s.online.add('hugo-01');
+    const zkusit = (navsteva: string | null) => s.app.inject({
+      method: 'POST', url: '/api/zarizeni/hugo-01/zkusit-hlas', headers: s.sestra, payload: { navsteva },
+    });
+    expect((await zkusit('46c2e0ae-1e1e-4e78-b6f8-07a9420f4be5')).statusCode).toBe(409);
+    s.link.spojeni = () => ({ pripojeno: true, stav: 'klid', nepotvrzeno: 'vratit' } as ReturnType<Link['spojeni']>);
+    expect((await zkusit(null)).statusCode).toBe(409);
+    expect(s.prikazy).toEqual([]);
   });
 
   it('dává zkoušce na konkrétním medvídkovi pětisekundový cooldown a hlas-stav omezuje podle IP', async () => {

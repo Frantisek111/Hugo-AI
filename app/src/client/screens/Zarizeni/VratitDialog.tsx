@@ -60,7 +60,7 @@ function Potvrzeni({ puvodni, onClose }: { puvodni: PohledZarizeni; onClose: () 
       {zmena ? (
         <p role="status">{busy ? 'Čekáme na potvrzení vrácení…' : 'Návštěva se mezitím změnila. Zavřete okno a zkontrolujte, kdo má medvídka nyní.'}</p>
       ) : (
-        <div className="flex flex-col gap-2">
+        <div className="flex min-w-0 flex-col gap-2 [overflow-wrap:anywhere]">
           <p>
             <span className="text-text-muted">Dítě: </span>
             {detiText(pohled.device)}

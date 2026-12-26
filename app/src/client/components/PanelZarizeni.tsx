@@ -4,11 +4,11 @@ import { Eraser } from 'lucide-react';
 import { FIELDS, ZALOZKY, type Zalozka } from '@shared/fields';
 import { api, ApiChyba } from '../api';
 import { useAlerts } from '../alerts/AlertsProvider';
-import { jenVSeznamu } from '../alerts/privolani';
+import { jenVSeznamu, mimoNavstevu } from '../alerts/privolani';
 import { useDeviceDraft } from '../hooks/useDeviceDraft';
 import { useLive } from '../hooks/useLive';
 import { useRole } from '../hooks/useRole';
-import { stavVeVete, type PohledZarizeni } from '../lib/zarizeni';
+import { detiText, klicPredani, stavVeVete, vysetreniText, type PohledZarizeni } from '../lib/zarizeni';
 import { DiagnosticsPanel, ExportPanel, MemoryPanel } from '../screens/Detail/DevicePanels';
 import { ConversationPanel } from '../screens/Detail/Rozhovory/ConversationPanel';
 import { FirmwareDialog } from '../screens/Zarizeni/FirmwareDialog';
@@ -88,18 +88,18 @@ export function PanelZarizeni(props: PanelZarizeniProps) {
   if (props.pohled) posledni.current = props.pohled;
   const zobrazit = props.pohled ?? posledni.current;
   if (!zobrazit) return null;
-  return <Panel key={zobrazit.device.id} {...props} pohled={zobrazit} open={props.pohled != null} />;
+  return <Panel key={klicPredani(zobrazit)} {...props} pohled={zobrazit} open={props.pohled != null} />;
 }
 
 function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { pohled: PohledZarizeni; open: boolean }) {
-  const { device } = pohled;
+  const { device, navstevaId = null } = pohled;
   const { snapshot, spojeni } = useLive();
   const pripojeno = spojeni === 'pripojeno' && !!snapshot && !snapshot.zamceno;
   const vNabidce = volni.some((p) => p.device.id === device.id && p.device.oddeleni === device.oddeleni);
   const { vsechna } = useAlerts();
   const { technik } = useRole();
   const toast = useToast();
-  const draft = useDeviceDraft(device);
+  const draft = useDeviceDraft(device, navstevaId);
   const [params, setParams] = useSearchParams();
   const [vydat, setVydat] = useState(false);
   const [vratit, setVratit] = useState(false);
@@ -109,7 +109,7 @@ function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { poh
   const [focusInvalid, setFocusInvalid] = useState(false);
   const content = useRef<HTMLDivElement>(null);
   const orientation = useSectionOrientation();
-  const tichaInfo = vsechna.some((u) => u.zarizeni === device.id && u.stav === 'nove' && u.uroven === 'info' && jenVSeznamu(u));
+  const tichaInfo = vsechna.some((u) => !mimoNavstevu(u) && u.zarizeni === device.id && u.stav === 'nove' && u.uroven === 'info' && jenVSeznamu(u));
 
   const dirty = open && draft.count > 0;
   const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && klicPanelu(currentLocation) !== klicPanelu(nextLocation));
@@ -126,6 +126,9 @@ function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { poh
       discard.current();
       setFocusInvalid(false);
       setVydat(false);
+      setVratit(false);
+      setFirmware(false);
+      setOdparovat(false);
     }
   }, [open]);
 
@@ -179,7 +182,7 @@ function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { poh
     }
     toast.undo(odlozene ? ODLOZENO : 'Změny jsou uložené.', async () => {
       try {
-        await api.ulozit(device.id, zpet);
+        await api.ulozit(device.id, zpet, navstevaId);
         toast.show({ tone: 'ok', text: 'Změny jsou vrácené zpět.' });
       } catch (e) {
         toast.show({ tone: 'danger', text: e instanceof ApiChyba ? e.message : 'Změny se nepodařilo vrátit.', durationMs: 0 });
@@ -237,10 +240,24 @@ function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { poh
                 <h3 className="mb-4 text-lg font-semibold">{nazevZalozky}</h3>
                 {aktivni === 'stav' && snapshot?.navstevy?.[device.id] && <div className="mb-4"><PripravaDitete navsteva={snapshot.navstevy[device.id]} /></div>}
                 {aktivni === 'stav' ? <StavZalozka pohled={pohled} now={now} /> : null}
-                {jeFormular(aktivni) && aktivni !== 'hlas' && snapshot ? (
-                  <PoleZalozka key={aktivni} zalozka={aktivni} nazev={nazevZalozky} draft={draft} settings={snapshot.nastaveni} technik={technik} onUlozit={() => void ulozit()} />
+                {aktivni === 'dite' ? (
+                  <div className="mb-5 space-y-3">
+                    {pohled.vydan ? (
+                      <>
+                        <p className="break-words text-lg font-medium">{detiText(device)}</p>
+                        <p>{vysetreniText(device)}</p>
+                        <p className="max-w-prose text-text-muted">Údaje patří k tomuto vydání. Před předáním jinému dítěti medvídka vraťte a počkejte na potvrzení smazání.</p>
+                        <Button onClick={() => prepnout('vysetreni')}>Otevřít vyšetření</Button>
+                      </>
+                    ) : (
+                      <p className="max-w-prose text-text-muted">Jméno a věk zadáte při vydání medvídka. Tady můžete předem zvolit vyšetření.</p>
+                    )}
+                  </div>
                 ) : null}
-                {aktivni === 'hlas' && snapshot ? <HlasZalozka device={device} settings={snapshot.nastaveni} /> : null}
+                {jeFormular(aktivni) && aktivni !== 'hlas' && !(aktivni === 'dite' && pohled.vydan) && snapshot ? (
+                  <PoleZalozka key={aktivni} zalozka={aktivni} nazev={nazevZalozky} draft={draft} settings={snapshot.nastaveni} technik={technik} onUlozit={() => void ulozit()} skryt={['CHILD_NAME', 'CHILD_AGE']} />
+                ) : null}
+                {aktivni === 'hlas' && snapshot ? <HlasZalozka pohled={pohled} settings={snapshot.nastaveni} /> : null}
                 {aktivni === 'nastaveni' && snapshot ? (
                   <NastaveniMedvidka
                     pohled={pohled}
@@ -254,14 +271,15 @@ function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { poh
                 ) : null}
                 {aktivni === 'vysetreni' ? <VysetreniPanel id={device.id} /> : null}
                 {aktivni === 'rozhovory' ? <ConversationPanel id={device.id} /> : null}
-                {aktivni === 'pamet' ? <MemoryPanel device={device} /> : null}
+                {aktivni === 'pamet' ? <MemoryPanel device={device} navsteva={navstevaId} /> : null}
                 {aktivni === PRO_TECHNIKY.id ? <SpravceBrana titulek="Pro správce">{null}</SpravceBrana> : null}
                 {aktivni === 'diagnostika' ? (
                   <div className="flex flex-col gap-4">
                     <DiagnosticsPanel id={device.id} mac={device.mac} />
                     {device.mac ? (
                       <div className="border-t border-border pt-4">
-                        <Button icon={<Eraser className="h-4 w-4" />} onClick={() => setOdparovat(true)}>Odpárovat</Button>
+                        <Button icon={<Eraser className="h-4 w-4" />} disabled={pohled.vydan || !!pohled.spojeni?.nepotvrzeno || !pripojeno} onClick={() => setOdparovat(true)}>Odpárovat</Button>
+                        {pohled.vydan ? <p className="mt-2 text-sm text-text-muted">Před odpárováním medvídka nejdřív vraťte.</p> : null}
                       </div>
                     ) : null}
                   </div>
@@ -294,10 +312,10 @@ function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { poh
 
       {/* Okna jsou vedle panelu, ne v něm: Escape v nich nesmí zavřít i panel. */}
       <VydatDialog open={open && vydat} onClose={() => setVydat(false)} zarizeni={device} volni={pripojeno ? volni : []} />
-      <VratitDialog pohled={vratit ? pohled : null} onClose={() => setVratit(false)} />
-      <FirmwareDialog pohled={firmware ? pohled : null} onClose={() => setFirmware(false)} />
+      <VratitDialog pohled={open && vratit ? pohled : null} onClose={() => setVratit(false)} />
+      <FirmwareDialog pohled={open && firmware ? pohled : null} onClose={() => setFirmware(false)} />
       <ConfirmDialog
-        open={odparovat}
+        open={open && odparovat}
         title="Odpárovat medvídka?"
         text="Medvídek zapomene token a přestane se aplikaci hlásit. Znovu se připojí, až ho správce spáruje."
         confirmLabel="Odpárovat"

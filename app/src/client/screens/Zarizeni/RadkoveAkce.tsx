@@ -1,5 +1,6 @@
 import { useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { Download, LocateFixed, Minus, Plus, RotateCcw, Stethoscope, UserPlus } from 'lucide-react';
+import { useLive } from '../../hooks/useLive';
 import { api, ApiChyba } from '../../api';
 import { duvodNedostupnosti, lzeVydat, type PohledZarizeni } from '../../lib/zarizeni';
 import { Button, IconButton, cn, useToast } from '../../ui';
@@ -7,18 +8,21 @@ import { useVysetreni } from '../../vysetreni/useVysetreni';
 import { KROK_HLASITOSTI, duvodBezAktualizace, omezitHlasitost, vyhodnotit } from './model';
 
 const textChyby = (e: unknown, nahrada: string) => (e instanceof ApiChyba ? e.message : nahrada);
-const jeDostupny = (p: PohledZarizeni) => p.stav === 'online' || p.stav === 'chyba';
+function useDostupny(p: PohledZarizeni) {
+  return useLive().spojeni === 'pripojeno' && !p.spojeni?.nepotvrzeno && (p.stav === 'online' || p.stav === 'chyba');
+}
 
 /** „Najít medvídka“: bliká a pípá. Jen u připojeného medvídka. */
 export function NajitTlacitko({ pohled, popisek = 'Najít' }: { pohled: PohledZarizeni; popisek?: string }) {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
   const { device } = pohled;
+  const dostupny = useDostupny(pohled);
 
   async function najit() {
     setBusy(true);
     try {
-      toast.show(vyhodnotit(await api.prikaz(device.id, { prikaz: 'najit' }), 'Medvídek bliká a pípá.'));
+      toast.show(vyhodnotit(await api.prikaz(device.id, { prikaz: 'najit' }, pohled.navstevaId ?? null), 'Medvídek bliká a pípá.'));
     } catch (e) {
       toast.show({ tone: 'danger', text: textChyby(e, 'Medvídka se nepodařilo vyhledat.') });
     } finally {
@@ -30,10 +34,10 @@ export function NajitTlacitko({ pohled, popisek = 'Najít' }: { pohled: PohledZa
     <Button
       icon={<LocateFixed className="h-4 w-4" />}
       loading={busy}
-      disabled={!jeDostupny(pohled)}
+      disabled={!dostupny}
       onClick={() => void najit()}
       aria-label={`${popisek} medvídka ${device.nazev}`}
-      title={jeDostupny(pohled) ? 'Medvídek zabliká a zapípá' : 'Medvídek je offline'}
+      title={dostupny ? 'Medvídek zabliká a zapípá' : 'Medvídek není připravený'}
     >
       {popisek}
     </Button>
@@ -47,14 +51,14 @@ export function Hlasitost({ pohled }: { pohled: PohledZarizeni }) {
   const hlasena = spojeni?.hlasitost ?? device.DEFAULT_VOLUME;
   const [odeslana, setOdeslana] = useState<{ cil: number; puvodni: number } | null>(null);
   const hodnota = odeslana && odeslana.puvodni === hlasena ? odeslana.cil : hlasena;
-  const dostupny = jeDostupny(pohled);
+  const dostupny = useDostupny(pohled);
 
   async function zmenit(delta: number) {
     const cil = omezitHlasitost(hodnota + delta);
     if (cil === hodnota) return;
     setOdeslana({ cil, puvodni: hlasena });
     try {
-      const v = vyhodnotit(await api.prikaz(device.id, { prikaz: 'hlasitost', hodnota: cil }), '');
+      const v = vyhodnotit(await api.prikaz(device.id, { prikaz: 'hlasitost', hodnota: cil }, pohled.navstevaId ?? null), '');
       // úspěch je vidět na čísle, oznámení jen když je co říct
       if (v.tone !== 'ok') toast.show(v);
       if (!v.hotovo) setOdeslana(null);

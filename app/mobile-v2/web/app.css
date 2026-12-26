@@ -816,6 +816,8 @@ ul.seznam {
 .pruh.vyrizuje,
 .pruh.jde {
   flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   padding: 0.625rem 0.625rem 0.625rem 0.875rem;
   font-size: var(--t-s);
@@ -823,8 +825,14 @@ ul.seznam {
 }
 .pruh.vyrizuje .pruh-radek,
 .pruh.jde .pruh-radek {
-  flex: 1;
+  flex: 1 1 13rem;
   min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pruh.vyrizuje details {
+  flex: 1 1 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .pruh.vyrizuje .pruh-radek > svg,
 .pruh.jde .pruh-radek > svg {
@@ -895,6 +903,8 @@ ul.seznam {
 }
 .volani-hlava {
   display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.625rem;
   justify-content: space-between;
   align-items: baseline;
   font-weight: 600;
@@ -903,6 +913,7 @@ ul.seznam {
 }
 .volani-hlavni {
   flex: 1;
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -913,6 +924,9 @@ ul.seznam {
   display: flex;
   align-items: center;
   gap: 1rem;
+}
+.volani-kdo > div {
+  min-width: 0;
 }
 .volani .ring {
   --c: currentColor;
@@ -925,6 +939,13 @@ ul.seznam {
   font-weight: 800;
   line-height: 1;
   letter-spacing: -0.02em;
+}
+.volani h1.domov {
+  font-size: var(--t-2xl);
+}
+.volani h1.drive {
+  font-size: var(--t-xl);
+  line-height: 1.15;
 }
 .volani-misto {
   font-size: var(--t-xl);
@@ -954,6 +975,9 @@ ul.seznam {
 }
 .volani-dalsi button {
   display: flex;
+  gap: 0.5rem;
+  text-align: left;
+  overflow-wrap: anywhere;
   justify-content: space-between;
   align-items: center;
   width: 100%;
@@ -963,6 +987,9 @@ ul.seznam {
   border: 1px solid currentColor;
   background: transparent;
   font-weight: 600;
+}
+.volani-dalsi button .num {
+  flex: none;
 }
 .volani-akce {
   position: sticky;
@@ -1549,8 +1576,10 @@ textarea.vstup {
 }
 .upozorneni-hlava {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 0.75rem;
+  gap: 0.25rem 0.75rem;
+  overflow-wrap: anywhere;
   align-items: baseline;
 }
 .upozorneni-hlava b {
@@ -1560,7 +1589,6 @@ textarea.vstup {
 .upozorneni-hlava time {
   font-size: var(--t-xs);
   color: var(--ink-2);
-  white-space: nowrap;
 }
 .upozorneni blockquote {
   border-left: 3px solid var(--rule-2);

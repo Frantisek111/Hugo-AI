@@ -30,7 +30,7 @@ export class Retence {
     this.proved([
       () => this.d.prepisy.smazatZarizeni(id),
       () => this.smazatSouhrny((_den, soubor) => path.basename(soubor).startsWith(`${id}.`)),
-      () => this.d.kniha.smazat((u) => u.zarizeni === id),
+      () => this.d.kniha.poPredani(id),
     ]);
   }
 

@@ -2,7 +2,7 @@
  * Hugo domů. Rezervace medvídka trvá až do fyzického vrácení. Oprávnění rodiče a jeho změny
  * nastavení končí nejpozději uplynutím data zápůjčky. Do nemocničního YAML se nikdy nepromítnou.
  */
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type {
   DomovUdalost, JaRodic, NastaveniDomov, PolozkaDomov, StavMedvidkaDomov, Zapujcka, ZmenaNastaveni,
 } from '../../shared/domov.js';
@@ -26,6 +26,7 @@ export interface ZavislostiDomova extends ZavislostiUctu {
   nalehave(d: Device, cas: string): void;
   hlasy(): NastaveniDomov['hlasy'];
   oddeleni(): string[];
+  tunelPripojen?: () => boolean;
 }
 
 function konecDne(den: string): number {
@@ -68,28 +69,36 @@ export class SluzbaDomova {
     return Object.keys(this.data.zapujcky).find((id) => this.platna(id)?.ucet === ucet);
   }
 
-  private nutneZarizeni(ucet: string): string {
+  private nutneZarizeni(ucet: string, od?: string): string {
     const id = this.zarizeniUctu(ucet);
     if (!id) throw new ChybaDomova(409, 'Hugo teď u vás není zapůjčený.');
+    // Po vrácení může mít stejná rodina už jiného medvídka. Příkaz patřil původní zápůjčce.
+    if (od !== undefined && this.data.zapujcky[id].od !== od) throw new ChybaDomova(409, 'Zápůjčka se změnila. Obnovte stav medvídka.');
     return id;
   }
 
   zapujcky(): Record<string, Zapujcka> {
     return Object.fromEntries(Object.entries(this.data.zapujcky).map(([id, z]) => {
       const u = this.ucty.ucet(z.ucet);
+      const spoj = this.d.spojeni(id);
       return [id, {
-        nazev: this.d.getDevice(id)?.nazev ?? id, online: Boolean(this.d.spojeni(id)?.pripojeno),
+        nazev: this.d.getDevice(id)?.nazev ?? id, online: Boolean(spoj?.pripojeno),
+        pripraven: Boolean(spoj?.pripojeno && spoj.stav === 'klid' && !spoj.v_rozhovoru && !this.predavani.has(id)),
+        den: denZ(z.do), vyprsela: Date.parse(z.do) <= this.now,
         ucet: u.id, oddeleni: u.oddeleni, jmeno: u.jmeno, dite: u.dite, od: z.od, do: z.do,
       }];
     }));
   }
 
   private volny(id: string, ucet: string) {
+    if (this.d.tunelPripojen && !this.d.tunelPripojen()) throw new ChybaDomova(503, 'Spojení s aplikací rodičů není dostupné.');
+    if (this.d.spojeni(id)?.nepotvrzeno) throw new ChybaDomova(409, 'Počkejte, až medvídek potvrdí předchozí příkaz.');
     const u = this.ucty.ucet(ucet);
     const d = this.d.getDevice(id);
     if (!d) throw new ChybaDomova(404, 'Medvídek neexistuje.');
     if (!u.oddeleni || d.oddeleni !== u.oddeleni) throw new ChybaDomova(409, 'Vyberte medvídka ze stejného oddělení.');
     if (!u.pinHash || !u.tokenHash) throw new ChybaDomova(409, 'Rodič musí nejdřív aktivovat telefon.');
+    if (u.zamekDo > this.now) throw new ChybaDomova(409, 'Přístup z telefonu je dočasně zamčený. Před zápůjčkou počkejte na odemknutí.');
     if (Object.hasOwn(this.data.zapujcky, id) || Object.values(this.data.zapujcky).some((z) => z.ucet === ucet)) {
       throw new ChybaDomova(409, 'Medvídek nebo rodič už má zápůjčku. Nejdřív ji ukončete.');
     }
@@ -99,15 +108,22 @@ export class SluzbaDomova {
     return u.tokenHash;
   }
 
-  /** Během čekání na potvrzení nedoručíme zprávy zařízení žádné rodině. */
-  private async predat(id: string, ulozit: () => void) {
-    if (this.predavani.has(id)) throw new ChybaDomova(409, 'Předání už probíhá.');
+  private overitPripravenost(id: string) {
     const spoj = this.d.spojeni(id);
     if (!spoj?.pripojeno) throw new ChybaDomova(409, 'Před předáním připojte medvídka k Centru.');
     if (spoj.v_rozhovoru) throw new ChybaDomova(409, 'Počkejte, až medvídek dokončí rozhovor.');
+    if (spoj.stav !== 'klid') throw new ChybaDomova(409, 'Počkejte, až bude medvídek připravený k předání.');
+  }
+
+  /** Během čekání na potvrzení nedoručíme zprávy zařízení žádné rodině. */
+  private async predat(id: string, ulozit: () => void) {
+    if (this.predavani.has(id)) throw new ChybaDomova(409, 'Předání už probíhá.');
+    this.overitPripravenost(id);
     this.predavani.add(id);
     try {
       if (!await this.d.vycistit(id)) throw new ChybaDomova(409, 'Medvídek nepotvrdil smazání paměti. Zkuste to znovu.');
+      // Mezi odesláním příkazu a jeho potvrzením se mohl změnit stav medvídka.
+      this.overitPripravenost(id);
       ulozit();
       this.rozhovor.delete(id);
       this.strach.delete(id);
@@ -126,6 +142,7 @@ export class SluzbaDomova {
       if (telefon !== this.volny(id, ucet) || konec <= this.now) throw new ChybaDomova(409, 'Údaje se změnily. Zkontrolujte je.');
       this.ucty.zmen((data) => {
         data.zapujcky[id] = { ucet, od: this.iso(), do: this.iso(konec), nastaveni: {} };
+        data.ucty.find((u) => u.id === ucet)!.revize = randomUUID();
         vlozit(data, ucet, this.iso(), {
           typ: 'zapujcka', nadpis: 'Hugo je doma', text: 'Huga máte do ' + new Date(konec).toLocaleDateString('cs-CZ'), nalehave: false,
         });
@@ -141,6 +158,7 @@ export class SluzbaDomova {
     await this.predat(id, () => {
       this.ucty.zmen((data) => {
         delete data.zapujcky[id];
+        data.ucty.find((u) => u.id === z.ucet)!.revize = randomUUID();
         data.vraceno[id] = this.now;
         vlozit(data, z.ucet, this.iso(), { typ: 'zapujcka', nadpis: 'Zápůjčka skončila', text: 'Hugo se vrátil na oddělení.', nalehave: false });
       });
@@ -185,16 +203,16 @@ export class SluzbaDomova {
     };
   }
 
-  zmenitNastaveni(ucet: string, z: Partial<ZmenaNastaveni>): NastaveniDomov {
-    const id = this.nutneZarizeni(ucet);
+  zmenitNastaveni(ucet: string, od: string, z: Partial<ZmenaNastaveni>): NastaveniDomov {
+    const id = this.nutneZarizeni(ucet, od);
     if (z.hlas && !this.d.hlasy().some((h) => h.id === z.hlas)) throw new ChybaDomova(400, 'Tenhle hlas není v nabídce.');
     this.ucty.zmen((data) => Object.assign(data.zapujcky[id].nastaveni, z));
     this.d.zmena();
     return this.nastaveni(ucet);
   }
 
-  async najit(ucet: string): Promise<{ ok: boolean; online: boolean }> {
-    const id = this.nutneZarizeni(ucet);
+  async najit(ucet: string, od: string): Promise<{ ok: boolean; online: boolean }> {
+    const id = this.nutneZarizeni(ucet, od);
     if (!this.d.spojeni(id)?.pripojeno) return { ok: false, online: false };
     return { ok: (await this.d.najit(id)).ok, online: true };
   }

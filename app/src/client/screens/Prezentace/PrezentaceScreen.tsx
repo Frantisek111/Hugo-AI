@@ -9,7 +9,7 @@ import { Cpu, MonitorPlay } from 'lucide-react';
 import type { Snapshot } from '@shared/schema';
 import { useAlerts } from '../../alerts/AlertsProvider';
 import { PrivolaniOverlay } from '../../alerts/PrivolaniOverlay';
-import { popisMedvidka } from '../../alerts/privolani';
+import { mimoNavstevu, popisMedvidka } from '../../alerts/privolani';
 import { useLive } from '../../hooks/useLive';
 import { useRole } from '../../hooks/useRole';
 import { detiText, pohledZarizeni } from '../../lib/zarizeni';
@@ -72,7 +72,7 @@ export default function PrezentaceScreen() {
     if (!snapshot) return;
     const r = novaPrivolani(snapshot.upozorneni, videne.current);
     videne.current = r.videne;
-    const u = r.nova.find((nova) => !nova.domov);
+    const u = r.nova.find((nova) => !mimoNavstevu(nova));
     if (u) {
       // jen medvídek a místnost: dítě na červené ploše být nemusí a na zamčené obrazovce nesmí
       setZablesk({ id: u.id, kdo: popisMedvidka(u) });
@@ -138,16 +138,18 @@ export default function PrezentaceScreen() {
     setParams(next, { replace: true, state: window.history.state?.usr });
   };
 
-  // Hlášení ze zápůjčky nikdy nepromítáme vedle údajů o současném dítěti. Při souběhu
+  // Hlášení ze zápůjčky ani dřívější návštěvy nikdy nepromítáme vedle údajů o současném dítěti. Při souběhu
   // s oddělením zůstávají na obrazovce všechna čekající přivolání se samostatnými tlačítky.
-  if (zamceno || privolani.some((u) => u.domov)) return <PrivolaniOverlay />;
-  const prevzate = probihajici.find((u) => u.domov);
-  if (prevzate && prevzate.id !== skrytePrevzeti && !privolani.length && !prosby.length) {
+  if (zamceno || privolani.some(mimoNavstevu)) return <PrivolaniOverlay />;
+  const prevzate = probihajici.find(mimoNavstevu);
+  const prosba = prosby.find((u) => mimoNavstevu(u) && u.stav === 'nove');
+  const mimo = prosba ?? prevzate;
+  if (mimo && mimo.id !== skrytePrevzeti && !privolani.length) {
     return (
       <main id="aplikace" className="flex min-h-dvh items-center justify-center bg-bg p-4 text-text">
         <div className="flex w-full max-w-[52rem] flex-col gap-4">
-          <KartaDole karta={{ typ: 'jde', u: prevzate }} zarizeni={[]} />
-          <Button size="lg" onClick={() => setSkrytePrevzeti(prevzate.id)}>Zpět k prezentaci</Button>
+          <KartaDole karta={prosba ? { typ: 'prosba', u: prosba, dalsich: prosby.length - 1 } : { typ: 'jde', u: mimo }} zarizeni={[]} />
+          <Button size="lg" onClick={() => setSkrytePrevzeti(mimo.id)}>Zpět k prezentaci</Button>
         </div>
       </main>
     );
@@ -158,7 +160,7 @@ export default function PrezentaceScreen() {
       {/* id „aplikace“: okna, zámek i přivolání tuto vrstvu zablokují (inert), stejně jako zbytek aplikace */}
       <div id="aplikace">
         {pohled ? (
-          <Plocha pohled={pohled} celaObrazovka={cela} onCelaObrazovka={celaObrazovka} onZmenit={() => vybrat('')} onUkoncit={ukoncit} />
+          <Plocha key={pohled.navsteva?.id ?? pohled.device.id} pohled={pohled} celaObrazovka={cela} onCelaObrazovka={celaObrazovka} onZmenit={() => vybrat('')} onUkoncit={ukoncit} />
         ) : (
           <Vyber
             snapshot={snapshot}

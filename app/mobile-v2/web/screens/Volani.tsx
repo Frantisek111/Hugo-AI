@@ -8,7 +8,7 @@ import { BellRing, Check, DoorOpen, Hand, HandHelping, VolumeX } from 'lucide-re
 import { UROVEN_POPIS, type Upozorneni } from '@shared/udalosti';
 import type { Device } from '@shared/schema';
 import { ikonaKomponenta, textUpozorneni } from '@client/alerts/text';
-import { jakDlouho, popisMedvidka } from '@client/alerts/privolani';
+import { jakDlouho, mimoNavstevu, popisMedvidka } from '@client/alerts/privolani';
 import { useLive } from '@client/hooks/useLive';
 import { textChyby, ucet, useUcet } from '@client/ucty/ucet';
 import { nativni } from '../lib/native';
@@ -48,7 +48,7 @@ export function Volani() {
     setOveruji(false);
     setHeslem(false);
     setChyba(undefined);
-  }, [u?.id]);
+  }, [u?.id, u?.predchozi]);
 
   // zpět nesmí přivolání zavřít: jen ukončí zadávání PINu
   useZpet(otevreno, () => setOveruji(false));
@@ -61,7 +61,7 @@ export function Volani() {
 
   if (!u) return null;
 
-  const zarizeni = zamceno || u.domov ? null : snapshot?.zarizeni.find((d) => d.id === u.zarizeni);
+  const zarizeni = zamceno || mimoNavstevu(u) ? null : snapshot?.zarizeni.find((d) => d.id === u.zarizeni);
   const naleh = u.uroven === 'nalehave' || u.eskalovano;
   const kratce = textUpozorneni(u);
   const IkonaUpozorneni = ikonaKomponenta(u);
@@ -74,7 +74,7 @@ export function Volani() {
   const ostatni = privolani.filter((p) => p.id !== u.id);
   const jePin = uzivatel?.ma_pin && !heslem;
   const kdoDite = dite(zarizeni);
-  const Potvrdit = u.domov ? Hand : DoorOpen;
+  const Potvrdit = mimoNavstevu(u) ? Hand : DoorOpen;
 
   async function jit() {
     if (!u || Date.now() - zobrazeno.current < POJISTKA_MS || busy) return;
@@ -115,13 +115,16 @@ export function Volani() {
 
       <div className="volani-hlavni">
         <div className="volani-kdo">
-          {!u.domov && <Kruh nazev={nazevMedvidka(u.nazev_zarizeni)} stav="online" mluvi velky />}
+          {!mimoNavstevu(u) && <Kruh nazev={nazevMedvidka(u.nazev_zarizeni)} stav="online" mluvi velky />}
           <div>
-            <h1 id="volani-kdo" style={u.domov ? { fontSize: 'var(--t-2xl)', overflowWrap: 'anywhere' } : undefined}>{u.domov ? kratce : nazevMedvidka(u.nazev_zarizeni)}</h1>
-            <p className="volani-misto">{u.domov ? popisMedvidka(u) : u.umisteni || 'Místnost neznámá'}</p>
+            <h1 id="volani-kdo" className={u.predchozi ? 'drive' : u.domov ? 'domov' : undefined}>
+              {u.domov ? kratce : u.predchozi ? popisMedvidka(u) : nazevMedvidka(u.nazev_zarizeni)}
+            </h1>
+            {!u.predchozi && <p className="volani-misto">{u.domov ? popisMedvidka(u) : u.umisteni || 'Místnost neznámá'}</p>}
           </div>
         </div>
-        {!u.domov && <p className="volani-misto">{kdoDite ? `${kdoDite} volá sestru` : 'Volá sestru'}</p>}
+        {u.predchozi && !u.neurcene ? <p>Ověřte původní místo. Medvídek už může být jinde.</p> : null}
+        {!mimoNavstevu(u) && <p className="volani-misto">{kdoDite ? `${kdoDite} volá sestru` : 'Volá sestru'}</p>}
         <p className="volani-cas" aria-hidden>čeká {jakDlouho(u.cas, ted)}</p>
         {u.domov ? (
           <p id="volani-popis" className="volani-popis">Po převzetí ostatní uvidí, kdo upozornění řeší.</p>
@@ -143,7 +146,7 @@ export function Volani() {
             ) : null}
           </>
         )}
-        {u.eskalovano ? <p style={{ fontWeight: 800 }}>{u.domov ? 'Upozornění zatím nikdo nepřevzal. Vidí ho i správce a ostatní oddělení.' : 'Nikdo zatím nejde. Přivolání teď vidí i správce a ostatní oddělení.'}</p> : null}
+        {u.eskalovano ? <p style={{ fontWeight: 800 }}>{mimoNavstevu(u) ? 'Upozornění zatím nikdo nepřevzal. Vidí ho i správce a ostatní oddělení.' : 'Nikdo zatím nejde. Přivolání teď vidí i správce a ostatní oddělení.'}</p> : null}
         {zvuk === 'zablokovano' ? (
           <p style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', fontWeight: 600 }}>
             <VolumeX aria-hidden size={20} /> Klepnutím kamkoli zapnete zvuk.
@@ -156,7 +159,7 @@ export function Volani() {
           <p style={{ fontWeight: 600 }}>Další upozornění</p>
           {ostatni.map((p) => (
             <button key={p.id} type="button" disabled={busy} onClick={() => { nativni.hmat('tap'); setVybrane(p.id); }}>
-              <span>{nazevMedvidka(p.nazev_zarizeni)}{p.domov ? ' – z domova' : p.umisteni ? `, ${p.umisteni}` : ''}</span>
+              <span>{p.predchozi ? popisMedvidka(p) : nazevMedvidka(p.nazev_zarizeni)}{p.predchozi ? null : p.domov ? ' – z domova' : p.umisteni ? `, ${p.umisteni}` : ''}</span>
               <span className="num">{jakDlouho(p.cas, ted)}</span>
             </button>
           ))}
@@ -167,17 +170,17 @@ export function Volani() {
         {overuji ? (
           jePin ? (
             <>
-              <p style={{ fontWeight: 600, textAlign: 'center' }}>{u.domov ? 'Potvrďte převzetí PINem' : 'Potvrďte PINem, že jdete'} ({uzivatel?.jmeno})</p>
+              <p style={{ fontWeight: 600, textAlign: 'center' }}>{mimoNavstevu(u) ? 'Potvrďte převzetí PINem' : 'Potvrďte PINem, že jdete'} ({uzivatel?.jmeno})</p>
               <PinKlavesnice onHotovo={(pin) => void overitAJit(pin)} chyba={chyba} zaneprazdneno={busy} />
               <Tlacitko male disabled={busy} onClick={() => { setChyba(undefined); setHeslem(true); }}>Použít heslo</Tlacitko>
             </>
           ) : (
-            <HesloPotvrzeni domov={u.domov} jmeno={uzivatel?.jmeno ?? ''} chyba={chyba} busy={busy} onPotvrdit={(h) => void overitAJit(h)} />
+            <HesloPotvrzeni prevzeti={mimoNavstevu(u)} jmeno={uzivatel?.jmeno ?? ''} chyba={chyba} busy={busy} onPotvrdit={(h) => void overitAJit(h)} />
           )
         ) : (
           <button key={u.id} type="button" className="jdu" onClick={() => void jit()} disabled={busy}>
             {busy ? <span className="tocitko" aria-hidden /> : <Potvrdit aria-hidden size={28} />}
-            {u.domov ? 'Přebírám' : 'Jdu tam'}
+            {mimoNavstevu(u) ? 'Přebírám' : 'Jdu tam'}
           </button>
         )}
       </div>
@@ -185,14 +188,14 @@ export function Volani() {
   );
 }
 
-function HesloPotvrzeni({ domov, jmeno, chyba, busy, onPotvrdit }: { domov?: boolean; jmeno: string; chyba?: string; busy: boolean; onPotvrdit: (h: string) => void }) {
+function HesloPotvrzeni({ prevzeti, jmeno, chyba, busy, onPotvrdit }: { prevzeti: boolean; jmeno: string; chyba?: string; busy: boolean; onPotvrdit: (h: string) => void }) {
   const [h, setH] = useState('');
   return (
     <form className="volani-pin" onSubmit={(e) => { e.preventDefault(); if (h) onPotvrdit(h); }}>
       <label htmlFor="volani-heslo" style={{ fontWeight: 600 }}>Heslo: {jmeno}</label>
       <input id="volani-heslo" className="vstup" type="password" value={h} onChange={(e) => setH(e.target.value)} autoComplete="current-password" autoFocus style={{ color: 'var(--ink)' }} />
       {chyba ? <p role="alert" style={{ fontWeight: 600 }}>{chyba}</p> : null}
-      <button type="submit" className="jdu" disabled={busy}>{domov ? 'Potvrdit převzetí' : 'Potvrdit a jít'}</button>
+      <button type="submit" className="jdu" disabled={busy}>{prevzeti ? 'Potvrdit převzetí' : 'Potvrdit a jít'}</button>
     </form>
   );
 }
@@ -244,7 +247,7 @@ function ProsbaPruh({ u, zarizeni, onVyresit }: { u: Upozorneni; zarizeni?: Devi
     || (u.popis?.trim() && u.popis.trim() !== vzkaz)
     || u.citace?.trim(),
   );
-  const kde = [nazevMedvidka(u.nazev_zarizeni), u.umisteni, dite(zarizeni)].filter(Boolean).join(', ');
+  const kde = mimoNavstevu(u) ? popisMedvidka(u) : [nazevMedvidka(u.nazev_zarizeni), u.umisteni, dite(zarizeni)].filter(Boolean).join(', ');
 
   if (u.stav !== 'nove') {
     return (
@@ -308,7 +311,11 @@ export function Pruhy() {
   const { probihajici, prosby, zvuk, privolani } = useUpozorneni();
   const { snapshot, spojeni } = useLive();
   const { zamceno } = useUcet();
-  const [vyresit, setVyresit] = useState<Upozorneni | null>(null);
+  const [vyresitId, setVyresit] = useState<string | null>(null);
+  const vyresit = !zamceno && vyresitId
+    ? probihajici.find((u) => u.id === vyresitId) ?? prosby.find((u) => u.id === vyresitId) ?? null
+    : null;
+  useEffect(() => { if (!vyresit) setVyresit(null); }, [vyresit]);
   const zarizeni = (id: string) => (zamceno ? undefined : snapshot?.zarizeni.find((d) => d.id === id));
   const nic = probihajici.length === 0 && prosby.length === 0 && spojeni === 'pripojeno' && zvuk !== 'zablokovano';
   if (nic) return <VyreseniList u={vyresit} onZavrit={() => setVyresit(null)} />;
@@ -327,20 +334,20 @@ export function Pruhy() {
           <Tlacitko male onClick={() => undefined}>Zapnout</Tlacitko>
         </div>
       ) : null}
-      {prosby.map((u) => <ProsbaPruh key={u.id} u={u} zarizeni={zarizeni(u.zarizeni)} onVyresit={() => setVyresit(u)} />)}
+      {prosby.map((u) => <ProsbaPruh key={u.id} u={u} zarizeni={mimoNavstevu(u) ? undefined : zarizeni(u.zarizeni)} onVyresit={() => setVyresit(u.id)} />)}
       {probihajici.map((u) => {
-        const d = u.domov ? undefined : zarizeni(u.zarizeni);
-        const Ikona = u.domov ? Hand : DoorOpen;
+        const d = mimoNavstevu(u) ? undefined : zarizeni(u.zarizeni);
+        const Ikona = mimoNavstevu(u) ? Hand : DoorOpen;
         return (
-          <section key={u.id} className="pruh jde" aria-label={u.domov ? 'Převzaté upozornění z domova' : 'Přivolání, na které se jde'}>
+          <section key={u.id} className="pruh jde" aria-label={u.domov ? 'Převzaté upozornění z domova' : u.neurcene ? 'Převzaté přivolání bez ověřené návštěvy' : u.predchozi ? 'Převzaté přivolání z dřívější návštěvy' : 'Přivolání, na které se jde'}>
             <div className="pruh-radek">
               <Ikona aria-hidden />
               <div>
-                <p><b>{u.domov ? 'Převzal/a' : 'Jde'} {u.jde_kdo ?? u.prevzal ?? 'někdo ze sester'}</b>{u.jde_cas ? ` od ${hhmm(u.jde_cas)}` : ''}</p>
-                <p style={{ fontSize: 'var(--t-s)' }}>{u.domov ? `Upozornění z domova – ${popisMedvidka(u)}` : [nazevMedvidka(u.nazev_zarizeni), u.umisteni, dite(d)].filter(Boolean).join(', ')}</p>
+                <p><b>{mimoNavstevu(u) ? 'Převzal/a' : 'Jde'} {u.jde_kdo ?? u.prevzal ?? 'někdo ze sester'}</b>{u.jde_cas ? ` od ${hhmm(u.jde_cas)}` : ''}</p>
+                <p style={{ fontSize: 'var(--t-s)' }}>{u.domov ? `Upozornění z domova – ${popisMedvidka(u)}` : u.predchozi ? popisMedvidka(u) : [nazevMedvidka(u.nazev_zarizeni), u.umisteni, dite(d)].filter(Boolean).join(', ')}</p>
               </div>
             </div>
-            {zamceno ? null : <Tlacitko male ikona={<Check aria-hidden size={18} />} onClick={() => setVyresit(u)}>Vyřešeno</Tlacitko>}
+            {zamceno ? null : <Tlacitko male ikona={<Check aria-hidden size={18} />} onClick={() => setVyresit(u.id)}>Vyřešeno</Tlacitko>}
           </section>
         );
       })}

@@ -75,8 +75,11 @@ describe('novaPrivolani', () => {
 });
 
 describe('kartaUpozorneni', () => {
-  it('výpůjčku ukáže samostatně, po vyřešení ji nepřidá do historie další návštěvy', () => {
-    const doma = upoz('d', { domov: true, uroven: 'nalehave' });
+  it.each([{ domov: true }, { predchozi: true }])('starší hlášení ukáže samostatně a nepatří do historie další návštěvy (%#)', (puvod) => {
+    const doma = upoz('d', { ...puvod, uroven: 'nalehave' });
+    const aktualni = upoz('a', { uroven: 'nalehave' });
+    expect(kartaUpozorneni([doma, aktualni], [doma, aktualni], 'hugo-01', null)).toMatchObject({ typ: 'vola', u: aktualni });
+    expect(kartaUpozorneni([], [], 'hugo-01', null, [{ ...doma, prosba: true }])).toEqual({ typ: 'nic' });
     const jine = upoz('j', { zarizeni: 'hugo-02', uroven: 'nalehave' });
     expect(kartaUpozorneni([jine, doma], [jine, doma], 'hugo-01', null)).toMatchObject({ typ: 'vola', u: jine });
     expect(kartaUpozorneni([doma], [doma], 'hugo-01', cas(0))).toMatchObject({ typ: 'vola', u: doma });

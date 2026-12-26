@@ -6,7 +6,7 @@ import { useToast } from '../ui';
 import { ukazOznameni } from './oznameni';
 import { useUcet } from '../ucty/ucet';
 import {
-  aktivniProsby, cekajiciNaPrevzeti, cekajiciPrivolani, hladinaZvuku, jePrivolani, maNotifikovat, popisMedvidka, probihajiciPrivolani, tichePoznamky,
+  aktivniProsby, cekajiciNaPrevzeti, cekajiciPrivolani, hladinaZvuku, jePrivolani, maNotifikovat, mimoNavstevu, popisMedvidka, probihajiciPrivolani, tichePoznamky,
 } from './privolani';
 import { textUpozorneni } from './text';
 import { odemknoutZvukPriInterakci, pipnout, spustitAlarm, stavZvuku, zastavitAlarm, type StavZvuku } from './zvuk';
@@ -90,20 +90,20 @@ export function AlertsProvider({ children }: { children: ReactNode }) {
 
   // Karta v pozadí: blikající nadpis, ať je přivolání vidět i na jiné záložce
   const pocetPrivolani = privolani.length;
-  const zDomova = privolani.some((u) => u.domov);
+  const mimoOddeleni = privolani.some(mimoNavstevu);
   useEffect(() => {
     if (pocetPrivolani === 0) return;
     const puvodni = document.title;
     let zapnuto = false;
     const t = window.setInterval(() => {
       zapnuto = !zapnuto;
-      document.title = zapnuto ? `(${pocetPrivolani}) ${zDomova ? 'Naléhavé upozornění' : 'Volá sestru'}` : puvodni;
+      document.title = zapnuto ? `(${pocetPrivolani}) ${mimoOddeleni ? 'Čeká na převzetí' : 'Volá sestru'}` : puvodni;
     }, 1000);
     return () => {
       window.clearInterval(t);
       document.title = puvodni;
     };
-  }, [pocetPrivolani, zDomova]);
+  }, [pocetPrivolani, mimoOddeleni]);
 
   // FÁZE 8: notifikace jen u přivolání, prosby a důležitých/naléhavých. Informace a tiché duplikáty nic nedělají (jen seznam).
   // Přivolání a prosba mají vlastní zvuk a okno; důležitá/naléhavá poznámka jednou pípne a ukáže okno s popisem.

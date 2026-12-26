@@ -45,21 +45,20 @@ export const navstevyRoutes: FastifyPluginAsync<VolbyNavstev> = async (app, volb
   app.addHook('onRequest', requireUzivatel);
 
   /** návštěvy, které přihlášený smí vidět; výslovně chtěné cizí oddělení = 403 */
-  function povolene(request: FastifyRequest, reply: FastifyReply, filtr: Filtr): Navsteva[] | null {
+  function povolene(request: FastifyRequest, reply: FastifyReply, filtr: Filtr, stav?: Navsteva['stav']): Navsteva[] | null {
     const u = request.uzivatel!;
     const cizi = (oddeleni: string | undefined) => oddeleni !== undefined && !vidiOddeleni(u, oddeleni);
     if (cizi(filtr.oddeleni || undefined) || (filtr.zarizeni && cizi(volby.oddeleniZarizeni(filtr.zarizeni)))) {
       void reply.code(403).send({ chyba: BEZ_OPRAVNENI });
       return null;
     }
-    return filtrovat(volby.kniha.vse().filter((n) => vidiOddeleni(u, n.oddeleni)), filtr);
+    return filtrovat(volby.kniha.vse(stav).filter((n) => vidiOddeleni(u, n.oddeleni)), filtr);
   }
 
   app.get('/api/navstevy', async (request, reply) => {
     const q = validBody(DotazNavstev, request.query);
     const { stav, ...filtr } = q;
-    const navstevy = povolene(request, reply, { ...filtr, od: mez(q.od, false), do: mez(q.do, true) });
-    return navstevy ? navstevy.filter((n) => !stav || n.stav === stav) : reply;
+    return povolene(request, reply, { ...filtr, od: mez(q.od, false), do: mez(q.do, true) }, stav) ?? reply;
   });
 
   app.get('/api/vysledky', async (request, reply) => {

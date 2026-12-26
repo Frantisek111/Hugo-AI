@@ -3,6 +3,9 @@ import { z } from 'zod';
 import { RYCHLOST_KROK, RYCHLOST_MAX, RYCHLOST_MIN, VOICE_ID_VZOR, ZKOUSKA_NA_MEDVIDKOVI } from '../../shared/hlas.js';
 import { efektivniHlas } from '../../shared/protokol.js';
 import { type Link, link as defaultLink } from '../link/index.js';
+import { navstevy } from '../vysetreni/hooks.js';
+import { overitNavstevu, pouzeNavsteva } from '../vysetreni/prikazy.js';
+import { produkce } from '../podminky.js';
 import { DATA_DIR } from '../paths.js';
 import { getSecret } from '../secrets.js';
 import { StorageError, storage, validBody, type YamlStorage } from '../storage/index.js';
@@ -100,7 +103,12 @@ export const hlasRoutes: FastifyPluginAsync<Partial<HlasRoutesVolby>> = async (a
     const zarizeni = store.getDevice(request.params.id);
     if (!zarizeni) throw new StorageError(404, 'Zařízení nebylo nalezeno.');
     if (!vidiOddeleni(request.uzivatel!, zarizeni.oddeleni)) throw new StorageError(403, BEZ_OPRAVNENI);
+    overitNavstevu(navstevy.aktivni(zarizeni.id)?.id, pouzeNavsteva(request.body));
+    const spojeni = link.spojeni(zarizeni.id);
     if (!link.pripojeno(zarizeni.id)) throw new StorageError(409, 'Medvídek je offline.');
+    if (spojeni?.nepotvrzeno || spojeni?.v_rozhovoru || (produkce() && spojeni?.stav !== 'klid')) {
+      throw new StorageError(409, 'Před zkouškou hlasu počkejte, až bude medvídek v klidu.');
+    }
     hlas.kontrolovatZkousku(zarizeni.id);
     const vysledek = await link.prikaz(zarizeni.id, { prikaz: 'rict', text: ZKOUSKA_NA_MEDVIDKOVI, hlas: 'hugo' });
     zaznamenatCinnost(request, {

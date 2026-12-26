@@ -23,13 +23,13 @@ function pripravit() {
   uklid.push(() => rmSync(t.dir, { recursive: true, force: true }));
   t.jadro.upravZarizeni(medved, { CHILD_NAME: '', CHILD_AGE: '' });
   t.jadro.upravZarizeni('hugo-02', { CHILD_NAME: '', CHILD_AGE: '', oddeleni: 'EKG' });
-  const pripojeni = { online: true, mluvi: false, vydan: false };
+  const pripojeni = { online: true, mluvi: false, vydan: false, nepotvrzeno: undefined as 'vratit' | undefined, stav: 'klid' as string | null };
   const nalehave = vi.fn();
   const vycistit = vi.fn(async (_id: string) => true);
   const najit = vi.fn(async (_id: string) => ({ ok: true }));
   const d: ZavislostiDomova = {
     dataDir: t.dir, cost: 4, now: () => t.hodiny.ted, getDevice: t.jadro.getDevice,
-    spojeni: () => ({ pripojeno: pripojeni.online, v_rozhovoru: pripojeni.mluvi } as ReturnType<ZavislostiDomova['spojeni']>),
+    spojeni: () => ({ pripojeno: pripojeni.online, v_rozhovoru: pripojeni.mluvi, nepotvrzeno: pripojeni.nepotvrzeno, stav: pripojeni.stav } as ReturnType<ZavislostiDomova['spojeni']>),
     hlasy: () => [{ id: hlas, nazev: 'Denisa' }], oddeleni: () => ['Odběry', 'EKG'], vydany: () => pripojeni.vydan,
     zmena: t.jadro.notifyChange, nalehave, vycistit, najit, verejnaUrl: () => 'https://rodice.example',
   };
@@ -97,7 +97,7 @@ describe('aktivace telefonu rodiče', () => {
   });
 
   it('po pěti chybách odpojí i živé spojení a zámek trvá 15 minut přes restart', async () => {
-    const { aktivovat, ucty, rodic, modul, hodiny, d } = pripravit();
+    const { aktivovat, ucty, rodic, modul, hodiny, d, sluzba, vycistit } = pripravit();
     const { token } = await aktivovat();
     const konec = vi.fn();
     const ws = modul.wsOtevrit(token, vi.fn(), konec);
@@ -106,9 +106,13 @@ describe('aktivace telefonu rodiče', () => {
     }
     expect(konec).toHaveBeenCalledOnce();
     ws?.zavrit();
+    expect(ucty.seznam()[0].zamceno_do).toBe(new Date(hodiny.ted + 15 * 60_000).toISOString());
+    await expect(sluzba.pujcit(medved, rodic.id, '2026-11-29')).rejects.toThrow('dočasně zamčený');
+    expect(vycistit).not.toHaveBeenCalled();
     const poRestartu = vytvoritDomov(d).sluzba.ucty;
     await expect(poRestartu.prihlasit(rodic.id, pin, token)).rejects.toMatchObject({ status: 429 });
     hodiny.ted += 15 * 60_000;
+    expect(ucty.seznam()[0].zamceno_do).toBeUndefined();
     expect((await poRestartu.prihlasit(rodic.id, pin, token)).token).toBe(token);
   });
 
@@ -154,10 +158,34 @@ describe('předání a vrácení medvídka', () => {
     pripojeni.mluvi = true;
     await expect(predat()).rejects.toThrow('rozhovor');
     pripojeni.mluvi = false;
+    for (const stav of ['start', 'mluví', 'wifi', 'chyba', null]) {
+      pripojeni.stav = stav;
+      await expect(predat()).rejects.toThrow('připravený');
+    }
+    pripojeni.stav = 'klid';
+    pripojeni.nepotvrzeno = 'vratit';
+    await expect(predat()).rejects.toThrow('předchozí příkaz');
+    pripojeni.nepotvrzeno = undefined;
     expect(vycistit).not.toHaveBeenCalled();
     vycistit.mockResolvedValueOnce(false);
     await expect(predat()).rejects.toThrow('nepotvrdil');
     expect(sluzba.rezervovano(medved)).toBe(false);
+  });
+
+  it.each([{ online: false }, { stav: 'wifi' }, { mluvi: true }])('po potvrzení smazání znovu ověří medvídka před zápisem (%o)', async (zmena) => {
+    const { sluzba, rodic, aktivovat, pripojeni, vycistit } = pripravit();
+    await aktivovat();
+    const zmenitStav = async () => { Object.assign(pripojeni, zmena); return true; };
+    vycistit.mockImplementationOnce(zmenitStav);
+    await expect(sluzba.pujcit(medved, rodic.id, '2026-11-29')).rejects.toMatchObject({ status: 409 });
+    expect(sluzba.zapujcky()).toEqual({});
+    expect(sluzba.rezervovano(medved)).toBe(false);
+    Object.assign(pripojeni, { online: true, mluvi: false, stav: 'klid' });
+    const z = await sluzba.pujcit(medved, rodic.id, '2026-11-29');
+    vycistit.mockImplementationOnce(zmenitStav);
+    await expect(sluzba.ukoncit(medved, z)).rejects.toMatchObject({ status: 409 });
+    expect(sluzba.zapujcky()[medved]?.od).toBe(z.od);
+    expect(sluzba.rezervovano(medved)).toBe(true);
   });
 
   it('v průběhu čekání na zařízení nedovolí dvě předání ani odhlášený telefon', async () => {
@@ -176,13 +204,13 @@ describe('předání a vrácení medvídka', () => {
     const { token, z } = await pujcit();
     const medvidek = d.getDevice(medved)!;
     for (const hodnota of [{ jas: 101 }, { hlasitost: -1 }, { hlas: 'cizí' }, { jazyk: 'auto' }, { model: 'x' }]) {
-      expect((await volat('PUT', 'medvidek/nastaveni', token, hodnota)).status).toBe(400);
+      expect((await volat('PUT', 'medvidek/nastaveni', token, { od: z.od, ...hodnota })).status).toBe(400);
     }
     const uprava = { hlasitost: 0, jas: 100, hlas, jazyk: 'sk' };
-    expect((await volat('PUT', 'medvidek/nastaveni', token, uprava)).telo).toMatchObject(uprava);
+    expect((await volat('PUT', 'medvidek/nastaveni', token, { od: z.od, ...uprava })).telo).toMatchObject(uprava);
     expect(deviceToConfig(vytvoritDomov(d).sluzba.konfigurace(medvidek))).toMatchObject({ ...uprava, jas: 255, vysetreni: '' });
     expect(medvidek.DEFAULT_VOLUME).toBe(75);
-    expect((await volat('POST', 'medvidek/najit', token)).telo).toEqual({ ok: true, online: true });
+    expect((await volat('POST', 'medvidek/najit', token, { od: z.od })).telo).toEqual({ ok: true, online: true });
     expect(najit).toHaveBeenCalledWith(medved);
     await expect(sluzba.ukoncit(medved, { ...z, od: 'jiná zápůjčka' })).rejects.toThrow('změnila');
     vycistit.mockResolvedValueOnce(false);
@@ -191,7 +219,23 @@ describe('předání a vrácení medvídka', () => {
     await sluzba.ukoncit(medved, z);
     expect(sluzba.medvidek(rodic.id)).toBeNull();
     expect(sluzba.konfigurace(medvidek)).toBe(medvidek);
-    expect((await volat('POST', 'medvidek/najit', token)).status).toBe(409);
+    expect((await volat('POST', 'medvidek/najit', token, { od: z.od })).status).toBe(409);
+  });
+
+  it('opožděný příkaz neovládá další zápůjčku stejné rodiny', async () => {
+    const { sluzba, pujcit, rodic, volat, hodiny, najit } = pripravit();
+    const { token, z } = await pujcit();
+    await sluzba.ukoncit(medved, z);
+    hodiny.ted += 1000;
+    const dalsi = await sluzba.pujcit(medved, rodic.id, '2026-11-29');
+    expect((await volat('PUT', 'medvidek/nastaveni', token, { hlasitost: 0 })).status).toBe(400);
+    expect((await volat('POST', 'medvidek/najit', token, {})).status).toBe(400);
+    expect((await volat('PUT', 'medvidek/nastaveni', token, { od: z.od, hlasitost: 0 })).status).toBe(409);
+    expect((await volat('POST', 'medvidek/najit', token, { od: z.od })).status).toBe(409);
+    expect(najit).not.toHaveBeenCalled();
+    expect(sluzba.nastaveni(rodic.id).hlasitost).toBe(75);
+    expect((await volat('PUT', 'medvidek/nastaveni', token, { od: dalsi.od, hlasitost: 20 })).status).toBe(200);
+    expect(sluzba.nastaveni(rodic.id).hlasitost).toBe(20);
   });
 
   it('po termínu už rodič nemá přístup, sestra však musí převzít medvídka zpět', async () => {
@@ -203,7 +247,7 @@ describe('předání a vrácení medvídka', () => {
     sluzba.zmeneno();
     expect(posli).toHaveBeenLastCalledWith({ typ: 'stav', medvidek: null });
     expect((await volat('GET', 'medvidek', token)).telo).toEqual({ zapujcka: null });
-    expect((await volat('PUT', 'medvidek/nastaveni', token, { jas: 20 })).status).toBe(409);
+    expect((await volat('PUT', 'medvidek/nastaveni', token, { od: z.od, jas: 20 })).status).toBe(409);
     expect(sluzba.rezervovano(medved)).toBe(true);
     expect(() => ucty.smazat(rodic.id)).toThrow('vraťte');
     await expect(sluzba.pujcit(medved, rodic.id, '2026-12-05')).rejects.toThrow('zápůjčku');
@@ -310,10 +354,12 @@ describe('práva oddělení a oboustranná kontrola zápůjčky', () => {
     app.post('/api/zarizeni/:id/vydat', async () => ({ ok: true }));
     const ucetUrl = '/api/domov/ucty/' + rodic.id;
     const url = '/api/zarizeni/' + medved + '/domov';
-    const payload = { ucet: rodic.id, do: '2026-12-01' };
+    const payload = { ucet: rodic.id, revize: rodic.revize, do: '2026-12-01' };
     const kod = async (method: 'GET' | 'POST' | 'DELETE', url: string, headers: { cookie: string }, data?: object) =>
       (await app.inject({ method, url, headers, payload: data })).statusCode;
     expect((await app.inject({ url: '/api/domov/ucty' })).statusCode).toBe(401);
+    expect((await app.inject({ url: '/api/domov' })).statusCode).toBe(401);
+    expect((await app.inject({ url: '/api/domov', headers: cizi })).json()).toMatchObject({ ucty: [], zapujcky: {} });
     expect((await app.inject({ url: '/api/domov/ucty', headers: cizi })).json()).toEqual([]);
     expect(await kod('POST', '/api/domov/ucty', cizi, domov)).toBe(403);
     expect(await kod('POST', '/api/domov/ucty', u.hlavicky(), { ...domov, oddeleni: 'Neexistuje' })).toBe(400);
@@ -322,15 +368,53 @@ describe('práva oddělení a oboustranná kontrola zápůjčky', () => {
     expect(await kod('DELETE', ucetUrl, cizi)).toBe(403);
     expect(await kod('POST', url, cizi, payload)).toBe(403);
     await aktivovat();
+    expect(await kod('POST', url, moje, payload)).toBe(409);
+    payload.revize = sluzba.ucty.ucet(rodic.id).revize;
     expect(await kod('POST', '/api/zarizeni/hugo-02/domov', obe, payload)).toBe(409);
     expect(await kod('POST', url, moje, payload)).toBe(200);
+    const prehled = (await app.inject({ url: '/api/domov', headers: moje })).json();
+    expect(prehled).toMatchObject({ pristup: 'zkouska', ucty: [{ pripojen: true, zarizeni: medved }] });
+    expect(prehled.zapujcky[medved]).toMatchObject({ pripraven: true, vyprsela: false, den: '2026-12-01' });
+    expect(JSON.stringify(prehled)).not.toMatch(/(pinHash|kodHash|tokenHash|kodVyprsi)/);
+    expect((await app.inject({ url: '/api/domov', headers: cizi })).json()).toMatchObject({ ucty: [], zapujcky: {} });
     expect(await kod('POST', '/api/zarizeni/hugo-01/vydat', moje)).toBe(409);
     expect((await app.inject({ url: '/api/domov/zapujcky', headers: cizi })).json()).toEqual({});
     const { ucet, od } = sluzba.zapujcky()[medved];
     expect(await kod('POST', url + '/konec', cizi, { ucet, od })).toBe(403);
     expect(await kod('POST', url + '/konec', moje, { ucet, od })).toBe(200);
     expect(await kod('POST', '/api/zarizeni/hugo-01/vydat', moje)).toBe(200);
-    expect(await kod('DELETE', ucetUrl, moje)).toBe(200);
+    expect(await kod('DELETE', ucetUrl, moje, { revize: prehled.ucty[0].revize })).toBe(409);
+    expect(await kod('DELETE', ucetUrl, moje, { revize: sluzba.ucty.ucet(rodic.id).revize })).toBe(200);
     expect(readFileSync(soubor, 'utf8') + JSON.stringify(u.zaznamy)).not.toContain(domov.jmeno);
+  });
+
+  it('při výpadku tunelu nedovolí novou aktivaci ani předání, odhlášení zůstane dostupné', async () => {
+    const { sluzba, modul, rodic, d, aktivovat, vycistit } = pripravit();
+    const u = testovaciUcty();
+    uklid.push(() => rmSync(path.dirname(u.soubor), { recursive: true, force: true }));
+    const headers = u.hlavicky('sestra', ['Odběry']);
+    const app = Fastify();
+    uklid.push(() => app.close());
+    await app.register(modul.sestraRoutes);
+    const { token } = await aktivovat();
+    const cesta = '/api/domov/ucty/' + rodic.id;
+    const akce = (url: string, payload: object) => app.inject({ method: 'POST', url, headers, payload });
+    const revize = sluzba.ucty.ucet(rodic.id).revize;
+    d.tunelPripojen = () => false;
+    expect((await app.inject({ url: '/api/domov', headers })).json().pristup).toBe('odpojeno');
+    expect((await akce('/api/domov/ucty', domov)).statusCode).toBe(503);
+    expect((await akce(cesta + '/aktivace', { revize })).statusCode).toBe(503);
+    expect((await akce('/api/zarizeni/' + medved + '/domov', { ucet: rodic.id, revize })).statusCode).toBe(503);
+    expect(vycistit).not.toHaveBeenCalled();
+    expect(sluzba.ucty.overit(token)).toBe(rodic.id);
+    expect((await akce(cesta + '/odhlasit', { revize })).statusCode).toBe(200);
+    expect(() => sluzba.ucty.overit(token)).toThrow();
+    d.tunelPripojen = () => true;
+    expect((await akce(cesta + '/aktivace', { revize })).statusCode).toBe(409);
+    const aktualni = sluzba.ucty.ucet(rodic.id);
+    const pozvanka = await akce(cesta + '/aktivace', { revize: aktualni.revize });
+    expect(pozvanka.statusCode).toBe(200);
+    expect(pozvanka.json().revize).not.toBe(aktualni.revize);
+    expect((await akce(cesta + '/odhlasit', { revize: aktualni.revize })).statusCode).toBe(409);
   });
 });

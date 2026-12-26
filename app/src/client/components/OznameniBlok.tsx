@@ -31,7 +31,7 @@ export function OznameniBlok() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <p className="font-medium">Oznámení v prohlížeči</p>
-            <p className="text-sm text-text-muted">Při naléhavém upozornění se ozve i okno systému. Obsahuje jen medvídka a místnost, ne slova dítěte.</p>
+            <p className="text-sm text-text-muted">Systém zobrazí druh a naléhavost upozornění. Místo a podrobnosti najdete v Centru.</p>
           </div>
           <div className="flex flex-wrap items-center gap-3">
             <Badge tone={popis.tone}>{popis.text}</Badge>

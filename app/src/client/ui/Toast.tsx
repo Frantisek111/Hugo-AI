@@ -108,7 +108,7 @@ export function ToastProvider({ children, pristup = '' }: { children: ReactNode;
   return (
     <Ctx.Provider value={api}>
       {children}
-      <div className="pointer-events-none fixed inset-x-4 bottom-4 z-[70] flex flex-col items-end gap-2 sm:left-auto sm:right-5 sm:bottom-5 sm:w-[26rem]">
+      <div className="pointer-events-none fixed inset-x-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-40 flex flex-col items-end gap-2 sm:left-auto sm:right-5 sm:w-[26rem] md:bottom-5">
         {items.map((t) => (
           <div
             key={t.id}
@@ -119,7 +119,7 @@ export function ToastProvider({ children, pristup = '' }: { children: ReactNode;
             )}
           >
             <span aria-hidden className={cn('mt-2', TONE_SOFT[t.tone].split(' ').filter((c) => c.startsWith('text-')).join(' '))}>{ICON[t.tone]}</span>
-            <p className="min-w-0 flex-1 py-1.5">{t.text}</p>
+            <p className="min-w-0 flex-1 py-1.5 [overflow-wrap:anywhere]">{t.text}</p>
             {t.action ? (
               <button
                 type="button"

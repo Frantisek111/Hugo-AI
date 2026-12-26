@@ -89,6 +89,7 @@ describe('retence', () => {
     expect(t.f2.upozorneni.vse().filter((u) => u.zarizeni === 'hugo-01').map((u) => u.citace).sort())
       .toEqual(['naléhavé nevyřízené jedna', 'ponechané jedna']);
     expect(t.f2.upozorneni.vse().filter((u) => u.zarizeni === 'hugo-02')).toHaveLength(4);
+    for (const u of t.f2.upozorneni.vse()) expect(Boolean(u.predchozi)).toBe(u.zarizeni === 'hugo-01');
     expect(obsahDisku(t.dir)).not.toContain('replika jedna');
     expect(testovaciFaze2({ dir: t.dir }).f2.zive.seq('hugo-01')).toBe(1); // přežije restart
   });

@@ -76,11 +76,17 @@ export function hladinaZvuku(cekajici: Upozorneni[], cekajiciProsby = 0): Hladin
   return 'normalni';
 }
 
+/** Hlášení může patřit k jiné návštěvě i u stejného medvídka ve stejném pokoji. */
+export const mimoNavstevu = (u: Pick<Upozorneni, 'domov' | 'predchozi'>): boolean =>
+  u.domov === true || u.predchozi === true;
+
 /** Medvídek, místnost, dítě: „Medvídek Bruno (pokoj 12, Ema, 6 let)“. Dítě jen když ho známe (zamčená obrazovka ho nemá). */
-export function popisMedvidka(u: Pick<Upozorneni, 'nazev_zarizeni' | 'umisteni' | 'domov'>, dite?: Pick<Device, 'CHILD_NAME' | 'CHILD_AGE'> | null): string {
+export function popisMedvidka(u: Pick<Upozorneni, 'nazev_zarizeni' | 'umisteni' | 'domov' | 'predchozi' | 'neurcene'>, dite?: Pick<Device, 'CHILD_NAME' | 'CHILD_AGE'> | null): string {
   const nazev = /^medv[ií]dek(\s|$)/i.test(u.nazev_zarizeni.trim()) ? u.nazev_zarizeni.trim() : `Medvídek ${u.nazev_zarizeni}`;
   // Po návratu může mít stejné zařízení jiné dítě. U zápůjčky nikdy nedoplňujeme jeho údaje ani místo.
   if (u.domov) return nazev;
+  if (u.neurcene) return `Návštěva neověřena – ${nazev}`;
+  if (u.predchozi) return `Dřívější návštěva – ${nazev}${u.umisteni ? ` (původně ${u.umisteni})` : ''}`;
   const casti: string[] = [];
   if (u.umisteni) casti.push(u.umisteni);
   const jmeno = dite?.CHILD_NAME?.trim();

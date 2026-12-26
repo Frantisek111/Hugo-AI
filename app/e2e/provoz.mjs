@@ -76,8 +76,8 @@ test('spuštění Centra bez síťových integrací, přihlášení, vypnuté uk
   assert.equal(server.kod, null, server.log());
   assert.match(server.log(), /jen na tomto počítači/);
   let cookie;
-  const volat = (cesta, telo) => fetch(server.api + cesta, {
-    method: telo ? 'POST' : 'GET', signal: AbortSignal.timeout(10_000),
+  const volat = (cesta, telo, metoda) => fetch(server.api + cesta, {
+    method: metoda ?? (telo ? 'POST' : 'GET'), signal: AbortSignal.timeout(10_000),
     headers: { ...(cookie && { cookie }), ...(telo && { 'Content-Type': 'application/json' }) },
     body: telo ? JSON.stringify(telo) : undefined,
   });
@@ -107,14 +107,25 @@ test('spuštění Centra bez síťových integrací, přihlášení, vypnuté uk
   const oddeleni = nastaveni.oddeleni[0];
   const navsteva = await volat('/api/navstevy', { jmeno: 'Zkouška', vek: '6', vysetreni: 'odber', oddeleni });
   assert.equal(navsteva.status, 200);
-  const pozvanka = await volat('/api/navstevy/' + (await navsteva.json()).id + '/rodic', {});
+  const id = (await navsteva.json()).id;
+  const pozvanka = await volat('/api/navstevy/' + id + '/rodic', {});
   assert.equal(pozvanka.status, 503);
   assert.match((await pozvanka.json()).chyba, /správce/);
+  const odebrat = () => volat('/api/nastaveni', { oddeleni: nastaveni.oddeleni.slice(1) }, 'PUT');
+  const cekajici = await odebrat();
+  assert.equal(cekajici.status, 409);
+  assert.match((await cekajici.json()).chyba, /návštěvy/);
+  assert.equal((await volat('/api/navstevy/' + id + '/uzavrit', {})).status, 200);
+  assert.equal((await odebrat()).status, 200);
+  assert.equal((await volat('/api/nastaveni', { oddeleni: nastaveni.oddeleni }, 'PUT')).status, 200);
   const ucet = await volat('/api/domov/ucty', { jmeno: 'Rodič', dite: 'Zkouška', oddeleni });
-  assert.equal(ucet.status, 200);
-  assert.equal((await volat('/api/domov/ucty/' + (await ucet.json()).id + '/aktivace', {})).status, 503);
+  assert.equal(ucet.status, 503);
+  const domov = await (await volat('/api/domov')).json();
+  assert.equal(domov.pristup, 'vypnuto');
+  assert.deepEqual(domov.ucty, []);
   assert.equal((await volat('/api/ucet/zamknout', {})).status, 200);
   assert.equal((await volat('/api/domov/ucty')).status, 423);
+  assert.equal((await volat('/api/domov')).status, 423);
   assert.equal((await volat('/api/navstevy')).status, 423);
   await server.ukoncit();
   assert.doesNotMatch(server.log(), /Zkouška|Ukazkove-heslo|hugo_relace/);

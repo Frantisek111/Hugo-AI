@@ -11,6 +11,7 @@ import { sendApiError } from '../routes/stav.js';
 import { StorageError, validBody } from '../storage/index.js';
 import { BEZ_OPRAVNENI, requireUzivatel, vidiOddeleni, zaznamenatCinnost } from '../ucty/pristup.js';
 import { ChybaRodice, SluzbaRodicu, type ZavislostiRodicu } from './sluzba.js';
+import type { VyberPacienta } from '../iris/vyber.js';
 
 
 /** transport nezávislý: stejné pro bránu i relay (TunelZprava) */
@@ -20,6 +21,8 @@ export interface HandlerRodicu {
 }
 
 const Pripojeni = z.object({ kod: z.string().max(20) }).strict();
+const Zruseni = z.object({ revize: z.string().uuid() }).strict();
+const Pozvani = z.object({ revize: Zruseni.shape.revize.nullable().default(null) }).strict();
 const Priprava = z.object({
   plan: z.string().trim().max(PLAN_MAX).optional(),
   pripraveno: z.array(z.string().max(20)).max(10).optional(),
@@ -33,7 +36,7 @@ export const NovaNav = z.object({
   fhir_patient: z.string().trim().regex(/^(?!\.{1,2}$)[A-Za-z0-9\-.]{1,64}$/, 'Neplatný identifikátor pacienta.').optional(),
 }).strict();
 
-export function vytvoritRodice(d: ZavislostiRodicu) {
+export function vytvoritRodice(d: ZavislostiRodicu & { vyberPacienta?: VyberPacienta }) {
   const sluzba = new SluzbaRodicu(d);
   d.kniha.nastavInfoRodic((id) => sluzba.info(id));
   const udrzba = setInterval(() => { try { sluzba.udrzba(); } catch { /* příště */ } }, 10 * 60_000);
@@ -137,18 +140,24 @@ export function vytvoritRodice(d: ZavislostiRodicu) {
       const nova = validBody(NovaNav, request.body);
       if (!vidiOddeleni(request.uzivatel!, nova.oddeleni)) throw new ChybaRodice(403, BEZ_OPRAVNENI);
       if (d.oddeleni && !d.oddeleni().includes(nova.oddeleni)) throw new ChybaRodice(400, 'Vyberte existující oddělení.');
+      if (nova.fhir_patient) {
+        if (!d.vyberPacienta) throw new ChybaRodice(409, 'Nemocniční systém není připojen.');
+        d.vyberPacienta.overit(request.relaceId, nova.fhir_patient, nova.jmeno, nova.vek, nova.oddeleni);
+      }
       const n = d.kniha.naplanovat(nova);
       zaznamenatCinnost(request, { akce: 'vydat', popis: `Naplánovaná návštěva (${nova.oddeleni})` });
       return n;
     });
     app.post<{ Params: { id: string } }>('/api/navstevy/:id/rodic', async (request) => {
       vlastni(request, request.params.id);
+      sluzba.overitPozvanku(request.params.id, validBody(Pozvani, request.body ?? {}).revize);
       const p = sluzba.pozvat(request.params.id);
       zaznamenatCinnost(request, { akce: 'nastaveni_zmeneno', popis: 'Pozvánka rodiče vytvořena' });
       return p;
     });
     app.delete<{ Params: { id: string } }>('/api/navstevy/:id/rodic', async (request) => {
       vlastni(request, request.params.id);
+      sluzba.overitPozvanku(request.params.id, validBody(Zruseni, request.body).revize);
       sluzba.zneplatnit(request.params.id);
       zaznamenatCinnost(request, { akce: 'nastaveni_zmeneno', popis: 'Pozvánka rodiče zneplatněna' });
       return { ok: true };

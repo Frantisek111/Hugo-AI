@@ -104,14 +104,12 @@ describe('FÁZE 10: modul učení', () => {
   function sestava() {
     const stav = { aktivni: navsteva() as Navsteva | undefined, pripojeno: new Set<string>(), config: [] as { id: string; lekce: string }[] };
     const prepis: UlozenaUdalost[] = [{ typ: 'replika', kdo: 'dite', text: 'bojím se', id: 'r1', zarizeni: 'hugo-01', cas: '2026-11-29T09:01:00.000Z', prijato: '' } as unknown as UlozenaUdalost];
-    const doPameti = vi.fn(async () => {});
     const u = new Uceni({
-      doPameti,
       dataDir: dir, aktivni: () => stav.aktivni, aktivniVsechny: () => ({}), prepis: () => prepis, upozorneni: () => [] as Upozorneni[],
       idZarizeni: () => ['hugo-01', 'hugo-02'], spojeni: (id) => ({ pripojeno: stav.pripojeno.has(id) }) as SpojeniZarizeni,
       posliConfig: (id, z) => { stav.config.push({ id, ...z }); return true; }, apiKey: () => '',
     });
-    return { u, stav, doPameti };
+    return { u, stav };
   }
 
   it('demo data → 4–6 lekcí, podruhé nic nepřidá; schválení jde připojeným a pak každému, kdo se připojí', async () => {
@@ -156,8 +154,6 @@ describe('FÁZE 10: modul učení', () => {
     dalsi.u.zachytit('hugo-01');
     expect(model).toHaveBeenCalledTimes(2);
     expect(dalsi.u.stavUceni().navrh).toBe('- Při odběru nabídni dítěti společné počítání nahlas.');
-    expect(dalsi.u.coNefungovalo('TEST-pacient')).toEqual([]);
-    expect(t.doPameti).not.toHaveBeenCalled();
     const radky = fs.readFileSync(path.join(dir, 'statistiky/uceni/hodnoceni.jsonl'), 'utf8');
     expect(radky).not.toMatch(/TEST|Ema|bojím|patient|navsteva|oddeleni|vek/);
   });

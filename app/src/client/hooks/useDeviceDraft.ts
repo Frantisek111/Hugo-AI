@@ -15,7 +15,7 @@ function parsedValue(field: FieldMeta, input: Value): unknown {
   return /^-?(?:\d+(?:\.\d*)?|\.\d+)$/.test(normalized) ? Number(normalized) : undefined;
 }
 
-export function useDeviceDraft(device: Device) {
+export function useDeviceDraft(device: Device, navsteva: string | null) {
   const [draft, setDraft] = useState<Draft>({});
   const [serverErrors, setServerErrors] = useState<Errors>({});
   const [saveError, setSaveError] = useState('');
@@ -82,7 +82,7 @@ export function useDeviceDraft(device: Device) {
     setSaving(true);
     setSaveError('');
     try {
-      const after = await api.ulozit(device.id, validated.data);
+      const after = await api.ulozit(device.id, validated.data, navsteva);
       setSaved({ before: device, after });
       discard();
       return true;

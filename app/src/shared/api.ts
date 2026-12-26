@@ -27,28 +27,30 @@
  *
  * ======================= FÁZE 3 (spojení s medvídky, role, OTA) =======================
  * Typy: src/shared/udalosti.ts (sekce FÁZE 3), drátový protokol: src/shared/protokol.ts.
- * Role: relace má role 'sestra' | 'technik'. Bez relace smí místní aplikace dělat úkony sestry
- * (vydat, vrátit, najít, hlasitost, údaje o dítěti). TECHNIK = X-Hugo-Relace s role 'technik' (TECH_PIN):
- * tajne, nastaveni (Wi-Fi, brána, firmware), parovani, odparovat, ota, restart, export/zapsat-firmware,
- * a PUT zařízení s poli mimo záložky 'zarizeni'/'dite' (ladění zvuku, modely, rozhovor). Jinak 403 česky.
+ * Účty s relací hugo_relace mají roli sestra nebo správce (spravce). Sestra vidí jen přidělená oddělení,
+ * správce navíc spravuje párování, aktualizace, tajné údaje, účty a technická nastavení.
+ * V provozu vyžadují PUT zařízení, DELETE paměti i příkazy vratit, nove-dite, faze, souhrn, rict, kontext,
+ * zkusit-hlas, jazyk a prikaz ve svém těle navsteva: UUID původní návštěvy, nebo výslovně null, když žádná není.
+ * Neshoda vrátí 409. Údaje dítěte se nastavují až při vydání. Při vydání navsteva značí čekající návštěvu.
+ * SpojeniZarizeni.nepotvrzeno blokuje další vydání i zápůjčku. Vrácení může nahradit nepotvrzené vydání.
  *
- * POST   /api/relace                       body { jmeno, pin, role } -> Relace (role technik ověří TECH_PIN)
- * POST   /api/parovani                     body ParovaniRequest -> Device       (technik; pošle 'sparovano' + config)
- * DELETE /api/parovani/:mac                -> { ok: true }                      (technik; odmítne čekajícího: 'odmitnuto')
- * POST   /api/zarizeni/:id/odparovat       -> { ok: true }                      (technik; prikaz odparovat, smaže token)
+ * POST   /api/parovani                     body ParovaniRequest -> Device       (správce; pošle 'sparovano' + config)
+ * DELETE /api/parovani/:mac                -> { ok: true }                      (správce; odmítne čekajícího: 'odmitnuto')
+ * POST   /api/zarizeni/:id/odparovat       -> { ok: true }                      (správce; prikaz odparovat, smaže token)
  * POST   /api/zarizeni/:id/vydat           body VydatRequest -> PrikazVysledek  (uloží dítě do yaml + prikaz vydat)
  * POST   /api/zarizeni/:id/vratit          -> PrikazVysledek                    (smaže dítě, paměť, přepisy, souhrn + prikaz vratit)
- * POST   /api/zarizeni/:id/prikaz          body PrikazRequest -> PrikazVysledek (najit, zacit, ukoncit, hlasitost; restart = technik)
- * GET    /api/firmware                     -> FirmwareSoubor[]                  (technik)
- * POST   /api/firmware                     body = .bin (application/octet-stream), hlavička X-Nazev-Souboru -> FirmwareSoubor (technik, max 3 MB)
- * DELETE /api/firmware/:soubor             -> { ok: true }                      (technik)
- * POST   /api/zarizeni/:id/ota             body { soubor } -> PrikazVysledek    (technik; 409 když v_rozhovoru nebo offline)
- * Medvídek offline, nespárovaný nebo bez potvrzení: vydat/vratit se uloží a vrátí { ok: true, odlozeno: true,
- * zprava } (spárovanému se příkaz pošle po připojení; config se pošle celý při připojení).
+ * POST   /api/zarizeni/:id/prikaz          body PrikazRequest -> PrikazVysledek (najit, zacit, ukoncit, hlasitost; restart = správce)
+ * GET    /api/firmware                     -> FirmwareSoubor[]                  (správce)
+ * POST   /api/firmware                     body = .bin (application/octet-stream), hlavička X-Nazev-Souboru -> FirmwareSoubor (správce, max 3 MB)
+ * DELETE /api/firmware/:soubor             -> { ok: true }                      (správce)
+ * POST   /api/zarizeni/:id/ota             body { soubor } -> PrikazVysledek    (správce; 409 když v_rozhovoru nebo offline)
+ * Nové vydání v ostrém provozu vyžaduje připojení a výslovný stav klid mimo rozhovor. Jinak 409.
+ * Při ztrátě potvrzení, vrácení bez spojení nebo testovacím vydání přes místní API se změna uloží
+ * a vrátí { ok: true, odlozeno: true, zprava }. Spárovanému zařízení se příkaz pošle po připojení.
  * najit/zacit/ukoncit/hlasitost/restart/ota offline vrátí 409 'Medvídek je offline.'
- * Technik navíc: DELETE zařízení, otevřít složku s daty. config.h lze stáhnout i odkazem (lístek v cookie z /export).
+ * Správce navíc: DELETE zařízení, otevřít složku s daty. config.h lze stáhnout i odkazem (lístek v cookie z /export).
  *
- * BRÁNA 0.0.0.0:3001 (nahrazuje HTTP POST událostí z fáze 2): WebSocket /ws/zarizeni + GET /ota/:soubor
+ * BRÁNA 127.0.0.1:3001, po povolení HUGO_BEAR_LAN také v síti (nahrazuje HTTP POST událostí z fáze 2): WebSocket /ws/zarizeni + GET /ota/:soubor
  * (hlavička X-Hugo-Token = token spárovaného medvídka). UDP 47800 discovery + mDNS _hugo._tcp.
  * Tokeny: data/parovani.json (gitignore) jen jako SHA-256, porovnání timingSafeEqual.
  */

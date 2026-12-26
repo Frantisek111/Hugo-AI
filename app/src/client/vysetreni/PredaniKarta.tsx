@@ -6,6 +6,8 @@ import { casSekundy } from './model';
 
 export interface PredaniKartaProps {
   id: string;
+  navsteva: string | null;
+  dostupny: boolean;
   /** název medvídka a dítě do hlavičky tisku */
   popisek: string;
   souhrn: { text: string; cas: string; aktualizovano?: boolean } | null;
@@ -46,7 +48,7 @@ function vytisknout(popisek: string, cas: string, radky: string[]) {
 }
 
 /** Karta „Předání“: tři řádky pro sestru, čas vzniku, kopírovat, vytisknout a nechat medvídka souhrn napsat znovu. */
-export function PredaniKarta({ id, popisek, souhrn, velke = false, className }: PredaniKartaProps) {
+export function PredaniKarta({ id, navsteva, dostupny, popisek, souhrn, velke = false, className }: PredaniKartaProps) {
   const toast = useToast();
   const [zadano, setZadano] = useState<string | null>(null);
   const [chyba, setChyba] = useState('');
@@ -65,7 +67,7 @@ export function PredaniKarta({ id, popisek, souhrn, velke = false, className }: 
     setChyba('');
     setZadano(souhrn?.cas ?? '');
     try {
-      const r = await api.souhrn(id);
+      const r = await api.souhrn(id, navsteva);
       if (!r.ok) { setZadano(null); setChyba(r.zprava || 'Medvídek souhrn nepřijal.'); }
     } catch (e) {
       setZadano(null);
@@ -99,12 +101,13 @@ export function PredaniKarta({ id, popisek, souhrn, velke = false, className }: 
       ) : (
         <p className="text-text-muted">Souhrn zatím není. Medvídek ho pošle po vyšetření, nebo si ho vyžádejte tlačítkem níže.</p>
       )}
+      {!dostupny ? <p className="text-sm text-text-muted">Nový souhrn si můžete vyžádat, až bude medvídek připravený.</p> : null}
       {ceka ? <p role="status" className="text-sm">Medvídek píše nový souhrn. Objeví se tady.</p> : null}
       {chyba ? <p role="alert" className="text-sm font-medium text-danger-ink">{chyba}</p> : null}
       <div className={cn('flex flex-wrap gap-2', !velke && 'border-t border-border pt-3')}>
         <Button icon={<Copy className="h-4 w-4" />} disabled={radky.length === 0} onClick={() => void kopirovat()}>Kopírovat</Button>
         <Button icon={<Printer className="h-4 w-4" />} disabled={radky.length === 0 || !souhrn} onClick={() => souhrn && vytisknout(popisek, cas, radky)}>Vytisknout</Button>
-        <Button icon={<RefreshCw className="h-4 w-4" />} loading={ceka} onClick={() => void aktualizovat()}>Aktualizovat souhrn</Button>
+        <Button icon={<RefreshCw className="h-4 w-4" />} loading={ceka} disabled={!dostupny} onClick={() => void aktualizovat()}>Aktualizovat souhrn</Button>
       </div>
       <p className="text-sm text-text-muted">Souhrn píše medvídek z rozhovoru s dítětem a může se mýlit. Důležité věci si ověřte.</p>
     </Card>

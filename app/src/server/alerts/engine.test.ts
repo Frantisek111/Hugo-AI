@@ -192,13 +192,27 @@ describe('jeden rozhovor = jedno nevyřízené upozornění', () => {
 
   it('po „Nové dítě" se nic nepřidá k chráněnému upozornění předchozího dítěte', async () => {
     const t = pravidla();
+    t.hodiny.ted = START - 40 * S;
+    t.f2.navstevy.vydat({
+      zarizeni: 'hugo-01', nazev_zarizeni: 'Původní Hugo', oddeleni: 'Odběry', umisteni: 'Pokoj 3',
+      dite_jmeno: 'Ema', dite_vek: '6', jazyk: 'cs', vysetreni: 'odber',
+    });
+    t.hodiny.ted = START;
     t.f2.prijmout('hugo-01', davka(start(START - 30 * S), znacka('nalehave', 'věta prvního dítěte', START - 20 * S)));
     t.hodiny.ted += S;
+    t.f2.navstevy.ukoncit('hugo-01');
     await t.f2.hooks.noveDite('hugo-01');
+    t.jadro.upravZarizeni('hugo-01', { oddeleni: 'EKG', umisteni: 'Pokoj 27', nazev: 'Jiný Hugo' });
     t.hodiny.ted += 10 * S;
     t.f2.prijmout('hugo-01', davka(start(START + 5 * S), znacka('nalehave', 'věta druhého dítěte', START + 6 * S),
       znacka('nalehave', 'opožděná z prvního', START - 5 * S)));
     expect(t.f2.upozorneni.vse().map((u) => u.citace).sort()).toEqual(['opožděná z prvního', 'věta druhého dítěte', 'věta prvního dítěte']);
+    expect(t.f2.upozorneni.vse().find((u) => u.citace === 'opožděná z prvního')).toMatchObject({
+      predchozi: true, nazev_zarizeni: 'Původní Hugo', oddeleni: 'Odběry', umisteni: 'Pokoj 3',
+    });
+    expect(t.f2.upozorneni.vse().find((u) => u.citace === 'věta druhého dítěte')).toMatchObject({
+      nazev_zarizeni: 'Jiný Hugo', oddeleni: 'EKG', umisteni: 'Pokoj 27',
+    });
   });
 });
 
@@ -334,5 +348,92 @@ describe('úložiště upozornění', () => {
     t.f2.upozorneni.jdu(t.f2.upozorneni.vse()[0].id, 'Novotná');
     t.hodiny.ted += 25 * 3600 * S;
     expect(t.f2.hooks.snapshot().upozorneni).toMatchObject([{ stav: 'jde', jde_kdo: 'Novotná' }]);
+  });
+});
+
+describe('přivolání při předání medvídka', () => {
+  const h = {
+    zarizeni: 'hugo-01', nazev_zarizeni: 'Bruno', oddeleni: 'Odběry', umisteni: 'Ordinace 2',
+    cas: new Date(START).toISOString(), uroven: 'nalehave', popis: 'Dítě volá sestru',
+    citace: 'Přijďte prosím', replika_id: 'p-1', zdroj: 'medvidek', volat: true,
+  } as const;
+
+  it.each([
+    { zmena: {}, restart: false },
+    { zmena: {}, restart: true },
+    { zmena: { citace: 'Haló', popis: 'Dítě volá sestru!' }, restart: true },
+    { zmena: { citace: 'Bojím se', popis: 'Chce doprovod', konverzaceOd: START - S }, restart: true },
+  ])('stejná věta, popis ani shodná sekunda nového rozhovoru nepřevezmou staré volání (%#)', async ({ zmena, restart }) => {
+    const t = testovaciFaze2();
+    const puvodni = t.f2.upozorneni.nahlasit(h);
+    await t.f2.hooks.noveDite(h.zarizeni);
+    const po = restart ? testovaciFaze2({ dir: t.dir }) : t;
+    const k = po.f2.upozorneni;
+    const nove = k.nahlasit({ ...h, ...zmena });
+    expect(nove.id).not.toBe(puvodni.id);
+    expect(nove.predchozi).toBeUndefined();
+    expect(k.vse()).toHaveLength(2);
+    expect(k.ziskej(puvodni.id)).toMatchObject({ predchozi: true, stav: 'nove', volat: true, citace: h.citace });
+    expect(k.ziskej(puvodni.id)?.replika_id).toBeUndefined();
+    expect(k.jdu(nove.id, 'Jana')?.u.stav).toBe('jde');
+    po.hodiny.ted += 19 * S;
+    expect(k.eskalovatVolani()).toEqual([]);
+    po.hodiny.ted += S;
+    expect(k.eskalovatVolani()).toMatchObject([{ id: puvodni.id, predchozi: true }]);
+    expect(k.jdu(puvodni.id, 'Eva')?.u.jde_kdo).toBe('Eva');
+    expect(k.vyreseno(puvodni.id, 'Eva')?.u.stav).toBe('vyreseno');
+    expect(k.ziskej(nove.id)).toMatchObject({ stav: 'jde', jde_kdo: 'Jana', eskalovano: false });
+    const znovu = testovaciFaze2({ dir: t.dir }).f2.upozorneni;
+    expect(znovu.nahlasit({ ...h, ...zmena }).id).toBe(nove.id);
+    expect(znovu.ziskej(puvodni.id)?.predchozi).toBe(true);
+  });
+
+  it('rozpracované přivolání nepřepíše starší klient ani po předání medvídka', async () => {
+    const t = testovaciFaze2();
+    const u = t.f2.upozorneni.nahlasit(h);
+    t.f2.upozorneni.jdu(u.id, 'Jana');
+    expect(t.f2.upozorneni.prevzit(u.id, 'Jiná sestra')).toMatchObject({ stav: 'jde', jde_kdo: 'Jana' });
+    await t.f2.hooks.noveDite(h.zarizeni);
+    t.hodiny.ted += 25 * 3600 * S;
+    expect(t.f2.hooks.snapshot().upozorneni).toMatchObject([{ id: u.id, stav: 'jde', predchozi: true }]);
+    expect(t.f2.upozorneni.vyreseno(u.id, 'Jana')?.u.stav).toBe('vyreseno');
+    expect(t.f2.upozorneni.prevzit(u.id, 'Jiná sestra')).toMatchObject({ stav: 'vyreseno' });
+  });
+
+  it('ponechaná prosba se nespojí s novou ani při smazání zařízení a opětovném použití stejného ID', async () => {
+    const t = testovaciFaze2();
+    const vzkaz = { ...h, uroven: 'info', prosba: true, vzkaz: 'Prosí o pití.' } as const;
+    const stare = t.f2.upozorneni.nahlasit(vzkaz);
+    t.f2.upozorneni.ponechat(stare.id, true);
+    await t.f2.hooks.smazano(h.zarizeni);
+    const k = testovaciFaze2({ dir: t.dir }).f2.upozorneni;
+    expect(k.nahlasit(vzkaz).id).not.toBe(stare.id);
+    expect(k.ziskej(stare.id)).toMatchObject({ predchozi: true, ponechat: true });
+  });
+
+  it('pozná staré volání po restartu uprostřed předání i bez čísla ve starém souboru', async () => {
+    const t = testovaciFaze2();
+    await t.f2.hooks.noveDite(h.zarizeni);
+    const stare = t.f2.upozorneni.nahlasit(h);
+    const soubor = path.join(t.dir, 'upozorneni.jsonl');
+    const data = fs.readFileSync(soubor, 'utf8');
+    // Simulace výpadku mezi zápisem hranice a přepsáním upozornění.
+    await t.f2.hooks.noveDite(h.zarizeni);
+    for (const radky of [data, JSON.stringify({ typ: 'nove', upozorneni: stare }) + '\n']) {
+      fs.writeFileSync(soubor, radky);
+      const k = testovaciFaze2({ dir: t.dir }).f2.upozorneni;
+      expect(k.ziskej(stare.id)?.predchozi).toBe(true);
+      expect(k.nahlasit(h).id).not.toBe(stare.id);
+      expect(k.vse()).toHaveLength(2);
+    }
+  });
+
+  it('už po předání nesvěří ponechanou větu nové žádosti o lepší popis', async () => {
+    const zkratit = vi.fn(async () => null);
+    const t = testovaciFaze2({ kratceNaPozadi: zkratit });
+    t.f2.upozorneni.nahlasit(h);
+    await t.f2.hooks.noveDite(h.zarizeni);
+    await t.f2.dokoncit();
+    expect(zkratit).not.toHaveBeenCalled();
   });
 });

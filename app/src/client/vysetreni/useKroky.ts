@@ -17,7 +17,7 @@ export interface Kroky {
  * Odeslání kroku vyšetření. Krok se ukáže hned, ale jen jako „posílám“: skutečný stav je vždy ten,
  * který medvídek nahlásí zpět (i když krok spustilo tlačítko K2 na medvídkovi).
  */
-export function useKroky(id: string, aktualni: Krok | null): Kroky {
+export function useKroky(id: string, aktualni: Krok | null, navsteva: string | null): Kroky {
   const [odesilam, setOdesilam] = useState<Krok | null>(null);
   const [chyba, setChyba] = useState('');
 
@@ -31,13 +31,13 @@ export function useKroky(id: string, aktualni: Krok | null): Kroky {
   useEffect(() => {
     setOdesilam(null);
     setChyba('');
-  }, [id]);
+  }, [id, navsteva]);
 
   const poslat = useCallback(async (krok: Krok) => {
     setChyba('');
     setOdesilam(krok);
     try {
-      const r = await api.faze(id, krok);
+      const r = await api.faze(id, krok, navsteva);
       if (!r.ok) {
         setOdesilam(null);
         setChyba(r.zprava || 'Medvídek krok nepřijal. Zkuste to znovu.');
@@ -46,7 +46,7 @@ export function useKroky(id: string, aktualni: Krok | null): Kroky {
       setOdesilam(null);
       setChyba(e instanceof ApiChyba ? e.message : 'Krok se nepodařilo poslat. Zkuste to znovu.');
     }
-  }, [id]);
+  }, [id, navsteva]);
 
   return { odesilam, chyba, poslat, zrusitChybu: () => setChyba('') };
 }

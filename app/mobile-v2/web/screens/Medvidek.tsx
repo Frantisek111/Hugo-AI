@@ -21,7 +21,7 @@ import { chybaMedvidka, diteText, stavKruhu } from './Oddeleni';
 import { VydatList } from './Vydat';
 import { Priprava } from './Priprava';
 
-const dostupny = (p: PohledZarizeni) => p.stav === 'online' || p.stav === 'chyba';
+const dostupny = (p: PohledZarizeni) => !p.spojeni?.nepotvrzeno && (p.stav === 'online' || p.stav === 'chyba');
 
 /* ------------------------------------------------------------------ hlava */
 
@@ -30,7 +30,8 @@ function Hlava({ p, v, dychani, pripojeno }: { p: PohledZarizeni; v: PohledVyset
   const chyba = chybaMedvidka(p, ted);
   const stav = p.spojeni?.stav;
   const cinnost = stav === 'klid' ? !p.vRozhovoru : stav === 'mluví' || stav === 'poslouchá' || stav === 'přemýšlí';
-  const stavText = p.stav === 'offline' && p.videnoNaposled ? `Odpojený, naposledy ${videnoText(p, ted)}`
+  const stavText = p.spojeni?.nepotvrzeno ? p.stavText
+    : p.stav === 'offline' && p.videnoNaposled ? `Odpojený, naposledy ${videnoText(p, ted)}`
     : p.stav === 'online' && cinnost ? popisCinnosti(stav) : duvodNedostupnosti(p, pripojeno);
   return (
     <section className="hlava-medvidka" aria-label="Medvídek">
@@ -133,7 +134,8 @@ function Strach({ v, konec }: { v: PohledVysetreni; konec: boolean }) {
   );
 }
 
-function Predani({ id, souhrn }: { id: string; souhrn: PohledVysetreni['souhrn'] }) {
+function Predani({ v }: { v: PohledVysetreni }) {
+  const { souhrn } = v;
   const oznam = useOznam();
   const [ceka, setCeka] = useState<string | null>(null);
   const radky = souhrn ? radkySouhrnu(souhrn.text) : [];
@@ -147,7 +149,7 @@ function Predani({ id, souhrn }: { id: string; souhrn: PohledVysetreni['souhrn']
   async function aktualizovat() {
     setCeka(souhrn?.cas ?? '');
     try {
-      const r = await api.souhrn(id);
+      const r = await api.souhrn(v.device.id, v.navsteva?.id ?? null);
       if (!r.ok) { setCeka(null); oznam({ ton: 'danger', text: r.zprava || 'Medvídek souhrn nepřijal.' }); }
     } catch (e) {
       setCeka(null);
@@ -172,7 +174,7 @@ function Predani({ id, souhrn }: { id: string; souhrn: PohledVysetreni['souhrn']
       {pise ? <p role="status" className="muted">Medvídek píše nový souhrn…</p> : null}
       <div className="radky-akci">
         <Tlacitko male disabled={radky.length === 0} ikona={<Copy aria-hidden size={18} />} onClick={() => void kopirovat()}>Kopírovat</Tlacitko>
-        <Tlacitko male nacita={pise} ikona={<RefreshCw aria-hidden size={18} />} onClick={() => void aktualizovat()}>{radky.length ? 'Napsat znovu' : 'Vyžádat souhrn'}</Tlacitko>
+        <Tlacitko male nacita={pise} disabled={!v.dostupny} ikona={<RefreshCw aria-hidden size={18} />} onClick={() => void aktualizovat()}>{radky.length ? 'Napsat znovu' : 'Vyžádat souhrn'}</Tlacitko>
       </div>
       {radky.length > 0 ? <p className="muted" style={{ fontSize: 'var(--t-xs)' }}>Píše medvídek z rozhovoru s dítětem a může se mýlit. Důležité si ověřte.</p> : null}
     </section>
@@ -192,7 +194,7 @@ function JazykAZprava({ v }: { v: PohledVysetreni }) {
     if (j === v.jazyk) return;
     setMenim(true);
     try {
-      await api.jazyk(id, j);
+      await api.jazyk(id, j, v.navsteva?.id ?? null);
       oznam({ ton: 'ok', text: v.dostupny ? `Jazyk dítěte: ${JAZYK_POPIS[j]}.` : 'Jazyk je uložený. Medvídek ho dostane po připojení.' });
     } catch (e) {
       oznam({ ton: 'danger', text: e instanceof ApiChyba ? e.message : 'Jazyk se nepodařilo změnit.' });
@@ -202,10 +204,10 @@ function JazykAZprava({ v }: { v: PohledVysetreni }) {
   }
 
   async function poslat() {
-    if (!text.trim() || busy) return;
+    if (!text.trim() || busy || !v.dostupny) return;
     setBusy(true);
     try {
-      const r = await api.rict(id, text.trim(), hlas);
+      const r = await api.rict(id, text.trim(), hlas, v.navsteva?.id ?? null);
       if (!r.ok) {
         oznam({ ton: 'danger', text: r.zprava || 'Medvídek zprávu nepřijal.' });
         return;
@@ -231,26 +233,26 @@ function JazykAZprava({ v }: { v: PohledVysetreni }) {
       <Tlacitko varianta="primarni" nacita={busy} disabled={!text.trim() || !v.dostupny} ikona={<Send aria-hidden size={18} />} onClick={() => void poslat()}>
         Poslat medvídkovi
       </Tlacitko>
-      {!v.dostupny ? <p className="muted" style={{ fontSize: 'var(--t-s)' }}>Medvídek není připojený. Zprávu teď nemůže přečíst.</p> : null}
-      <Volby nazev="Jazyk dítěte" hodnota={v.jazyk} moznosti={JAZYKY.map((j) => ({ value: j, label: j === 'auto' ? 'Poznat sám' : JAZYK_POPIS[j] }))} onZmena={(j) => void zmenitJazyk(j)} zakazano={menim} />
+      {!v.dostupny ? <p className="muted" style={{ fontSize: 'var(--t-s)' }}>Zprávu můžete poslat, až bude medvídek připravený.</p> : null}
+      <Volby nazev="Jazyk dítěte" hodnota={v.jazyk} moznosti={JAZYKY.map((j) => ({ value: j, label: j === 'auto' ? 'Poznat sám' : JAZYK_POPIS[j] }))} onZmena={(j) => void zmenitJazyk(j)} zakazano={menim || !!v.spojeni?.nepotvrzeno} />
     </section>
   );
 }
 
 /* ------------------------------------------------------------------ ovládání medvídka */
 
-function Ovladani({ p }: { p: PohledZarizeni }) {
+function Ovladani({ p, pripojeno }: { p: PohledZarizeni; pripojeno: boolean }) {
   const oznam = useOznam();
   const [hledam, setHledam] = useState(false);
   const [odeslana, setOdeslana] = useState<{ cil: number; puvodni: number } | null>(null);
   const hlasena = p.spojeni?.hlasitost ?? p.device.DEFAULT_VOLUME;
   const hodnota = odeslana && odeslana.puvodni === hlasena ? odeslana.cil : hlasena;
-  const muze = dostupny(p);
+  const muze = pripojeno && dostupny(p);
 
   async function najit() {
     setHledam(true);
     try {
-      const v = vyhodnotit(await api.prikaz(p.device.id, { prikaz: 'najit' }), 'Medvídek 8 sekund bliká a pípá.');
+      const v = vyhodnotit(await api.prikaz(p.device.id, { prikaz: 'najit' }, p.navstevaId ?? null), 'Medvídek 8 sekund bliká a pípá.');
       oznam({ ton: v.tone, text: v.text });
     } catch (e) {
       oznam({ ton: 'danger', text: e instanceof ApiChyba ? e.message : 'Medvídka se nepodařilo vyhledat.' });
@@ -263,7 +265,7 @@ function Ovladani({ p }: { p: PohledZarizeni }) {
     if (cil === hodnota) return;
     setOdeslana({ cil, puvodni: hlasena });
     try {
-      const v = vyhodnotit(await api.prikaz(p.device.id, { prikaz: 'hlasitost', hodnota: cil }), '');
+      const v = vyhodnotit(await api.prikaz(p.device.id, { prikaz: 'hlasitost', hodnota: cil }, p.navstevaId ?? null), '');
       if (v.tone !== 'ok') oznam({ ton: v.tone, text: v.text });
       if (!v.hotovo) setOdeslana(null);
     } catch (e) {
@@ -381,13 +383,13 @@ export default function MedvidekScreen() {
   // Při změně návštěvy ihned zahodit potvrzení, rozepsanou zprávu i rozpracovaný krok.
   // U starších záznamů bez návštěvy se může změnit jen jméno či věk u stejného medvídka.
   const klic = JSON.stringify([id, p.device.oddeleni, p.vydan, v.navsteva?.id, p.device.CHILD_NAME, p.device.CHILD_AGE]);
-  return <>{hlava}<DetailMedvidka key={klic} p={p} v={v} pripojeno={pripojeno} /></>;
+  return <>{hlava}<DetailMedvidka key={klic} p={p} v={pripojeno ? v : { ...v, dostupny: false }} pripojeno={pripojeno} /></>;
 }
 
 function DetailMedvidka({ p, v, pripojeno }: { p: PohledZarizeni; v: PohledVysetreni; pripojeno: boolean }) {
   const id = p.device.id;
   const faze = v.faze;
-  const { odesilam, chyba, poslat } = useKroky(id, faze);
+  const { odesilam, chyba, poslat } = useKroky(id, faze, v.navsteva?.id ?? null);
   const [zahajeno, setZahajeno] = useState(false);
   const [vydat, setVydat] = useState(false);
   const [vratit, setVratit] = useState<{ navsteva: string | null } | null>(null);
@@ -423,7 +425,7 @@ function DetailMedvidka({ p, v, pripojeno }: { p: PohledZarizeni; v: PohledVyset
           <>
             {bezi && !konec ? <HugoRika v={v} cinnost={popisCinnosti(p.spojeni?.stav)} /> : null}
             {v.navsteva ? <Priprava navsteva={v.navsteva} /> : null}
-            {v.souhrn ? <Predani id={id} souhrn={v.souhrn} /> : null}
+            {v.souhrn ? <Predani v={v} /> : null}
 
             <section className="karta" aria-labelledby="h-vysetreni">
               <h2 id="h-vysetreni">
@@ -435,12 +437,12 @@ function DetailMedvidka({ p, v, pripojeno }: { p: PohledZarizeni; v: PohledVyset
               ) : (
                 <p className="muted">Po zahájení povede Hugo dítě krok za krokem: {v.kroky.map((k) => KROK_POPIS[k]).join(', ')}. Další krok pošlete tlačítkem dole nebo tlačítkem na medvídkovi.</p>
               )}
-              {zakazano ? <p className="pruh spojeni" role="status">{pripojeno ? 'Medvídek není připojený.' : 'Čekám na spojení s Centrem.'} Další krok teď nelze odeslat.</p> : null}
+              {zakazano ? <p className="pruh spojeni" role="status">{pripojeno ? `${duvodNedostupnosti(p, true)}.` : 'Čekám na spojení s Centrem.'} Další krok teď nelze odeslat.</p> : null}
               {chyba ? <p className="pruh spojeni" role="alert">{chyba}</p> : null}
             </section>
 
             <Strach v={v} konec={konec} />
-            {v.souhrn ? null : <Predani id={id} souhrn={v.souhrn} />}
+            {v.souhrn ? null : <Predani v={v} />}
 
             <Link className="odkaz-radek" to={`/medvidek/${encodeURIComponent(id)}/prepis`}>
               <div>
@@ -454,7 +456,7 @@ function DetailMedvidka({ p, v, pripojeno }: { p: PohledZarizeni; v: PohledVyset
           </>
         )}
 
-        <Ovladani p={p} />
+        <Ovladani p={p} pripojeno={pripojeno} />
 
         {p.vydan ? (
           <Tlacitko varianta="nebezpecne" cele disabled={!pripojeno} ikona={<RotateCcw aria-hidden />} onClick={() => setVratit({ navsteva: v.navsteva?.id ?? null })}>Odepnout pacienta a smazat údaje</Tlacitko>

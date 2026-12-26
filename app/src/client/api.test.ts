@@ -9,15 +9,14 @@ describe('česká odezva pro Centrum a mobil', () => {
     vi.stubGlobal('fetch', fetch);
     await api.vratit('bruno', 'navsteva-1');
     await api.vratit('bruno', null);
-    await api.vratit('bruno');
     expect(fetch.mock.calls.map(([, options]) => options.body)).toEqual([
-      '{"navsteva":"navsteva-1"}', '{"navsteva":null}', undefined,
+      '{"navsteva":"navsteva-1"}', '{"navsteva":null}',
     ]);
   });
 
   it('nabídne krok při výpadku sítě pro čtení, zápis i soubor', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('Failed to fetch')));
-    for (const volat of [api.stav, () => api.noveDite('bruno'), () => api.firmwareNahrat(new File(['test'], 'hugo.bin'))]) {
+    for (const volat of [api.stav, () => api.noveDite('bruno', null), () => api.firmwareNahrat(new File(['test'], 'hugo.bin'))]) {
       await expect(volat()).rejects.toMatchObject({ status: 0, message: 'HUGO Centrum neodpovídá. Zkontrolujte připojení a zkuste to znovu.' });
     }
   });
@@ -38,7 +37,7 @@ describe('česká odezva pro Centrum a mobil', () => {
         .mockResolvedValueOnce(Response.json(data, { status: 400 }))
         .mockResolvedValueOnce(new Response('', { status: 423 }))
         .mockResolvedValueOnce(new Response('<html>')));
-      await expect(api.noveDite('bruno')).rejects.toMatchObject({ status: 400, message: data.chyba, data });
+      await expect(api.noveDite('bruno', null)).rejects.toMatchObject({ status: 400, message: data.chyba, data });
       await expect(api.stav()).rejects.toMatchObject({ status: 423, message: 'Obrazovka je zamčená.' });
       expect(zmena).toHaveBeenCalledWith(423);
       await expect(api.stav()).rejects.toMatchObject({ message: expect.stringMatching(/^Odpověď HUGO Centra/) });

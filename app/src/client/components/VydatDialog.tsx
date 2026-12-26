@@ -3,13 +3,16 @@ import { ArrowLeft, ArrowRight, Play } from 'lucide-react';
 import type { Device } from '@shared/schema';
 import type { Navsteva } from '@shared/vysetreni';
 import { api, ApiChyba } from '../api';
+import { useCekarna } from '../hooks/useCekajiciNavstevy';
+import { useLive } from '../hooks/useLive';
+import { PripravaDitete } from '../vysetreni/PripravaDitete';
 import { vyhodnotit } from '../screens/Zarizeni/model';
-import type { PohledZarizeni } from '../lib/zarizeni';
+import { lzeVydat, type PohledZarizeni } from '../lib/zarizeni';
 import { Button, Dialog, useToast } from '../ui';
 import { usePacientiIris } from '../iris/ProfilHugo';
 import { KrokDite, KrokProfil, KrokVysetreni, NadpisKroku, UkazatelKroku } from './vydat/Kroky';
 import {
-  chybyKroku, novyFormular, polozkyDeti, prvniNeplatnyKrok, teloVydani, textVydat, zNavstevy, zNoveho, zPacienta,
+  cekaNaSchvaleni, chybyKroku, novyFormular, polozkyDeti, prvniNeplatnyKrok, teloVydani, textVydat, zNavstevy, zNoveho, zPacienta,
   type Chyby, type Formular, type Krok, type PolozkaDitete,
 } from './vydat/model';
 
@@ -20,6 +23,8 @@ export interface VydatDialogProps {
   zarizeni: Device | null;
   /** medvídci, které jde vydat (online, bez dítěte); použije se při výběru */
   volni: PohledZarizeni[];
+  /** Při otevření z čekárny je dítě pevně dané konkrétní návštěvou. */
+  navsteva?: Navsteva;
   /** po úspěchu, např. aby se otevřel panel */
   onHotovo?: (id: string) => void;
 }
@@ -29,18 +34,32 @@ export interface VydatDialogProps {
  * jazyk, místnost), 3 Profil pro Huga a „Vydat a začít“. Enter = Další, Esc zavře, fokus jde na nadpis kroku.
  * Tělo požadavku na server je stejné jako u dřívějšího formuláře (vydat/model.ts teloVydani).
  */
-export function VydatDialog({ open, onClose, zarizeni, volni, onHotovo }: VydatDialogProps) {
+export function VydatDialog(props: VydatDialogProps) {
+  return props.open ? <Vydani {...props} /> : null;
+}
+
+function Vydani({ onClose, zarizeni: predvolba, volni, navsteva, onHotovo }: VydatDialogProps) {
   const toast = useToast();
+  const { cekajici: seznam, chyba, obnovit, vyradit } = useCekarna();
+  const { spojeni } = useLive();
+  // Pouze při otevření. Zánik zařízení nebo návštěvy nesmí automaticky zvolit někoho jiného.
+  const [zarizeni] = useState(predvolba);
+  const [vychozi] = useState(navsteva);
+  const dostupni = volni.filter((p) => lzeVydat(p)
+    && (!vychozi || p.device.oddeleni === vychozi.oddeleni));
   const formId = useId();
   const nadpisId = useId();
   const [krok, setKrok] = useState<Krok>(1);
-  const [f, setF] = useState<Formular>(() => novyFormular('', 'odber', ''));
+  const [f, setF] = useState<Formular>(() => {
+    const prvni = zarizeni ?? (dostupni.length === 1 ? dostupni[0].device : undefined);
+    const pole = novyFormular(prvni?.id ?? '', prvni?.PROCEDURE, prvni?.umisteni ?? '');
+    return vychozi ? zNavstevy(pole, vychozi) : pole;
+  });
   const [chyby, setChyby] = useState<Chyby>({});
   const [busy, setBusy] = useState(false);
   const [hledat, setHledat] = useState('');
   /* FÁZE 7: děti z nemocničního systému (IRIS FHIR); bez IRIS je seznam prázdný a krok 1 je jen „Nové dítě“ */
-  const pacienti = usePacientiIris(open);
-  const [navstevy, setNavstevy] = useState<Navsteva[]>([]);
+  const pacienti = usePacientiIris(!vychozi);
 
   const nadpisy = useRef<Record<Krok, HTMLHeadingElement | null>>({ 1: null, 2: null, 3: null });
   const formular = useRef<HTMLFormElement>(null);
@@ -49,35 +68,22 @@ export function VydatDialog({ open, onClose, zarizeni, volni, onHotovo }: VydatD
   /** po neúspěšném „Další“ fokus na první chybné pole */
   const [pokus, setPokus] = useState(0);
 
-  const vybrany: Device | undefined = zarizeni ?? volni.find((p) => p.device.id === f.medvidek)?.device;
-  const cekajici = navstevy.filter((n) => n.oddeleni === vybrany?.oddeleni);
+  const idNavstevy = f.zdroj.typ === 'navsteva' ? f.zdroj.id : undefined;
+  const spojeno = spojeni === 'pripojeno';
+  const vybrana = seznam?.find((n) => n.id === idNavstevy);
+  const nabidka = vybrana ? dostupni.filter((p) => p.device.oddeleni === vybrana.oddeleni) : dostupni;
+  const vybrany = nabidka.find((p) => p.device.id === f.medvidek
+    && (!zarizeni || zarizeni.oddeleni === p.device.oddeleni))?.device;
+  const cekajici = (seznam ?? []).filter((n) => n.oddeleni === vybrany?.oddeleni);
+  const detiOddeleni = pacienti.filter((p) => !p.oddeleni || p.oddeleni === vybrany?.oddeleni);
   const kontext = { maMedvidka: Boolean(vybrany), cekajici };
-  const polozky = polozkyDeti(cekajici, pacienti);
+  const polozky = vychozi ? [] : polozkyDeti(cekajici, detiOddeleni);
+  const zdroj = f.zdroj;
+  const jineOddeleni = zdroj.typ === 'iris' && !detiOddeleni.some((p) => p.id === zdroj.id);
+  const zmena = Boolean(idNavstevy && seznam && !vybrana);
+  const nepristupne = !spojeno || zmena || jineOddeleni || Boolean(idNavstevy && (!seznam || chyba)) || Boolean(f.medvidek && !vybrany);
 
-  useEffect(() => {
-    if (!open) return;
-    let ziva = true;
-    setNavstevy([]);
-    void api.navstevy.seznam('ceka').then((data) => {
-      if (ziva) setNavstevy(data.filter((n) => n.stav === 'ceka'));
-    }, () => {
-      if (ziva) setNavstevy([]);
-    });
-    return () => { ziva = false; };
-  }, [open]);
-
-  useEffect(() => {
-    if (!open) return;
-    const prvni = zarizeni ?? volni[0]?.device;
-    setF(novyFormular(prvni?.id ?? '', zarizeni?.PROCEDURE, prvni?.umisteni ?? ''));
-    setKrok(1);
-    setChyby({});
-    setHledat('');
-    presunFokus.current = false;
-    // volni ani objekt zařízení záměrně nesledujeme: mění se s každou zprávou od medvídka
-    // a nesmí přepisovat to, co sestra právě píše
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, zarizeni?.id]);
+  useEffect(obnovit, [obnovit]);
 
   useEffect(() => {
     if (!presunFokus.current) return;
@@ -116,8 +122,8 @@ export function VydatDialog({ open, onClose, zarizeni, volni, onHotovo }: VydatD
     }
     const zdroj = p.zdroj;
     if (zdroj.typ === 'iris') {
-      const pac = pacienti.find((x) => x.id === zdroj.id);
-      if (pac) setF((s) => zPacienta(s, pac));
+      const pac = detiOddeleni.find((x) => x.id === zdroj.id);
+      if (pac) setF((s) => zPacienta(zNoveho(s, vybrany?.PROCEDURE), pac));
     } else if (zdroj.typ === 'navsteva') {
       const n = cekajici.find((x) => x.id === zdroj.id);
       if (n) setF((s) => zNavstevy(s, n));
@@ -125,10 +131,14 @@ export function VydatDialog({ open, onClose, zarizeni, volni, onHotovo }: VydatD
   }
 
   function vybratMedvidka(id: string) {
-    const medvidek = volni.find((p) => p.device.id === id)?.device;
-    // čekající návštěva patří oddělení; u medvídka z jiného oddělení se zruší (jako dřív)
-    const zrusitNavstevu = f.zdroj.typ === 'navsteva' && medvidek?.oddeleni !== vybrany?.oddeleni;
-    setF((s) => ({ ...(zrusitNavstevu ? zNoveho(s, undefined) : s), medvidek: id, umisteni: medvidek?.umisteni ?? '' }));
+    const medvidek = nabidka.find((p) => p.device.id === id)?.device;
+    setChyby({});
+    const zmenaOddeleni = Boolean(f.medvidek && vybrany?.oddeleni !== medvidek?.oddeleni);
+    if (zmenaOddeleni) setHledat('');
+    setF((s) => ({
+      ...(zmenaOddeleni && s.zdroj.typ !== 'navsteva' ? zNoveho(s, medvidek?.PROCEDURE) : s),
+      medvidek: id, umisteni: medvidek?.umisteni ?? '', profil: '', profilSchvalen: false,
+    }));
   }
 
   async function odeslat() {
@@ -150,9 +160,11 @@ export function VydatDialog({ open, onClose, zarizeni, volni, onHotovo }: VydatD
         return;
       }
       toast.show(v);
+      if (idNavstevy) vyradit(idNavstevy);
       onClose();
       onHotovo?.(vybrany.id);
     } catch (err) {
+      obnovit();
       setChyby({ server: err instanceof ApiChyba ? err.message : 'Medvídka se nepodařilo vydat. Zkuste to znovu.' });
     } finally {
       setBusy(false);
@@ -163,32 +175,45 @@ export function VydatDialog({ open, onClose, zarizeni, volni, onHotovo }: VydatD
 
   return (
     <Dialog
-      open={open}
-      onClose={onClose}
+      open
+      onClose={() => { if (!busy) onClose(); }}
       title={zarizeni ? `Vydat: ${zarizeni.nazev}` : 'Vydat medvídka'}
-      description="Medvídek dostane jméno a věk dítěte i druh vyšetření a podle toho dítě uklidní."
+      description={vychozi ? vychozi.oddeleni : 'Zkontrolujte dítě, medvídka a vyšetření před předáním.'}
       size="lg"
       footer={
         <>
-          <Button variant="ghost" size="lg" className="mr-auto !px-3" onClick={onClose}>Zrušit</Button>
+          <Button variant="ghost" size="lg" className="mr-auto !px-3" onClick={onClose} disabled={busy}>Zrušit</Button>
           {krok > 1 ? (
             <Button key={`zpet-${krok}`} size="lg" icon={<ArrowLeft className="h-4 w-4" />} disabled={busy} onClick={() => naKrok((krok - 1) as Krok)}>
               Zpět
             </Button>
           ) : null}
           {krok < 3 ? (
-            <Button key={`dalsi-${krok}`} type="submit" form={formId} variant="primary" size="lg" className="sm:min-w-28">
+            <Button key={`dalsi-${krok}`} type="submit" form={formId} variant="primary" size="lg" className="sm:min-w-28" disabled={nepristupne || nabidka.length === 0}>
               Další <ArrowRight className="h-4 w-4" aria-hidden />
             </Button>
           ) : (
-            <Button key="vydat" type="submit" form={formId} variant="primary" size="lg" className="max-sm:w-full" loading={busy} icon={f.zacit ? <Play className="h-4 w-4" aria-hidden /> : undefined}>
+            <Button key="vydat" type="submit" form={formId} variant="primary" size="lg" className="max-sm:w-full" disabled={nepristupne || !vybrany || cekaNaSchvaleni(f)} loading={busy} icon={f.zacit ? <Play className="h-4 w-4" aria-hidden /> : undefined}>
               {busy ? 'Vydávám…' : textVydat(f.zacit)}
             </Button>
           )}
         </>
       }
     >
-      <UkazatelKroku krok={krok} onKrok={naKrok} />
+      <UkazatelKroku krok={krok} onKrok={(cislo) => { if (!busy) naKrok(cislo); }} />
+      {!busy && (!spojeno ? (
+        <p role="alert" className="text-warn-ink">Čekáme na aktuální údaje z Centra. Medvídka zatím nelze vydat.</p>
+      ) : chyba ? (
+        <div role="alert" className="flex flex-wrap items-center gap-2 text-warn-ink">
+          Čekající návštěvy se nepodařilo ověřit. <Button onClick={obnovit}>Zkusit znovu</Button>
+        </div>
+      ) : zmena ? (
+        <p role="alert" className="text-warn-ink">Návštěva už nečeká na vydání. Zavřete okno a zkontrolujte seznam návštěv.</p>
+      ) : f.medvidek && !vybrany ? (
+        <p role="alert" className="text-warn-ink">Vybraný medvídek už není k dispozici. {zarizeni ? 'Zavřete okno a zkontrolujte přehled.' : 'V prvním kroku vyberte jiného.'}</p>
+      ) : jineOddeleni ? (
+        <p role="alert" className="text-warn-ink">Dítě už na tomto oddělení není k výběru. Zavřete okno a zkontrolujte výběr.</p>
+      ) : null)}
       <form
         id={formId}
         ref={formular}
@@ -196,7 +221,7 @@ export function VydatDialog({ open, onClose, zarizeni, volni, onHotovo }: VydatD
         className="flex flex-col"
         onSubmit={(ev) => {
           ev.preventDefault();
-          if (busy) return;
+          if (busy || nepristupne) return;
           if (krok < 3) dalsi();
           else void odeslat();
         }}
@@ -205,7 +230,8 @@ export function VydatDialog({ open, onClose, zarizeni, volni, onHotovo }: VydatD
           <NadpisKroku krok={1} id={`${nadpisId}-1`} ref={(el) => { nadpisy.current[1] = el; }} />
           <KrokDite
             zarizeni={zarizeni}
-            volni={volni}
+            zCekarny={Boolean(vychozi)}
+            volni={nabidka}
             f={f}
             chyby={chyby}
             polozky={polozky}
@@ -215,14 +241,15 @@ export function VydatDialog({ open, onClose, zarizeni, volni, onHotovo }: VydatD
             onVybrat={vybratDite}
             onJmeno={(jmeno) => zmenit({ jmeno })}
             onVek={(vek) => zmenit({ vek })}
-            autoFocusJmeno={polozky.length === 0}
+            autoFocusJmeno={!vychozi && polozky.length === 0}
           />
+          {vybrana && <PripravaDitete navsteva={vybrana} kompaktni />}
         </section>
         <section aria-labelledby={`${nadpisId}-2`} hidden={krok !== 2} className={krok === 2 ? 'flex flex-col gap-4' : undefined}>
           <NadpisKroku krok={2} id={`${nadpisId}-2`} ref={(el) => { nadpisy.current[2] = el; }} />
           <KrokVysetreni
             f={f}
-            onVysetreni={(vysetreni) => zmenit({ vysetreni })}
+            onVysetreni={(vysetreni) => zmenit({ vysetreni, profil: '', profilSchvalen: false })}
             onJazyk={(jazyk) => zmenit({ jazyk })}
             onUmisteni={(umisteni) => zmenit({ umisteni })}
             onPas={(pas) => zmenit({ pas })}
@@ -235,8 +262,10 @@ export function VydatDialog({ open, onClose, zarizeni, volni, onHotovo }: VydatD
             f={f}
             chyby={chyby}
             medvidek={zarizeni ? '' : medvidekText}
-            zarizeniId={vybrany?.id}
-            onProfil={(profil) => zmenit({ profil })}
+            zarizeniId={f.medvidek || undefined}
+            onProfil={(profil) => setF((p) => p.zdroj === f.zdroj && p.medvidek === f.medvidek && p.vysetreni === f.vysetreni
+              ? { ...p, profil, profilSchvalen: false } : p)}
+            onSchvaleni={(profilSchvalen) => setF((p) => p === f ? { ...p, profilSchvalen } : p)}
             onZacit={(zacit) => zmenit({ zacit })}
           />
         </section>

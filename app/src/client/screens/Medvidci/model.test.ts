@@ -15,8 +15,17 @@ const u = (z: Partial<Upozorneni>): Upozorneni => ({
 const ODBER: readonly Krok[] = ['priprava', 'gumicka', 'dezinfekce', 'vpich', 'hotovo'];
 
 describe('Medvídci: upozornění na kartě', () => {
-  it('nikdy nespojí domácí hlášení a návštěvu na oddělení', () => {
-    expect(upozorneniKarty([u({ domov: true, prosba: true })], 'hugo-01')).toEqual({ prosby: [], dulezite: [], info: [] });
+  it.each([{ domov: true }, { predchozi: true }])('nikdy nepřiřadí hlášení z domova ani z dřívější návštěvy aktuálnímu dítěti (%#)', (puvod) => {
+    const ostatni = [u({ ...puvod, prosba: true }), u({ ...puvod, uroven: 'dulezite' }), u(puvod)];
+    expect(upozorneniKarty(ostatni, 'hugo-01')).toEqual({ prosby: [], dulezite: [], info: [] });
+  });
+
+  it('čekající smazání odliší od potvrzení klidu i po odpojení', () => {
+    const p = { device: { nazev: 'Hugo' }, stav: 'offline', vydan: false, spojeni: { nepotvrzeno: 'vratit' } } as PohledZarizeni;
+    const s = rozdelit([p]);
+    expect(s.volni).toEqual([]);
+    expect(souhrnOstatnich(s.ostatni)).toBe('1 čeká na potvrzení příkazu');
+    expect(stavSlovem(p)).toEqual({ slovo: 'čeká na potvrzení smazání', tone: 'warn' });
   });
 
   it('medvídek v rozhovoru se nenabízí k vydání', () => {
@@ -146,7 +155,19 @@ describe('Medvídci: strach, plán, rozhovor', () => {
 
 describe('Medvídci: rozdělení a stav', () => {
   const p = (id: string, z: Partial<PohledZarizeni>): PohledZarizeni =>
-    ({ device: { id, nazev: id } as PohledZarizeni['device'], spojeni: null, stav: 'online', stavText: '', tone: 'ok', videnoNaposled: null, vydan: false, vRozhovoru: false, ...z });
+    ({ device: { id, nazev: id } as PohledZarizeni['device'], spojeni: { pripojeno: true, stav: 'klid' } as PohledZarizeni['spojeni'],
+      stav: 'online', stavText: '', tone: 'ok', videnoNaposled: null, vydan: false, vRozhovoru: false, ...z });
+
+  it('neoznačuje navazování spojení za rozhovor nebo za volného medvídka', () => {
+    const stav = (stav: string | null) => ({ pripojeno: true, stav }) as PohledZarizeni['spojeni'];
+    const s = rozdelit([
+      p('a', { spojeni: stav('start') }), p('b', { spojeni: stav(null) }), p('c', { spojeni: stav('mluví') }),
+      p('d', { vRozhovoru: true }), p('e', { spojeni: stav('wifi') }), p('f', { spojeni: null }),
+    ]);
+    expect(s.volni).toEqual([]);
+    expect(souhrnOstatnich(s.ostatni)).toBe('2 v rozhovoru, 4 čekají na potvrzení stavu');
+    expect(stavSlovem(s.ostatni[1]).slovo).toBe('čekám na stav');
+  });
 
   it('u dítěte (i offline), volní jen online, zbytek do řádku', () => {
     const s = rozdelit([
@@ -156,9 +177,9 @@ describe('Medvídci: rozdělení a stav', () => {
     expect(s.uDiteti.map((x) => x.device.id)).toEqual(['a', 'c']);
     expect(s.volni.map((x) => x.device.id)).toEqual(['b']);
     expect(s.ostatni.map((x) => x.device.id)).toEqual(['d', 'e', 'f', 'g']);
-    expect(souhrnOstatnich(s.ostatni)).toBe('2 offline, 1 nespárovaný, 1 s chybou');
-    expect(souhrnHlavicky(s)).toBe('2 u dítěte, 1 volný');
-    expect(souhrnHlavicky({ uDiteti: [], volni: [], ostatni: [] })).toBe('0 u dítěte, 0 volných');
+    expect(souhrnOstatnich(s.ostatni)).toBe('2 odpojení, 1 nespárovaný, 1 s chybou');
+    expect(souhrnHlavicky(s)).toBe('2 u dětí, 1 volný');
+    expect(souhrnHlavicky({ uDiteti: [], volni: [], ostatni: [] })).toBe('0 u dětí, 0 volných');
   });
 
   it('stav slovem s barvou', () => {
@@ -166,7 +187,7 @@ describe('Medvídci: rozdělení a stav', () => {
     expect(stavSlovem({ stav: 'online', spojeni: sp('mluví') })).toEqual({ slovo: 'mluví', tone: 'ok' });
     expect(stavSlovem({ stav: 'online', spojeni: sp('poslouchá') }).slovo).toBe('poslouchá');
     expect(stavSlovem({ stav: 'online', spojeni: sp('klid') }).slovo).toBe('ticho');
-    expect(stavSlovem({ stav: 'offline', spojeni: null })).toEqual({ slovo: 'offline', tone: 'offline' });
+    expect(stavSlovem({ stav: 'offline', spojeni: null })).toEqual({ slovo: 'odpojený', tone: 'offline' });
     expect(stavSlovem({ stav: 'chyba', spojeni: null }).tone).toBe('danger');
   });
 });

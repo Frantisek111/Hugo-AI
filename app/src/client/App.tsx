@@ -7,6 +7,7 @@ import { PrivolaniOverlay, PrubehPrivolani } from './alerts/PrivolaniOverlay';
 import { UcetBrana } from './ucty/UcetBrana';
 import { useUcet } from './ucty/ucet';
 import { OddeleniProvider } from './hooks/useOddeleni';
+import { CekarnaProvider } from './hooks/useCekajiciNavstevy';
 import PrehledScreen from './screens/Prehled/PrehledScreen';
 import MedvidciScreen from './screens/Medvidci/MedvidciScreen';
 import ZarizeniScreen from './screens/Zarizeni/ZarizeniScreen';
@@ -25,6 +26,7 @@ import PrezentaceScreen from './screens/Prezentace/PrezentaceScreen';
 import VysledkyScreen from './screens/Vysledky/VysledkyScreen';
 import { PresmerovatDetail } from './screens/Zarizeni/PresmerovatDetail';
 import NavstevyScreen from './screens/Navstevy/NavstevyScreen';
+import RodiceScreen from './screens/Rodice/RodiceScreen';
 
 /** Zámek zruší i formuláře, dialogy v portálech a oznámení ze staré relace. */
 function useRozsahPristupu() {
@@ -44,7 +46,7 @@ function Shell() {
         <AlertsProvider>
           <OddeleniProvider>
             {/* Přivolání sestry a „Jde: …“ leží mimo #aplikace: zůstanou stisknutelné nad okny i nad zámkem obrazovky. */}
-            <PrubehPrivolani />
+            <PrubehPrivolani key={pristup} />
             <div id="aplikace">
               {!zamceno && (
                 <>
@@ -54,10 +56,12 @@ function Shell() {
                   >
                     Přeskočit na obsah
                   </a>
-                  <AppShell>
-                    <FileErrorBanner />
-                    <Outlet />
-                  </AppShell>
+                  <CekarnaProvider>
+                    <AppShell>
+                      <FileErrorBanner />
+                      <Outlet />
+                    </AppShell>
+                  </CekarnaProvider>
                 </>
               )}
             </div>
@@ -106,6 +110,7 @@ export const routes: RouteObject[] = [
       { path: '/prehled', element: <PrehledScreen /> },
       { path: '/zarizeni', element: <ZarizeniScreen /> },
       { path: '/navstevy', element: <NavstevyScreen /> },
+      { path: '/rodice', element: <RodiceScreen /> },
       { path: '/zarizeni/:id/:tab?', element: <PresmerovatDetail /> },
       { path: '/historie', element: <Historie /> },
       { path: '/vysledky', element: <VysledkyScreen /> },

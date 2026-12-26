@@ -9,6 +9,7 @@ import type { Navsteva, Vysledky } from '@shared/vysetreni';
 import type { Device, DevicePatch, HistoryEntry, Settings, SettingsPatch, Snapshot, TajnaHodnota } from '@shared/schema';
 import type { StavUceni, VerzeLekci } from '@shared/uceni';
 import type { HlasOddeleni, SeznamHlasu } from '@shared/hlas';
+import type { AktivaceRodice, NovyUcetRodice, PrehledDomova, UcetRodiceSestra, Zapujcka } from '@shared/domov';
 
 export class ApiChyba extends Error {
   constructor(public status: number, public data: ApiError) {
@@ -71,11 +72,11 @@ const e = encodeURIComponent;
 export const api = {
   stav: () => call<Snapshot>('GET', '/api/stav'),
   pridat: (req: NewDeviceRequest) => call<Device>('POST', '/api/zarizeni', req),
-  ulozit: (id: string, patch: DevicePatch) => call<Device>('PUT', `/api/zarizeni/${e(id)}`, patch),
+  ulozit: (id: string, patch: DevicePatch, navsteva: string | null) => call<Device>('PUT', `/api/zarizeni/${e(id)}`, { ...patch, navsteva }),
   smazat: (id: string) => call<{ ok: true }>('DELETE', `/api/zarizeni/${e(id)}`),
-  noveDite: (id: string) => call<Device>('POST', `/api/zarizeni/${e(id)}/nove-dite`),
-  smazatFakt: (id: string, index: number) => call<Device>('DELETE', `/api/zarizeni/${e(id)}/pamet/${index}`),
-  smazatPamet: (id: string) => call<Device>('DELETE', `/api/zarizeni/${e(id)}/pamet`),
+  noveDite: (id: string, navsteva: string | null) => call<Device>('POST', `/api/zarizeni/${e(id)}/nove-dite`, { navsteva }),
+  smazatFakt: (id: string, index: number, navsteva: string | null) => call<Device>('DELETE', `/api/zarizeni/${e(id)}/pamet/${index}`, { navsteva }),
+  smazatPamet: (id: string, navsteva: string | null) => call<Device>('DELETE', `/api/zarizeni/${e(id)}/pamet`, { navsteva }),
   diagnostika: (id: string) => call<Diagnostika>('GET', `/api/zarizeni/${e(id)}/diagnostika`),
   exportNahled: (id: string) => call<ExportNahled>('GET', `/api/zarizeni/${e(id)}/export`),
   /** URL pro <a href download> – soubor obsahuje tajemství, nenačítat přes fetch */
@@ -88,7 +89,7 @@ export const api = {
   otevritSlozku: () => call<{ ok: true }>('POST', '/api/system/otevrit-slozku'),
 
   /* FÁZE 2 – upozornění a rozhovory (vyžadují přihlášení) */
-  upozorneni: () => call<Upozorneni[]>('GET', '/api/upozorneni'),
+  upozorneni: (signal?: AbortSignal) => call<Upozorneni[]>('GET', '/api/upozorneni', undefined, signal),
   /** FÁZE 4: „Jdu tam“ a „Vyřešeno“ podepisuje server přihlášeným uživatelem */
   jduTam: (id: string) => call<Upozorneni>('POST', `/api/upozorneni/${e(id)}/jdu`),
   vyreseno: (id: string, poznamka?: string) => call<Upozorneni>('POST', `/api/upozorneni/${e(id)}/vyreseno`, poznamka?.trim() ? { poznamka: poznamka.trim() } : {}),
@@ -106,26 +107,40 @@ export const api = {
   /** FÁZE 5: jazyk dítěte jde ve „vydat“ (výchozí cs) */
   vydat: (id: string, req: VydatRequest & { jazyk?: Jazyk; navsteva?: string }) => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/vydat`, req),
   /** null znamená, že při otevření potvrzení neměl medvídek přiřazenou návštěvu. */
-  vratit: (id: string, navsteva?: string | null) =>
-    call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/vratit`, navsteva === undefined ? undefined : { navsteva }),
-  prikaz: (id: string, req: PrikazRequest) => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/prikaz`, req),
+  vratit: (id: string, navsteva: string | null) =>
+    call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/vratit`, { navsteva }),
+  prikaz: (id: string, req: PrikazRequest, navsteva: string | null) => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/prikaz`, { ...req, navsteva }),
   /* FÁZE 5 – vyšetření (viz src/shared/vysetreni.ts) */
-  faze: (id: string, faze: Krok) => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/faze`, { faze }),
+  faze: (id: string, faze: Krok, navsteva: string | null) => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/faze`, { faze, navsteva }),
   /** požádá medvídka o nový souhrn pro sestru; souhrn přijde ve snapshotu (Navsteva.souhrn) */
-  souhrn: (id: string) => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/souhrn`),
-  rict: (id: string, text: string, hlas: 'sestra' | 'hugo') => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/rict`, { text, hlas }),
+  souhrn: (id: string, navsteva: string | null) => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/souhrn`, { navsteva }),
+  rict: (id: string, text: string, hlas: 'sestra' | 'hugo', navsteva: string | null) => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/rict`, { text, hlas, navsteva }),
   hlasy: () => call<SeznamHlasu>('GET', '/api/hlasy'),
   ukazkaHlasuUrl: (voiceId: string) => `/api/hlasy/${e(voiceId)}/ukazka-cs`,
   ulozitHlasOddeleni: (nastaveni: HlasOddeleni) => call<Settings>('PUT', '/api/nastaveni/hlas-oddeleni', nastaveni),
   hlasStav: (id: string) => call<{ hlasChybi: boolean | null; hlasNazev?: string | null }>('GET', `/api/zarizeni/${e(id)}/hlas-stav`),
-  zkusitHlas: (id: string) => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/zkusit-hlas`),
-  jazyk: (id: string, jazyk: Jazyk) => call<Device>('POST', `/api/zarizeni/${e(id)}/jazyk`, { jazyk }),
+  zkusitHlas: (id: string, navsteva: string | null) => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/zkusit-hlas`, { navsteva }),
+  jazyk: (id: string, jazyk: Jazyk, navsteva: string | null) => call<Device>('POST', `/api/zarizeni/${e(id)}/jazyk`, { jazyk, navsteva }),
   navstevy: {
     seznam: (stav: StavNavstevy, signal?: AbortSignal) => call<Navsteva[]>('GET', `/api/navstevy?stav=${e(stav)}`, undefined, signal),
     nova: (req: NovaNavsteva) => call<Navsteva>('POST', '/api/navstevy', req),
-    pozvat: (id: string) => call<PozvankaRodice>('POST', `/api/navstevy/${e(id)}/rodic`),
-    zneplatnit: (id: string) => call<{ ok: boolean }>('DELETE', `/api/navstevy/${e(id)}/rodic`),
+    pozvat: (id: string, revize: string | null, signal?: AbortSignal) => call<PozvankaRodice>('POST', `/api/navstevy/${e(id)}/rodic`, { revize }, signal),
+    zneplatnit: (id: string, revize: string, signal?: AbortSignal) => call<{ ok: boolean }>('DELETE', `/api/navstevy/${e(id)}/rodic`, { revize }, signal),
     uzavrit: (id: string) => call<Navsteva>('POST', `/api/navstevy/${e(id)}/uzavrit`),
+  },
+  domov: {
+    prehled: (signal: AbortSignal) => call<PrehledDomova>('GET', '/api/domov', undefined, signal),
+    vytvorit: (udaje: NovyUcetRodice, signal: AbortSignal) => call<UcetRodiceSestra>('POST', '/api/domov/ucty', udaje, signal),
+    aktivace: ({ id, revize }: UcetRodiceSestra, signal: AbortSignal) =>
+      call<AktivaceRodice>('POST', `/api/domov/ucty/${e(id)}/aktivace`, { revize }, signal),
+    odhlasit: ({ id, revize }: UcetRodiceSestra, signal: AbortSignal) =>
+      call<{ ok: true }>('POST', `/api/domov/ucty/${e(id)}/odhlasit`, { revize }, signal),
+    smazat: ({ id, revize }: UcetRodiceSestra, signal: AbortSignal) =>
+      call<{ ok: true }>('DELETE', `/api/domov/ucty/${e(id)}`, { revize }, signal),
+    pujcit: (id: string, ucet: UcetRodiceSestra, den: string, signal: AbortSignal) =>
+      call<Zapujcka>('POST', `/api/zarizeni/${e(id)}/domov`, { ucet: ucet.id, revize: ucet.revize, do: den }, signal),
+    vratit: (id: string, { ucet, od }: Zapujcka, signal: AbortSignal) =>
+      call<{ ok: true }>('POST', `/api/zarizeni/${e(id)}/domov/konec`, { ucet, od }, signal),
   },
   /* FÁZE 5 – Výsledky */
   vysledky: (f: FiltrVysledku) => call<Vysledky>('GET', `/api/vysledky${dotazVysledku(f)}`),
@@ -144,18 +159,18 @@ export const api = {
     znovu: (id: string) => call<FhirOperace>('POST', `/api/iris/operace/${e(id)}/znovu`),
     pacienti: (hledat = '') => call<PacientFhir[]>('GET', `/api/iris/pacienti${hledat.trim() ? `?hledat=${e(hledat.trim())}` : ''}`),
     historie: (patient: string) => call<NavstevaFhir[]>('GET', `/api/iris/pacienti/${e(patient)}/historie`),
-    profil: (req: ProfilRequest) => call<ProfilHugo>('POST', '/api/iris/profil', req),
+    profil: (req: ProfilRequest, signal?: AbortSignal) => call<ProfilHugo>('POST', '/api/iris/profil', req, signal),
     ucinek: () => call<UcinekHuga>('GET', '/api/iris/ucinek'),
   },
   /** Profil pro HUGO (schválený sestrou) medvídkovi jako kontext */
-  kontext: (id: string, text: string) => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/kontext`, { text }),
+  kontext: (id: string, text: string, navsteva: string | null) => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/kontext`, { text, navsteva }),
 
   /* FÁZE 10 – Hugo se učí z rozhovorů (viz src/shared/uceni.ts); čte každý, mění a schvaluje jen správce (jinak 403) */
   uceni: {
     stav: () => call<StavUceni>('GET', '/api/uceni'),
     pregenerovat: () => call<StavUceni>('POST', '/api/uceni/pregenerovat'),
-    upravitLekci: (id: string, b: { zapnuto?: boolean; text?: string }) => call<StavUceni>('PUT', `/api/uceni/lekce/${e(id)}`, b),
-    schvalit: (text: string) => call<StavUceni>('POST', '/api/uceni/schvalit', { text }),
+    upravitLekci: (id: string, b: { zapnuto: boolean }) => call<StavUceni>('PUT', `/api/uceni/lekce/${e(id)}`, b),
+    schvalit: (text: string, revize: string) => call<StavUceni>('POST', '/api/uceni/schvalit', { text, revize }),
     verze: (cislo: number) => call<VerzeLekci>('GET', `/api/uceni/verze/${e(String(cislo))}`),
     demo: () => call<{ pridano: number }>('POST', '/api/uceni/demo'),
   },

@@ -145,6 +145,10 @@ export const Upozorneni = z.object({
   zarizeni: z.string(),
   /** Upozornění ze zápůjčky domů. Patří k původní zápůjčce, nikdy k aktuální návštěvě zařízení. */
   domov: z.boolean().optional(),
+  /** Ponechané nebo opožděné hlášení z doby před posledním předáním medvídka. */
+  predchozi: z.boolean().optional(),
+  /** Přivolání nelze spolehlivě přiřadit k návštěvě. Nikdy nedoplňovat dítě ani pokoj. */
+  neurcene: z.boolean().optional(),
   nazev_zarizeni: z.string(),
   umisteni: z.string(),
   cas: z.string(),
@@ -204,8 +208,8 @@ export type Upozorneni = z.infer<typeof Upozorneni>;
 
 /** data/upozorneni.jsonl – jen append; stav se skládá přehráním řádků. */
 export type UpozorneniZaznam =
-  | { typ: 'nove'; upozorneni: Upozorneni }
-  | { typ: 'zmena'; id: string; cas: string; zmena: Partial<Upozorneni> }
+  | { typ: 'nove'; upozorneni: Upozorneni; predani?: number; prijate?: string[] }
+  | { typ: 'zmena'; id: string; cas: string; zmena: Partial<Upozorneni>; prijata?: string }
   | { typ: 'smazano'; id: string; cas: string };
 
 /** Výsledek klasifikátoru (Claude Haiku, deterministicky: effort low + JSON schema; Haiku 5.5 nepřijímá temperature). 'zadne' = nic. */
@@ -290,6 +294,8 @@ export interface Relace {
 /** Živé spojení spárovaného medvídka (z WebSocketu, události stav). Nic z toho se nevymýšlí: neznámé = null. */
 export interface SpojeniZarizeni {
   pripojeno: boolean;
+  /** Do potvrzení změny nesmí medvídek dostat další dítě ani zprávu určenou jiné návštěvě. */
+  nepotvrzeno?: 'vydat' | 'vratit' | 'odparovat';
   /** ISO čas poslední zprávy od medvídka; null = od startu serveru se neozval */
   posledni_kontakt: string | null;
   /** stav z firmwaru: klid | poslouchá | přemýšlí | mluví | chyba | wifi | start */

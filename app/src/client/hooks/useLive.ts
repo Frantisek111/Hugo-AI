@@ -43,9 +43,6 @@ function set(next: Partial<LiveState>) {
   listeners.forEach((l) => l());
 }
 
-/** Krátký výpadek (EventSource se sám připojí znovu) se hned neukazuje jako „připojuji“, jinak stav bliká. */
-const PRODLEVA_VYPADKU_MS = 2500;
-let casovacVypadku: number | null = null;
 let dalsiPokus: number | null = null;
 
 /**
@@ -58,9 +55,8 @@ let hlidac: number | null = null;
 
 function zastavitCasovace() {
   if (hlidac != null) window.clearTimeout(hlidac);
-  if (casovacVypadku != null) window.clearTimeout(casovacVypadku);
   if (dalsiPokus != null) window.clearTimeout(dalsiPokus);
-  hlidac = casovacVypadku = dalsiPokus = null;
+  hlidac = dalsiPokus = null;
 }
 
 /** Od serveru něco přišlo (nebo začíná nové spojení): ticho se měří od teď. */
@@ -78,12 +74,9 @@ function ziva(spojeni: EventSource) {
   hlidac = casovac;
 }
 
+/** Ping patří jen k už ověřenému snímku. Bez něj se po 35 s pokusíme znovu spojit. */
 function jePripojeno(spojeni: EventSource) {
-  if (source !== spojeni) return;
-  ziva(spojeni);
-  if (casovacVypadku != null) window.clearTimeout(casovacVypadku);
-  casovacVypadku = null;
-  if (state.spojeni !== 'pripojeno') set({ spojeni: 'pripojeno' });
+  if (source === spojeni && prijimatUdalosti) ziva(spojeni);
 }
 
 function connect() {
@@ -108,8 +101,6 @@ function connect() {
       }
       overitZamek = true;
       ziva(spojeni);
-      if (casovacVypadku != null) window.clearTimeout(casovacVypadku);
-      casovacVypadku = null;
       set({ snapshot, spojeni: 'pripojeno' });
     } catch {
       /* poškozená zpráva – počkáme na další */
@@ -117,7 +108,10 @@ function connect() {
   });
   attached.clear();
   for (const name of eventHandlers.keys()) attach(name);
-  spojeni.onopen = () => jePripojeno(spojeni);
+  // Samo připojení nepotvrzuje starý seznam volných medvídků. Počkáme na nový snímek.
+  spojeni.onopen = () => {
+    if (source === spojeni && !prijimatUdalosti && state.spojeni === 'odpojeno') set({ spojeni: 'pripojuji' });
+  };
   spojeni.onerror = () => {
     if (source !== spojeni) return;
     prijimatUdalosti = false;
@@ -138,14 +132,8 @@ function connect() {
       return;
     }
     // spojení se zrovna rozpadlo: ověříme, jestli je uživatel pořád přihlášený (deaktivace končí relaci hned)
+    if (state.spojeni === 'pripojeno') set({ spojeni: 'pripojuji' });
     naKonecSpojeni?.();
-    if (source !== spojeni || casovacVypadku != null || state.spojeni === 'odpojeno') return;
-    const prodleva = window.setTimeout(() => {
-      if (source !== spojeni || casovacVypadku !== prodleva) return;
-      casovacVypadku = null;
-      set({ spojeni: 'pripojuji' });
-    }, PRODLEVA_VYPADKU_MS);
-    casovacVypadku = prodleva;
   };
 }
 

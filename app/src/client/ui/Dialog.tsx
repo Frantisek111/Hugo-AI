@@ -49,7 +49,7 @@ export function Dialog({ open, onClose, title, description, children, footer, si
           )}
         >
           <div className="flex flex-col gap-4 p-5 sm:p-6">
-            <div className="flex flex-col gap-1.5">
+            <div className="flex min-w-0 flex-col gap-1.5 [overflow-wrap:anywhere]">
               <h2 id={titleId} className="text-lg">{title}</h2>
               {description ? <p id={descId} className="text-text-muted">{description}</p> : null}
             </div>

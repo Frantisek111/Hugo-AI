@@ -3,7 +3,7 @@
  * Kroky vyšetření a strach počítají sdílené části z client/vysetreni/.
  */
 import type { UlozenaUdalost, Upozorneni } from '@shared/udalosti';
-import { jeMekkaProsba, jePrivolani, jeVCesta } from '../../alerts/privolani';
+import { jeMekkaProsba, jePrivolani, jeVCesta, mimoNavstevu } from '../../alerts/privolani';
 
 export const POCET_VET = 8;
 /** bez vydaného dítěte se ukazuje jen nedávný rozhovor, ať na plátně nezůstane včerejší dítě */
@@ -79,16 +79,16 @@ export function kartaUpozorneni(
   od: string | null,
   prosby: Upozorneni[] = [],
 ): KartaUpozorneni {
-  // Upozornění ze zápůjčky může přijít i po vrácení medvídka. Nesmí se přiřadit nové návštěvě.
-  const vybrany = cekajici.find((u) => !u.domov && u.zarizeni === zarizeni) ?? cekajici[0];
+  // Dřívější přivolání a zápůjčky se řeší samostatně, i když jde o stejného medvídka.
+  const vybrany = cekajici.find((u) => !mimoNavstevu(u) && u.zarizeni === zarizeni) ?? cekajici[0];
   if (vybrany) return { typ: 'vola', u: vybrany, dalsich: cekajici.length - 1 };
   // FÁZE 6: čekající prosba dítěte (po přivolání, před „někdo jde“)
-  const cekajiciProsby = prosby.filter((u) => u.stav === 'nove');
+  const cekajiciProsby = prosby.filter((u) => !mimoNavstevu(u) && u.stav === 'nove');
   const prosba = cekajiciProsby.find((u) => u.zarizeni === zarizeni) ?? cekajiciProsby[0];
   if (prosba) return { typ: 'prosba', u: prosba, dalsich: cekajiciProsby.length - 1 };
   const meze = od ? Date.parse(od) : -Infinity;
   const moje = upozorneni
-    .filter((u) => !u.domov && u.zarizeni === zarizeni && Date.parse(u.cas) >= meze)
+    .filter((u) => !mimoNavstevu(u) && u.zarizeni === zarizeni && Date.parse(u.cas) >= meze)
     .sort((a, b) => b.cas.localeCompare(a.cas));
   const jde = moje.find((u) => jePrivolani(u) && jeVCesta(u));
   if (jde) return { typ: 'jde', u: jde };

@@ -145,6 +145,33 @@ describe('FÁZE 9: rodič', () => {
 describe('FÁZE 9: bezpečnostní kontrola (#50)', () => {
   const nova = { jmeno: 'Ema', vek: '6', vysetreni: 'odber', oddeleni: 'Odběry' } as const;
 
+  it('rozezná souběžné pozvánky se stejnou platností a neposílá revizi rodiči', () => {
+    const { sluzba, kniha, zavislosti, dir } = sestava();
+    const { id } = kniha.naplanovat(nova);
+    sluzba.overitPozvanku(id, null);
+    const prvni = sluzba.pozvat(id);
+    expect(() => sluzba.overitPozvanku(id, null)).toThrow('mezitím změnil');
+    sluzba.overitPozvanku(id, prvni.revize);
+    const druha = sluzba.pozvat(id);
+    expect(prvni.vyprsi).toBe(druha.vyprsi);
+    expect(prvni.revize).not.toBe(druha.revize);
+    expect(kniha.podleId(id)?.rodic?.revize).toBe(druha.revize);
+    const poRestart = new SluzbaRodicu(zavislosti);
+    expect(() => poRestart.overitPozvanku(id, prvni.revize)).toThrow('mezitím změnil');
+    poRestart.overitPozvanku(id, druha.revize);
+    expect(druha.qr).toEqual({ url: 'https://centrum.example', kod: druha.kod });
+    const pripojeni = poRestart.pripojit(druha.kod, 'a');
+    expect(JSON.stringify([pripojeni, poRestart.snapshot(id)])).not.toContain(druha.revize);
+    // Původní tvar souboru bez revize musí zachovat token i po aktualizaci.
+    const soubor = path.join(dir, 'rodice.json');
+    const data = JSON.parse(fs.readFileSync(soubor, 'utf8'));
+    delete data[id].revize;
+    fs.writeFileSync(soubor, JSON.stringify(data));
+    const stary = new SluzbaRodicu(zavislosti);
+    expect(stary.overit(pripojeni.token)).toBe(id);
+    expect(stary.info(id)?.revize).toBeTruthy();
+  });
+
   it('nová pozvánka odpojí i dříve připojené telefony, pozdní úklid nesmaže nový odběr', () => {
     const t = sestava();
     const { id } = t.kniha.naplanovat(nova);

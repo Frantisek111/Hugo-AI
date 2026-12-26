@@ -41,6 +41,10 @@ export interface Hlaseni {
   zarizeni: string;
   /** Naléhavé hlášení ze zápůjčky domů, bez přepisu a vazby na dítě na oddělení. */
   domov?: boolean;
+  /** Opožděná naléhavá zpráva z předchozí návštěvy. */
+  predchozi?: boolean;
+  /** Není bezpečně znám původní příjemce ani místo. */
+  neurcene?: boolean;
   nazev_zarizeni: string;
   umisteni: string;
   cas: string;
@@ -108,6 +112,8 @@ function pouzitZmenu(u: Upozorneni, zmena: Partial<Upozorneni>): Upozorneni {
 
 export class KnihaUpozorneni {
   private mapa = new Map<string, Upozorneni>();
+  /** Jen pro server. Opakování po ztrátě potvrzení musí poznat i po smazání přepisu a restartu. */
+  private prijate = new Map<string, Set<string>>();
   /** které věty už upozornění obsahuje a kdy přišla poslední (jen v paměti, po restartu stačí citace) */
   private spojene = new Map<string, { vety: Set<string>; posledni: number }>();
   /** rozběhnuté dotazy na krátký text (testy a vypnutí na ně počkají) */
@@ -118,6 +124,7 @@ export class KnihaUpozorneni {
     private readonly now: () => number,
     private readonly naZmenu: (akce: Akce, u: Upozorneni) => void,
     private readonly kratceNaPozadi?: KratceNaPozadi,
+    private readonly predani: (id: string) => number = () => 0,
   ) {
     let vadne = 0;
     for (const radek of nactiRadky(soubor) as UpozorneniZaznam[]) {
@@ -125,19 +132,50 @@ export class KnihaUpozorneni {
         const u = Upozorneni.safeParse(radek.upozorneni);
         if (!u.success) { vadne++; continue; }
         const zaznam = u.data;
+        if (Array.isArray(radek.prijate)) {
+          for (const klic of radek.prijate) this.zapamatovat(zaznam.id, klic);
+        }
         // Původní verze zápůjček psala tuto přesnou šablonu bez příznaku. Samotné místo nestačí.
         if (zaznam.domov == null && zaznam.umisteni === 'Doma' && zaznam.uroven === 'nalehave'
-          && zaznam.volat && zaznam.zdroj === 'medvidek' && zaznam.citace === ''
+          && vychoziVolat(zaznam) && zaznam.zdroj === 'medvidek' && zaznam.citace === ''
           && zaznam.popis === 'Naléhavé upozornění ze zápůjčky domů') zaznam.domov = true;
+        // Zápis zive.json může předběhnout úklid upozorneni.jsonl. Staré záznamy bez čísla nelze
+        // po předání bezpečně přiřadit podle času, zvlášť když obě děti mluvily ve stejné sekundě.
+        if (!zaznam.domov && (zaznam.predchozi || (radek.predani ?? 0) !== this.predani(zaznam.zarizeni))) {
+          zaznam.predchozi = true;
+          delete zaznam.replika_id;
+        }
         this.mapa.set(zaznam.id, zaznam);
       } else if (radek?.typ === 'zmena') {
         const u = this.mapa.get(radek.id);
-        if (u) this.mapa.set(u.id, pouzitZmenu(u, radek.zmena));
+        if (u) {
+          this.zapamatovat(u.id, radek.prijata);
+          const dalsi = pouzitZmenu(u, radek.zmena);
+          if (u.predchozi) delete dalsi.replika_id;
+          this.mapa.set(u.id, dalsi);
+        }
       } else if (radek?.typ === 'smazano') {
         this.mapa.delete(radek.id);
+        this.prijate.delete(radek.id);
       }
     }
+    // Starý formát volat neznal. Až po přehrání změn známe konečnou úroveň i případné výslovné false.
+    for (const u of this.mapa.values()) u.volat ??= vychoziVolat(u);
     if (vadne) console.warn(`upozorneni.jsonl: ${vadne} neplatných záznamů přeskočeno.`);
+  }
+
+  private zapamatovat(id: string, klic?: string): void {
+    if (typeof klic !== 'string' || !/^\d{1,20}-\d{1,20}$/.test(klic)) return;
+    const zpravy = this.prijate.get(id) ?? new Set<string>();
+    zpravy.add(klic);
+    this.prijate.set(id, zpravy);
+  }
+
+  uzPrijato(zarizeni: string, klic: string): boolean {
+    for (const [id, zpravy] of this.prijate) {
+      if (zpravy.has(klic) && this.mapa.get(id)?.zarizeni === zarizeni) return true;
+    }
+    return false;
   }
 
   vse(): Upozorneni[] {
@@ -154,7 +192,7 @@ export class KnihaUpozorneni {
    * a klasifikátor), nebo k nevyřízenému ze stejného rozhovoru. Platí vyšší úroveň. Když ji hlášení
    * zvýší, ohlásí se znovu jako 'nove' (jen to v UI pípne) a ukáže se věta, která ji zvýšila.
    */
-  nahlasit(h: Hlaseni): Upozorneni {
+  nahlasit(h: Hlaseni, klic?: string): Upozorneni {
     // Opakované zprávy ze zápůjčky rozlišuje služba Domov podle ID události.
     // Šablona i medvídek mohou být stejné i pro různé rodiny. Nepoužívat přepis ani klasifikátor.
     if (h.domov) {
@@ -163,6 +201,24 @@ export class KnihaUpozorneni {
         domov: true, umisteni: 'Doma', cas: h.cas, uroven: 'nalehave', volat: true,
         popis: UPOZORNENI_Z_DOMOVA, citace: '', zdroj: 'medvidek',
       });
+    }
+    if (h.neurcene) {
+      // Slova dítěte, název, oddělení ani pokoj nelze převzít z dnešního nastavení.
+      return this.zalozit({
+        zarizeni: h.zarizeni, nazev_zarizeni: h.zarizeni, oddeleni: '', umisteni: '',
+        predchozi: true, neurcene: true, cas: h.cas, uroven: h.uroven, volat: vychoziVolat(h),
+        popis: 'Ověřte, odkud upozornění přišlo. Medvídek už může být jinde.', citace: '', zdroj: h.zdroj,
+      }, klic);
+    }
+    if (h.predchozi) {
+      // Známe původní místo. Nevytváříme vazbu ani na přepis, ani na nový pokoj.
+      return this.zalozit({
+        zarizeni: h.zarizeni, nazev_zarizeni: h.nazev_zarizeni, oddeleni: h.oddeleni ?? '',
+        predchozi: true, umisteni: h.umisteni, cas: h.cas, uroven: h.uroven, volat: vychoziVolat(h),
+        // Přímé varování z medvídka má vlastní znění. Pozdní klasifikace už nesmí vracet slova ani zdůvodnění.
+        popis: h.zdroj === 'medvidek' && h.popis ? h.popis : 'Naléhavé upozornění z předchozího rozhovoru.',
+        citace: h.zdroj === 'medvidek' ? h.citace : '', zdroj: h.zdroj,
+      }, klic);
     }
     const veta = klicVety(h.citace);
     const kdy = Date.parse(h.cas);
@@ -180,7 +236,7 @@ export class KnihaUpozorneni {
       };
       // krátký text hned (pravidla, jinak zkrácený popis): upozornění se kvůli němu nikdy nezdrží
       const { zPravidel, ...kratce } = kratceRychle(zaklad, jmeno);
-      const u = this.zalozit({ ...zaklad, ...kratce });
+      const u = this.zalozit({ ...zaklad, ...kratce }, klic);
       if (!zPravidel) this.vylepsitKratce(u, jmeno);
       return u;
     }
@@ -228,8 +284,8 @@ export class KnihaUpozorneni {
     obsah.vety.add(veta);
     obsah.posledni = Math.max(obsah.posledni, kdy);
     const prosbaNova = zmena.prosba === true;
-    if (!Object.keys(zmena).length) return { ...stare };
-    const nove = this.zmenit(stare.id, zmena, zvyseni || volatNove || prosbaNova ? 'nove' : 'zmena');
+    if (!klic && !Object.keys(zmena).length) return { ...stare };
+    const nove = this.zmenit(stare.id, zmena, zvyseni || volatNove || prosbaNova ? 'nove' : 'zmena', klic);
     if (vylepsit) this.vylepsitKratce(nove, jmeno);
     return nove;
   }
@@ -242,10 +298,13 @@ export class KnihaUpozorneni {
     if (!this.kratceNaPozadi) return;
     const puvodni = u.kratce;
     const prace = Promise.resolve()
-      .then(() => this.kratceNaPozadi!({ ...u }, jmeno))
+      .then(() => {
+        const ted = this.mapa.get(u.id);
+        return ted && !ted.predchozi && ted.kratce === puvodni ? this.kratceNaPozadi!({ ...u }, jmeno) : null;
+      })
       .then((r) => {
         const ted = this.mapa.get(u.id);
-        if (!r || !ted || ted.kratce !== puvodni || r.kratce.length > KRATCE_MAX) return;
+        if (!r || !ted || ted.predchozi || ted.kratce !== puvodni || r.kratce.length > KRATCE_MAX) return;
         if (r.kratce === ted.kratce && r.ikona === ted.ikona) return;
         this.zmenit(u.id, { kratce: r.kratce, ikona: r.ikona });
       })
@@ -259,11 +318,12 @@ export class KnihaUpozorneni {
     while (this.naPozadi.size) await Promise.all(this.naPozadi);
   }
 
-  private zalozit(udaje: Omit<Upozorneni, 'id' | 'stav' | 'eskalovano' | 'ponechat'>): Upozorneni {
+  private zalozit(udaje: Omit<Upozorneni, 'id' | 'stav' | 'eskalovano' | 'ponechat'>, klic?: string): Upozorneni {
     const u = Upozorneni.parse({
       ...udaje, id: `u-${randomBytes(8).toString('hex')}`, stav: 'nove', eskalovano: false, ponechat: false,
     });
-    this.zapsat({ typ: 'nove', upozorneni: u });
+    this.zapsat(this.zaznam(u, klic));
+    this.zapamatovat(u.id, klic);
     this.mapa.set(u.id, u);
     this.naZmenu('nove', { ...u });
     return { ...u };
@@ -280,7 +340,7 @@ export class KnihaUpozorneni {
 
   private najdiKVete(h: Hlaseni, veta: string, kdy: number, jenNevyrizene = false): Upozorneni | undefined {
     return [...this.mapa.values()].reverse().find((u) =>
-      !u.domov && u.zarizeni === h.zarizeni
+      !u.domov && !u.predchozi && u.zarizeni === h.zarizeni
       && (!jenNevyrizene || jeNevyrizene(u))
       && Math.min(Math.abs(Date.parse(u.cas) - kdy), Math.abs(this.obsah(u).posledni - kdy)) <= OKNO_SPOJENI_MS
       && this.obsah(u).vety.has(veta)
@@ -292,7 +352,7 @@ export class KnihaUpozorneni {
   private najdiPodobny(h: Hlaseni, kdy: number, jenNevyrizene = false): Upozorneni | undefined {
     if (!h.popis.trim()) return undefined;
     return [...this.mapa.values()].reverse().find((u) =>
-      !u.domov && u.zarizeni === h.zarizeni
+      !u.domov && !u.predchozi && u.zarizeni === h.zarizeni
       // prosba se slučuje jen s prosbou: jinak by vzkaz pro rodiče/kartu převzal cizí (důvěrný) popis
       && Boolean(u.prosba) === Boolean(h.prosba)
       && (!jenNevyrizene || jeNevyrizene(u))
@@ -305,7 +365,7 @@ export class KnihaUpozorneni {
     const od = h.konverzaceOd;
     if (od === undefined) return undefined;
     return seradit([...this.mapa.values()].filter((u) =>
-      !u.domov && u.zarizeni === h.zarizeni && (jenNevyrizene ? jeNevyrizene(u) : u.stav === 'nove')
+      !u.domov && !u.predchozi && u.zarizeni === h.zarizeni && (jenNevyrizene ? jeNevyrizene(u) : u.stav === 'nove')
       && this.obsah(u).posledni >= od
       && Math.abs(kdy - this.obsah(u).posledni) <= TICHO_V_ROZHOVORU_MS))[0];
   }
@@ -313,7 +373,8 @@ export class KnihaUpozorneni {
   prevzit(id: string, jmeno: string): Upozorneni | undefined {
     const u = this.mapa.get(id);
     if (!u) return undefined;
-    if (u.stav === 'prevzato') return { ...u };
+    // Starší klient nesmí přepsat odpověď z nového klienta ani odvolat ochranu aktivního přivolání.
+    if (u.stav !== 'nove') return { ...u };
     return this.zmenit(id, { stav: 'prevzato', prevzal: jmeno, prevzato_cas: new Date(this.now()).toISOString() });
   }
 
@@ -359,24 +420,49 @@ export class KnihaUpozorneni {
       .map((u) => this.zmenit(u.id, { eskalovano: true }));
   }
 
-  /** smaže vybraná upozornění; chráněná nikdy, ani když je filtr vybere */
-  smazat(filtr: (u: Upozorneni) => boolean): number {
-    const pryc = [...this.mapa.values()].filter((u) => !jeChranene(u) && filtr(u));
-    if (!pryc.length) return 0;
-    const zustanou = [...this.mapa.values()].filter((u) => !pryc.includes(u));
-    zapisAtomicky(this.soubor, jakoRadky(zustanou.map((u): UpozorneniZaznam => ({ typ: 'nove', upozorneni: u }))));
-    for (const u of pryc) {
-      this.mapa.delete(u.id);
-      this.spojene.delete(u.id);
-    }
-    return pryc.length;
+  private zaznam(u: Upozorneni, klic?: string): UpozorneniZaznam {
+    // Pořadí zůstává na serveru. Do klientů patří pouze příznak dřívějšího hlášení.
+    const prijate = klic ? [klic] : [...(this.prijate.get(u.id) ?? [])];
+    return {
+      typ: 'nove', upozorneni: u, ...(!u.domov && !u.predchozi ? { predani: this.predani(u.zarizeni) } : {}),
+      ...(prijate.length ? { prijate } : {}),
+    };
   }
 
-  private zmenit(id: string, zmena: Partial<Upozorneni>, akce: Akce = 'zmena'): Upozorneni {
+  /** Všechny výzvy od předaného medvídka odpojíme od živé karty, i kdyby se úklid souboru nezdařil. */
+  poPredani(id: string): void {
+    let zmeneno = false;
+    for (const u of this.mapa.values()) {
+      if (u.zarizeni !== id || u.domov || u.predchozi) continue;
+      const oddelene = { ...u, predchozi: true };
+      delete oddelene.replika_id;
+      this.mapa.set(u.id, oddelene);
+      this.spojene.delete(u.id);
+      zmeneno = true;
+    }
+    this.smazat((u) => u.zarizeni === id, zmeneno);
+  }
+
+  /** Smaže vybraná upozornění. Chráněná zůstanou včetně času pro eskalaci. */
+  smazat(filtr: (u: Upozorneni) => boolean, prepsat = false): number {
+    const pryc = new Set([...this.mapa.values()].filter((u) => !jeChranene(u) && filtr(u)));
+    if (!pryc.size && !prepsat) return 0;
+    const zustanou = [...this.mapa.values()].filter((u) => !pryc.has(u));
+    zapisAtomicky(this.soubor, jakoRadky(zustanou.map((u) => this.zaznam(u))));
+    for (const u of pryc) {
+      this.mapa.delete(u.id);
+      this.prijate.delete(u.id);
+      this.spojene.delete(u.id);
+    }
+    return pryc.size;
+  }
+
+  private zmenit(id: string, zmena: Partial<Upozorneni>, akce: Akce = 'zmena', klic?: string): Upozorneni {
     const nove = pouzitZmenu(this.mapa.get(id)!, zmena);
-    this.zapsat({ typ: 'zmena', id, cas: new Date(this.now()).toISOString(), zmena });
+    this.zapsat({ typ: 'zmena', id, cas: new Date(this.now()).toISOString(), zmena, ...(klic ? { prijata: klic } : {}) });
+    this.zapamatovat(id, klic);
     this.mapa.set(id, nove);
-    this.naZmenu(akce, { ...nove });
+    if (Object.keys(zmena).length) this.naZmenu(akce, { ...nove });
     return { ...nove };
   }
 

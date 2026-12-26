@@ -3,7 +3,7 @@
  * události pro rodiče jen v paměti a přísně filtrované: krok, strach, příprava, plán, Hugo online/činnost, prosba, hotovo.
  * Přepis, souhrn a ostatní upozornění rodič NIKDY nedostane (dítě musí mít s Hugem bezpečné místo).
  */
-import { createHash, randomBytes, randomInt } from 'node:crypto';
+import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { z } from 'zod';
 import { ChybaProvozu } from '../podminky.js';
@@ -28,6 +28,8 @@ const ZAMEK_MS = 15 * 60_000;
 
 const Otisk = z.string().regex(/^[0-9a-f]{64}$/);
 const Pozvanky = z.record(z.string().uuid(), z.object({
+  // Starším pozvánkám přidělíme revizi při načtení. Kód ani jeho otisk neopustí úložiště.
+  revize: z.string().uuid().default(() => randomUUID()),
   kodHash: Otisk.nullable(), vyprsi: z.string().datetime({ offset: true }).nullable(), tokeny: z.array(Otisk).max(10),
 }));
 type Pozvanky = z.infer<typeof Pozvanky>;
@@ -91,10 +93,17 @@ export class SluzbaRodicu {
 
   /* ------------------------------------------------------------ sestra */
 
+  /** Kontrola a navazující změna proběhnou ve stejném synchronním kroku. */
+  overitPozvanku(id: string, revize: string | null): void {
+    if ((this.info(id)?.revize ?? null) !== revize) {
+      throw new ChybaRodice(409, 'Přístup rodiče se mezitím změnil. Zavřete okno a znovu otevřete pozvánku.');
+    }
+  }
+
   /** nový kód (starý tím neplatí); platí do uzavření, nejvýš 7 dní */
   pozvat(id: string): PozvankaRodice {
     const n = this.d.kniha.podleId(id);
-    if (!n || n.stav === 'uzavreno' || n.anonymizovano || poLhute(n, this.now)) throw new ChybaRodice(409, 'Návštěva už není přístupná rodiči.');
+    if (!n || n.konec || n.stav === 'uzavreno' || n.anonymizovano || poLhute(n, this.now)) throw new ChybaRodice(409, 'Návštěva už není přístupná rodiči.');
     const url = this.d.verejnaUrl();
     if (!url) throw new ChybaRodice(503, 'Přístup pro rodiče není nastavený. Požádejte správce Centra.');
     let kod: string;
@@ -103,10 +112,11 @@ export class SluzbaRodicu {
       kod = Array.from({ length: KOD_DELKA }, () => ABECEDA_KODU[randomInt(ABECEDA_KODU.length)]).join('');
     } while (stavajici.has(hash(kod)));
     const vyprsi = new Date(this.now + KOD_PLATNOST_DNI * 86_400_000).toISOString();
-    this.ulozit({ ...this.data, [id]: { kodHash: hash(kod), vyprsi, tokeny: [] } });
+    const revize = randomUUID();
+    this.ulozit({ ...this.data, [id]: { kodHash: hash(kod), vyprsi, revize, tokeny: [] } });
     this.odpojit(id);
     this.d.zmena?.();
-    return { kod, vyprsi, qr: { url, kod } };
+    return { kod, vyprsi, revize, qr: { url, kod } };
   }
 
   /** „Zneplatnit“: kód i všechny tokeny rodiče */
@@ -120,7 +130,7 @@ export class SluzbaRodicu {
   info(id: string): Navsteva['rodic'] | undefined {
     const z = this.data[id];
     if (!z || !this.plati(id)) return undefined;
-    return { pozvan: Boolean(z.kodHash), pripojen: z.tokeny.length > 0 || (this.odberatele.get(id)?.size ?? 0) > 0, vyprsi: z.vyprsi };
+    return { pozvan: Boolean(z.kodHash), pripojen: z.tokeny.length > 0 || (this.odberatele.get(id)?.size ?? 0) > 0, vyprsi: z.vyprsi, revize: z.revize };
   }
 
   /* ------------------------------------------------------------ rodič */

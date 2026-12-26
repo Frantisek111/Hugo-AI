@@ -1,10 +1,11 @@
 /** Upozornění: co čeká na reakci, kam už někdo jde a co je vyřešené. Plný text načítá server jen přihlášeným. */
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Check, DoorOpen, Hand, MessageSquareText } from 'lucide-react';
 import { UROVEN_POPIS, type Upozorneni } from '@shared/udalosti';
 import { api, ApiChyba } from '@client/api';
-import { cekaNaPrevzeti, jeVCesta } from '@client/alerts/privolani';
+import { useSeznamUpozorneni } from '@client/alerts/useSeznamUpozorneni';
+import { cekaNaPrevzeti, mimoNavstevu, popisMedvidka, jeVCesta } from '@client/alerts/privolani';
 import { ikonaKomponenta, textUpozorneni } from '@client/alerts/text';
 import { relativniCas } from '@client/lib/format';
 import { hhmm } from '../lib/stav';
@@ -20,7 +21,7 @@ function Polozka({ u, onZmena, onVyresit }: { u: Upozorneni; onZmena: () => void
   const [busy, setBusy] = useState(false);
   const privolani = jePrivolani(u);
   const jde = jeVCesta(u);
-  const Prevzeti = u.domov ? Hand : DoorOpen;
+  const Prevzeti = mimoNavstevu(u) ? Hand : DoorOpen;
   const kratce = textUpozorneni(u);
   const IkonaUpozorneni = ikonaKomponenta(u);
   const maPodrobnosti = !u.domov && Boolean(
@@ -48,7 +49,7 @@ function Polozka({ u, onZmena, onVyresit }: { u: Upozorneni; onZmena: () => void
   return (
     <li className="upozorneni" data-uroven={u.uroven} data-stav={u.stav === 'vyreseno' ? 'vyreseno' : undefined}>
       <div className="upozorneni-hlava">
-        <b>{u.nazev_zarizeni}{!u.domov && u.umisteni ? `, ${u.umisteni}` : ''}</b>
+        <b>{u.predchozi ? popisMedvidka(u) : u.nazev_zarizeni}{!mimoNavstevu(u) && u.umisteni ? `, ${u.umisteni}` : ''}</b>
         <time dateTime={u.cas}>{hhmm(u.cas)}, {relativniCas(u.cas).toLowerCase()}</time>
       </div>
       <div className="stitky" style={{ marginTop: 0 }}>
@@ -73,13 +74,13 @@ function Polozka({ u, onZmena, onVyresit }: { u: Upozorneni; onZmena: () => void
 
       {u.stav === 'nove' ? (
         privolani ? (
-          <Tlacitko varianta="primarni" nacita={busy} ikona={<Prevzeti aria-hidden />} onClick={() => void akce(() => jduTam(u))}>{u.domov ? 'Přebírám' : u.prosba ? 'Vyřizuji' : 'Jdu tam'}</Tlacitko>
+          <Tlacitko varianta="primarni" nacita={busy} ikona={<Prevzeti aria-hidden />} onClick={() => void akce(() => jduTam(u))}>{mimoNavstevu(u) ? 'Přebírám' : u.prosba ? 'Vyřizuji' : 'Jdu tam'}</Tlacitko>
         ) : (
           <Tlacitko nacita={busy} ikona={<Check aria-hidden />} onClick={() => void akce(() => vyresit(u))}>Přečteno</Tlacitko>
         )
       ) : jde ? (
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', justifyContent: 'space-between' }}>
-          <p className="kdo">{u.domov ? 'Převzal/a' : 'Jde'} {u.jde_kdo ?? u.prevzal ?? 'někdo ze sester'}{u.jde_cas ? ` od ${hhmm(u.jde_cas)}` : ''}</p>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap', justifyContent: 'space-between' }}>
+          <p className="kdo">{mimoNavstevu(u) ? 'Převzal/a' : 'Jde'} {u.jde_kdo ?? u.prevzal ?? 'někdo ze sester'}{u.jde_cas ? ` od ${hhmm(u.jde_cas)}` : ''}</p>
           <Tlacitko male varianta="primarni" ikona={<Check aria-hidden size={18} />} onClick={() => onVyresit(u)}>Vyřešeno</Tlacitko>
         </div>
       ) : (
@@ -91,7 +92,7 @@ function Polozka({ u, onZmena, onVyresit }: { u: Upozorneni; onZmena: () => void
 
       <div style={{ borderTop: '1px solid var(--rule)', paddingTop: '0.25rem', display: 'flex', flexDirection: 'column' }}>
         <Prepinac zapnuto={u.ponechat} onZmena={(v) => void ponechat(v)} popis="Automatické mazání ho přeskočí.">Ponechat pro hlášení</Prepinac>
-        {!u.domov && <Link className="btn tiche" style={{ justifyContent: 'flex-start', paddingLeft: 0 }} to={`/medvidek/${encodeURIComponent(u.zarizeni)}/prepis`}>
+        {!mimoNavstevu(u) && <Link className="btn tiche" style={{ justifyContent: 'flex-start', paddingLeft: 0 }} to={`/medvidek/${encodeURIComponent(u.zarizeni)}/prepis`}>
           <MessageSquareText aria-hidden size={18} /> Otevřít rozhovor
         </Link>}
       </div>
@@ -109,7 +110,7 @@ function VyresitList({ u, onZavrit }: { u: Upozorneni | null; onZavrit: (zmena: 
       otevreno={u != null}
       onZavrit={() => onZavrit(false)}
       nadpis={u?.domov ? 'Vyřešit upozornění z domova' : 'Vyřešeno'}
-      popis="Nepovinná poznámka se uloží k upozornění."
+      popis={u ? `${popisMedvidka(u)}. Nepovinná poznámka se uloží k upozornění.` : undefined}
       pata={
         <>
           <Tlacitko onClick={() => onZavrit(false)}>Zrušit</Tlacitko>
@@ -127,21 +128,9 @@ function VyresitList({ u, onZavrit }: { u: Upozorneni | null; onZavrit: (zmena: 
 
 export default function UpozorneniScreen() {
   const { vsechna } = useUpozorneni();
-  const [seznam, setSeznam] = useState<Upozorneni[] | null>(null);
-  const [chyba, setChyba] = useState<string | null>(null);
+  const { seznam, chyba, nacist } = useSeznamUpozorneni(vsechna, seradit);
   const [vyresit, setVyresit] = useState<Upozorneni | null>(null);
-  const podpis = vsechna.map((u) => `${u.id}:${u.stav}:${u.ponechat}:${u.eskalovano}:${u.kratce ?? ''}:${u.ikona ?? ''}`).join('|');
-
-  const nacist = useCallback(async () => {
-    try {
-      setSeznam(seradit(await api.upozorneni()));
-      setChyba(null);
-    } catch (e) {
-      if (e instanceof ApiChyba && (e.status === 401 || e.status === 423)) return;
-      setChyba(e instanceof ApiChyba ? e.message : 'Upozornění se nepodařilo načíst.');
-    }
-  }, []);
-  useEffect(() => { void nacist(); }, [nacist, podpis]);
+  const vybrane = seznam?.find((u) => u.id === vyresit?.id && jeVCesta(u)) ?? null;
 
   const cekaji = seznam?.filter(cekaNaPrevzeti) ?? [];
   const informace = seznam?.filter((u) => u.stav === 'nove' && !cekaNaPrevzeti(u)) ?? [];
@@ -163,7 +152,7 @@ export default function UpozorneniScreen() {
       <main className="screen" id="obsah">
         <Pruhy />
         <p className="citlive">Co dítě řeklo, je citlivý údaj jen pro zdravotnický personál.</p>
-        {chyba ? <p className="pruh spojeni" role="alert">{chyba}</p> : null}
+        {chyba ? <div className="pruh spojeni" role="alert"><p>{chyba}</p><Tlacitko onClick={nacist}>Načíst znovu</Tlacitko></div> : null}
         {!seznam && !chyba ? <p className="muted" role="status">Načítám…</p> : null}
         {seznam && seznam.length === 0 ? (
           <div className="prazdno">
@@ -171,13 +160,13 @@ export default function UpozorneniScreen() {
             <p>Když medvídek zaslechne něco, co má personál vědět, objeví se to tady.</p>
           </div>
         ) : null}
-        {seznam && seznam.length > 0 && cekaji.length === 0 ? <p className="pruh jde" role="status">Nic nečeká na reakci.</p> : null}
+        {seznam && seznam.length > 0 && cekaji.length === 0 && bezi.length === 0 ? <p className="pruh jde" role="status">Nic nečeká na reakci.</p> : null}
         {sekce('u-cekaji', 'Čeká na reakci', cekaji)}
-        {sekce('u-bezi', bezi.some((u) => u.domov) ? 'Převzatá upozornění' : 'Někdo už jde', bezi)}
+        {sekce('u-bezi', bezi.some(mimoNavstevu) ? 'Převzatá upozornění' : 'Někdo už jde', bezi)}
         {sekce('u-informace', 'Informace a tiché záznamy', informace)}
         {sekce('u-hotova', 'Vyřešené a přečtené', hotova)}
       </main>
-      <VyresitList u={vyresit} onZavrit={(zmena) => { setVyresit(null); if (zmena) void nacist(); }} />
+      <VyresitList u={vybrane} onZavrit={(zmena) => { setVyresit(null); if (zmena) void nacist(); }} />
     </>
   );
 }

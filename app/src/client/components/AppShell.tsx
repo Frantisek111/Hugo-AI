@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
-import { BarChart3, Bell, CalendarClock, CalendarDays, Cpu, History, LayoutDashboard, MonitorPlay, Moon, PawPrint, Settings, Sun } from 'lucide-react';
+import { BarChart3, Bell, CalendarClock, CalendarDays, Cpu, History, LayoutDashboard, Lock, MonitorPlay, Moon, PawPrint, Settings, Sun } from 'lucide-react';
 import { useAlerts } from '../alerts/AlertsProvider';
 import { useCekajiciNavstevy } from '../hooks/useCekajiciNavstevy';
 import { useLive } from '../hooks/useLive';
@@ -8,6 +8,7 @@ import { useOddeleni } from '../hooks/useOddeleni';
 import { useRole } from '../hooks/useRole';
 import { useTheme } from '../hooks/useTheme';
 import { UzivatelskeMenu } from '../ucty/UzivatelskeMenu';
+import { ucet } from '../ucty/ucet';
 import { IconButton, Select, StatusDot, cn } from '../ui';
 import { Znacka } from './Logo';
 
@@ -45,9 +46,9 @@ const SPRAVA: PolozkaMenu[] = [
 ];
 
 const SPOJENI = {
-  pripojeno: { text: 'Server připojen', tone: 'ok' as const },
-  pripojuji: { text: 'Připojuji se k serveru', tone: 'warn' as const },
-  odpojeno: { text: 'Server nedostupný', tone: 'danger' as const },
+  pripojeno: { text: 'Server připojen', kratce: 'Připojeno', tone: 'ok' as const },
+  pripojuji: { text: 'Připojuji se k serveru', kratce: 'Připojuji…', tone: 'warn' as const },
+  odpojeno: { text: 'Server nedostupný', kratce: 'Odpojeno', tone: 'danger' as const },
 };
 
 /** Počty u položek menu: nevyřízená upozornění (jantarová) a čekající návštěvy (neutrální). 0 = bez odznaku. */
@@ -107,9 +108,13 @@ function Menu({ pocty, spravce }: { pocty: PoctyMenu; spravce: boolean }) {
 
 function MobilniMenu({ hledani, pocty, spravce }: { hledani: string; pocty: PoctyMenu; spravce: boolean }) {
   const polozky = polozkyMenu(spravce);
-  const polozka = 'relative flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 rounded px-0.5 text-xs font-medium';
+  const polozka = cn(
+    'relative flex min-h-14 min-w-0 flex-col items-center justify-center gap-1 rounded px-0.5 text-xs font-medium',
+    polozky.length > 4 && 'max-[379px]:text-[0.75rem]',
+  );
   return (
-    <nav aria-label="Hlavní navigace" className={cn('fixed inset-x-0 bottom-0 z-30 grid gap-0.5', polozky.length > 4 ? 'grid-cols-5' : 'grid-cols-4',
+    <nav aria-label="Hlavní navigace" className={cn('fixed inset-x-0 bottom-0 z-30 grid gap-0.5',
+      polozky.length > 4 ? 'grid-cols-[repeat(5,minmax(44px,auto))]' : 'grid-cols-[repeat(4,minmax(44px,auto))]',
       'border-t border-border bg-surface-1 px-1 pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] md:hidden')}>
       {polozky.map((p) => {
         const o = odznak(p.to, pocty);
@@ -125,7 +130,7 @@ function MobilniMenu({ hledani, pocty, spravce }: { hledani: string; pocty: Poct
                 </span>
               )}
             </span>
-            {p.label}
+            <span className="max-w-full text-center leading-tight [overflow-wrap:anywhere]">{p.label}</span>
           </NavLink>
         );
       })}
@@ -164,7 +169,7 @@ function SpravaMenu({ hledani }: { hledani: string }) {
       >
         <Settings className="h-5 w-5" aria-hidden />
       </summary>
-      <div className="absolute right-0 top-full z-40 mt-2 grid w-56 gap-1 rounded-lg border border-border bg-surface-1 p-2 shadow-float">
+      <div className="absolute right-0 top-full z-40 mt-2 grid max-h-[calc(100dvh-6rem)] w-56 max-w-[calc(100vw-7.5rem)] gap-1 overflow-y-auto rounded-lg border border-border bg-surface-1 p-2 shadow-float">
         {polozky.map((p) => (
           <NavLink key={p.to} to={{ pathname: p.to, search: hledani }}
             className={({ isActive }) => cn('flex min-h-11 items-center gap-3 rounded px-3 font-medium', isActive ? 'bg-accent-soft text-accent-ink' : 'text-text-muted hover:bg-surface-2 hover:text-text')}>
@@ -206,24 +211,32 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-30 border-b border-border bg-surface-1">
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2 sm:px-6">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2 sm:gap-x-4 sm:px-6">
             <NavLink to="/" className="flex min-h-11 flex-col items-start justify-center gap-1 md:hidden" aria-label="HUGO Centrum">
-              <Znacka />
-              <span className="pl-9 text-xs text-text-muted" role="status"><StatusDot tone={s.tone} size={6} text={s.text} /></span>
+              <Znacka mobilni />
+              <span className="text-xs text-text-muted min-[400px]:pl-9" role="status">
+                <span className="min-[400px]:hidden">
+                  <StatusDot tone={s.tone} size={6} text={s.kratce} />
+                </span>
+                <span className="max-[399px]:hidden"><StatusDot tone={s.tone} size={6} text={s.text} /></span>
+              </span>
             </NavLink>
             {vyber && (
-              <div className="w-56 max-w-full max-md:order-last max-md:w-full md:order-none">
+              <div className="w-56 max-w-full max-md:order-last max-md:w-full md:order-none md:max-[1099px]:w-48">
                 <Select ariaLabel="Oddělení" value={oddeleni} onChange={nastavit} options={oddeleniMoznosti} placeholder={spravce ? 'Všechna oddělení' : 'Všechna moje oddělení'} />
               </div>
             )}
+            {!vyber && povolena.length === 1 && <span className="hidden min-w-0 flex-1 truncate font-medium md:block" title={povolena[0]}>{povolena[0]}</span>}
             <div className="ml-auto flex items-center gap-1">
-              <span role="status" className="mr-2 hidden items-center md:inline-flex">
-                <StatusDot tone={s.tone} text={s.text} />
+              <span role="status" title={s.text} className="mr-2 hidden items-center gap-2 font-medium md:inline-flex">
+                <StatusDot tone={s.tone} />
+                <span className="max-[1099px]:sr-only">{s.text}</span>
+                <span aria-hidden className="min-[1100px]:hidden">{s.kratce}</span>
               </span>
               <NavLink
                 to="/upozorneni"
                 className={cn(
-                  'hidden min-h-9 items-center gap-2 rounded px-3 font-medium transition-colors duration-150 hover:bg-surface-2 coarse:min-h-11 md:inline-flex',
+                  'hidden min-h-9 items-center gap-2 rounded px-3 font-medium transition-colors duration-150 hover:bg-surface-2 coarse:min-h-11 min-[1100px]:inline-flex',
                   privolani.length > 0 ? 'text-danger-ink' : nova.length > 0 ? 'text-warn-ink' : 'text-text-muted',
                 )}
                 aria-label={nova.length === 0 ? 'Upozornění, nic nečeká' : `Upozornění, ${nova.length} čeká`}
@@ -237,6 +250,11 @@ export function AppShell({ children }: { children: ReactNode }) {
                 onClick={prepnout}
               />
               {spravce && <SpravaMenu hledani={hledani} />}
+              <IconButton
+                label="Zamknout obrazovku"
+                icon={<Lock className="h-4 w-4" />}
+                onClick={() => { void ucet.zamknout().catch(() => { /* zůstává místně zamčeno, po připojení se zamčení zopakuje */ }); }}
+              />
               <UzivatelskeMenu />
             </div>
           </div>

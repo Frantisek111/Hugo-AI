@@ -45,6 +45,8 @@ export interface Formular {
   zacit: boolean;
   /** Profil pro Huga, jde jako kontext */
   profil: string;
+  /** Text z nemocničního systému se posílá až po kontrole v posledním kroku. */
+  profilSchvalen: boolean;
   /** FÁZE 11: dítě má PAS (autismus) */
   pas: boolean;
 }
@@ -62,6 +64,7 @@ export function novyFormular(medvidek: string, vychoziVysetreni: Procedura | und
     jazyk: 'cs',
     zacit: true,
     profil: '',
+    profilSchvalen: false,
     pas: false,
   };
 }
@@ -73,7 +76,7 @@ function jazykZ(text: string | undefined): Jazyk {
 /** Výběr dítěte z IRIS: jméno, věk, jazyk a dnešní vyšetření (je-li známé), profil se načte znovu. */
 export function zPacienta(f: Formular, p: PacientFhir): Formular {
   const vysetreni = p.vysetreni_dnes && (PROCEDURY as readonly string[]).includes(p.vysetreni_dnes) ? (p.vysetreni_dnes as Procedura) : f.vysetreni;
-  return { ...f, zdroj: { typ: 'iris', id: p.id }, jmeno: p.jmeno, vek: p.vek != null ? String(p.vek) : '', jazyk: jazykZ(p.jazyk), vysetreni, profil: '' };
+  return { ...f, zdroj: { typ: 'iris', id: p.id }, jmeno: p.jmeno, vek: p.vek != null ? String(p.vek) : '', jazyk: jazykZ(p.jazyk), vysetreni, profil: '', profilSchvalen: false, pas: false };
 }
 
 /** Výběr čekající návštěvy: údaje jsou dané návštěvou ('' vyšetření = odběr, jako všude jinde). */
@@ -86,12 +89,18 @@ export function zNavstevy(f: Formular, n: Navsteva): Formular {
     jazyk: n.jazyk ?? 'cs',
     vysetreni: PROCEDURY.find((p) => p === n.vysetreni) || 'odber',
     profil: '',
+    profilSchvalen: false,
+    pas: false,
   };
 }
 
 /** Zpět na „Nové dítě“: prázdné jméno a věk, čeština, výchozí vyšetření medvídka. */
 export function zNoveho(f: Formular, vychoziVysetreni: Procedura | undefined): Formular {
-  return { ...f, zdroj: { typ: 'nove' }, jmeno: '', vek: '', jazyk: 'cs', vysetreni: vychoziVysetreni || 'odber', profil: '' };
+  return { ...f, zdroj: { typ: 'nove' }, jmeno: '', vek: '', jazyk: 'cs', vysetreni: vychoziVysetreni || 'odber', profil: '', profilSchvalen: false, pas: false };
+}
+
+export function cekaNaSchvaleni(f: Formular): boolean {
+  return Boolean(pacientIris(f.zdroj) && f.profil.trim() && !f.profilSchvalen);
 }
 
 /** Údaje z čekající návštěvy se v průvodci nepřepisují (stejně jako dřív). */
@@ -121,6 +130,7 @@ export function chybyKroku(krok: Krok, f: Formular, k: KontextKroku): Chyby {
     const vek = f.vek.trim();
     if (vek !== '' && !(/^\d{1,2}$/.test(vek) && Number(vek) <= 18)) e.vek = 'Věk zadejte číslem 0 až 18, nebo nechte prázdné.';
   }
+  if (krok === 3 && cekaNaSchvaleni(f)) e.profil = 'Zkontrolujte a potvrďte text profilu, nebo ho vymažte.';
   if (krok === 3 && f.profil.trim().length > KONTEXT_MAX) e.profil = `Profil může mít nejvýše ${KONTEXT_MAX} znaků.`;
   return e;
 }
@@ -149,7 +159,7 @@ export function teloVydani(f: Formular): VydatRequest {
     jazyk: f.jazyk,
     pas: f.pas,
     ...(pacientIris(f.zdroj) ? { fhir_patient: pacientIris(f.zdroj) } : {}),
-    ...(profil ? { kontext: profil } : {}),
+    ...(profil && !cekaNaSchvaleni(f) ? { kontext: profil } : {}),
     ...(f.zdroj.typ === 'navsteva' ? { navsteva: f.zdroj.id } : {}),
   };
 }
@@ -163,7 +173,8 @@ export function textVydat(zacit: boolean): string {
 export function diteSVekem(jmeno: string, vek: string): string {
   const j = jmeno.trim();
   const v = vek.trim();
-  return v ? `${j}, ${v} let` : j;
+  const roky = Number(v) === 1 ? 'rok' : Number(v) >= 2 && Number(v) <= 4 ? 'roky' : 'let';
+  return v ? `${j}, ${v} ${roky}` : j;
 }
 
 const JAZYK_REKAP: Record<Jazyk, string> = { cs: 'čeština', uk: 'ukrajinština', en: 'angličtina', sk: 'slovenština', auto: 'jazyk pozná Hugo' };

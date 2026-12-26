@@ -5,9 +5,9 @@
 import type { UlozenaUdalost, Upozorneni } from '@shared/udalosti';
 import { KROK_POPIS, krokyPro, type Krok } from '@shared/protokol';
 import type { Navsteva } from '@shared/vysetreni';
-import { jeMekkaProsba, jePrivolani, jenVSeznamu, jeVCesta } from '../../alerts/privolani';
+import { jeMekkaProsba, jePrivolani, jenVSeznamu, jeVCesta, mimoNavstevu } from '../../alerts/privolani';
 import { sklonuj } from '../../lib/format';
-import type { PohledZarizeni } from '../../lib/zarizeni';
+import { CEKA_NA_POTVRZENI, lzeVydat, probihaRozhovor, type PohledZarizeni } from '../../lib/zarizeni';
 import type { DotTone } from '../../ui';
 import { dalsiKrok, jeStrach, type StrachHodnota } from '../../vysetreni/model';
 
@@ -15,14 +15,18 @@ import { dalsiKrok, jeStrach, type StrachHodnota } from '../../vysetreni/model';
 
 /** Stav jedním slovem: mluví, poslouchá, přemýšlí, ticho, offline, chyba. Barva vždy se slovem. */
 export function stavSlovem(p: Pick<PohledZarizeni, 'stav' | 'spojeni'>): { slovo: string; tone: DotTone } {
-  if (p.stav === 'offline') return { slovo: 'offline', tone: 'offline' };
+  if (p.spojeni?.nepotvrzeno) return { slovo: CEKA_NA_POTVRZENI[p.spojeni.nepotvrzeno].toLowerCase(), tone: 'warn' };
+  if (p.stav === 'offline') return { slovo: 'odpojený', tone: 'offline' };
   if (p.stav === 'neznamy') return { slovo: 'nespárovaný', tone: 'offline' };
   if (p.stav === 'chyba') return { slovo: 'chyba', tone: 'danger' };
   switch (p.spojeni?.stav) {
     case 'mluví': return { slovo: 'mluví', tone: 'ok' };
     case 'poslouchá': return { slovo: 'poslouchá', tone: 'ok' };
     case 'přemýšlí': return { slovo: 'přemýšlí', tone: 'ok' };
-    default: return { slovo: 'ticho', tone: 'ok' };
+    case 'klid': return { slovo: 'ticho', tone: 'ok' };
+    case 'start': return { slovo: 'spouští se', tone: 'offline' };
+    case 'wifi': return { slovo: 'připojuje se', tone: 'offline' };
+    default: return { slovo: 'čekám na stav', tone: 'offline' };
   }
 }
 
@@ -47,7 +51,7 @@ const cekajiciPrvni = (a: Upozorneni, b: Upozorneni) =>
 export function upozorneniKarty(vsechna: readonly Upozorneni[], zarizeni: string, zamceno = false): UpozorneniKarty {
   const out: UpozorneniKarty = { prosby: [], dulezite: [], info: [] };
   for (const u of vsechna) {
-    if (u.domov || u.zarizeni !== zarizeni || u.stav === 'vyreseno') continue;
+    if (mimoNavstevu(u) || u.zarizeni !== zarizeni || u.stav === 'vyreseno') continue;
     const aktivni = u.stav === 'nove' || jeVCesta(u);
     if (jeMekkaProsba(u, zamceno)) {
       if (aktivni) out.prosby.push(u);
@@ -157,23 +161,31 @@ const podleNazvu = (a: PohledZarizeni, b: PohledZarizeni) => a.device.nazev.loca
 
 export function rozdelit(pohledy: readonly PohledZarizeni[]): Skupiny {
   const uDiteti = pohledy.filter((p) => p.vydan).sort(podleNazvu);
-  const volni = pohledy.filter((p) => !p.vydan && p.stav === 'online' && !p.vRozhovoru).sort(podleNazvu);
-  const ostatni = pohledy.filter((p) => !p.vydan && (p.stav !== 'online' || p.vRozhovoru)).sort(podleNazvu);
+  const volni = pohledy.filter(lzeVydat).sort(podleNazvu);
+  const ostatni = pohledy.filter((p) => !p.vydan && !lzeVydat(p)).sort(podleNazvu);
   return { uDiteti, volni, ostatni };
 }
 
-/** „2 offline, 1 nespárovaný, 1 s chybou“ */
+/** „2 odpojení, 1 nespárovaný, 1 s chybou“ */
 export function souhrnOstatnich(ostatni: readonly PohledZarizeni[]): string {
-  const n = (s: PohledZarizeni['stav']) => ostatni.filter((p) => p.stav === s).length;
+  const bezPrikazu = ostatni.filter((p) => !p.spojeni?.nepotvrzeno);
+  const cekaNaPrikaz = ostatni.length - bezPrikazu.length;
+  const n = (s: PohledZarizeni['stav']) => bezPrikazu.filter((p) => p.stav === s).length;
   const casti: string[] = [];
-  if (n('online')) casti.push(`${n('online')} v rozhovoru`);
-  if (n('offline')) casti.push(`${n('offline')} offline`);
+  const hovori = bezPrikazu.filter(probihaRozhovor).length;
+  const ceka = n('online') - hovori;
+  const odpojeni = n('offline');
+  if (cekaNaPrikaz) casti.push(`${cekaNaPrikaz} ${sklonuj(cekaNaPrikaz, 'čeká', 'čekají', 'čeká')} na potvrzení příkazu`);
+  if (hovori) casti.push(`${hovori} v rozhovoru`);
+  if (ceka) casti.push(`${ceka} ${sklonuj(ceka, 'čeká', 'čekají', 'čeká')} na potvrzení stavu`);
+  if (odpojeni) casti.push(`${odpojeni} ${sklonuj(odpojeni, 'odpojený', 'odpojení', 'odpojených')}`);
   if (n('neznamy')) casti.push(`${n('neznamy')} ${sklonuj(n('neznamy'), 'nespárovaný', 'nespárovaní', 'nespárovaných')}`);
   if (n('chyba')) casti.push(`${n('chyba')} s chybou`);
   return casti.join(', ');
 }
 
-/** „3 u dítěte, 1 volný“ */
+/** „3 u dětí, 1 volný“ */
 export function souhrnHlavicky(s: Skupiny): string {
-  return `${s.uDiteti.length} u dítěte, ${s.volni.length} ${sklonuj(s.volni.length, 'volný', 'volní', 'volných')}`;
+  const uDeti = s.uDiteti.length === 1 ? '1 u dítěte' : `${s.uDiteti.length} u dětí`;
+  return `${uDeti}, ${s.volni.length} ${sklonuj(s.volni.length, 'volný', 'volní', 'volných')}`;
 }

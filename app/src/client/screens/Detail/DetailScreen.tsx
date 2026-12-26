@@ -11,7 +11,7 @@ import { DiagnosticsPanel, ExportPanel, MemoryPanel } from './DevicePanels';
 import { ConversationPanel } from './Rozhovory/ConversationPanel';
 
 const tabs = [
-  ...ZALOZKY,
+  ...ZALOZKY.filter((z) => z.id !== 'dite'),
   { id: 'pamet', nazev: 'Paměť' },
   { id: 'rozhovory', nazev: 'Rozhovory' },
   { id: 'diagnostika', nazev: 'Diagnostika' },
@@ -22,8 +22,8 @@ const focusClass = 'focus-visible:outline focus-visible:outline-2 focus-visible:
 const actionClass = `inline-flex min-h-touch items-center justify-center gap-2 rounded px-3 text-sm font-semibold ${focusClass}`;
 const tabItems = tabs.map((tab) => ({ id: tab.id, label: tab.nazev }));
 
-function Detail({ device, settings, currentTab }: { device: Device; settings: Settings; currentTab?: string }) {
-  const draft = useDeviceDraft(device);
+function Detail({ device, navsteva, settings, currentTab }: { device: Device; navsteva: string | null; settings: Settings; currentTab?: string }) {
+  const draft = useDeviceDraft(device, navsteva);
   const navigate = useNavigate();
   const [notice, setNotice] = useState('');
   const tab = tabs.find((item) => item.id === currentTab) ?? tabs[0];
@@ -87,7 +87,7 @@ function Detail({ device, settings, currentTab }: { device: Device; settings: Se
             </fieldset>
           </form>
         )}
-        {tab.id === 'pamet' && <MemoryPanel device={device} />}
+        {tab.id === 'pamet' && <MemoryPanel device={device} navsteva={navsteva} />}
         {tab.id === 'rozhovory' && <ConversationPanel id={device.id} />}
         {tab.id === 'diagnostika' && <DiagnosticsPanel id={device.id} />}
         {tab.id === 'export' && <ExportPanel device={device} settings={settings} dirty={Boolean(draft.count)} />}
@@ -121,5 +121,6 @@ export default function DetailScreen() {
   if (!snapshot) return <p role="status">{spojeni === 'odpojeno' ? 'Spojení se serverem není dostupné.' : 'Načítám zařízení…'}</p>;
   const device = snapshot.zarizeni.find((item) => item.id === id);
   if (!device) return <div><h1 className="text-2xl font-semibold">Zařízení nebylo nalezeno</h1><Link className={`${actionClass} mt-3 border border-border`} to="/">Zpět na přehled</Link></div>;
-  return <Detail key={device.id} device={device} settings={snapshot.nastaveni} currentTab={tab} />;
+  const navsteva = snapshot.navstevy?.[device.id]?.id ?? null;
+  return <Detail key={navsteva ?? device.id} device={device} navsteva={navsteva} settings={snapshot.nastaveni} currentTab={tab} />;
 }

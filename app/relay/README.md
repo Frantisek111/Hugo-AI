@@ -38,9 +38,11 @@ RELAY_TOKEN=<stejný náhodný klíč jako na VPS>
 
 Restartujte Centrum. Na místním serveru musí zůstat dostupný také soubor `app/relay/cesty.json`. Při výměně klíče aktualizujte obě služby. Během výměny se rodičovská spojení přeruší.
 
-### Centrum a Caddy na jednom počítači
+### Centrum bez tunelu
 
-Při přímém spojení vypněte relay a vynechte `RELAY_URL` a `RELAY_TOKEN`. Přiložený `Caddyfile` je určen pro relay. Samostatnou konfiguraci pro bránu `127.0.0.1:3001` omezte na rodičovské cesty uvedené výše, jejich předběžné dotazy a `/ws/rodic`. Brána obsluhuje také medvídky a aktualizace. Nepublikujte ji celou ani interní API na portu 8787. Ponechte filtr záznamů a přepis IP adresy.
+Pokud pracoviště nepovolilo přístup rodičů, nechte všechny tři hodnoty prázdné. Při spuštění přes `npm start` je rodičovské rozhraní na bráně medvídků vypnuté. Přímé spojení s bránou se používá jen v izolovaných vývojových zkouškách. Nezpřístupňujte ji ani interní API Centra internetu. Přiložený `Caddyfile` směruje pouze na službu relay.
+
+Před spuštěním ve složce `app` ověřte nastavení příkazem [`npm run kontrola`](../docs/KONTROLA.md). Příkaz neověřuje spojení s tunelem. Vyzkoušejte ho zvlášť podle následujícího postupu.
 
 ## Ověření před provozem
 

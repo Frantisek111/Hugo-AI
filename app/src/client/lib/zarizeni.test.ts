@@ -17,6 +17,16 @@ describe('Vydání medvídka', () => {
     expect(duvodNedostupnosti(pohled({}), false)).toBe('Čekám na spojení s Centrem');
   });
 
+  it.each(['vydat', 'vratit', 'odparovat'] as const)('nenabídne medvídka před potvrzením příkazu %s', (nepotvrzeno) => {
+    for (const pripojeno of [true, false]) {
+      const p = pohled({ nepotvrzeno, pripojeno });
+      expect(lzeVydat(p)).toBe(false);
+      expect(p.tone).toBe('warn');
+      expect(p.stavText).toMatch(/^Čeká na/);
+      expect(duvodNedostupnosti(p, true)).toBe(p.stavText);
+    }
+  });
+
   it.each([null, 'start', 'wifi', 'chyba', 'neznámý'])('nepovolí vydání při stavu %s', (stav) => {
     const p = pohled({ stav });
     expect(lzeVydat(p)).toBe(false);

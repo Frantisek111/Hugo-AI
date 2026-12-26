@@ -41,10 +41,11 @@ it('předává HTTP i WS handlerům a po výpadku naváže nový tunel', async (
   vi.stubEnv('RELAY_TOKEN', tokenTunelu);
   const zpravaRodice = vi.fn();
   const odpojRodice = vi.fn();
+  const spojeni = vi.fn();
   const http = vi.fn(async () => ({ status: 200, telo: { ok: true } }));
   const pripojeni = once(relay, 'connection');
   const stop = spustitRelayKlient({
-    http,
+    http, spojeni,
     wsOtevrit(id, token, ip, posli, zavri) {
       expect(token).toBe(tokenRodice);
       expect(ip).toBe('192.0.2.10');
@@ -92,6 +93,7 @@ it('předává HTTP i WS handlerům a po výpadku naváže nový tunel', async (
     kanal.terminate();
     await dalsi;
     expect(odpojRodice).toHaveBeenCalledTimes(2);
+    await vi.waitFor(() => expect(spojeni.mock.calls).toEqual([[true], [false], [true]]));
   } finally {
     stop();
     await new Promise<void>((resolve) => relay.close(() => resolve()));

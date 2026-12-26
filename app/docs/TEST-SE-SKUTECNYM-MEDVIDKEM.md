@@ -57,11 +57,12 @@ upozornění → převzetí → vrácení → aktualizace firmwaru. Zabere asi 2
 2. Kontrola: Medvídek zapomene jméno, rozhovor i paměť (další rozhovor začne „neznámé dítě“).
 3. Kontrola: Přepis a souhrn zmizí; **naléhavé upozornění „Ponechat pro hlášení“ zůstane**.
 
-## 6. Offline chování
+## 6. Výpadek spojení při předání
 
-1. Vypněte medvídka. Kontrola: Do ~45 s *Offline*, „naposledy viděn před X min“.
-2. Vydejte ho jinému dítěti. Kontrola: „Uloženo, medvídek to dostane po připojení.“
-3. Zapněte ho. Kontrola: Dostane nové dítě (pozdraví ho jménem při dalším rozhovoru).
+1. Se zkušebním dítětem otevřete vydání a před posledním krokem medvídka vypněte. Vyčkejte, až Centrum pozná odpojení. Potvrzení se musí zablokovat. Návštěva dál čeká.
+2. Připojte medvídka. Ověřte, že ho lze vydat až poté, co potvrdí klid mimo rozhovor. Vydejte ho zkušebnímu dítěti a znovu jej vypněte.
+3. Vraťte ho v Centru. Centrum musí oznámit odložené doručení. Nechte medvídka u personálu, dokud není opět připojený a neověříte smazání předchozích údajů přímo na zařízení.
+4. Zkontrolujte, že medvídek po připojení nepoužije předchozí jméno, plán ani obsah rozhovoru. Při nesrovnalosti ho vyřaďte z používání a informujte správce.
 
 ## 7. Aktualizace firmwaru přes Wi-Fi
 

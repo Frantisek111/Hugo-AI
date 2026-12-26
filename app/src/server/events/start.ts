@@ -13,7 +13,7 @@ import { inzerovatMdns } from '../link/mdns.js';
 import { SpravceSpojeni } from '../link/spravce.js';
 import { lokalniIpPro, spustitHledani } from '../link/udp.js';
 import { DATA_DIR, FIRMWARE_SKLAD } from '../paths.js';
-import { requireSpravce } from '../ucty/pristup.js';
+import { requireSpravce, sluzbaUctu } from '../ucty/pristup.js';
 import { diagnostikaRoutes } from '../routes/diagnostika.js';
 import { dnesRoutes } from '../routes/dnes.js';
 import { firmwareRoutes, otaBrana } from '../routes/firmware.js';
@@ -43,19 +43,21 @@ const jadro: Jadro = {
 };
 
 /** volat před app.listen() */
-export async function spustitFazi2(app: FastifyInstance): Promise<void> {
+export async function spustitFazi2(app: FastifyInstance) {
   const env = readSecrets();
   const rodicUrl = adresaRodicu(env);
+  let tunelPripojen = false;
   const primo = !produkce();
   const jenMistne = jenMistniBrana(env);
   const f2 = vytvorFazi2({ dataDir: DATA_DIR, jadro });
   // Stejný medvídek může postupně sloužit doma i na oddělení. Události rodiny nepatří k nové návštěvě.
-  const nemocnicniUpozorneni = () => f2.getUpozorneni().filter((u) => !u.domov);
+  const nemocnicniUpozorneni = () => f2.getUpozorneni().filter((u) => !u.domov && !u.predchozi);
   f2.registrujDalsi({ zaznamenej, zaznamenejUpozorneni, onRozhovorKonec, zrusSouhrn });
   const verejnaUrl = () => rodicUrl || (primo
     ? `http://${jenMistne ? '127.0.0.1' : [...adresyTohotoPocitace()][0] ?? 'localhost'}:${getSettings().brana.port}` : '');
   const domov = vytvoritDomov({
     dataDir: DATA_DIR, getDevice, verejnaUrl,
+    tunelPripojen: primo ? undefined : () => tunelPripojen,
     oddeleni: () => getSettings().oddeleni,
     hlasy: () => getSettings().hlasy.filter(({ id }) => VOICE_ID_VZOR.test(id)).map(({ id, nazev }) => ({ id, nazev })),
     spojeni: (id) => spravce.spojeni(id),
@@ -76,6 +78,14 @@ export async function spustitFazi2(app: FastifyInstance): Promise<void> {
   chranitZarizeni(app, (id) => domov.sluzba.rezervovano(id));
   const spravce: SpravceSpojeni = new SpravceSpojeni({ jadro, f2, soubor: path.join(DATA_DIR, 'parovani.json'), domov: domov.sluzba });
   const odhlasitDomov = onChange(() => domov.sluzba.zmeneno());
+  const odhlasitOddeleni = storage.hlidatOddeleni({
+    personal: () => {
+      const ucty = sluzbaUctu();
+      return ucty && !ucty.uloziste.poskozeno ? ucty.seznam() : undefined;
+    },
+    domov: () => domov.sluzba.ucty.seznam(),
+    navstevy: () => [...f2.navstevy.vse('ceka'), ...Object.values(f2.navstevy.aktivniVsechny())],
+  });
   registerLink(spravce);
   registerFaze2(spravce.hacky(f2.hooks));
   registrovatNavstevy(f2.navstevy);
@@ -90,20 +100,21 @@ export async function spustitFazi2(app: FastifyInstance): Promise<void> {
     });
   });
   await app.register(navstevyRoutes, { kniha: f2.navstevy, oddeleniZarizeni: (id) => getDevice(id)?.oddeleni });
-  await app.register(dnesRoutes, { getUpozorneni: nemocnicniUpozorneni, nactiPrepis: (id) => f2.prepisy.nacti(id) });
+  await app.register(dnesRoutes, {
+    getUpozorneni: nemocnicniUpozorneni, nactiPrepis: (id) => f2.prepisy.nacti(id),
+    odPrevzeti: (id) => f2.zive.casNovehoDitete(id), rezervovano: (id) => domov.sluzba.rezervovano(id),
+  });
   // FÁZE 7: InterSystems IRIS for Health (FHIR + vektory); bez IRIS jen nepersonalizuje
   // FÁZE 10: Hugo se učí z minulých rozhovorů (hodnocení → lekce → schválení → config lekce)
   const uceni = new Uceni({
     dataDir: DATA_DIR, aktivni: (id) => f2.navstevy.aktivni(id), aktivniVsechny: () => f2.navstevy.aktivniVsechny(),
     prepis: (id) => f2.prepisy.nacti(id), upozorneni: nemocnicniUpozorneni, idZarizeni: () => storage.getSnapshot().zarizeni.map((d) => d.id),
     spojeni: (id) => spravce.spojeni(id), posliConfig: (id, z) => spravce.posliConfig(id, z), apiKey: () => getSecret('ANTHROPIC_API_KEY'),
-    doPameti: (z) => iris.doPameti(z),
   });
   registrovatUceni((id) => uceni.zachytit(id));
   const iris = vytvoritIris({
     dataDir: DATA_DIR, kniha: f2.navstevy, upozorneni: nemocnicniUpozorneni, zarizeni: getDevice, onChange,
     demoUceni: async () => { uceni.naplnitDemo(); await uceni.pregenerovat(); },
-    coNefungovalo: (p, oddeleni) => uceni.coNefungovalo(p, oddeleni),
   });
   const odhlasitUceni = onChange(() => { try { uceni.zmeneno(); } catch { /* další změna */ } });
   await app.register(async (mistni) => {
@@ -112,6 +123,7 @@ export async function spustitFazi2(app: FastifyInstance): Promise<void> {
   });
   // FÁZE 9: rodiče (příprava doma, živé sledování); veřejně jen přes bránu / relay
   const rodice = vytvoritRodice({
+    vyberPacienta: iris.vyberPacienta,
     oddeleni: () => getSettings().oddeleni, zmena: notifyChange,
     kniha: f2.navstevy, dataDir: DATA_DIR, upozorneni: nemocnicniUpozorneni, spojeni: (id) => spravce.spojeni(id),
     posliConfig: (id, zmeny) => spravce.posliConfig(id, zmeny),
@@ -122,6 +134,7 @@ export async function spustitFazi2(app: FastifyInstance): Promise<void> {
   // relay pro rodiče z internetu: odchozí tunel na VPS, žádné otevřené porty v nemocnici (RELAY_URL + RELAY_TOKEN v .env)
   for (const klic of ['RELAY_URL', 'RELAY_TOKEN'] as const) process.env[klic] = env[klic] ?? '';
   const zastavitRelay = spustitRelayKlient({
+    spojeni: (pripojen) => { tunelPripojen = pripojen; },
     http: (r) => jeCestaDomov(r.metoda, r.cesta) ? domov.http(r) : rodice.handler.http(r),
     wsOtevrit: (_id, token, ip, posli, zavri) => ({
       ...(domov.wsOtevrit(token, posli, zavri) ?? rodice.handler.wsOtevrit(token, ip, posli, zavri)),
@@ -150,7 +163,7 @@ export async function spustitFazi2(app: FastifyInstance): Promise<void> {
 
   const zavirani: (() => unknown)[] = [
     () => spravce.zastavit(), () => iris.zastavit(), () => rodice.zastavit(), () => domov.sluzba.zastavit(),
-    odhlasitUceni, odhlasitRodice, odhlasitDomov, zastavitRelay,
+    odhlasitUceni, odhlasitRodice, odhlasitDomov, odhlasitOddeleni, zastavitRelay,
   ];
   const brana = vytvorBranu({
     naSpojeni: (ws, ip, mistni) => spravce.prijmout(ws, ip, mistni),
@@ -181,4 +194,5 @@ export async function spustitFazi2(app: FastifyInstance): Promise<void> {
     for (const zavrit of zavirani.reverse()) await zavrit();
     await brana.close();
   });
+  return { vyberPacienta: iris.vyberPacienta };
 }

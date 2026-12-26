@@ -30,8 +30,6 @@ export interface ZavislostiUceni {
   spojeni: (zarizeni: string) => SpojeniZarizeni | undefined;
   posliConfig: (zarizeni: string, zmeny: { lekce: string }) => boolean;
   apiKey: () => string;
-  /** Kompatibilita se starším startem. Hodnocení už do profilu nezapisujeme. */
-  doPameti?: (z: { patient: string; vysetreni: string; text: string; oddeleni?: string }) => Promise<void>;
 }
 
 const StavSouboru = z.object({
@@ -147,9 +145,6 @@ export class Uceni {
     this.hodnoceni.push(zaznam);
     this.prepocitat();
   }
-
-  /** Starší start Centra předává tento dotaz profilu. Sdílené lekce nejsou osobní paměť. */
-  coNefungovalo(_patient: string, _oddeleni?: string): string[] { return []; }
 
   /** onChange: souhrn po hotovo → zachytit; medvídek se právě připojil → poslat schválené lekce */
   zmeneno(): void {

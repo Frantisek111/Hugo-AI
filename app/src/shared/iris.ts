@@ -76,6 +76,8 @@ export interface IrisTest {
 
 export interface PacientFhir {
   id: string;
+  /** Oddělení napojené na tento nemocniční systém. V místní ukázce nemusí být omezené. */
+  oddeleni?: string;
   jmeno: string;
   /** roky */
   vek: number | null;

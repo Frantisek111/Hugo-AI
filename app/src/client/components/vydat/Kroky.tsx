@@ -83,26 +83,33 @@ export interface KrokDiteProps {
   onJmeno: (text: string) => void;
   onVek: (text: string) => void;
   autoFocusJmeno: boolean;
+  zCekarny?: boolean;
 }
 
-export function KrokDite({ zarizeni, volni, f, chyby, polozky, hledat, onHledat, onMedvidek, onVybrat, onJmeno, onVek, autoFocusJmeno }: KrokDiteProps) {
+export function KrokDite({ zarizeni, volni, f, chyby, polozky, hledat, onHledat, onMedvidek, onVybrat, onJmeno, onVek, autoFocusJmeno, zCekarny }: KrokDiteProps) {
   const name = useId();
   const vybrano = klicZdroje(f.zdroj);
   const viditelne = filtrovatDeti(polozky, hledat, vybrano);
-  const zamceno = udajeZamcene(f);
+  const zamceno = udajeZamcene(f) || f.zdroj.typ === 'iris';
+  const vybrany = volni.find((p) => p.device.id === f.medvidek)?.device;
   const legenda = f.zdroj.typ === 'iris' ? 'Údaje z nemocnice' : f.zdroj.typ === 'navsteva' ? 'Údaje z čekající návštěvy' : polozky.length > 0 ? 'Jméno a věk' : 'Nové dítě';
 
   return (
     <div className="flex flex-col gap-4">
+      {zCekarny && <div className="min-w-0 border-l-2 border-accent pl-3 [overflow-wrap:anywhere]">
+        <p className="text-lg font-semibold">{diteSVekem(f.jmeno, f.vek)}</p>
+        <p>{PROCEDURA_POPIS[f.vysetreni]}</p>
+      </div>}
       {!zarizeni ? (
         volni.length === 0 ? (
-          <p role="alert" className="font-medium text-warn-ink">Žádný medvídek není připojený a volný. Zapněte ho ve stejné Wi-Fi síti jako tento počítač.</p>
+          <p role="alert" className="font-medium text-warn-ink">Na tomto oddělení teď není žádný volný a připojený medvídek.</p>
         ) : (
-          <Field label="Medvídek" error={chyby.medvidek} help={volni.length > 1 ? 'Jen volní medvídci, kteří jsou online.' : undefined}>
+          <Field label="Medvídek" error={chyby.medvidek} help={vybrany ? [vybrany.umisteni, !zCekarny && vybrany.oddeleni].filter(Boolean).join(' · ') : undefined}>
             <Select
-              value={f.medvidek}
+              value={vybrany?.id ?? ''}
+              placeholder="Vyberte medvídka"
               onChange={onMedvidek}
-              options={volni.map((p) => ({ value: p.device.id, label: `${p.device.nazev}${p.device.umisteni ? `, ${p.device.umisteni}` : ''}` }))}
+              options={volni.map(({ device: d }) => ({ value: d.id, label: [d.nazev, volni.length > 1 && d.umisteni, !zCekarny && volni.length > 1 && d.oddeleni].filter(Boolean).join(' · ') }))}
             />
           </Field>
         )
@@ -137,11 +144,11 @@ export function KrokDite({ zarizeni, volni, f, chyby, polozky, hledat, onHledat,
                 {viditelne.map((p) => (
                   <li key={p.klic}>
                     <RadekDitete name={name} checked={vybrano === p.klic} onChange={() => onVybrat(p)}>
-                      <span className="flex min-w-0 flex-1 flex-col">
+                      <span className="flex min-w-0 flex-1 flex-col [overflow-wrap:anywhere]">
                         <span className="font-medium">{diteSVekem(p.jmeno, p.vek)}</span>
                         {p.doplnek ? <span className="text-sm text-text-muted">{p.doplnek}</span> : null}
                       </span>
-                      <span className="shrink-0 text-sm text-text-muted">{p.puvod}</span>
+                      <span className="max-w-[42%] text-sm text-text-muted">{p.puvod}</span>
                     </RadekDitete>
                   </li>
                 ))}
@@ -157,9 +164,9 @@ export function KrokDite({ zarizeni, volni, f, chyby, polozky, hledat, onHledat,
         </fieldset>
       ) : null}
 
-      <fieldset className="m-0 flex min-w-0 flex-col gap-3 border-0 p-0">
+      {!zCekarny && <fieldset className="m-0 flex min-w-0 flex-col gap-3 border-0 p-0">
         <legend className={cn('font-medium', polozky.length > 0 ? 'mb-1 text-sm text-text-muted' : 'mb-2')}>{legenda}</legend>
-        {zamceno ? <p className="-mt-1 text-sm text-text-muted">Jméno a věk jsou dané čekající návštěvou.</p> : null}
+        {zamceno ? <p className="-mt-1 text-sm text-text-muted">{f.zdroj.typ === 'iris' ? 'Jméno a věk přebíráme z nemocničního systému.' : 'Jméno a věk přebíráme z návštěvy.'}</p> : null}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-[minmax(0,1fr)_8rem]">
           <Field label="Křestní jméno dítěte" error={chyby.jmeno}>
             <TextInput value={f.jmeno} readOnly={zamceno} onChange={(e) => onJmeno(e.target.value)} maxLength={40} autoFocus={autoFocusJmeno} autoComplete="off" enterKeyHint="next" />
@@ -168,7 +175,7 @@ export function KrokDite({ zarizeni, volni, f, chyby, polozky, hledat, onHledat,
             <TextInput value={f.vek} readOnly={zamceno} onChange={(e) => onVek(e.target.value)} inputMode="numeric" suffix="let" autoComplete="off" enterKeyHint="next" />
           </Field>
         </div>
-      </fieldset>
+      </fieldset>}
     </div>
   );
 }
@@ -265,20 +272,30 @@ export interface KrokProfilProps {
   medvidek: string;
   zarizeniId?: string;
   onProfil: (text: string) => void;
+  onSchvaleni: (schvaleno: boolean) => void;
   onZacit: (zacit: boolean) => void;
 }
 
-export function KrokProfil({ f, chyby, medvidek, zarizeniId, onProfil, onZacit }: KrokProfilProps) {
+export function KrokProfil({ f, chyby, medvidek, zarizeniId, onProfil, onSchvaleni, onZacit }: KrokProfilProps) {
   const id = useId();
+  const pacient = pacientIris(f.zdroj);
   return (
-    <div className="flex flex-col gap-4">
-      <p className="rounded-lg border border-border bg-surface-2 px-3 py-2">
+    <div className="flex min-w-0 flex-col gap-4">
+      <p className="min-w-0 rounded-lg border border-border bg-surface-2 px-3 py-2 [overflow-wrap:anywhere]">
         <span className="font-medium">{rekapitulace(f)}.</span>
         {medvidek ? <span className="text-text-muted"> {medvidek}.</span> : null}
       </p>
 
-      {pacientIris(f.zdroj) ? (
-        <ProfilEditor patient={pacientIris(f.zdroj)!} zarizeni={zarizeniId} vysetreni={f.vysetreni} text={f.profil} onText={onProfil} skrytyNadpis />
+      {pacient ? (
+        <>
+          <ProfilEditor key={JSON.stringify([klicZdroje(f.zdroj), pacient, zarizeniId, f.vysetreni])}
+            patient={pacient} zarizeni={zarizeniId} vysetreni={f.vysetreni} text={f.profil} onText={onProfil} skrytyNadpis />
+          {f.profil.trim() && <label className="flex min-h-11 cursor-pointer items-center gap-3 font-medium">
+            <input type="checkbox" checked={f.profilSchvalen} onChange={(e) => onSchvaleni(e.target.checked)}
+              className="h-5 w-5 shrink-0 accent-[rgb(var(--accent))]" />
+            Potvrzuji kontrolu profilu a jeho odeslání medvídkovi.
+          </label>}
+        </>
       ) : (
         <div className="flex flex-col gap-1.5">
           <label htmlFor={`${id}-profil`} className="font-medium">Co má Hugo o dítěti vědět</label>
@@ -288,6 +305,8 @@ export function KrokProfil({ f, chyby, medvidek, zarizeniId, onProfil, onZacit }
             rows={5}
             maxLength={KONTEXT_MAX}
             value={f.profil}
+            autoComplete="off"
+            spellCheck={false}
             onChange={(e) => onProfil(e.target.value)}
             placeholder={zastupnyProfil(f.jmeno, f.vek, f.vysetreni)}
             aria-describedby={`${id}-napoveda ${id}-pocet${chyby.profil ? ` ${id}-chyba` : ''}`}

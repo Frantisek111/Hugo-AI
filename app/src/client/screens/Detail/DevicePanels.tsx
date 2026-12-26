@@ -39,7 +39,7 @@ function LoadStatus({ error, retry }: { error?: string; retry: () => void }) {
   return <div className="space-y-3"><p role="alert" className="text-danger-ink">{error}</p><Button onClick={retry}>Zkusit znovu</Button></div>;
 }
 
-export function MemoryPanel({ device }: { device: Device }) {
+export function MemoryPanel({ device, navsteva }: { device: Device; navsteva: string | null }) {
   const [saved, setSaved] = useState<{ before: string[]; after: string[] }>();
   const [confirmation, setConfirmation] = useState<{ facts: string[]; index?: number }>();
   const [pending, setPending] = useState(false);
@@ -57,7 +57,7 @@ export function MemoryPanel({ device }: { device: Device }) {
     setPending(true);
     setError('');
     try {
-      const updated = index === undefined ? await api.smazatPamet(device.id) : await api.smazatFakt(device.id, index);
+      const updated = index === undefined ? await api.smazatPamet(device.id, navsteva) : await api.smazatFakt(device.id, index, navsteva);
       setSaved({ before: device.pamet, after: updated.pamet });
     } catch (cause) {
       setError(errorMessage(cause, 'Údaje se nepodařilo smazat.'));
@@ -69,7 +69,7 @@ export function MemoryPanel({ device }: { device: Device }) {
 
   return (
     <div className="space-y-4">
-      <p className="text-sm text-text-muted">Data jsou uložena jen v tomto počítači a po návštěvě je smažte.</p>
+      <p className="text-sm text-text-muted">Při vrácení medvídka Centrum smaže celou paměť. Nepotřebné údaje můžete odebrat i jednotlivě.</p>
       {error && <p role="alert" className="text-danger-ink">{error}</p>}
       {facts.length ? (
         <>

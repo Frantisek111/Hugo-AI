@@ -1,8 +1,4 @@
-/**
- * SPOJKA mezi WebSocket serverem medvídků (úkol „spojení s medvídky“, vlastník backend-alerts)
- * a HTTP routami aplikace (úkol „role, OTA, vydat/vrátit“, vlastník Frantisek111-Codex).
- * Podpisy jsou kontrakt – neměnit bez orchestrátora. Tohle je stub; WS server zavolá registerLink() při startu.
- */
+/** Živé spojení s medvídky pro HTTP rozhraní Centra. Při spuštění ho dodá správce spojení. */
 import type { ConfigZprava, PrikazZprava } from '../../shared/protokol.js';
 import type { PrikazVysledek, SpojeniZarizeni } from '../../shared/udalosti.js';
 
@@ -10,6 +6,8 @@ import type { PrikazVysledek, SpojeniZarizeni } from '../../shared/udalosti.js';
 export type PrikazBezId = PrikazZprava extends infer P ? (P extends unknown ? Omit<P, 'id' | 'typ'> : never) : never;
 
 export interface Link {
+  /** Před změnou přiřazení trvale zablokuje spárované zařízení do potvrzení smazání paměti. */
+  pripravitVraceni(id: string): void;
   /** Je medvídek s tímto id právě připojený a spárovaný? */
   pripojeno(id: string): boolean;
   /** Živý stav spojení (pro snapshot i kontroly, např. v_rozhovoru před OTA). */
@@ -28,6 +26,7 @@ export interface Link {
 const offline: PrikazVysledek = { ok: false, zprava: 'Medvídek je offline.' };
 
 let impl: Link = {
+  pripravitVraceni: () => {},
   pripojeno: () => false,
   spojeni: () => undefined,
   prikaz: async () => offline,
@@ -36,6 +35,7 @@ let impl: Link = {
 };
 
 export const link: Link = {
+  pripravitVraceni: (id) => impl.pripravitVraceni(id),
   pripojeno: (id) => impl.pripojeno(id),
   spojeni: (id) => impl.spojeni(id),
   prikaz: (id, p) => impl.prikaz(id, p),
