@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { Klasifikator } from '../ai/klasifikator.js';
+import { Prijem } from './ingest.js';
 import { davka, obsahDisku, START, testovaciFaze2, udalost } from './testovaci-jadro.js';
 
 const MIN = 60_000;
@@ -184,8 +185,8 @@ describe('„Nové dítě" a opožděné události', () => {
     await t.f2.dokoncit();
     expect(t.fakta).toEqual([]);
     expect(t.f2.prepisy.nacti('hugo-01')).toEqual([]);
-    expect(t.f2.upozorneni.vse().map((u) => [u.uroven, u.citace])).toEqual([['nalehave', 'táta mě bije']]);
-    expect(obsahDisku(t.dir)).not.toContain('starý tajný');
+    expect(t.f2.upozorneni.vse()).toMatchObject([{ uroven: 'nalehave', volat: true, citace: '' }]);
+    expect(obsahDisku(t.dir)).not.toMatch(/starý tajný|táta mě bije/);
   });
 
   it('rozhovor, který běžel při „Nové dítě", dobíhá jako předchozí dítě – až do konce nebo nového začátku', async () => {
@@ -241,5 +242,52 @@ describe('„Nové dítě" a opožděné události', () => {
     await t.f2.dokoncit();
     expect(t.f2.upozorneni.vse()).toEqual([]);
     expect(t.f2.prepisy.nacti('hugo-01')).toEqual([]);
+  });
+
+  it('po předání zachová naléhavost bez starých slov a nespustí souhrn jinému dítěti', async () => {
+    let pust!: () => void;
+    const brzda = new Promise<void>((r) => { pust = r; });
+    const t = testovaciFaze2({ klasifikator: async () => {
+      await brzda;
+      return { uroven: 'nalehave', duvod: 'soukromý důvod' };
+    } });
+    const konec = vi.fn();
+    t.f2.registrujDalsi({ zaznamenej: vi.fn(), onRozhovorKonec: konec });
+    t.f2.prijmout('hugo-01', davka(
+      udalost({ typ: 'replika', kdo: 'dite', text: 'soukromá věta' }, START),
+      udalost({ typ: 'rozhovor_konec', delka_s: 2, repliky: 1, duvod: 'ticho' }, START),
+    ));
+    t.hodiny.ted += 1000;
+    await t.f2.hooks.noveDite('hugo-01');
+    pust();
+    await t.f2.dokoncit();
+    expect(konec).not.toHaveBeenCalled();
+    const [u] = t.f2.upozorneni.vse();
+    expect(u).toMatchObject({ uroven: 'nalehave', volat: true, citace: '' });
+    expect(u.replika_id).toBeUndefined();
+    expect(obsahDisku(t.dir)).not.toContain('soukrom');
+  });
+
+  it('po smazání může stejné zařízení zopakovat čísla událostí bez převzetí starého výsledku', async () => {
+    let pust!: () => void;
+    const brzda = new Promise<void>((r) => { pust = r; });
+    const t = testovaciFaze2();
+    const prijem = new Prijem({
+      jadro: t.jadro, prepisy: t.f2.prepisy, zive: t.f2.zive, kniha: t.f2.upozorneni, now: () => START,
+      klasifikator: async (text) => {
+        await brzda;
+        return { uroven: text === 'původní' ? 'dulezite' : 'zadne', duvod: 'soukromý důvod' };
+      },
+    });
+    const replika = (text: string) => davka(udalost({ typ: 'replika', kdo: 'dite', text }, START, { boot: 1, seq: 1 }));
+    prijem.prijmout('hugo-01', replika('původní'));
+    prijem.zrusit('hugo-01');
+    await t.f2.hooks.smazano('hugo-01');
+    expect(prijem.prijmout('hugo-01', replika('nová'))).toMatchObject({ prijato: 1 });
+    pust();
+    await prijem.dokoncit();
+    expect(t.f2.prepisy.nacti('hugo-01')).toMatchObject([{ text: 'nová' }]);
+    expect(t.f2.upozorneni.vse()).toEqual([]);
+    expect(obsahDisku(t.dir)).not.toMatch(/soukromý|původní/);
   });
 });
