@@ -19,6 +19,7 @@ export default defineConfig({
   use: {
     baseURL: 'http://127.0.0.1:5193',
     locale: 'cs-CZ',
+    launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || undefined },
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
@@ -27,6 +28,7 @@ export default defineConfig({
     command: 'node e2e/prostredi.mjs',
     url: 'http://127.0.0.1:5193',
     reuseExistingServer: false,
+    gracefulShutdown: { signal: 'SIGTERM', timeout: 5000 },
     timeout: 120_000,
     stdout: 'pipe',
     stderr: 'pipe',

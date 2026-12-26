@@ -116,13 +116,16 @@ export async function spustitFazi2(app: FastifyInstance): Promise<void> {
     pluginy: [otaBrana({ slozka: FIRMWARE_SKLAD, overToken: (token) => spravce.overToken(token) }), rodice.branaRoutes],
   });
   try {
-    await brana.listen({ port, host: '0.0.0.0' });
+    const jenMistne = process.env.HUGO_LOCAL_ONLY === '1';
+    await brana.listen({ port, host: jenMistne ? '127.0.0.1' : '0.0.0.0' });
     console.log(`Brána pro medvídky běží na portu ${port}`);
-    zavirani.push(inzerovatMdns(port));
-    try {
-      zavirani.push((await spustitHledani({ portBrany: port })).zavrit);
-    } catch (e) {
-      console.error(`Hledání medvídků (UDP 47800) se nepodařilo spustit (${(e as NodeJS.ErrnoException).code ?? 'chyba'}).`);
+    if (!jenMistne) {
+      zavirani.push(inzerovatMdns(port));
+      try {
+        zavirani.push((await spustitHledani({ portBrany: port })).zavrit);
+      } catch (e) {
+        console.error(`Hledání medvídků (UDP 47800) se nepodařilo spustit (${(e as NodeJS.ErrnoException).code ?? 'chyba'}).`);
+      }
     }
   } catch (e) {
     console.error(`Bránu pro medvídky se nepodařilo spustit na portu ${port} (${(e as NodeJS.ErrnoException).code ?? 'chyba'}). Aplikace běží dál bez ní.`);
