@@ -1,11 +1,9 @@
 /** Celé předání od přípravy doma po vrácení medvídka ve zkušební ordinaci. */
 import { expect, test, type Page } from '@playwright/test';
-import { MEDVIDEK, ODDELENI, SESTRA, pripravit, prihlasitUI } from './pomocnici';
+import { MEDVIDEK, ODDELENI, SESTRA, pripravit, prihlasitUI, rodic } from './pomocnici';
 
 let medvidek: string;
 test.beforeAll(async () => { medvidek = (await pripravit()).medvidek; });
-
-const rodic = 'http://127.0.0.1:3021/api/rodic';
 
 async function zalozit(page: Page, jmeno: string) {
   const odpoved = await page.request.post('/api/navstevy', {

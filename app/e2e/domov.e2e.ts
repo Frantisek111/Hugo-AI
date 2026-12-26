@@ -1,12 +1,11 @@
 /** Skutečné Centrum a simulovaný medvídek v dočasné složce. Telefon rodiče nemá cookie personálu. */
 import { expect, test, type Page } from '@playwright/test';
 import type { PrehledDomova } from '../src/shared/domov';
-import { MEDVIDEK, ODDELENI, SESTRA, pripravit, prihlasitUI } from './pomocnici';
+import { MEDVIDEK, ODDELENI, SESTRA, pripravit, prihlasitUI, rodic } from './pomocnici';
 
 let id: string;
 test.beforeAll(async () => { id = (await pripravit()).medvidek; });
 
-const rodic = 'http://127.0.0.1:3021/api/rodic';
 const prehled = async (page: Page): Promise<PrehledDomova> => (await page.request.get('/api/domov')).json();
 const tlacitko = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
 

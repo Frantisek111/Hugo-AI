@@ -103,8 +103,16 @@ Použijte čistou vývojovou kopii bez provozních údajů, se samostatnou datov
 npm run build
 npx --no-install tsc -p mobile-v2/web/tsconfig.json --noEmit
 npm test
+node --test e2e/porty.test.mjs
 npm run e2e
 node --test --test-concurrency=1 e2e/provoz.mjs e2e/ukazka.mjs e2e/iris.mjs e2e/firmware.mjs
+```
+
+Každý soubor testů Vitest dostane vlastní dočasný adresář. Playwright standardně používá místní porty 5193 pro web, 8797 pro API a 3021 pro simulátor. Pokud jsou obsazené, ponechte spuštěné služby beze změny. V samostatném okně PowerShellu můžete pro jedinou zkoušku zvolit tři volné porty za sebou. Následující příklad použije 52000, 52001 a 52002. Po zkoušce okno zavřete.
+
+```powershell
+$env:HUGO_E2E_PORT = '52000'
+npm run e2e
 ```
 
 V `src/shared` jsou sdílené datové typy a ověřovací pravidla. Fastify obsluhuje požadavky v `src/server`. Rozhraní pro počítač je v `src/client` a pro druhou mobilní verzi v `mobile-v2/web`. Přehled ovládacích prvků najdete v [příručce rozhraní](DESIGN.md).

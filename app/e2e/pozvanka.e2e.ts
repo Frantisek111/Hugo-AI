@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { ODDELENI, SESTRA, pripravit, prihlasitUI } from './pomocnici';
+import { ODDELENI, SESTRA, pripravit, prihlasitUI, rodic } from './pomocnici';
 
 test.beforeAll(async () => { await pripravit(); });
 
@@ -17,8 +17,6 @@ async function navsteva(page: Page) {
   const okno = page.getByRole('dialog', { name: 'Pozvat rodiče' });
   return { otevrit, okno, url: '/api/navstevy/' + id, kod: okno.getByText(/^[A-Z0-9]{3}-[A-Z0-9]{3}$/) };
 }
-
-const rodic = 'http://127.0.0.1:3021/api/rodic';
 
 test('první kód vidí sestra jednou, nahrazení i ukončení přístupu vyžadují potvrzení', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 750 });

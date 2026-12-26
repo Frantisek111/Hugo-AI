@@ -13,7 +13,9 @@ function nastaveni() {
   }
 }
 
-const env = nastaveni();
+// Vitest načítá konfiguraci ještě před přípravou jednotlivých testů.
+const testy = Boolean(process.env.VITEST);
+const env: Record<string, string | undefined> = testy ? {} : nastaveni();
 const API_PORT = Number(process.env.HUGO_API_PORT ?? env.HUGO_API_PORT ?? 8787);
 const mobil = ['1', 'true', 'ano'].includes((env.HUGO_MOBIL ?? process.env.HUGO_MOBIL ?? '').trim().toLowerCase());
 const cesta = (soubor: string) => fileURLToPath(new URL(soubor, import.meta.url));
@@ -31,6 +33,8 @@ export function pristupPresProxy(host: string, protistrana: string | undefined, 
 
 export default defineConfig({
   plugins: [react()],
+  // Vite jinak samo vyhledává .env a .env.local v kořeni aplikace.
+  envDir: testy ? cesta('./src/testy') : undefined,
   build: {
     rollupOptions: { input: [cesta('./index.html'), cesta('./mobile-v2/web/index.html')] },
   },
@@ -71,5 +75,5 @@ export default defineConfig({
       },
     },
   },
-  test: { include: ['src/**/*.test.ts'] },
+  test: { include: ['src/**/*.test.ts'], setupFiles: ['./src/testy/prostredi.ts'] },
 });

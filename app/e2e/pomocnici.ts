@@ -3,8 +3,11 @@
  * spárování simulovaného medvídka. Uživatelské kroky (Vydat → kroky → Vrátit) dělá test přes UI.
  */
 import { expect, request, type APIRequestContext, type Page } from '@playwright/test';
+import { PORTY } from './porty.mjs';
 
-export const API = 'http://127.0.0.1:8797';
+export const WEB = `http://127.0.0.1:${PORTY.web}`;
+export const API = `http://127.0.0.1:${PORTY.api}`;
+export const rodic = `http://127.0.0.1:${PORTY.brana}/api/rodic`;
 export const ODDELENI = 'Dětská ambulance – odběry';
 export const SPRAVCE = { jmeno: 'Jana Správcová', osobni_cislo: 'adm1', heslo: 'Spravce-heslo-1' };
 export const SESTRA = { jmeno: 'Eva Novotná', osobni_cislo: 's100', heslo: 'Sestra-heslo-1' };
@@ -18,7 +21,7 @@ async function ok(r: Awaited<ReturnType<APIRequestContext['post']>>, co: string)
 /** idempotentní: druhé spuštění ve stejném prostředí nic nerozbije */
 export async function pripravit(): Promise<{ medvidek: string }> {
   const a = await request.newContext({ baseURL: API });
-  // Playwright čeká jen na web (5193); API může startovat o chvilku déle
+  // Playwright čeká jen na web, API může startovat o chvilku déle
   await expect.poll(async () => (await a.get('/api/ucet/stav').catch(() => null))?.status() ?? 0, { timeout: 60_000, intervals: [500] }).toBeGreaterThan(0);
   const prvni = await a.post('/api/ucet/prvni-spravce', { data: { ...SPRAVCE, heslo2: SPRAVCE.heslo } });
   if (prvni.status() >= 300) await ok(await a.post('/api/ucet/prihlasit', { data: { osobni_cislo: SPRAVCE.osobni_cislo, heslo: SPRAVCE.heslo } }), 'přihlášení správce');
