@@ -1,8 +1,8 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HUGO_CS, PROFIL_MAX } from '../../shared/iris.js';
 import * as secrets from '../secrets.js';
 import { FhirKlient, type Zdroj } from './fhir.js';
-import { historieZFhir, nactiPodklady, sestavitProfil } from './profil.js';
+import { historieZFhir, nactiPodklady, pacientZFhir, sestavitProfil } from './profil.js';
 import type { VektorovaPamet } from './vektory.js';
 
 const model = vi.hoisted(() => vi.fn());
@@ -41,20 +41,56 @@ function fhir(radky: Zdroj[], p = pacient) {
   return klient;
 }
 
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-03-16T12:00:00Z') });
+});
+
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
   model.mockReset();
 });
 
 describe('Vazby nemocničních záznamů', () => {
-  it.each([{ ...pacient, id: 'P2' }, { ...pacient, resourceType: 'RelatedPerson' }, { ...pacient, active: false }])(
-    'odmítne jiný nebo neaktivní záznam pacienta ještě před čtením historie', async (p) => {
-      const klient = fhir([], p);
-      await expect(nactiPodklady(klient, null, 'P1')).rejects.toMatchObject({ statusCode: 409 });
-      expect(klient.hledat).not.toHaveBeenCalled();
-    },
-  );
+  it.each([
+    { id: 'P2' }, { resourceType: 'RelatedPerson' }, { active: false }, { deceasedBoolean: true },
+    { deceasedDateTime: '2025-03-20' }, { birthDate: '2999-01-01' }, { birthDate: '1990-01-01' },
+    { birthDate: '2020-03' }, { birthDate: undefined }, { name: [{ text: 'Pouze celý záznam' }] },
+    { name: [{ given: ['Anna'] }, { given: ['Marie'] }] },
+  ])('před čtením profilu i historie znovu ověří dítě bez údajů v chybě (%#)', async (zmena) => {
+    const klient = fhir([], { ...pacient, ...zmena });
+    const chyba = { statusCode: 409, message: 'Vybrané dítě se nepodařilo ověřit. Vyberte je znovu.' };
+    await expect(nactiPodklady(klient, null, 'P1')).rejects.toMatchObject(chyba);
+    await expect(historieZFhir(klient, 'P1')).rejects.toMatchObject(chyba);
+    expect(klient.cist).toHaveBeenCalledTimes(2);
+    expect(klient.hledat).not.toHaveBeenCalled();
+  });
+
+  it('pro profil i seznam zvolí stejné aktuální jméno bez příjmení a data narození v návrhu', async () => {
+    const p = {
+      ...pacient, name: [
+        { use: 'old', given: ['Původní'] },
+        { use: 'official', given: ['Anna-Marie'], family: 'Rodina', text: 'Výsledek 42' },
+      ],
+    };
+    const podklady = await nactiPodklady(fhir([], p), null, 'P1');
+    expect(podklady.pacient.jmeno).toBe(pacientZFhir(p).jmeno);
+    expect(podklady.pacient.narozeni).toBeNull();
+    const navrh = await sestavitProfil(podklady);
+    expect(navrh.text).toContain('Anna-Marie');
+    expect(navrh.text).not.toMatch(/Rodina|Výsledek|Původní|2021-03/);
+  });
+
+  it('po devatenáctých narozeninách nestačí předchozí úspěšné načtení', async () => {
+    const klient = fhir([], { ...pacient, birthDate: '2007-03-17' });
+    vi.setSystemTime(new Date('2026-03-16T22:59:59.999Z'));
+    expect((await nactiPodklady(klient, null, 'P1')).pacient.vek).toBe(18);
+    vi.mocked(klient.hledat).mockClear();
+    vi.setSystemTime(new Date('2026-03-16T23:00:00.000Z'));
+    await expect(nactiPodklady(klient, null, 'P1')).rejects.toMatchObject({ statusCode: 409 });
+    expect(klient.hledat).not.toHaveBeenCalled();
+  });
 
   it('ověřuje pacienta i konkrétní návštěvu u každého měření a souhrnu', async () => {
     const klient = fhir([
@@ -133,11 +169,13 @@ describe('Návrh pro Huga bez cizích zpráv', () => {
     expect(model).not.toHaveBeenCalled();
   });
 
-  it('nepřenese volný text ze jména, jazyka, doprovodu ani vyšetření', async () => {
-    const p = await nactiPodklady(fhir([doprovod('Výsledek 999')], {
+  it('u starších podkladů bez jména a věku nepřenese volný text ze jména, jazyka, doprovodu ani vyšetření', async () => {
+    const p = await nactiPodklady(fhir([doprovod('Výsledek 999')]), null, 'P1');
+    const starsi = pacientZFhir({
       ...pacient, birthDate: undefined, name: [{ text: 'Výsledek 999' }], communication: [{ language: { coding: [{ code: 'xx' }] } }],
-    }), null, 'P1');
-    const navrh = await sestavitProfil({ ...p, vysetreni: 'Výsledek 999', nefungovalo: ['Výsledek 999'] });
+    });
+    expect(starsi).toMatchObject({ jmeno: 'Dítě', vek: null, narozeni: null });
+    const navrh = await sestavitProfil({ ...p, pacient: starsi, vysetreni: 'Výsledek 999', nefungovalo: ['Výsledek 999'] });
     expect(navrh.text).toMatch(/^Nabídni dítěti/);
     expect(navrh.text).not.toMatch(/999|Výsledek|xx/);
   });
