@@ -2,6 +2,7 @@
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { DATA_DIR } from '../paths.js';
+import { getSettings, storage } from '../storage/index.js';
 import { pouzitUcty, strazceApi } from './pristup.js';
 import { uctyRoutes } from './routes.js';
 import { SluzbaUctu } from './sluzba.js';
@@ -11,10 +12,18 @@ export {
   zaznamenatCinnost, zaznamenatPovinne,
 } from './pristup.js';
 
+function aktualniOddeleni() {
+  // Ruční změna YAML může předběhnout oznámení ze sledování souborů.
+  storage.reload();
+  return getSettings().oddeleni;
+}
+
 /**
  * Volat na kořenové aplikaci PŘED registrací ostatních cest: pojistka `strazceApi` pak platí i pro ně.
  */
-export async function spustitUcty(app: FastifyInstance, sluzba = new SluzbaUctu({ soubor: path.join(DATA_DIR, 'uzivatele.json') })): Promise<SluzbaUctu> {
+export async function spustitUcty(app: FastifyInstance, sluzba = new SluzbaUctu({
+  soubor: path.join(DATA_DIR, 'uzivatele.json'), oddeleni: aktualniOddeleni,
+})): Promise<SluzbaUctu> {
   pouzitUcty(sluzba);
   app.addHook('onRequest', strazceApi);
   const zastavit = sluzba.spustit();

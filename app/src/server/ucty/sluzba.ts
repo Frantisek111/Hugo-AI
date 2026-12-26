@@ -14,12 +14,15 @@ export const SPATNE_PRIHLASENI = 'Nesprávné osobní číslo nebo heslo.';
 export const MOC_POKUSU = 'Příliš mnoho pokusů. Zkuste to za 5 minut.';
 export const POSLEDNI_SPRAVCE = 'Musí zůstat aspoň jeden aktivní správce. Nejdřív přidejte nebo aktivujte dalšího.';
 const BEZ_ODDELENI = 'Sestra musí mít aspoň jedno oddělení';
+const NEPLATNE_ODDELENI = 'Vybrané oddělení není v aktuálním seznamu. Zkontrolujte přiřazení účtu.';
 const KONTROLA_RELACI_MS = 5_000;
 
 export type Zapis = (z: Omit<ZaznamCinnosti, 'cas'>) => unknown;
 
 export interface VolbyUctu {
   soubor: string;
+  /** Seznam platný v okamžiku zápisu. Samostatné testy účtů mohou běžet bez nastavení Centra. */
+  oddeleni?: () => readonly string[];
   now?: () => number;
   /** jen testy; v aplikaci vždy 12 */
   cost?: number;
@@ -51,12 +54,14 @@ export class SluzbaUctu {
   private readonly now: () => number;
   private readonly cost: number;
   private readonly zapis: Zapis;
+  private readonly oddeleni: VolbyUctu['oddeleni'];
   /** i neznámé osobní číslo stojí jedno bcrypt porovnání, ať se existence nepozná z času */
   private readonly falesnyHash: Promise<string>;
 
   constructor(volby: VolbyUctu) {
     this.now = volby.now ?? Date.now;
     this.cost = volby.cost ?? COST;
+    this.oddeleni = volby.oddeleni;
     this.zapis = volby.zapsat ?? ((z) => zapsatCinnost(z));
     this.uloziste = new UlozisteUzivatelu(volby.soubor);
     this.pokusy = new Pokusy(this.now);
@@ -248,6 +253,15 @@ export class SluzbaUctu {
     return this.uloziste.vsichni().map(verejny).sort((a, b) => a.jmeno.localeCompare(b.jmeno, 'cs'));
   }
 
+  private overitOddeleni(role: RoleUctu, oddeleni: string[]): void {
+    if (role === 'spravce') return;
+    if (!oddeleni.length) throw new ChybaUctu(400, BEZ_ODDELENI, { oddeleni: BEZ_ODDELENI });
+    const platna = this.oddeleni?.();
+    if (platna && oddeleni.some((nazev) => !platna.includes(nazev))) {
+      throw new ChybaUctu(400, NEPLATNE_ODDELENI, { oddeleni: NEPLATNE_ODDELENI });
+    }
+  }
+
   async vytvorit(spravce: UzivatelVerejny, data: NovyUzivatel): Promise<{ uzivatel: UzivatelVerejny; docasne_heslo: string }> {
     const volne = () => {
       if (this.uloziste.podleLoginu(data.osobni_cislo)) {
@@ -256,11 +270,13 @@ export class SluzbaUctu {
       }
     };
     const oddeleni = cistaOddeleni(data.role, data.oddeleni);
-    if (data.role === 'sestra' && !oddeleni.length) throw new ChybaUctu(400, BEZ_ODDELENI, { oddeleni: BEZ_ODDELENI });
+    this.overitOddeleni(data.role, oddeleni);
     volne();
     const docasne_heslo = docasneHeslo();
     const heslo_hash = await hashovat(docasne_heslo, this.cost);
     const pin_hash = data.pin ? await hashovat(data.pin, this.cost) : null;
+    // Během výpočtu mohl jiný správce odebrat oddělení nebo obsadit osobní číslo.
+    this.overitOddeleni(data.role, oddeleni);
     volne();
     const u = this.zalozit({ jmeno: data.jmeno, osobni_cislo: data.osobni_cislo, role: data.role, oddeleni, heslo_hash, pin_hash, musi_zmenit_heslo: true });
     this.zaznam({ uzivatel: kdo(spravce), akce: 'uzivatel_vytvoren', popis: `Vytvořen účet ${osoba(u)}: ${this.popisRole(u)}` });
@@ -271,7 +287,7 @@ export class SluzbaUctu {
     const puvodni = this.najit(id);
     const role = data.role ?? puvodni.role;
     const oddeleni = cistaOddeleni(role, data.oddeleni ?? puvodni.oddeleni);
-    if (role === 'sestra' && !oddeleni.length) throw new ChybaUctu(400, BEZ_ODDELENI, { oddeleni: BEZ_ODDELENI });
+    this.overitOddeleni(role, oddeleni);
     if (role !== 'spravce') this.hlidatPoslednihoSpravce(puvodni);
     const u = this.uloziste.upravit(id, { jmeno: data.jmeno ?? puvodni.jmeno, role, oddeleni });
     this.relace.obnovitUzivatele(id); // otevřené obrazovky hned uvidí jen to, co smí teď
@@ -309,6 +325,7 @@ export class SluzbaUctu {
   aktivovat(spravce: UzivatelVerejny, id: string): UzivatelVerejny {
     const puvodni = this.najit(id);
     if (puvodni.aktivni) return verejny(puvodni);
+    this.overitOddeleni(puvodni.role, puvodni.oddeleni);
     const u = this.uloziste.upravit(id, { aktivni: true });
     this.pokusy.smazat(klicLoginu(u.osobni_cislo));
     this.zaznam({ uzivatel: kdo(spravce), akce: 'uzivatel_aktivovan', popis: `Aktivován účet ${osoba(u)}` });
