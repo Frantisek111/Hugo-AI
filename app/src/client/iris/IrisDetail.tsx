@@ -44,7 +44,13 @@ function PredchoziNavstevy({ patient }: { patient: string }) {
 }
 
 /** V detailu dítěte z nemocničního systému: Profil pro HUGO (upravit, poslat medvídkovi) a předchozí návštěvy z FHIR. */
-export function IrisDetail({ zarizeni, patient, vysetreni, dostupny }: { zarizeni: string; patient: string; vysetreni: string; dostupny: boolean }) {
+interface IrisDetailProps { zarizeni: string; patient: string; vysetreni: string; dostupny: boolean }
+
+export function IrisDetail(props: IrisDetailProps) {
+  return <Detail key={JSON.stringify([props.zarizeni, props.patient, props.vysetreni])} {...props} />;
+}
+
+function Detail({ zarizeni, patient, vysetreni, dostupny }: IrisDetailProps) {
   const toast = useToast();
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);

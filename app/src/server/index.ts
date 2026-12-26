@@ -23,8 +23,8 @@ app.addHook('onRequest', async (request, reply) => {
 
 await spustitUcty(app); // musí být první: pojistka přihlášení pak platí pro všechny další cesty
 await app.register(stavRoutes);
-await spustitFazi2(app); // před cestami zařízení: ochrana zápůjček musí platit i pro ovládání a export
-await app.register(zarizeniRoutes);
+const { vyberPacienta } = await spustitFazi2(app); // před cestami zařízení: ochrana zápůjček musí platit i pro ovládání a export
+await app.register(zarizeniRoutes, { vyberPacienta });
 await app.register(nastaveniRoutes);
 await app.register(hlasRoutes);
 await app.register(exportRoutes);

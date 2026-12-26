@@ -9,6 +9,7 @@ import { NASTAVENI_VZOR } from '../paths.js';
 import { YamlStorage } from '../storage/index.js';
 import { testovaciUcty } from '../ucty/testovaci.js';
 import { KnihaNavstev } from '../vysetreni/kniha.js';
+import type { VyberPacienta } from '../iris/vyber.js';
 import { navstevyRoutes } from '../vysetreni/routes.js';
 import { exportRoutes } from './export.js';
 import { firmwareRoutes } from './firmware.js';
@@ -75,7 +76,7 @@ export function falesnyLink(): FalesnyLink {
   return l;
 }
 
-export async function testovaciServer(volby: { tajne?: Record<string, string>; volny?: boolean } = {}) {
+export async function testovaciServer(volby: { tajne?: Record<string, string>; volny?: boolean; vyberPacienta?: VyberPacienta } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hugo-api-'));
   const soubory = { settings: path.join(dir, 'nastaveni.yaml'), devices: path.join(dir, 'zarizeni.yaml') };
   fs.copyFileSync(NASTAVENI_VZOR, soubory.settings);
@@ -100,7 +101,7 @@ export async function testovaciServer(volby: { tajne?: Record<string, string>; v
   const navstevy = new KnihaNavstev(path.join(dir, 'navstevy.jsonl'), () => hodiny.ted);
 
   const app = Fastify();
-  await app.register(zarizeniRoutes, { store, link, faze2, navstevy });
+  await app.register(zarizeniRoutes, { store, link, faze2, navstevy, vyberPacienta: volby.vyberPacienta });
   await app.register(navstevyRoutes, { kniha: navstevy, oddeleniZarizeni: (id) => store.getDevice(id)?.oddeleni, now: () => hodiny.ted });
   await app.register(nastaveniRoutes, { store });
   await app.register(exportRoutes, { store });

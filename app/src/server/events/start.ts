@@ -43,7 +43,7 @@ const jadro: Jadro = {
 };
 
 /** volat před app.listen() */
-export async function spustitFazi2(app: FastifyInstance): Promise<void> {
+export async function spustitFazi2(app: FastifyInstance) {
   const env = readSecrets();
   const rodicUrl = adresaRodicu(env);
   let tunelPripojen = false;
@@ -122,6 +122,7 @@ export async function spustitFazi2(app: FastifyInstance): Promise<void> {
   });
   // FÁZE 9: rodiče (příprava doma, živé sledování); veřejně jen přes bránu / relay
   const rodice = vytvoritRodice({
+    vyberPacienta: iris.vyberPacienta,
     oddeleni: () => getSettings().oddeleni, zmena: notifyChange,
     kniha: f2.navstevy, dataDir: DATA_DIR, upozorneni: nemocnicniUpozorneni, spojeni: (id) => spravce.spojeni(id),
     posliConfig: (id, zmeny) => spravce.posliConfig(id, zmeny),
@@ -192,4 +193,5 @@ export async function spustitFazi2(app: FastifyInstance): Promise<void> {
     for (const zavrit of zavirani.reverse()) await zavrit();
     await brana.close();
   });
+  return { vyberPacienta: iris.vyberPacienta };
 }

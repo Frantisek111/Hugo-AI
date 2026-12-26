@@ -158,7 +158,7 @@ export const api = {
     znovu: (id: string) => call<FhirOperace>('POST', `/api/iris/operace/${e(id)}/znovu`),
     pacienti: (hledat = '') => call<PacientFhir[]>('GET', `/api/iris/pacienti${hledat.trim() ? `?hledat=${e(hledat.trim())}` : ''}`),
     historie: (patient: string) => call<NavstevaFhir[]>('GET', `/api/iris/pacienti/${e(patient)}/historie`),
-    profil: (req: ProfilRequest) => call<ProfilHugo>('POST', '/api/iris/profil', req),
+    profil: (req: ProfilRequest, signal?: AbortSignal) => call<ProfilHugo>('POST', '/api/iris/profil', req, signal),
     ucinek: () => call<UcinekHuga>('GET', '/api/iris/ucinek'),
   },
   /** Profil pro HUGO (schválený sestrou) medvídkovi jako kontext */
@@ -169,7 +169,7 @@ export const api = {
     stav: () => call<StavUceni>('GET', '/api/uceni'),
     pregenerovat: () => call<StavUceni>('POST', '/api/uceni/pregenerovat'),
     upravitLekci: (id: string, b: { zapnuto?: boolean; text?: string }) => call<StavUceni>('PUT', `/api/uceni/lekce/${e(id)}`, b),
-    schvalit: (text: string) => call<StavUceni>('POST', '/api/uceni/schvalit', { text }),
+    schvalit: (text: string, revize?: string) => call<StavUceni>('POST', '/api/uceni/schvalit', { text, revize }),
     verze: (cislo: number) => call<VerzeLekci>('GET', `/api/uceni/verze/${e(String(cislo))}`),
     demo: () => call<{ pridano: number }>('POST', '/api/uceni/demo'),
   },

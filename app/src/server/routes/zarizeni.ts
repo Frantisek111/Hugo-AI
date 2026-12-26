@@ -18,6 +18,7 @@ import { produkce } from '../podminky.js';
 import { storage, StorageError, validBody, type YamlStorage } from '../storage/index.js';
 import { BEZ_OPRAVNENI, requireSpravce, requireUzivatel, vidiOddeleni, zaznamenatCinnost } from '../ucty/pristup.js';
 import { navstevy as spojkaNavstev, type Navstevy } from '../vysetreni/hooks.js';
+import type { VyberPacienta } from '../iris/vyber.js';
 import { chybaPrirazeni, type UpravaNavstevy } from '../vysetreni/kniha.js';
 import { requireLocalRequest, sendApiError } from './stav.js';
 
@@ -81,6 +82,7 @@ export interface ZavislostiZarizeni {
   link: Link;
   faze2: Pick<typeof hackyFaze2, 'noveDite' | 'smazano'>;
   navstevy: Navstevy;
+  vyberPacienta: VyberPacienta;
 }
 
 export const zarizeniRoutes: FastifyPluginAsync<Partial<ZavislostiZarizeni>> = async (app, volby) => {
@@ -177,6 +179,10 @@ export const zarizeniRoutes: FastifyPluginAsync<Partial<ZavislostiZarizeni>> = a
     };
     const chyba = navsteva ? chybaPrirazeni(cekajici, udaje) : undefined;
     if (chyba) throw new StorageError(409, chyba);
+    if (!navsteva && zTela) {
+      if (!volby.vyberPacienta) throw new StorageError(409, 'Nemocniční systém není připojen.');
+      volby.vyberPacienta.overit(request.relaceId, zTela, jmeno, vek, pred.oddeleni);
+    }
     if (obsazeny(pred) || navstevy.aktivni(id)) {
       throw new StorageError(409, 'Medvídek už není volný. Zkontrolujte návštěvu a před dalším vydáním ho vraťte.');
     }

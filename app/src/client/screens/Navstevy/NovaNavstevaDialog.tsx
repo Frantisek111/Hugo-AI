@@ -74,16 +74,18 @@ export function NovaNavstevaDialog({ oddeleni, vychoziOddeleni, onClose, onHotov
   useEffect(() => { if (nedostupny) setRezim((r) => (r.typ === 'hledat' ? { typ: 'nove' } : r)); }, [nedostupny]);
 
   function vybrat(p: PacientFhir) {
+    if (p.oddeleni) setOdd(p.oddeleni);
     setRezim({ typ: 'pacient', pacient: p });
     setJmeno(p.jmeno);
     setVek(p.vek != null ? String(p.vek) : '');
     const dnes = typVysetreni(p.vysetreni_dnes);
-    if (dnes) setTyp(dnes);
+    setTyp(dnes ?? 'odber');
     setChyby({});
   }
 
   function rucne() {
     setRezim({ typ: 'nove' });
+    setTyp('odber');
     setJmeno('');
     setVek('');
     setChyby({});
@@ -98,6 +100,9 @@ export function NovaNavstevaDialog({ oddeleni, vychoziOddeleni, onClose, onHotov
     else if (!jmeno.trim()) pole.jmeno = 'Zadejte křestní jméno dítěte.';
     if (vek.trim() && (!/^\d{1,2}$/.test(vek.trim()) || Number(vek) > 18)) pole.vek = 'Zadejte věk od 0 do 18 let.';
     if (!oddeleni.includes(odd)) pole.oddeleni = 'Vyberte oddělení.';
+    if (rezim.typ === 'pacient' && rezim.pacient.oddeleni && rezim.pacient.oddeleni !== odd) {
+      pole.oddeleni = 'Vyberte dítě ze správného oddělení.';
+    }
     if (datum && !Number.isFinite(datum.getTime())) pole.cas = 'Zadejte platné datum a čas.';
     setChyby(pole);
     if (Object.keys(pole).length) return;
@@ -147,8 +152,8 @@ export function NovaNavstevaDialog({ oddeleni, vychoziOddeleni, onClose, onHotov
                   {pacienti.map((p) => (
                     <li key={p.id}>
                       <Radek onClick={() => vybrat(p)}>
-                        <span className="min-w-0 flex-1 font-medium">{p.jmeno}</span>
-                        <span className="num shrink-0 text-sm text-text-muted">{popisPacienta(p)}</span>
+                        <span className="min-w-0 flex-1 font-medium [overflow-wrap:anywhere]">{p.jmeno}</span>
+                        <span className="num min-w-0 text-sm text-text-muted">{popisPacienta(p)}</span>
                       </Radek>
                     </li>
                   ))}
@@ -166,7 +171,7 @@ export function NovaNavstevaDialog({ oddeleni, vychoziOddeleni, onClose, onHotov
 
         {rezim.typ === 'pacient' && (
           <div className="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-border bg-surface-2 px-3 py-2">
-            <span className="min-w-0 flex-1">
+            <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
               <span className="block font-semibold">{rezim.pacient.jmeno}</span>
               <span className="num block text-sm text-text-muted">{[popisPacienta(rezim.pacient), 'z nemocničního systému'].filter(Boolean).join(' · ')}</span>
             </span>
@@ -189,7 +194,9 @@ export function NovaNavstevaDialog({ oddeleni, vychoziOddeleni, onClose, onHotov
         )}
 
         <Field label="Vyšetření" error={chyby.vysetreni}><Select value={typ} onChange={(v) => setTyp(typVysetreni(v) ?? 'odber')} options={VYSETRENI.map((v) => ({ value: v, label: PROCEDURA_POPIS[v] }))} /></Field>
-        <Field label="Oddělení" error={chyby.oddeleni}><Select value={odd} onChange={setOdd} placeholder="Vyberte oddělení" options={oddeleni.map((v) => ({ value: v, label: v }))} /></Field>
+        <Field label="Oddělení" error={chyby.oddeleni}><Select value={odd} onChange={setOdd}
+          disabled={rezim.typ === 'pacient' && Boolean(rezim.pacient.oddeleni)}
+          placeholder="Vyberte oddělení" options={oddeleni.map((v) => ({ value: v, label: v }))} /></Field>
         <Field label="Datum a čas (nepovinné)" error={chyby.cas}><TextInput type="datetime-local" value={cas} onChange={(e) => setCas(e.target.value)} /></Field>
         {chyba && <p role="alert" className="text-danger-ink">{chyba}</p>}
       </form>

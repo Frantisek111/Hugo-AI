@@ -144,11 +144,11 @@ export function KrokDite({ zarizeni, volni, f, chyby, polozky, hledat, onHledat,
                 {viditelne.map((p) => (
                   <li key={p.klic}>
                     <RadekDitete name={name} checked={vybrano === p.klic} onChange={() => onVybrat(p)}>
-                      <span className="flex min-w-0 flex-1 flex-col">
+                      <span className="flex min-w-0 flex-1 flex-col [overflow-wrap:anywhere]">
                         <span className="font-medium">{diteSVekem(p.jmeno, p.vek)}</span>
                         {p.doplnek ? <span className="text-sm text-text-muted">{p.doplnek}</span> : null}
                       </span>
-                      <span className="shrink-0 text-sm text-text-muted">{p.puvod}</span>
+                      <span className="max-w-[42%] text-sm text-text-muted">{p.puvod}</span>
                     </RadekDitete>
                   </li>
                 ))}
@@ -272,20 +272,30 @@ export interface KrokProfilProps {
   medvidek: string;
   zarizeniId?: string;
   onProfil: (text: string) => void;
+  onSchvaleni: (schvaleno: boolean) => void;
   onZacit: (zacit: boolean) => void;
 }
 
-export function KrokProfil({ f, chyby, medvidek, zarizeniId, onProfil, onZacit }: KrokProfilProps) {
+export function KrokProfil({ f, chyby, medvidek, zarizeniId, onProfil, onSchvaleni, onZacit }: KrokProfilProps) {
   const id = useId();
+  const pacient = pacientIris(f.zdroj);
   return (
-    <div className="flex flex-col gap-4">
-      <p className="rounded-lg border border-border bg-surface-2 px-3 py-2">
+    <div className="flex min-w-0 flex-col gap-4">
+      <p className="min-w-0 rounded-lg border border-border bg-surface-2 px-3 py-2 [overflow-wrap:anywhere]">
         <span className="font-medium">{rekapitulace(f)}.</span>
         {medvidek ? <span className="text-text-muted"> {medvidek}.</span> : null}
       </p>
 
-      {pacientIris(f.zdroj) ? (
-        <ProfilEditor patient={pacientIris(f.zdroj)!} zarizeni={zarizeniId} vysetreni={f.vysetreni} text={f.profil} onText={onProfil} skrytyNadpis />
+      {pacient ? (
+        <>
+          <ProfilEditor key={JSON.stringify([klicZdroje(f.zdroj), pacient, zarizeniId, f.vysetreni])}
+            patient={pacient} zarizeni={zarizeniId} vysetreni={f.vysetreni} text={f.profil} onText={onProfil} skrytyNadpis />
+          {f.profil.trim() && <label className="flex min-h-11 cursor-pointer items-center gap-3 font-medium">
+            <input type="checkbox" checked={f.profilSchvalen} onChange={(e) => onSchvaleni(e.target.checked)}
+              className="h-5 w-5 shrink-0 accent-[rgb(var(--accent))]" />
+            Potvrzuji kontrolu profilu a jeho odeslání medvídkovi.
+          </label>}
+        </>
       ) : (
         <div className="flex flex-col gap-1.5">
           <label htmlFor={`${id}-profil`} className="font-medium">Co má Hugo o dítěti vědět</label>
@@ -295,6 +305,8 @@ export function KrokProfil({ f, chyby, medvidek, zarizeniId, onProfil, onZacit }
             rows={5}
             maxLength={KONTEXT_MAX}
             value={f.profil}
+            autoComplete="off"
+            spellCheck={false}
             onChange={(e) => onProfil(e.target.value)}
             placeholder={zastupnyProfil(f.jmeno, f.vek, f.vysetreni)}
             aria-describedby={`${id}-napoveda ${id}-pocet${chyby.profil ? ` ${id}-chyba` : ''}`}

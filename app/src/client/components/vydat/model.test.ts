@@ -37,9 +37,9 @@ describe('Vydat: kroky', () => {
 
 describe('Vydat: platnost kroků', () => {
   it('při výběru jiného dítěte zapomene profil i citlivý režim', () => {
-    const minule = zaklad({ pas: true, profil: 'Předchozí dítě' });
+    const minule = zaklad({ pas: true, profil: 'Předchozí dítě', profilSchvalen: true });
     for (const dalsi of [zNoveho(minule, ''), zNavstevy(minule, navsteva()), zPacienta(minule, pacient())]) {
-      expect(dalsi).toMatchObject({ pas: false, profil: '' });
+      expect(dalsi).toMatchObject({ pas: false, profil: '', profilSchvalen: false });
     }
   });
 
@@ -104,7 +104,7 @@ describe('Vydat: tělo požadavku (stejné jako dřív)', () => {
   });
 
   it('dítě z IRIS: fhir_patient a schválený profil jako kontext', () => {
-    const f = { ...zPacienta(zaklad(), pacient()), profil: '  Tomáš má rád vlaky.  ', zacit: false };
+    const f = { ...zPacienta(zaklad(), pacient()), profil: '  Tomáš má rád vlaky.  ', profilSchvalen: true, zacit: false };
     expect(teloVydani(f)).toEqual({
       jmeno: 'Tomáš', vek: '6', vysetreni: 'ekg', umisteni: 'pokoj 3', zacit: false, jazyk: 'uk', pas: false, fhir_patient: 'pat-1', kontext: 'Tomáš má rád vlaky.',
     });
@@ -115,6 +115,16 @@ describe('Vydat: tělo požadavku (stejné jako dřív)', () => {
     expect(t.navsteva).toBe('6f1c0d8e-0000-4000-8000-000000000001');
     expect(t).not.toHaveProperty('fhir_patient');
     expect(t).not.toHaveProperty('kontext');
+  });
+
+  it('návrh z nemocničního systému vyžaduje kontrolu i pro čekající návštěvu', () => {
+    for (const zaloha of [zPacienta(zaklad(), pacient()), zNavstevy(zaklad(), navsteva({ fhir_patient: 'pat-1' }))]) {
+      expect(krokPlatny(3, zaloha, ok)).toBe(true);
+      const navrh = { ...zaloha, profil: 'Návrh' };
+      expect(krokPlatny(3, navrh, ok)).toBe(false);
+      expect(teloVydani(navrh)).not.toHaveProperty('kontext');
+      expect(krokPlatny(3, { ...navrh, profilSchvalen: true }, ok)).toBe(true);
+    }
   });
 
   it('čekající návštěva s dítětem z IRIS: profil z nemocnice a fhir_patient jako u výběru z IRIS', () => {

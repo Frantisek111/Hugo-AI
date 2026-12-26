@@ -98,7 +98,8 @@ function Vydani({ zarizeniId, oddeleni, onZavrit }: Omit<Props, 'otevreno'>) {
   const medvidci = propojena ? volni.filter((d) => d.oddeleni === oddeleniMedvidka) : volni;
   const navsteva = propojena && !konflikt ? cekajici.find((n) => stejnaNavsteva(f, n)) : undefined;
   const nutnyVyber = propojena && (konflikt || (navstevy != null && !navsteva));
-  const polozky = zdroj.typ === 'nove' ? polozkyDeti(cekajici, pacienti) : [];
+  const detiOddeleni = pacienti.filter((p) => !p.oddeleni || p.oddeleni === vybrany?.oddeleni);
+  const polozky = zdroj.typ === 'nove' ? polozkyDeti(cekajici, detiOddeleni) : [];
   const viditelne = filtrovatDeti(polozky, hledat);
   const duvod = !pripojeno ? 'Čekám na spojení s centrem. Údaje zůstanou vyplněné.'
     : !vybrany ? 'Medvídek už není dostupný nebo volný. Vyberte jiného na oddělení.'
@@ -147,7 +148,7 @@ function Vydani({ zarizeniId, oddeleni, onZavrit }: Omit<Props, 'otevreno'>) {
       const n = cekajici.find((n) => n.id === z.id);
       if (n) zmenit(zNavstevy(zaklad, n));
     } else if (z.typ === 'iris') {
-      const p = pacienti.find((p) => p.id === z.id);
+      const p = detiOddeleni.find((p) => p.id === z.id);
       if (p) zmenit(zPacienta(zaklad, p));
     } else zmenit(zaklad);
   }
