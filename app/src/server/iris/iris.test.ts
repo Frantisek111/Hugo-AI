@@ -72,6 +72,25 @@ function sestava(nav: Navsteva[], upo: Upozorneni[] = []) {
 const zdroje = (db: Map<string, Zdroj>, typ: string) => [...db.values()].filter((z) => z.resourceType === typ);
 
 describe('FÁZE 7: zápis do FHIR', () => {
+  it.each(['', 'neznáme', '__proto__'])('bez ověřeného výkonu „%s“ neposílá odběr ani měření', async (vysetreni) => {
+    const t = sestava([navsteva({
+      vysetreni, strach: { pred: 5, po: 0, behem: [] }, souhrn: { text: 'Pouze místní', cas: new Date().toISOString() },
+    })]);
+    t.sync.soulad();
+    await t.sync.zpracovat();
+    const [enc] = zdroje(t.db, 'Encounter');
+    expect(enc).toMatchObject({ status: 'in-progress', subject: { reference: 'Patient/P1' } });
+    expect(enc).not.toHaveProperty('type');
+    expect(zdroje(t.db, 'Observation')).toHaveLength(0);
+    expect(zdroje(t.db, 'DocumentReference')).toHaveLength(0);
+  });
+
+  it('do FHIR neodešle chybné hodnocení ani po načtení starého záznamu', async () => {
+    const t = sestava([navsteva({ strach: { pred: 3.5, po: 6, behem: [] } })]);
+    await t.sync.zpracovat();
+    expect(zdroje(t.db, 'Observation')).toHaveLength(0);
+  });
+
   it('neodesílá čekárnu ani dříve zařazený záznam po anonymizaci', async () => {
     const t = sestava([navsteva({ zarizeni: '' })]);
     t.sync.soulad();

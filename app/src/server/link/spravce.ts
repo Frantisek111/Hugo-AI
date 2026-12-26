@@ -7,7 +7,7 @@ import { randomInt } from 'node:crypto';
 import type { RawData, WebSocket } from 'ws';
 import type { Device, Snapshot } from '../../shared/schema.js';
 import {
-  BEAR_STAVY, BearZprava, deviceToConfig, KROK_POPIS, MsgHello, type ConfigZprava, type Krok, type OdpovedHello, type PrikazZprava, type UpozorneniAck,
+  BEAR_STAVY, BearZprava, deviceToConfig, jeKrokPro, MsgHello, type ConfigZprava, type OdpovedHello, type PrikazZprava, type UpozorneniAck,
 } from '../../shared/protokol.js';
 import type { CekajiciMedvidek, ParovaniRequest, PrikazVysledek, SpojeniZarizeni } from '../../shared/udalosti.js';
 import type { Faze2Sluzby } from '../events/faze2.js';
@@ -69,7 +69,6 @@ const bezUdaju = (pripojeno: boolean, zbytek: Partial<SpojeniZarizeni> = {}): Sp
   ram_kb: null, uptime_s: null, rssi: null, fw: null, ip: null, ota: null, ...zbytek,
 });
 
-const jeKrok = (k: string): k is Krok => Object.hasOwn(KROK_POPIS, k);
 
 /** FÁZE 6: chyba API z medvídka → druh pro štítek (stt = rozpoznávání řeči, llm = AI) */
 const DRUH_CHYBY: Record<string, string> = { soniox: 'stt', stt: 'stt', claude: 'llm', llm: 'llm', tts: 'tts' };
@@ -313,7 +312,8 @@ export class SpravceSpojeni implements Link {
           stav: (BEAR_STAVY as readonly string[]).includes(z.stav) ? z.stav : null,
           v_rozhovoru: z.v_rozhovoru, hlasitost: z.hlasitost ?? null, jas: z.jas ?? null, ram_kb: z.ram_kb ?? null,
           uptime_s: z.uptime_s ?? null, rssi: z.rssi ?? null, fw: z.fw ?? stav.fw,
-          faze: z.faze || null, jazyk: z.jazyk || null, dychani: z.dychani ?? false,
+          faze: z.faze && jeKrokPro(this.d.jadro.getDevice(spoj.id)?.PROCEDURE ?? '', z.faze) ? z.faze : null,
+          jazyk: z.jazyk || null, dychani: z.dychani ?? false,
           strach_pred: z.strach_pred ?? null, strach_po: z.strach_po ?? null,
         } satisfies Partial<SpojeniZarizeni>);
         this.d.jadro.notifyChange();
@@ -330,7 +330,7 @@ export class SpravceSpojeni implements Link {
         return;
       }
       case 'faze':
-        if (!jeKrok(z.faze)) return;
+        if (!jeKrokPro(this.d.jadro.getDevice(spoj.id)?.PROCEDURE ?? '', z.faze)) return;
         stav.faze = z.faze;
         this.d.jadro.notifyChange(); // spojení se změnilo, i když návštěva ne
         this.vysetreni(spoj, z);
@@ -375,9 +375,12 @@ export class SpravceSpojeni implements Link {
     if (z.typ === 'strach') navstevy.strach(zarizeni, z, cas);
     else if (z.typ === 'souhrn') navstevy.souhrn(zarizeni, z, cas);
     // FÁZE 9 (PROTOCOL 8a): příprava na výkon a statečný plán od Huga
-    else if (z.typ === 'pruvodce') { if (jeKrok(z.krok)) navstevy.pruvodce(zarizeni, { krok: z.krok, jak: z.jak }, cas); }
+    else if (z.typ === 'pruvodce') {
+      if (z.vysetreni !== undefined && z.vysetreni !== d.PROCEDURE) return;
+      if (jeKrokPro(d.PROCEDURE, z.krok)) navstevy.pruvodce(zarizeni, { krok: z.krok, jak: z.jak }, cas);
+    }
     else if (z.typ === 'plan') navstevy.plan({ zarizeni }, z.text, 'max', cas);
-    else if (jeKrok(z.faze)) navstevy.faze(zarizeni, z.faze, cas);
+    else if (jeKrokPro(d.PROCEDURE, z.faze)) navstevy.faze(zarizeni, z.faze, cas);
   }
 
   /** o kolik sekund opravit ts medvídka, když jeho hodiny jdou jinak než počítač */

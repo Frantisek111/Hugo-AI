@@ -27,6 +27,23 @@ beforeEach(async () => {
 });
 afterEach(async () => { await odpojit(); });
 
+test('připojení bez podporované lekce odznačí minulou volbu, pokrok ponechá jen na telefonu', async () => {
+  for (const typ of ['', 'jine', 'nezname']) {
+    zmenit(() => ({ vysetreni: 'odber' }));
+    dokoncitKrok('odber', 'priprava');
+    sit((url) => url.endsWith('/pripojit') ? par('Jitka', typ) : stav());
+    await pripojit();
+    assert.equal(ziskat().navsteva?.vysetreni, typ);
+    assert.equal(ziskat().vysetreni, null);
+    assert.deepEqual(ziskat().hotovo.odber, ['priprava']);
+    sdiletPripravu(ziskat().vazba!);
+    await krok();
+    assert.equal(ziskat().sdileni, false);
+    assert.equal(odeslane().length, 0);
+    await odpojit();
+  }
+});
+
 test('kódy s pomlčkou a správný druh QR, adresy bez přihlašovacích údajů', () => {
   assert.deepEqual(precistQr('abc-234'), { kod: 'ABC234' });
   assert.deepEqual(precistQr('234567'), { kod: '234567' });

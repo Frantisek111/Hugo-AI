@@ -168,7 +168,7 @@ export class SluzbaRodicu {
     this.ulozit({ ...this.data, [id]: { ...z, tokeny: [...z.tokeny, hash(token)].slice(-10) } });
     this.pokusy.get(ip)!.chyby = 0;
     this.d.zmena?.();
-    return { token, navsteva: { jmeno: n.dite_jmeno, vek: n.dite_vek, vysetreni: n.vysetreni || 'odber', cas: n.planovano ?? null, stav: n.stav ?? 'ceka' } };
+    return { token, navsteva: { jmeno: n.dite_jmeno, vek: n.dite_vek, vysetreni: n.vysetreni, cas: n.planovano ?? null, stav: n.stav ?? 'ceka' } };
   }
 
   /** id návštěvy podle tokenu rodiče; jinak 401 */
@@ -191,7 +191,7 @@ export class SluzbaRodicu {
     const n = this.navsteva(id);
     if (!n) throw new ChybaRodice(401, 'Přístup vypršel. Požádejte sestru o nový kód.');
     return {
-      stav: n.stav ?? 'ceka', jmeno: n.dite_jmeno, vek: n.dite_vek, vysetreni: n.vysetreni || 'odber', cas: n.planovano ?? null,
+      stav: n.stav ?? 'ceka', jmeno: n.dite_jmeno, vek: n.dite_vek, vysetreni: n.vysetreni, cas: n.planovano ?? null,
       krok: n.faze_aktualni, kroky: krokyPro(n.vysetreni), strach_pred: n.strach.pred, strach_po: n.strach.po,
       plan: n.plan ?? null, pripraveno: n.priprava ?? [], max: this.maxStav(n), udalosti: [...(this.udalosti.get(id) ?? [])],
     };
@@ -275,7 +275,7 @@ export class SluzbaRodicu {
       if (nyni.pred !== null && nyni.pred !== pred.pred) this.vyslat(id, { typ: 'strach', hodnota: nyni.pred, kdy: 'pred', ts: ted });
       if (nyni.po !== null && nyni.po !== pred.po) this.vyslat(id, { typ: 'strach', hodnota: nyni.po, kdy: 'po', ts: ted });
       for (const p of n.priprava ?? []) {
-        if (!pred.priprava.has(`${p.krok}:${p.jak}`)) this.vyslat(id, { typ: 'pruvodce', krok: p.krok, jak: p.jak, vysetreni: n.vysetreni || 'odber', ts: ted });
+        if (!pred.priprava.has(`${p.krok}:${p.jak}`)) this.vyslat(id, { typ: 'pruvodce', krok: p.krok, jak: p.jak, vysetreni: n.vysetreni, ts: ted });
       }
       if (nyni.plan && nyni.plan !== pred.plan) this.vyslat(id, { typ: 'plan', text: nyni.plan, ts: ted });
       if (max && nyni.max !== pred.max) this.vyslat(id, { typ: 'max', online: max.online, ...(max.cinnost ? { cinnost: max.cinnost } : {}), ts: ted });

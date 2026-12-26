@@ -59,6 +59,29 @@ describe('FÁZE 9: rodič', () => {
     expect(fs.readFileSync(path.join(t.dir, 'rodice.json'), 'utf8')).not.toContain(r.token);
   });
 
+  it('návštěva bez vyšetření zachová spojení s rodičem bez návodu k odběru', () => {
+    const t = sestava();
+    const bez = { ...BRUNO, vysetreni: '' };
+    const n = t.kniha.naplanovat(NovaNav.parse({ jmeno: 'Ema', vek: '6', vysetreni: '', oddeleni: 'Odběry' }));
+    const p = t.sluzba.pozvat(n.id);
+    expect(t.sluzba.pripojit(p.kod, '127.0.0.1').navsteva.vysetreni).toBe('');
+    expect(t.sluzba.priprava(n.id, { pripraveno: ['priprava', 'vpich'] })).toMatchObject({
+      vysetreni: '', kroky: [], pripraveno: [], krok: null,
+    });
+    t.kniha.vydat({ ...bez, dite_jmeno: 'Ema', dite_vek: '6' }, n.id);
+    t.kniha.pruvodce(bez, { krok: 'vpich', jak: 'zkouska' }, START);
+    t.kniha.faze(bez, 'hotovo', START);
+    expect(t.sluzba.snapshot(n.id)).toMatchObject({ stav: 'probiha', krok: null, pripraveno: [], kroky: [] });
+
+    // Obnovení dat uložených Centrem, které chybně nabídlo kroky odběru.
+    fs.appendFileSync(path.join(t.dir, 'navstevy.jsonl'), JSON.stringify({
+      typ: 'zmena', id: n.id, cas: new Date(START).toISOString(),
+      zmena: { faze_aktualni: 'vpich', casova_osa: [{ krok: 'vpich' }], priprava: [{ krok: 'priprava' }] },
+    }) + '\n');
+    const obnova = new KnihaNavstev(path.join(t.dir, 'navstevy.jsonl'));
+    expect(obnova.podleId(n.id)).toMatchObject({ faze_aktualni: null, casova_osa: [], priprava: [] });
+  });
+
   it('20 špatných kódů z jedné IP → zámek 15 minut', () => {
     const t = sestava();
     for (let i = 0; i < 20; i++) {

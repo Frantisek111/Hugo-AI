@@ -247,7 +247,8 @@ export const zarizeniRoutes: FastifyPluginAsync<Partial<ZavislostiZarizeni>> = a
     const pred = store.requireDevice(id);
     uceniHook.zachytit(id);
     link.pripravitVraceni(id);
-    const po = store.patch(id, BEZ_DITETE);
+    // Typ vyšetření patřil předchozímu dítěti. Při dalším vydání nabídnout jen nastavenou výchozí volbu.
+    const po = store.patch(id, { ...BEZ_DITETE, PROCEDURE: store.getSettings().vychozi.PROCEDURE });
     zaznamenatCinnost(request, { akce: 'vratit', popis: `Medvídek ${pred.nazev} vrácen`, zarizeni: id });
     return po;
   }

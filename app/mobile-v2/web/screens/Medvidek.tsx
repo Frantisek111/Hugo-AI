@@ -427,19 +427,21 @@ function DetailMedvidka({ p, v, pripojeno }: { p: PohledZarizeni; v: PohledVyset
             {v.navsteva ? <Priprava navsteva={v.navsteva} /> : null}
             {v.souhrn ? <Predani v={v} /> : null}
 
-            <section className="karta" aria-labelledby="h-vysetreni">
-              <h2 id="h-vysetreni">
-                {v.vysetreniText}
-                <small>{konec ? 'hotovo' : bezi ? 'probíhá' : 'nezačalo'}</small>
-              </h2>
-              {bezi ? (
-                <Kroky v={v} odesilam={odesilam} />
-              ) : (
-                <p className="muted">Po zahájení povede Hugo dítě krok za krokem: {v.kroky.map((k) => KROK_POPIS[k]).join(', ')}. Další krok pošlete tlačítkem dole nebo tlačítkem na medvídkovi.</p>
-              )}
-              {zakazano ? <p className="pruh spojeni" role="status">{pripojeno ? `${duvodNedostupnosti(p, true)}.` : 'Čekám na spojení s Centrem.'} Další krok teď nelze odeslat.</p> : null}
-              {chyba ? <p className="pruh spojeni" role="alert">{chyba}</p> : null}
-            </section>
+            {v.kroky.length > 0 ? (
+              <section className="karta" aria-labelledby="h-vysetreni">
+                <h2 id="h-vysetreni">
+                  {v.vysetreniText}
+                  <small>{konec ? 'hotovo' : bezi ? 'probíhá' : 'nezačalo'}</small>
+                </h2>
+                {bezi ? (
+                  <Kroky v={v} odesilam={odesilam} />
+                ) : (
+                  <p className="muted">Po zahájení povede Hugo dítě krok za krokem: {v.kroky.map((k) => KROK_POPIS[k]).join(', ')}. Další krok pošlete tlačítkem dole nebo tlačítkem na medvídkovi.</p>
+                )}
+                {zakazano ? <p className="pruh spojeni" role="status">{pripojeno ? `${duvodNedostupnosti(p, true)}.` : 'Čekám na spojení s Centrem.'} Další krok teď nelze odeslat.</p> : null}
+                {chyba ? <p className="pruh spojeni" role="alert">{chyba}</p> : null}
+              </section>
+            ) : null}
 
             <Strach v={v} konec={konec} />
             {v.souhrn ? null : <Predani v={v} />}
@@ -463,7 +465,7 @@ function DetailMedvidka({ p, v, pripojeno }: { p: PohledZarizeni; v: PohledVyset
         ) : null}
       </main>
 
-      {p.vydan || lzeVydat ? <div className="dole">
+      {(p.vydan ? v.kroky.length > 0 : lzeVydat) ? <div className="dole">
         {!p.vydan ? (
           <Tlacitko varianta="primarni" velke ikona={<UserPlus aria-hidden />} onClick={() => setVydat(true)}>Vydat dítěti</Tlacitko>
         ) : !bezi ? (

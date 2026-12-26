@@ -192,43 +192,45 @@ export function VysetreniPanel({ id }: { id: string }) {
 
       {konec && pohled.souhrn ? predani : null}
 
-      <Card as="section" aria-label="Průvodce vyšetřením" className="flex flex-col gap-4">
-        {!bezi ? (
-          <div className="flex flex-col items-start gap-3">
-            <h3 className="text-lg font-semibold">Vyšetření ještě nezačalo</h3>
-            <p className="max-w-[60ch] text-text-muted">
-              Po zahájení povede medvídek dítě krok za krokem: {pohled.kroky.map((k) => KROK_POPIS[k]).join(', ')}.
-              Další krok pošlete tlačítkem nebo mezerníkem.
-            </p>
-            <Button variant="primary" size="lg" icon={<Play className="h-4 w-4" />} disabled={zakazano} onClick={zahajit}>Zahájit vyšetření</Button>
-            {zakazano ? <p className="text-sm text-text-muted">Počkejte, až bude medvídek připravený.</p> : null}
-          </div>
-        ) : (
-          <>
-            <div className="flex flex-wrap items-end justify-between gap-x-5 gap-y-2">
-              <div>
-                <p className="text-sm font-medium text-text-muted" role="status">{konec ? 'Všechny kroky jsou hotové' : odesilam ? 'Odesílá se krok' : 'Aktuální krok'}</p>
-                <h3 className="text-xl font-semibold">{konec ? 'Vyšetření je hotové' : aktualni ? KROK_POPIS[aktualni] : 'Vyšetření probíhá'}</h3>
-              </div>
-              {dalsi && !zakazano ? <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-text-muted">Další krok <span className="font-semibold text-text">{KROK_POPIS[dalsi]}</span><kbd className="rounded border border-border px-2 py-0.5 font-sans">Mezerník</kbd></p> : null}
+      {pohled.kroky.length > 0 ? (
+        <Card as="section" aria-label="Průvodce vyšetřením" className="flex flex-col gap-4">
+          {!bezi ? (
+            <div className="flex flex-col items-start gap-3">
+              <h3 className="text-lg font-semibold">Vyšetření ještě nezačalo</h3>
+              <p className="max-w-[60ch] text-text-muted">
+                Po zahájení povede medvídek dítě krok za krokem: {pohled.kroky.map((k) => KROK_POPIS[k]).join(', ')}.
+                Další krok pošlete tlačítkem nebo mezerníkem.
+              </p>
+              <Button variant="primary" size="lg" icon={<Play className="h-4 w-4" />} disabled={zakazano} onClick={zahajit}>Zahájit vyšetření</Button>
+              {zakazano ? <p className="text-sm text-text-muted">Počkejte, až bude medvídek připravený.</p> : null}
             </div>
-            <Stepper
-              kroky={pohled.kroky}
-              aktualni={faze}
-              osa={pohled.osa}
-              odesilam={odesilam}
-              onKrok={(k) => void poslat(k)}
-              zakazano={zakazano}
-              mezernik
-              podAktualnim={<HugoRadek id={id} cinnost={cinnost} />}
-            />
-            {zakazano ? <p role="status" className="text-sm font-medium text-warn-ink">Počkejte, až bude medvídek připravený. Až se připojí, ukáže se jeho aktuální krok.</p> : null}
-            {chyba ? <p role="alert" className="text-sm font-medium text-danger-ink">{chyba}</p> : null}
-            <DychaciKruh aktivni={pohled.dychani} className="self-center py-2" />
-            <CasovaOsa pohled={pohled} />
-          </>
-        )}
-      </Card>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-end justify-between gap-x-5 gap-y-2">
+                <div>
+                  <p className="text-sm font-medium text-text-muted" role="status">{konec ? 'Všechny kroky jsou hotové' : odesilam ? 'Odesílá se krok' : 'Aktuální krok'}</p>
+                  <h3 className="text-xl font-semibold">{konec ? 'Vyšetření je hotové' : aktualni ? KROK_POPIS[aktualni] : 'Vyšetření probíhá'}</h3>
+                </div>
+                {dalsi && !zakazano ? <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-text-muted">Další krok <span className="font-semibold text-text">{KROK_POPIS[dalsi]}</span><kbd className="rounded border border-border px-2 py-0.5 font-sans">Mezerník</kbd></p> : null}
+              </div>
+              <Stepper
+                kroky={pohled.kroky}
+                aktualni={faze}
+                osa={pohled.osa}
+                odesilam={odesilam}
+                onKrok={(k) => void poslat(k)}
+                zakazano={zakazano}
+                mezernik
+                podAktualnim={<HugoRadek id={id} cinnost={cinnost} />}
+              />
+              {zakazano ? <p role="status" className="text-sm font-medium text-warn-ink">Počkejte, až bude medvídek připravený. Až se připojí, ukáže se jeho aktuální krok.</p> : null}
+              {chyba ? <p role="alert" className="text-sm font-medium text-danger-ink">{chyba}</p> : null}
+              <DychaciKruh aktivni={pohled.dychani} className="self-center py-2" />
+              <CasovaOsa pohled={pohled} />
+            </>
+          )}
+        </Card>
+      ) : null}
 
       <div className={konec && pohled.souhrn ? '' : 'grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]'}>
         <Card as="section" aria-label="Strach před a po" className="flex min-w-0 flex-col gap-3">

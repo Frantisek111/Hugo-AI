@@ -11,7 +11,7 @@ import type { Navsteva } from '@shared/vysetreni';
 
 export type Krok = 1 | 2 | 3;
 
-const VYSETRENI_MALE: Record<string, string> = { odber: 'odběr krve', ekg: 'EKG', uzv: 'echo srdíčka', jine: 'jiné vyšetření' };
+const VYSETRENI_MALE: Record<Procedura, string> = { '': 'bez vyšetření', odber: 'odběr krve', ekg: 'EKG', uzv: 'echo srdíčka', jine: 'jiné vyšetření' };
 
 export const KROKY: readonly { cislo: Krok; nazev: string }[] = [
   { cislo: 1, nazev: 'Dítě' },
@@ -60,7 +60,7 @@ export function novyFormular(medvidek: string, vychoziVysetreni: Procedura | und
     zdroj: { typ: 'nove' },
     jmeno: '',
     vek: '',
-    vysetreni: vychoziVysetreni || 'odber',
+    vysetreni: vychoziVysetreni ?? '',
     umisteni,
     jazyk: 'cs',
     zacit: true,
@@ -76,11 +76,11 @@ function jazykZ(text: string | undefined): Jazyk {
 
 /** Výběr dítěte z IRIS: jméno, věk, jazyk a dnešní vyšetření (je-li známé), profil se načte znovu. */
 export function zPacienta(f: Formular, p: PacientFhir): Formular {
-  const vysetreni = p.vysetreni_dnes && (PROCEDURY as readonly string[]).includes(p.vysetreni_dnes) ? (p.vysetreni_dnes as Procedura) : f.vysetreni;
+  const vysetreni = PROCEDURY.find((typ) => typ === p.vysetreni_dnes) ?? '';
   return { ...f, zdroj: { typ: 'iris', id: p.id, ...(p.narozeni ? { narozeni: p.narozeni } : {}) }, jmeno: p.jmeno, vek: p.vek != null ? String(p.vek) : '', jazyk: jazykZ(p.jazyk), vysetreni, profil: '', profilSchvalen: false, pas: false };
 }
 
-/** Výběr čekající návštěvy: údaje jsou dané návštěvou ('' vyšetření = odběr, jako všude jinde). */
+/** Výběr čekající návštěvy: údaje jsou dané návštěvou včetně možnosti „Bez vyšetření“. */
 export function zNavstevy(f: Formular, n: Navsteva): Formular {
   return {
     ...f,
@@ -88,7 +88,7 @@ export function zNavstevy(f: Formular, n: Navsteva): Formular {
     jmeno: n.dite_jmeno ?? '',
     vek: n.dite_vek ?? '',
     jazyk: n.jazyk ?? 'cs',
-    vysetreni: PROCEDURY.find((p) => p === n.vysetreni) || 'odber',
+    vysetreni: PROCEDURY.find((p) => p === n.vysetreni) ?? '',
     profil: '',
     profilSchvalen: false,
     pas: false,
@@ -97,7 +97,7 @@ export function zNavstevy(f: Formular, n: Navsteva): Formular {
 
 /** Zpět na „Nové dítě“: prázdné jméno a věk, čeština, výchozí vyšetření medvídka. */
 export function zNoveho(f: Formular, vychoziVysetreni: Procedura | undefined): Formular {
-  return { ...f, zdroj: { typ: 'nove' }, jmeno: '', vek: '', jazyk: 'cs', vysetreni: vychoziVysetreni || 'odber', profil: '', profilSchvalen: false, pas: false };
+  return { ...f, zdroj: { typ: 'nove' }, jmeno: '', vek: '', jazyk: 'cs', vysetreni: vychoziVysetreni ?? '', profil: '', profilSchvalen: false, pas: false };
 }
 
 export function cekaNaSchvaleni(f: Formular): boolean {
@@ -183,7 +183,7 @@ const JAZYK_REKAP: Record<Jazyk, string> = { cs: 'čeština', uk: 'ukrajinština
 /** Rekapitulace před vydáním: „Ema, 6 let, odběr krve, čeština“ */
 export function rekapitulace(f: Formular): string {
   const datum = f.zdroj.typ === 'iris' ? datumNarozeni(f.zdroj.narozeni) : '';
-  return [diteSVekem(f.jmeno, f.vek), datum, f.vysetreni ? VYSETRENI_MALE[f.vysetreni] : 'bez vyšetření', JAZYK_REKAP[f.jazyk]].filter(Boolean).join(', ');
+  return [diteSVekem(f.jmeno, f.vek), datum, VYSETRENI_MALE[f.vysetreni], JAZYK_REKAP[f.jazyk]].filter(Boolean).join(', ');
 }
 
 /** Zástupný text prázdného profilu: podle jména, věku a vyšetření, aby sestra věděla, co sem patří. Neodesílá se. */
@@ -233,7 +233,7 @@ export function polozkyDeti(cekajici: readonly Navsteva[], pacienti: readonly Pa
     jmeno: n.dite_jmeno,
     vek: n.dite_vek ?? '',
     doplnek: [
-      VYSETRENI_MALE[n.vysetreni || 'odber'],
+      VYSETRENI_MALE[PROCEDURY.find((p) => p === n.vysetreni) ?? ''],
       n.jazyk && n.jazyk !== 'cs' ? JAZYK_MALE[n.jazyk] : '',
       casNavstevy(n.planovano, ted),
     ].filter(Boolean).join(ODDELOVAC),
@@ -246,7 +246,7 @@ export function polozkyDeti(cekajici: readonly Navsteva[], pacienti: readonly Pa
     vek: p.vek != null ? String(p.vek) : '',
     doplnek: [
       datumNarozeni(p.narozeni),
-      p.vysetreni_dnes ? VYSETRENI_MALE[p.vysetreni_dnes] ?? p.vysetreni_dnes : '',
+      p.vysetreni_dnes ? VYSETRENI_MALE[PROCEDURY.find((typ) => typ === p.vysetreni_dnes) ?? ''] : '',
       p.jazyk && p.jazyk !== 'cs' ? JAZYK_MALE[p.jazyk] ?? p.jazyk : '',
       p.vracejici ? 'vrací se' : '',
     ].filter(Boolean).join(ODDELOVAC),

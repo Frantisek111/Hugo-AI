@@ -74,6 +74,32 @@ describe('vyšetření od medvídka', () => {
     expect(aktivni(t)!.casova_osa[0].cas).toBe(new Date(START).toISOString());
   });
 
+  it('bez vyšetření se nepřijme krok z průvodce, fáze ani pravidelného stavu', async () => {
+    const t = await testovaciSpojeni();
+    t.zarizeni.set('hugo-01', { ...t.zarizeni.get('hugo-01')!, PROCEDURE: '' });
+    const { m } = await t.sparovany();
+    vydat(t, { vysetreni: '' });
+    m.posli({ typ: 'faze', faze: 'hotovo', ts: TS });
+    m.posli({ typ: 'pruvodce', krok: 'vpich', jak: 'zkouska', ts: TS });
+    m.posli({ typ: 'stav', stav: 'mluví', faze: 'vpich', ts: TS });
+    await az(() => t.hacky.snapshot().spojeni!['hugo-01'].stav === 'mluví');
+    expect(t.hacky.snapshot().spojeni!['hugo-01'].faze).toBeNull();
+    expect(aktivni(t)).toMatchObject({ vysetreni: '', stav: 'probiha', faze_aktualni: null, casova_osa: [] });
+    expect(aktivni(t)?.priprava ?? []).toEqual([]);
+  });
+
+  it('u EKG nepřijme přípravu k jinému výkonu ani při stejném názvu kroku', async () => {
+    const t = await testovaciSpojeni();
+    t.zarizeni.set('hugo-01', { ...t.zarizeni.get('hugo-01')!, PROCEDURE: 'ekg' });
+    const { m } = await t.sparovany();
+    vydat(t, { vysetreni: 'ekg' });
+    m.posli({ typ: 'pruvodce', krok: 'priprava', jak: 'zkouska', vysetreni: 'odber', ts: TS });
+    m.posli({ typ: 'pruvodce', krok: 'vpich', jak: 'zkouska', ts: TS });
+    m.posli({ typ: 'pruvodce', krok: 'nalepky', jak: 'zkouska', vysetreni: 'ekg', ts: TS });
+    await az(() => !!aktivni(t)?.priprava?.some((p) => p.krok === 'nalepky'));
+    expect(aktivni(t)?.priprava?.map((p) => p.krok)).toEqual(['nalepky']);
+  });
+
   it('stav nese krok, jazyk, dýchání a strach do spojení; faze je ve spojení hned', async () => {
     const t = await testovaciSpojeni();
     const { m } = await t.sparovany();

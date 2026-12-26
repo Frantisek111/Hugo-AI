@@ -62,7 +62,7 @@ export function MedvidekKarta({ pohled, upozorneni, onVyresit, onPrepis, onRict,
 
       <UpozorneniPruh upozorneni={upozorneni} onVyresit={onVyresit} />
 
-      {v ? (
+      {v?.kroky.length ? (
         <KrokyRada
           kroky={v.kroky}
           aktualni={odesilam ?? v.faze}
@@ -92,7 +92,9 @@ export function MedvidekKarta({ pohled, upozorneni, onVyresit, onPrepis, onRict,
             <p className={cn('text-sm [overflow-wrap:anywhere]', plan.plan ? 'font-medium' : 'text-text-muted')}>
               {plan.plan ?? 'Zatím není'}
             </p>
-            <p className="num text-xs text-text-muted">připraveno {plan.pripraveno}/{plan.celkem} kroků</p>
+            {plan.celkem > 0 ? (
+              <p className="num text-xs text-text-muted">připraveno {plan.pripraveno}/{plan.celkem} kroků</p>
+            ) : null}
           </div>
         ) : null}
       </div>

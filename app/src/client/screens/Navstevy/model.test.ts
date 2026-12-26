@@ -35,6 +35,7 @@ describe('Přehled návštěv', () => {
     expect(hledani('luzko 8 ada').medvidek({
       device: { CHILD_NAME: 'Áda', nazev: 'Hugo', oddeleni: 'Příjem', umisteni: 'Lůžko 8', PROCEDURE: '' },
     } as PohledZarizeni)).toBe(true);
-    expect(vysetreniText({ ...n, vysetreni: '' })).toBe('Odběr krve');
+    expect(vysetreniText({ ...n, vysetreni: '' })).toBe('Bez vyšetření');
+    expect(hledani('odběr').navsteva({ ...n, vysetreni: '' })).toBe(false);
   });
 });

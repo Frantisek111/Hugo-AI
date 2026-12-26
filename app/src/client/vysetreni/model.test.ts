@@ -4,9 +4,11 @@ import { bodu, casKroku, trvaniOsy, dalsiKrok, dychaniBezi, kodJazyka, krokyVyse
 const odber = krokyVysetreni('odber');
 
 describe('kroky vyšetření', () => {
-  it('prázdné a neznámé vyšetření je odběr', () => {
-    expect(krokyVysetreni('')).toEqual(odber);
-    expect(krokyVysetreni('neco')).toEqual(odber);
+  it('prázdné a neznámé vyšetření nemá průvodce', () => {
+    for (const typ of ['', 'neco', null, undefined, 'constructor', '__proto__']) {
+      expect(krokyVysetreni(typ)).toEqual([]);
+      expect(dalsiKrok(krokyVysetreni(typ), null)).toBeNull();
+    }
     expect(odber).toEqual(['priprava', 'gumicka', 'dezinfekce', 'vpich', 'hotovo']);
     expect(krokyVysetreni('ekg')).toEqual(['priprava', 'nalepky', 'lezet', 'hotovo']);
     expect(krokyVysetreni('uzv')).toEqual(['priprava', 'gel', 'vysetreni', 'hotovo']);

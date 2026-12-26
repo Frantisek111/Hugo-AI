@@ -32,6 +32,7 @@
  *   požadavky rodičů tunelem (TunelZprava). Na VPS Caddy přeposílá pouze povolené cesty na relay.
  */
 import type { Krok } from './protokol';
+import type { Procedura } from './schema';
 
 /** bez 0/O/1/I, ať se kód nedá splést */
 export const ABECEDA_KODU = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -49,7 +50,7 @@ export interface PlanDitete { text: string; zdroj: 'max' | 'domov'; cas: string 
 export interface NovaNavsteva {
   jmeno: string;
   vek: string;
-  vysetreni: 'odber' | 'ekg' | 'uzv' | 'jine';
+  vysetreni: Procedura;
   oddeleni: string;
   /** ISO datum a čas výkonu, nepovinné */
   cas?: string;

@@ -153,8 +153,8 @@ export async function pripojitKodem(adresa: string, kod: string) {
     if (pokus.signal.aborted) return;
     const v = r.navsteva.vysetreni;
     parovani = null;
-    zmenit((s) => ({
-      ...bezNavstevy, server, vazba, navsteva: r.navsteva, vysetreni: jeVysetreni(v) ? v : s.vysetreni,
+    zmenit(() => ({
+      ...bezNavstevy, server, vazba, navsteva: r.navsteva, vysetreni: jeVysetreni(v) ? v : null,
     }));
     void povolitOznameni();
     spustit();

@@ -6,7 +6,7 @@ import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type { WebSocket } from 'ws';
 import { z } from 'zod';
 import { PLAN_MAX } from '../../shared/rodic.js';
-import { Device } from '../../shared/schema.js';
+import { Device, Procedura } from '../../shared/schema.js';
 import { sendApiError } from '../routes/stav.js';
 import { StorageError, validBody } from '../storage/index.js';
 import { BEZ_OPRAVNENI, requireUzivatel, vidiOddeleni, zaznamenatCinnost } from '../ucty/pristup.js';
@@ -30,7 +30,7 @@ const Priprava = z.object({
 export const NovaNav = z.object({
   jmeno: z.string().trim().min(1, 'Zadejte křestní jméno.').max(40),
   vek: z.string().trim().pipe(Device.shape.CHILD_AGE).default(''),
-  vysetreni: z.enum(['odber', 'ekg', 'uzv', 'jine']),
+  vysetreni: Procedura,
   oddeleni: z.string().trim().min(1).max(80),
   cas: z.string().datetime({ offset: true }).optional(),
   fhir_patient: z.string().trim().regex(/^(?!\.{1,2}$)[A-Za-z0-9\-.]{1,64}$/, 'Neplatný identifikátor pacienta.').optional(),

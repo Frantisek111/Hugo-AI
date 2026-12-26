@@ -131,7 +131,7 @@ export type MsgFaze = z.infer<typeof MsgFaze>;
 export type MsgStrach = z.infer<typeof MsgStrach>;
 export type MsgSouhrn = z.infer<typeof MsgSouhrn>;
 
-/** Kroky vyšetření podle `vysetreni` (PROTOCOL 7a). Prázdné vyšetření = odběr. */
+/** Kroky vyšetření podle `vysetreni` (PROTOCOL 7a). Bez vyšetření se kroky neposílají. */
 export const KROKY_VYSETRENI = {
   odber: ['priprava', 'gumicka', 'dezinfekce', 'vpich', 'hotovo'],
   ekg: ['priprava', 'nalepky', 'lezet', 'hotovo'],
@@ -140,7 +140,9 @@ export const KROKY_VYSETRENI = {
 } as const;
 export type Krok = (typeof KROKY_VYSETRENI)[keyof typeof KROKY_VYSETRENI][number];
 export const krokyPro = (vysetreni: string): readonly Krok[] =>
-  KROKY_VYSETRENI[(vysetreni in KROKY_VYSETRENI ? vysetreni : 'odber') as keyof typeof KROKY_VYSETRENI];
+  Object.hasOwn(KROKY_VYSETRENI, vysetreni) ? KROKY_VYSETRENI[vysetreni as keyof typeof KROKY_VYSETRENI] : [];
+export const jeKrokPro = (vysetreni: string, krok: string | null | undefined): krok is Krok =>
+  typeof krok === 'string' && (krokyPro(vysetreni) as readonly string[]).includes(krok);
 export const KROK_POPIS: Record<Krok, string> = {
   priprava: 'Příprava', gumicka: 'Gumička', dezinfekce: 'Dezinfekce', vpich: 'Vpich', hotovo: 'Hotovo',
   nalepky: 'Nálepky', lezet: 'Ležet bez hnutí', gel: 'Gel', vysetreni: 'Vyšetření', zakrok: 'Zákrok',

@@ -7,6 +7,7 @@ import { Karta, Mono, Nadpis, Telo, Tlacitko } from '../../components/prvky';
 import { PixelArt } from '../../components/PixelArt';
 import { lekarskyPokyn, obecneTipy, postupy, poradiVysetreni, predNavstevou, textPlanu, type Vysetreni } from '../../content/procedures';
 import { cs } from '../../i18n/cs';
+import { jeVysetreni, nazevNavstevy } from '../../store/obnova';
 import { useStav, zmenit } from '../../store/store';
 import { barvaVysetreni, barvy, pismo } from '../../theme';
 import { hmat } from '../../audio/zvuk';
@@ -25,8 +26,41 @@ function Zaskrtavatko({ zap }: { zap: boolean }) {
 }
 
 export function RodicPriprava({ kDitete }: { kDitete: (v: Vysetreni) => void }) {
-  const vybrane = useStav((s) => s.vysetreni) ?? 'odber';
-  const [v, setV] = useState<Vysetreni>(vybrane);
+  const pozvanka = useStav((s) => s.navsteva?.vysetreni);
+  const vlastniVolba = useStav((s) => s.vysetreni);
+  const [v, setV] = useState<Vysetreni | null>(() =>
+    pozvanka === undefined ? vlastniVolba : jeVysetreni(pozvanka) ? pozvanka : null);
+
+  if (v) return <Podrobnosti key={v} v={v} setV={setV} kDitete={kDitete} pozvanka={pozvanka} />;
+  return (
+    <ScrollView contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 30 }}>
+      <Nadpis velikost={26}>Příprava doma</Nadpis>
+      {pozvanka !== undefined ? (
+        <Karta barva={barvy.lavPale} style={{ gap: 6 }}>
+          <Telo tucne>{nazevNavstevy(pozvanka)}</Telo>
+          <Telo velikost={16}>K této návštěvě není přiřazená žádná z lekcí. Můžete si je projít sami. Výběr se do nemocnice neposílá.</Telo>
+        </Karta>
+      ) : <Telo>Co chcete s dítětem projít?</Telo>}
+      {poradiVysetreni.map((x) => (
+        <Tlacitko key={x} varianta="bila" vyska={76} label={postupy[x].nazev} onPress={() => setV(x)}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16, width: '100%' }}>
+            <View style={{ padding: 8, borderRadius: 12, backgroundColor: barvaVysetreni[x].svetla }}>
+              <PixelArt sprite={postupy[x].ikona} velikost={36} />
+            </View>
+            <Nadpis velikost={20} style={{ flex: 1 }}>{postupy[x].nazev}</Nadpis>
+          </View>
+        </Tlacitko>
+      ))}
+    </ScrollView>
+  );
+}
+
+function Podrobnosti({ v, setV, kDitete, pozvanka }: {
+  v: Vysetreni;
+  setV: (v: Vysetreni) => void;
+  kDitete: (v: Vysetreni) => void;
+  pozvanka?: string;
+}) {
   const hotovo = useStav((s) => s.hotovo[v]);
   const zNem = useStav((s) => s.zNemocnice[v]);
   const plan = useStav((s) => s.plan);
@@ -52,7 +86,6 @@ export function RodicPriprava({ kDitete }: { kDitete: (v: Vysetreni) => void }) 
             onPress={() => {
               void hmat.lehce();
               setV(x);
-              setOtevreny(null);
             }}
             style={{ flex: 1, minHeight: 46, borderRadius: 12, backgroundColor: v === x ? barvy.white : 'transparent', alignItems: 'center', justifyContent: 'center' }}
           >
@@ -61,6 +94,9 @@ export function RodicPriprava({ kDitete }: { kDitete: (v: Vysetreni) => void }) 
         ))}
       </View>
 
+      {pozvanka !== undefined && pozvanka !== v ? (
+        <Telo velikost={15} barva={barvy.fg2}>Tuto lekci jste vybrali sami. K připojené návštěvě nepatří.</Telo>
+      ) : null}
       {/* jak je dítě připravené */}
       <Karta style={{ gap: 12 }}>
         <Telo tucne>{dalsi ? 'Další krok – ' + dalsi.nazev : 'Všechny kroky jsou hotové'}</Telo>

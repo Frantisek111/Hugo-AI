@@ -3,15 +3,14 @@ import { jednotkaVeku, popisPacienta } from '../../iris/pacient';
 import { usePacienti } from '../../iris/usePacienti';
 import { VyhledatDite } from '../../iris/VyhledatDite';
 import { useLive } from '../../hooks/useLive';
-import { PROCEDURA_POPIS } from '@shared/schema';
+import { PROCEDURA_POPIS, PROCEDURY } from '@shared/schema';
 import type { PacientFhir } from '@shared/iris';
 import type { NovaNavsteva } from '@shared/rodic';
 import type { Navsteva } from '@shared/vysetreni';
 import { api, ApiChyba } from '../../api';
 import { Button, Dialog, Field, Select, TextInput } from '../../ui';
 
-const VYSETRENI = ['odber', 'ekg', 'uzv', 'jine'] as const;
-const typVysetreni = (hodnota: string | undefined): NovaNavsteva['vysetreni'] | undefined => VYSETRENI.find((t) => t === hodnota);
+const typVysetreni = (hodnota: string | undefined): NovaNavsteva['vysetreni'] | undefined => PROCEDURY.find((t) => t === hodnota);
 export function NovaNavstevaDialog({ oddeleni, vychoziOddeleni, onClose, onHotovo }: {
   oddeleni: string[];
   vychoziOddeleni: string;
@@ -23,7 +22,7 @@ export function NovaNavstevaDialog({ oddeleni, vychoziOddeleni, onClose, onHotov
   const { spojeni } = useLive();
   const [jmeno, setJmeno] = useState('');
   const [vek, setVek] = useState('');
-  const [typ, setTyp] = useState<NovaNavsteva['vysetreni']>('odber');
+  const [typ, setTyp] = useState<NovaNavsteva['vysetreni']>('');
   const [odd, setOdd] = useState(vychoziOddeleni);
   const [cas, setCas] = useState('');
   const [busy, setBusy] = useState(false);
@@ -42,14 +41,14 @@ export function NovaNavstevaDialog({ oddeleni, vychoziOddeleni, onClose, onHotov
     setJmeno(p.jmeno);
     setVek(p.vek != null ? String(p.vek) : '');
     const dnes = typVysetreni(p.vysetreni_dnes);
-    setTyp(dnes ?? 'odber');
+    setTyp(dnes ?? '');
     setChyby({});
   }
 
   function rucne() {
     setPacient(undefined);
     setChyba('');
-    setTyp('odber');
+    setTyp('');
     setJmeno('');
     setVek('');
     setChyby({});
@@ -130,7 +129,7 @@ export function NovaNavstevaDialog({ oddeleni, vychoziOddeleni, onClose, onHotov
         )}
 
         {!hledaSe && <>
-          <Field label="Vyšetření" error={chyby.vysetreni}><Select value={typ} disabled={busy} onChange={(v) => setTyp(typVysetreni(v) ?? 'odber')} options={VYSETRENI.map((v) => ({ value: v, label: PROCEDURA_POPIS[v] }))} /></Field>
+          <Field label="Vyšetření" error={chyby.vysetreni}><Select value={typ} disabled={busy} onChange={(v) => setTyp(typVysetreni(v) ?? '')} options={PROCEDURY.map((v) => ({ value: v, label: PROCEDURA_POPIS[v] }))} /></Field>
           {oddeleni.length <= 1 && <Field label="Oddělení" error={chyby.oddeleni}><Select value={odd} onChange={setOdd}
             disabled={busy || Boolean(pacient)} placeholder="Vyberte oddělení" options={oddeleni.map((v) => ({ value: v, label: v }))} /></Field>}
           <Field label="Datum a čas (nepovinné)" error={chyby.cas}><TextInput type="datetime-local" value={cas} disabled={busy} onChange={(e) => setCas(e.target.value)} /></Field>

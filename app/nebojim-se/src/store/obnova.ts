@@ -11,6 +11,14 @@ export type RozdelanyPlan = {
   ruka?: string;
 };
 
+/** Návštěva může být bez výkonu, s jiným výkonem nebo s kódem z novějšího Centra. */
+export function nazevNavstevy(v: string): string {
+  if (jeVysetreni(v)) return postupy[v].nazev;
+  if (v === '') return 'Bez vyšetření';
+  if (v === 'jine') return 'Jiné vyšetření';
+  return 'Vyšetření neuvedeno';
+}
+
 export function jeVysetreni(v: unknown): v is Vysetreni {
   return v === 'odber' || v === 'ekg' || v === 'uzv';
 }

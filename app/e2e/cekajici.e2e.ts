@@ -79,6 +79,54 @@ test('čekárna najde dítě bez diakritiky a při vydání zachová jeho domác
   }
 });
 
+test('návštěva bez vyšetření zachová kontakt s rodičem bez kroků výkonu na obou obrazovkách', async ({ page }) => {
+  await prihlasitUI(page, SESTRA);
+  await page.getByRole('button', { name: 'Nová návštěva' }).click();
+  const nova = page.getByRole('dialog', { name: 'Nová návštěva' });
+  await nova.getByLabel('Křestní jméno dítěte').fill('Eliška');
+  await nova.getByLabel('Věk').fill('8');
+  await expect(nova.getByLabel('Vyšetření', { exact: true })).toHaveValue('');
+  const odpoved = page.waitForResponse((r) => r.url().endsWith('/api/navstevy') && r.request().method() === 'POST');
+  await nova.getByRole('button', { name: 'Založit návštěvu' }).click();
+  const { id } = await (await odpoved).json();
+  const mobil = await page.context().newPage();
+  try {
+    await expect(nova).toBeHidden();
+    await expect(page.getByText('Bez vyšetření', { exact: true }).first()).toBeVisible();
+    await page.getByRole('button', { name: 'Vydat medvídka pro dítě Eliška' }).click();
+    const okno = await vydani(page);
+    await expect(okno).toContainText('bez vyšetření');
+    await okno.getByRole('button', { name: 'Vydat medvídka' }).click();
+    const karta = page.locator('article').filter({ hasText: 'Eliška' }).first();
+    await expect(karta.getByRole('button', { name: 'Pozvat rodiče' })).toBeVisible();
+    await expect(karta.getByText('Bez vyšetření')).toBeVisible();
+    await expect(karta.getByText(/odběr krve|připraveno 0\/0|začít: příprava|vpich/i)).toHaveCount(0);
+    await expect(karta.getByRole('button', { name: /Říct dítěti/ })).toBeEnabled();
+
+    const { kod } = await (await page.request.post('/api/navstevy/' + id + '/rodic')).json();
+    const { token, navsteva } = await (await page.request.post(rodic + '/pripojit', { data: { kod } })).json();
+    expect(navsteva).toMatchObject({ vysetreni: '', stav: 'probiha' });
+    const headers = { authorization: 'Bearer ' + token };
+    expect(await (await page.request.get(rodic + '/navsteva', { headers })).json()).toMatchObject({
+      vysetreni: '', kroky: [], pripraveno: [], krok: null, max: { online: true },
+    });
+
+    await mobil.setViewportSize({ width: 320, height: 710 });
+    await mobil.goto('/mobile-v2/web/#/medvidek/' + medvidek);
+    await expect(mobil.getByRole('button', { name: /Odepnout pacienta/ })).toBeEnabled();
+    await expect(mobil.getByText(/Bez vyšetření/).first()).toBeVisible();
+    await expect(mobil.getByText(/odběr krve|zahájit vyšetření|vyšetření je hotové|vpich/i)).toHaveCount(0);
+    expect(await mobil.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    await karta.getByRole('button', { name: 'Odepnout pacienta' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: /smazat údaje/ }).click();
+    await expect(page.getByRole('button', { name: 'Vydat: ' + MEDVIDEK.nazev })).toBeVisible();
+    expect((await page.request.get(rodic + '/navsteva', { headers })).status()).toBe(401);
+  } finally {
+    await mobil.close();
+    await uklidit(page, id);
+  }
+});
+
 test('při uzavření na jiné stanici se rozpracované vydání nepřepne na jiné dítě', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 750 });
   await prihlasitUI(page, SESTRA);

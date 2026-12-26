@@ -17,7 +17,7 @@ import { List, Pole, Prepinac, Tlacitko, Volby, useOznam } from '../ui/prvky';
 import { let_ } from '../lib/stav';
 import { Priprava } from './Priprava';
 
-const VYSETRENI = PROCEDURY.map((p) => ({ value: p, label: p === '' ? 'Žádné' : PROCEDURA_POPIS[p] }));
+const VYSETRENI = PROCEDURY.map((p) => ({ value: p, label: PROCEDURA_POPIS[p] }));
 const JAZYKY_VOLBY = JAZYKY.map((j) => ({ value: j, label: j === 'auto' ? 'Poznat sám' : JAZYK_POPIS[j] }));
 
 /** Čekající návštěvy nejsou v živém snapshotu. Načítat znovu po otevření, obnově spojení a konfliktu. */

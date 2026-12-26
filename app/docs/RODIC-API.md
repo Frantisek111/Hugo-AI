@@ -27,6 +27,8 @@ Přesné dvojice metod a cest uvádí [seznam pro tunel](../relay/cesty.json). N
 }
 ```
 
+Volba **Bez vyšetření** se přenáší jako `"vysetreni": ""`. Návštěva nemá kroky výkonu. Rodič vidí stav medvídka a prosby. Může si na telefonu samostatně projít některou z lekcí. K této návštěvě se její kroky neposílají. Kód `jine` znamená jiné vyšetření se samostatným obecným postupem.
+
 Při zápisu se posílá pouze text a seznam kroků. `POST /api/rodic/priprava` přijme například `{"plan":"Táta mě drží za ruku.","pripraveno":["priprava","gumicka"]}`. Plán má nejvýše 200 znaků. Kroky musí odpovídat vyšetření. Po dokončení už nelze přípravu měnit. Po odpovědi 409 načtěte aktuální stav a starý zápis automaticky neopakujte.
 
 Přes `/ws/rodic?token=<token>` dostane aplikace nejprve zprávu `snapshot`, pak pouze události `krok`, `strach`, `pruvodce`, `plan`, `max`, `prosba` a `hotovo`. Kontrolní zpráva `ping` chodí každých 20 sekund. Přepis, předávací souhrn, běžná upozornění ani jména personálu sem nepatří. Při ztrátě spojení ověřte platnost tokenu a načtěte nový stav. Přes WebSocket rodič neposílá příkazy.

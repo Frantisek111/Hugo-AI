@@ -108,27 +108,29 @@ export function Plocha({ pohled, celaObrazovka, onCelaObrazovka, onZmenit, onUko
         </section>
 
         <div className="flex min-h-0 flex-col gap-[0.8rem] overflow-y-auto">
-          <section aria-label="Vyšetření" className="flex shrink-0 flex-col gap-[0.3rem]">
-            <div className={STEPPER_NA_PLATNE}>
-              <Stepper
-                kroky={kroky}
-                aktualni={faze}
-                osa={osa}
-                odesilam={prikazy.odesilam}
-                onKrok={(k) => void prikazy.poslat(k)}
-                zakazano={!dostupny || server !== 'pripojeno'}
-                velikost="xl"
-                mezernik={!zamceno}
-              />
-            </div>
-            {prikazy.chyba ? (
-              <Hlaseni chyba>{prikazy.chyba}</Hlaseni>
-            ) : !dostupny ? (
-              <Hlaseni>Medvídek zatím není připravený. Počkejte na potvrzení spojení a vydání.</Hlaseni>
-            ) : (
-              <Hlaseni>{dalsi ? `Mezerník nebo klepnutí: ${KROK_POPIS[dalsi]}` : 'Vyšetření je hotové.'}</Hlaseni>
-            )}
-          </section>
+          {kroky.length > 0 ? (
+            <section aria-label="Vyšetření" className="flex shrink-0 flex-col gap-[0.3rem]">
+              <div className={STEPPER_NA_PLATNE}>
+                <Stepper
+                  kroky={kroky}
+                  aktualni={faze}
+                  osa={osa}
+                  odesilam={prikazy.odesilam}
+                  onKrok={(k) => void prikazy.poslat(k)}
+                  zakazano={!dostupny || server !== 'pripojeno'}
+                  velikost="xl"
+                  mezernik={!zamceno}
+                />
+              </div>
+              {prikazy.chyba ? (
+                <Hlaseni chyba>{prikazy.chyba}</Hlaseni>
+              ) : !dostupny ? (
+                <Hlaseni>Medvídek zatím není připravený. Počkejte na potvrzení spojení a vydání.</Hlaseni>
+              ) : (
+                <Hlaseni>{dalsi ? `Mezerník nebo klepnutí: ${KROK_POPIS[dalsi]}` : 'Vyšetření je hotové.'}</Hlaseni>
+              )}
+            </section>
+          ) : null}
 
           <section aria-label="Strach dítěte" className="flex shrink-0 items-center justify-center gap-[2rem] rounded-lg border border-border bg-surface-1 px-[1rem] py-[0.5rem]">
             {dychani ? <DychaciKruh aktivni velikost="xl" className={KRUH_NA_PLATNE} /> : null}
