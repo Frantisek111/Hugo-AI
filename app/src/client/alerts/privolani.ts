@@ -1,8 +1,8 @@
 /**
  * Přivolání sestry (FÁZE 4): čistá logika bez Reactu, ať jde snadno ověřit.
  *
- * Upozornění s `volat: true` znamená, že Hugo dítěti řekl „Dám vědět sestřičce, za chvilku přijde“. Někdo MUSÍ jít:
- * celoobrazovkové přivolání a zvuk, dokud někdo neklikne „Jdu tam“. `volat: false` je tichá poznámka v seznamu.
+ * Upozornění s `volat: true` vyžaduje převzetí. Na oddělení někdo jde k dítěti, u zápůjčky jde o vzdálené
+ * upozornění. Obě zazní přes celou obrazovku. `volat: false` je tichá poznámka v seznamu.
  */
 import { UROVEN_PORADI, type Upozorneni } from '@shared/udalosti';
 import type { Device } from '@shared/schema';
@@ -77,7 +77,10 @@ export function hladinaZvuku(cekajici: Upozorneni[], cekajiciProsby = 0): Hladin
 }
 
 /** Medvídek, místnost, dítě: „Medvídek Bruno (pokoj 12, Ema, 6 let)“. Dítě jen když ho známe (zamčená obrazovka ho nemá). */
-export function popisMedvidka(u: Pick<Upozorneni, 'nazev_zarizeni' | 'umisteni'>, dite?: Pick<Device, 'CHILD_NAME' | 'CHILD_AGE'> | null): string {
+export function popisMedvidka(u: Pick<Upozorneni, 'nazev_zarizeni' | 'umisteni' | 'domov'>, dite?: Pick<Device, 'CHILD_NAME' | 'CHILD_AGE'> | null): string {
+  const nazev = /^medv[ií]dek(\s|$)/i.test(u.nazev_zarizeni.trim()) ? u.nazev_zarizeni.trim() : `Medvídek ${u.nazev_zarizeni}`;
+  // Po návratu může mít stejné zařízení jiné dítě. U zápůjčky nikdy nedoplňujeme jeho údaje ani místo.
+  if (u.domov) return nazev;
   const casti: string[] = [];
   if (u.umisteni) casti.push(u.umisteni);
   const jmeno = dite?.CHILD_NAME?.trim();
@@ -87,8 +90,6 @@ export function popisMedvidka(u: Pick<Upozorneni, 'nazev_zarizeni' | 'umisteni'>
     const n = Number(vek);
     casti.push(`${vek} ${n === 1 ? 'rok' : n >= 2 && n <= 4 ? 'roky' : 'let'}`);
   }
-  // název už obvykle začíná „Medvídek …“; nezdvojovat
-  const nazev = /^medv[ií]dek(\s|$)/i.test(u.nazev_zarizeni.trim()) ? u.nazev_zarizeni.trim() : `Medvídek ${u.nazev_zarizeni}`;
   return `${nazev}${casti.length > 0 ? ` (${casti.join(', ')})` : ''}`;
 }
 

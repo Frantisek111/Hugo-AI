@@ -40,7 +40,9 @@ export const upozorneniRoutes = (
     const r = kniha.jdu(u.id, request.uzivatel!.jmeno)!;
     if (!r.uz) {
       zaznamenatCinnost(request, { akce: 'jdu_tam', zarizeni: u.zarizeni, reakce_s: r.reakce_s,
-        popis: `${u.nazev_zarizeni}${u.umisteni ? `, ${u.umisteni}` : ''}: jde za ${r.reakce_s} s${u.eskalovano_cas ? ' (po eskalaci)' : ''}` });
+        popis: (u.domov
+          ? `${u.nazev_zarizeni}: upozornění z domova převzato za ${r.reakce_s} s`
+          : `${u.nazev_zarizeni}${u.umisteni ? `, ${u.umisteni}` : ''}: jde za ${r.reakce_s} s`) + (u.eskalovano_cas ? ' (po eskalaci)' : '') });
     }
     return r.u;
   });
@@ -53,7 +55,7 @@ export const upozorneniRoutes = (
     const r = kniha.vyreseno(u.id, request.uzivatel!.jmeno, telo.data.poznamka)!;
     if (!r.uz) {
       zaznamenatCinnost(request, { akce: 'vyreseno', zarizeni: u.zarizeni, reakce_s: r.reakce_s,
-        popis: `${u.nazev_zarizeni}: vyřešeno za ${r.reakce_s} s${telo.data.poznamka?.trim() ? ' (s poznámkou)' : ''}` });
+        popis: `${u.nazev_zarizeni}: ${u.domov ? 'upozornění z domova ' : ''}vyřešeno za ${r.reakce_s} s${telo.data.poznamka?.trim() ? ' (s poznámkou)' : ''}` });
     }
     return r.u;
   });

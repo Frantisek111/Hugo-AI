@@ -79,7 +79,8 @@ export function kartaUpozorneni(
   od: string | null,
   prosby: Upozorneni[] = [],
 ): KartaUpozorneni {
-  const vybrany = cekajici.find((u) => u.zarizeni === zarizeni) ?? cekajici[0];
+  // Upozornění ze zápůjčky může přijít i po vrácení medvídka. Nesmí se přiřadit nové návštěvě.
+  const vybrany = cekajici.find((u) => !u.domov && u.zarizeni === zarizeni) ?? cekajici[0];
   if (vybrany) return { typ: 'vola', u: vybrany, dalsich: cekajici.length - 1 };
   // FÁZE 6: čekající prosba dítěte (po přivolání, před „někdo jde“)
   const cekajiciProsby = prosby.filter((u) => u.stav === 'nove');
@@ -87,7 +88,7 @@ export function kartaUpozorneni(
   if (prosba) return { typ: 'prosba', u: prosba, dalsich: cekajiciProsby.length - 1 };
   const meze = od ? Date.parse(od) : -Infinity;
   const moje = upozorneni
-    .filter((u) => u.zarizeni === zarizeni && Date.parse(u.cas) >= meze)
+    .filter((u) => !u.domov && u.zarizeni === zarizeni && Date.parse(u.cas) >= meze)
     .sort((a, b) => b.cas.localeCompare(a.cas));
   const jde = moje.find((u) => jePrivolani(u) && jeVCesta(u));
   if (jde) return { typ: 'jde', u: jde };

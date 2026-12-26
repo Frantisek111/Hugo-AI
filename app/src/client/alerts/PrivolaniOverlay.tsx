@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
-import { BellRing, Check, DoorOpen, HandHelping, VolumeX } from 'lucide-react';
+import { BellRing, Check, DoorOpen, HandHelping, Hand, VolumeX } from 'lucide-react';
 import type { Device } from '@shared/schema';
 import { UROVEN_POPIS, type Upozorneni } from '@shared/udalosti';
 import { useLive } from '../hooks/useLive';
@@ -37,11 +37,12 @@ function KartaPrivolani({ u, prvni }: { u: Upozorneni; prvni: boolean }) {
   const popisId = useId();
 
   // Zamčená obrazovka nesmí ukázat dítě, i kdyby ho server omylem poslal
-  const zarizeni = zamceno ? null : snapshot?.zarizeni.find((d) => d.id === u.zarizeni);
+  const zarizeni = zamceno || u.domov ? null : snapshot?.zarizeni.find((d) => d.id === u.zarizeni);
   const naleh = u.uroven === 'nalehave' || u.eskalovano;
   const [heslem, setHeslem] = useState(false);
   const jePin = uzivatel?.ma_pin && !heslem;
   // FÁZE 11: velkým krátký text („Chce deku, je mu zima“), plný popis menším pod ním (nic se neztratí)
+  const Potvrdit = u.domov ? Hand : DoorOpen;
   const text = textUpozorneni(u);
   const plny = u.popis?.trim() && u.popis.trim() !== text ? u.popis.trim() : '';
   const Ikona = ikonaKomponenta(u);
@@ -98,10 +99,12 @@ function KartaPrivolani({ u, prvni }: { u: Upozorneni; prvni: boolean }) {
       </div>
 
       <h2 id={popisId} tabIndex={-1} data-prvni={prvni || undefined} className="mt-3 text-2xl font-semibold leading-tight outline-none sm:text-3xl">
-        {popisMedvidka(u, zarizeni)} volá sestru
+        {u.domov ? <>{text}<span className="mt-1 block break-words text-xl">{popisMedvidka(u)}</span></> : `${popisMedvidka(u, zarizeni)} volá sestru`}
       </h2>
 
-      {zamceno ? (
+      {u.domov ? (
+        <p className="mt-3 text-lg text-text-muted">Po převzetí ostatní uvidí, kdo upozornění řeší.</p>
+      ) : zamceno ? (
         <p className="mt-3 text-lg text-text-muted">Podrobnosti uvidíte po odemknutí.</p>
       ) : (
         <>
@@ -113,7 +116,7 @@ function KartaPrivolani({ u, prvni }: { u: Upozorneni; prvni: boolean }) {
           {plny ? <p className="mt-2 break-words text-text-muted">{plny}</p> : null}
         </>
       )}
-      {u.eskalovano ? <p className="mt-3 font-medium text-danger-ink">Nikdo zatím nejde. Přivolání vidí i správce a všechna oddělení.</p> : null}
+      {u.eskalovano ? <p className="mt-3 font-medium text-danger-ink">{u.domov ? 'Upozornění zatím nikdo nepřevzal. Vidí ho i správce a všechna oddělení.' : 'Nikdo zatím nejde. Přivolání vidí i správce a všechna oddělení.'}</p> : null}
 
       <div className="mt-5">
         {overuji ? (
@@ -130,7 +133,7 @@ function KartaPrivolani({ u, prvni }: { u: Upozorneni; prvni: boolean }) {
                 autoFocus
               />
             </Field>
-            <Button type="submit" aria-describedby={popisId} variant={naleh ? 'danger' : 'primary'} size="lg" loading={busy} icon={<DoorOpen className="h-5 w-5" />}>Potvrdit a jít</Button>
+            <Button type="submit" aria-describedby={popisId} variant={naleh ? 'danger' : 'primary'} size="lg" loading={busy} icon={<Potvrdit className="h-5 w-5" />}>{u.domov ? 'Potvrdit převzetí' : 'Potvrdit a jít'}</Button>
             {uzivatel?.ma_pin ? (
               <Button size="lg" disabled={busy} onClick={() => { setHeslem(!heslem); setKod(''); setChyba(undefined); }}>
                 {jePin ? 'Použít heslo' : 'Použít PIN'}
@@ -144,14 +147,14 @@ function KartaPrivolani({ u, prvni }: { u: Upozorneni; prvni: boolean }) {
             variant={naleh ? 'danger' : 'primary'}
             size="lg"
             loading={busy}
-            icon={<DoorOpen className="h-5 w-5" />}
+            icon={<Potvrdit className="h-5 w-5" />}
             className="min-h-14 w-full text-lg sm:w-auto sm:min-w-[16rem] coarse:min-h-16"
             onClick={() => { if (prilisBrzy()) return; if (zamceno) setOveruji(true); else void jit(); }}
           >
-            Jdu tam
+            {u.domov ? 'Přebírám' : 'Jdu tam'}
           </Button>
         )}
-        {zamceno && !overuji ? <p className="mt-2 text-text-muted">Obrazovka je zamčená: „Jdu tam“ potvrdíte {jePin ? 'PINem' : 'heslem'}, ať je vidět, kdo jde.</p> : null}
+        {zamceno && !overuji ? <p className="mt-2 text-text-muted">Obrazovka je zamčená. {u.domov ? 'Převzetí' : '„Jdu tam“'} potvrdíte {jePin ? 'PINem' : 'heslem'}.</p> : null}
       </div>
     </article>
   );
@@ -219,7 +222,7 @@ export function PrivolaniOverlay() {
         <div className="flex items-center gap-3">
           <BellRing className="h-7 w-7 shrink-0" aria-hidden />
           <h1 id="privolani-nadpis" className="text-2xl font-semibold">
-            {privolani.length === 1 ? 'Medvídek volá sestru' : `Medvídci volají sestru (${privolani.length})`}
+            {privolani.some((u) => u.domov) ? `Čeká na převzetí (${privolani.length})` : privolani.length === 1 ? 'Medvídek volá sestru' : `Medvídci volají sestru (${privolani.length})`}
           </h1>
         </div>
         {privolani.map((u, i) => (
@@ -264,8 +267,8 @@ export function VyreseniDialog({ u, onClose }: { u: Upozorneni | null; onClose: 
     <Dialog
       open={u != null}
       onClose={onClose}
-      title="Přivolání vyřešeno"
-      description={u ? `${popisMedvidka(u)}. Poznámka je nepovinná a uloží se do záznamu činností.` : undefined}
+      title={u?.domov ? 'Vyřešit upozornění z domova' : 'Přivolání vyřešeno'}
+      description={u ? `${popisMedvidka(u)}. Nepovinná poznámka se uloží k upozornění.` : undefined}
       size="sm"
       footer={
         <>
@@ -322,14 +325,15 @@ export function PrubehPrivolani() {
         ))}
         <div role="status">
         {probihajici.map((u) => {
-          const zarizeni = zamceno ? null : snapshot?.zarizeni.find((d) => d.id === u.zarizeni);
+          const zarizeni = zamceno || u.domov ? null : snapshot?.zarizeni.find((d) => d.id === u.zarizeni);
+          const Ikona = u.domov ? Hand : DoorOpen;
           return (
             <div key={u.id} className="border-b border-ok/30 bg-ok/15 text-ok-ink">
               <div className="mx-auto flex max-w-page flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2 sm:px-6">
-                <DoorOpen className="hidden h-5 w-5 shrink-0 sm:block" aria-hidden />
+                <Ikona className="hidden h-5 w-5 shrink-0 sm:block" aria-hidden />
                 <p className="min-w-0 flex-1 basis-72 break-words">
-                  <strong>Jde: {u.jde_kdo ?? 'někdo ze sester'}{u.jde_cas ? `, ${jenCas(u.jde_cas).slice(0, 5)}` : ''}.</strong>{' '}
-                  {popisMedvidka(u, zarizeni)} volal sestru{zamceno ? '.' : `: ${textUpozorneni(u)}`}
+                  <strong>{u.domov ? 'Převzal/a' : 'Jde'}: {u.jde_kdo ?? u.prevzal ?? 'někdo ze sester'}{u.jde_cas ? `, ${jenCas(u.jde_cas).slice(0, 5)}` : ''}.</strong>{' '}
+                  {u.domov ? `${textUpozorneni(u)} – ${popisMedvidka(u)}` : <>{popisMedvidka(u, zarizeni)} volal sestru{zamceno ? '.' : `: ${textUpozorneni(u)}`}</>}
                 </p>
                 {zamceno ? (
                   <span>Po odemknutí obrazovky potvrdíte „Vyřešeno“.</span>
