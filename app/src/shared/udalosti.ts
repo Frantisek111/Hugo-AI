@@ -248,6 +248,8 @@ export interface PasOddeleni {
 
 export interface DnesKarta {
   zarizeni: string;
+  /** Návštěva ze stejného snímku jako dítě. null znamená medvídka bez návštěvy. */
+  navsteva?: string | null;
   nazev: string;
   umisteni: string;
   oddeleni: string;
@@ -255,6 +257,8 @@ export interface DnesKarta {
   souhrn: SouhrnDne | null;
   /** souhrn se právě generuje */
   generuje_se: boolean;
+  /** Zohledňuje i vypnutou službu v produkci. */
+  generovani_dostupne?: boolean;
   /** česká chyba poslední generace (např. chybí ANTHROPIC_API_KEY); UI ji ukáže s akcí */
   chyba?: string;
   /** počet replik dnes */
