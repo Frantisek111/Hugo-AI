@@ -31,6 +31,12 @@ I při vynechání kontroly ověří `npm start` před zápisem dat umístění 
 
 Pokud už v instalaci byly osobní účty, obnovte související soubory ze stejné ověřené zálohy do nové chráněné složky. Při chybějícím `uzivatele.json` vedle dřívějších záznamů nebo chybějícím `nastaveni.yaml` či `zarizeni.yaml` vedle účtů se spuštění zastaví. Nemažte historii ani nevytvářejte prázdný soubor účtů. Při pochybnostech o původu dat předejte obnovu správci pracoviště.
 
+### Když se zobrazí „Účty nelze bezpečně načíst“
+
+Obsah souboru účtů ověřuje až spuštěné Centrum. První zápis již obsahuje správce. Prázdný seznam `[]`, opakované ID nebo osobní číslo či chybějící aktivní správce proto zablokují přihlášení i založení prvního správce. U osobních čísel se při porovnání ignorují krajní mezery a velikost písmen. Číslo zůstává vyhrazené i po deaktivaci účtu.
+
+Zastavte Centrum, ověřte cestu a oprávnění služby a použijte [postup obnovy](ZALOHY.md). Neslučujte jednotlivé účty z různých záloh. Soubor účtů neposílejte s hlášením chyby. Po obnově Centrum znovu spusťte a ověřte přihlášení správce i přístup personálu k příslušným oddělením.
+
 ### Přechod ze starší verze bez osobních účtů
 
 Tento postup použije pověřený správce pouze při doloženém přechodu z verze, která osobní účty ještě nepoužívala.

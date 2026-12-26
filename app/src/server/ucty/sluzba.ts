@@ -158,6 +158,8 @@ export class SluzbaUctu {
     // během porovnávání mohl účet někdo deaktivovat nebo resetovat
     const nyni = u && this.uloziste.podleId(u.id);
     if (!shoda || !nyni?.aktivni || nyni.heslo_hash !== u!.heslo_hash) {
+      // Před prvním správcem by samotný audit po restartu vypadal jako obnova bez účtů.
+      if (!this.uloziste.pocet()) throw new ChybaUctu(401, SPATNE_PRIHLASENI);
       // zadaný text se nezapisuje, pokud nepatří účtu: do pole pro číslo se snadno napíše heslo
       const koho = u ? osoba(u) : 'neznámé osobní číslo';
       this.zaznam({ uzivatel: null, akce: 'prihlaseni_neuspesne', popis: `Neúspěšné přihlášení: ${koho}${pokus.posledni ? '; zablokováno na 5 minut' : ''}` });
