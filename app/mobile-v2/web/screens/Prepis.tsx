@@ -1,8 +1,9 @@
 /** Přepis rozhovoru jako konverzace: dítě vlevo, Hugo vpravo, prosby jantarově, důležité věty s pruhem. */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, HandHelping } from 'lucide-react';
 import { UROVEN_POPIS, type UlozenaUdalost } from '@shared/udalosti';
+import type { Snapshot } from '@shared/schema';
 import { api, ApiChyba } from '@client/api';
 import { useLive, useSseEvent } from '@client/hooks/useLive';
 import { obnovitUcet } from '@client/ucty/ucet';
@@ -21,9 +22,30 @@ const hodiny = (iso: string) => {
 
 export default function PrepisScreen() {
   const { id = '' } = useParams();
+  const { snapshot } = useLive();
+  if (!snapshot) return <main className="screen"><p role="status">Ověřuji návštěvu…</p></main>;
+  return <PrepisNavstevy key={id} id={id} snapshot={snapshot} />;
+}
+
+function PrepisNavstevy({ id, snapshot }: { id: string; snapshot: Snapshot }) {
+  // Přepis se čte podle medvídka. Po jeho předání se další dítě nesmí otevřít samo.
+  const navsteva = snapshot.navstevy?.[id]?.id;
+  const [priOtevreni] = useState(navsteva);
+  const device = snapshot.zarizeni.find((d) => d.id === id);
+  if (!device || (!device.CHILD_NAME && !device.CHILD_AGE) || priOtevreni !== navsteva) {
+    return (
+      <main className="screen">
+        <p role="status">Přepis už není dostupný.</p>
+        <Link className="btn" to="/">Zpět na oddělení</Link>
+      </main>
+    );
+  }
+  return <Prepis id={id} nazev={device.nazev} />;
+}
+
+function Prepis({ id, nazev }: { id: string; nazev: string }) {
   const navigate = useNavigate();
-  const { snapshot, spojeni } = useLive();
-  const nazev = snapshot?.zarizeni.find((d) => d.id === id)?.nazev ?? 'Medvídek';
+  const { spojeni } = useLive();
   const [jenDulezite, setJenDulezite] = useState(false);
   const [radky, setRadky] = useState<Radek[] | null>(null);
   const [chyba, setChyba] = useState('');

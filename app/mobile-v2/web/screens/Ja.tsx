@@ -15,7 +15,7 @@ const TEMATA: { value: VolbaTematu; label: string; ikona: JSX.Element }[] = [
 ];
 
 const OZNAMENI_TEXT: Record<StavOznameni, string> = {
-  povoleno: 'Zapnutá. Přivolání přijde i se zamčeným telefonem.',
+  povoleno: 'Povolená v nastavení telefonu',
   zakazano: 'Vypnutá. Přivolání na pozadí nepřijdou, zapněte je.',
   'kanal-vypnut': 'Přivolání sestry má v Androidu vypnutý kanál. Zapněte ho.',
   neznamo: '',
@@ -113,7 +113,7 @@ export default function JaScreen() {
             </button>
             <button type="button" className="radek-nastaveni" style={{ borderTop: '1px solid var(--rule)' }} onClick={() => void ucet.zamknout().catch(() => undefined)}>
               <Lock aria-hidden />
-              <span>Zamknout teď<small>Když telefon odkládáte. Přivolání přijdou dál.</small></span>
+              <span>Zamknout teď<small>Skryje údaje o dětech. Přivolání zůstanou zapnutá.</small></span>
             </button>
           </div>
         </section>
@@ -136,12 +136,12 @@ export default function JaScreen() {
                 // klepnutí zvuk odemkne; krátké pípnutí ukáže, že funguje
                 window.setTimeout(() => {
                   pipnout();
-                  oznam({ ton: stavZvuku() === 'pripraven' ? 'ok' : 'danger', text: stavZvuku() === 'pripraven' ? 'Zvuk přivolání funguje.' : 'Zvuk se nepodařilo zapnout. Zkontrolujte hlasitost médií.' });
+                  oznam({ ton: stavZvuku() === 'pripraven' ? 'ok' : 'danger', text: stavZvuku() === 'pripraven' ? 'Pokud jste neslyšeli tón, zkontrolujte hlasitost médií.' : 'Zvuk se nepodařilo zapnout. Zkontrolujte hlasitost médií.' });
                 }, 150);
               }}
             >
               <Volume2 aria-hidden />
-              <span>Vyzkoušet zvuk<small>Hraje přes hlasitost médií. Přivolání nejde ztlumit.</small></span>
+              <span>Vyzkoušet zvuk<small>Hlasitost tónu se řídí hlasitostí médií v telefonu.</small></span>
             </button>
           </div>
         </section>

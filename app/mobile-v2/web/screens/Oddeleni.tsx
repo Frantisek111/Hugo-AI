@@ -4,7 +4,7 @@
  */
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Check, ChevronDown, ChevronRight, UserPlus } from 'lucide-react';
+import { CalendarDays, Check, ChevronDown, ChevronRight } from 'lucide-react';
 import type { Device, Snapshot } from '@shared/schema';
 import { KROK_POPIS } from '@shared/protokol';
 import { useLive } from '@client/hooks/useLive';
@@ -15,7 +15,7 @@ import { slozitVysetreni } from '@client/vysetreni/useVysetreni';
 import { let_, nastavitOddeleni, useTed, useVybraneOddeleni } from '../lib/stav';
 import { Kruh, List, Tlacitko } from '../ui/prvky';
 import { Pruhy } from './Volani';
-import { VydatList } from './Vydat';
+import { porovnatMisto, VydatList } from './Vydat';
 
 export const stavKruhu = (p: PohledZarizeni) => (p.stav === 'chyba' ? 'chyba' : p.stav === 'online' ? 'online' : 'offline');
 export const mluvi = (p: PohledZarizeni) => p.vRozhovoru || ['mluví', 'poslouchá', 'přemýšlí'].includes(p.spojeni?.stav ?? '');
@@ -53,10 +53,11 @@ function RadekUDitete({ p, snapshot, ted }: { p: PohledZarizeni; snapshot: Snaps
         <span>{[p.device.nazev, p.device.umisteni].filter(Boolean).join(', ')}</span>
         <span className="stitky">
           {v ? <span className="stitek">{v.vysetreniText}</span> : null}
+          {v?.navsteva?.plan?.text ? <span className="stitek">Statečný plán</span> : null}
           {v?.faze ? <span className="stitek" data-ton={posledni ? 'go' : 'brand'}>{posledni ? 'Hotovo' : KROK_POPIS[v.faze]}</span> : null}
           {strach ? <span className="stitek" data-ton={v?.po != null ? (strachTon(v.po) === 'ok' ? 'go' : strachTon(v.po) === 'warn' ? 'ask' : 'err') : undefined}>{strach}</span> : null}
           {jazyk ? <span className="stitek">{jazyk}</span> : null}
-          {p.stav === 'offline' ? <span className="stitek" data-ton="err">Offline {videnoText(p, ted)}</span> : null}
+          {p.stav === 'offline' ? <span className="stitek" data-ton="err">Odpojený, naposledy {videnoText(p, ted)}</span> : null}
           {chyba ? <span className="stitek" data-ton="ask">{chyba}</span> : null}
         </span>
       </span>
@@ -65,17 +66,17 @@ function RadekUDitete({ p, snapshot, ted }: { p: PohledZarizeni; snapshot: Snaps
   );
 }
 
-function RadekVolny({ p, onVydat }: { p: PohledZarizeni; onVydat: () => void }) {
+function RadekVolny({ p, onVydat, pripojeno }: { p: PohledZarizeni; onVydat: () => void; pripojeno: boolean }) {
   return (
     <div className="medvidek" style={{ paddingRight: '0.75rem' }}>
-      <Link to={`/medvidek/${encodeURIComponent(p.device.id)}`} style={{ display: 'contents', color: 'inherit', textDecoration: 'none' }}>
+      <Link to={`/medvidek/${encodeURIComponent(p.device.id)}`} className="volny-detail">
         <Kruh nazev={p.device.nazev} stav={stavKruhu(p)} mluvi={mluvi(p)} />
         <span className="medvidek-text">
           <b>{p.device.nazev}</b>
           <span>{p.device.umisteni || 'Bez místnosti'}</span>
         </span>
       </Link>
-      <Tlacitko male varianta="primarni" ikona={<UserPlus aria-hidden size={18} />} onClick={onVydat} aria-label={`Vydat dítěti: ${p.device.nazev}`}>
+      <Tlacitko male disabled={!pripojeno} onClick={onVydat} aria-label={`Vydat dítěti: ${p.device.nazev}`}>
         Vydat
       </Tlacitko>
     </div>
@@ -89,7 +90,7 @@ function RadekNedostupny({ p, ted }: { p: PohledZarizeni; ted: number }) {
       <span className="medvidek-text">
         <b>{p.device.nazev}</b>
         <span>
-          {p.stav === 'chyba' ? 'Chyba medvídka' : p.stav === 'neznamy' ? 'Nespárovaný' : `Offline, naposledy ${videnoText(p, ted)}`}
+          {p.stav === 'chyba' ? 'Chyba medvídka' : p.stav === 'neznamy' ? 'Nespárovaný' : `Odpojený, naposledy ${videnoText(p, ted)}`}
           {p.device.umisteni ? `, ${p.device.umisteni}` : ''}
         </span>
       </span>
@@ -134,7 +135,7 @@ export function HlavaOddeleni() {
 }
 
 export default function OddeleniScreen() {
-  const { snapshot } = useLive();
+  const { snapshot, spojeni } = useLive();
   const povolena = useOddeleniUzivatele(snapshot);
   const oddeleni = useVybraneOddeleni(povolena);
   const ted = useTed(30_000);
@@ -143,7 +144,7 @@ export default function OddeleniScreen() {
   const skupiny = useMemo(() => {
     if (!snapshot) return null;
     const pohledy = snapshot.zarizeni.filter((d) => !oddeleni || d.oddeleni === oddeleni).map((d) => pohledZarizeni(d, snapshot));
-    const podleMista = (a: PohledZarizeni, b: PohledZarizeni) => a.device.umisteni.localeCompare(b.device.umisteni, 'cs', { numeric: true }) || a.device.nazev.localeCompare(b.device.nazev, 'cs');
+    const podleMista = (a: PohledZarizeni, b: PohledZarizeni) => porovnatMisto(a.device, b.device);
     return {
       uDeti: pohledy.filter((p) => p.vydan).sort(podleMista),
       volni: pohledy.filter((p) => !p.vydan && p.stav === 'online').sort(podleMista),
@@ -169,13 +170,7 @@ export default function OddeleniScreen() {
             <section className="sekce" aria-labelledby="s-deti">
               <h2 id="s-deti">U dětí <span className="num">{skupiny.uDeti.length}</span></h2>
               {skupiny.uDeti.length === 0 ? (
-                <div className="prazdno">
-                  <h3>Žádný medvídek není u dítěte</h3>
-                  <p>{skupiny.volni.length > 0 ? 'Vyberte volného medvídka níže a vydejte ho dítěti.' : 'Až bude některý medvídek připojený, půjde vydat dítěti.'}</p>
-                  {skupiny.volni.length > 0 ? (
-                    <Tlacitko varianta="primarni" ikona={<UserPlus aria-hidden />} onClick={() => setVydat({ otevreno: true, id: null })}>Vydat dítěti</Tlacitko>
-                  ) : null}
-                </div>
+                <p className="u-deti-prazdno">{skupiny.volni.length > 0 ? 'Při vydání vyberte návštěvu nebo zadejte nové dítě.' : 'K vydání je potřeba připojený medvídek.'}</p>
               ) : (
                 <ul className="seznam">
                   {skupiny.uDeti.map((p) => <li key={p.device.id}><RadekUDitete p={p} snapshot={snapshot} ted={ted} /></li>)}
@@ -186,8 +181,9 @@ export default function OddeleniScreen() {
             {skupiny.volni.length > 0 ? (
               <section className="sekce" aria-labelledby="s-volni">
                 <h2 id="s-volni">Volní <span className="num">{skupiny.volni.length}</span></h2>
+                <Tlacitko varianta="primarni" disabled={spojeni !== 'pripojeno'} ikona={<CalendarDays aria-hidden size={20} />} onClick={() => setVydat({ otevreno: true, id: null })}>Vydat k návštěvě</Tlacitko>
                 <ul className="seznam">
-                  {skupiny.volni.map((p) => <li key={p.device.id}><RadekVolny p={p} onVydat={() => setVydat({ otevreno: true, id: p.device.id })} /></li>)}
+                  {skupiny.volni.map((p) => <li key={p.device.id}><RadekVolny p={p} pripojeno={spojeni === 'pripojeno'} onVydat={() => setVydat({ otevreno: true, id: p.device.id })} /></li>)}
                 </ul>
               </section>
             ) : null}
@@ -203,7 +199,7 @@ export default function OddeleniScreen() {
           </>
         )}
       </main>
-      <VydatList otevreno={vydat.otevreno} zarizeniId={vydat.id} onZavrit={() => setVydat({ otevreno: false, id: null })} />
+      <VydatList otevreno={vydat.otevreno} zarizeniId={vydat.id} oddeleni={oddeleni} onZavrit={() => setVydat({ otevreno: false, id: null })} />
     </>
   );
 }

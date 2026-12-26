@@ -7,11 +7,10 @@ import { useEffect, useRef, useState } from 'react';
 import { BellRing, Check, DoorOpen, HandHelping, VolumeX } from 'lucide-react';
 import { UROVEN_POPIS, type Upozorneni } from '@shared/udalosti';
 import type { Device } from '@shared/schema';
-import { ApiChyba } from '@client/api';
 import { ikonaKomponenta, textUpozorneni } from '@client/alerts/text';
 import { jakDlouho } from '@client/alerts/privolani';
 import { useLive } from '@client/hooks/useLive';
-import { ucet, useUcet } from '@client/ucty/ucet';
+import { textChyby, ucet, useUcet } from '@client/ucty/ucet';
 import { nativni } from '../lib/native';
 import { hhmm, let_, useTed, useZpet } from '../lib/stav';
 import { useUpozorneni } from '../lib/upozorneni';
@@ -35,6 +34,7 @@ export function Volani() {
   const ted = useTed();
   const [vybrane, setVybrane] = useState<string | null>(null);
   const [overuji, setOveruji] = useState(false);
+  const [heslem, setHeslem] = useState(false);
   const [chyba, setChyba] = useState<string>();
   const [busy, setBusy] = useState(false);
   const zobrazeno = useRef(0);
@@ -46,6 +46,7 @@ export function Volani() {
   useEffect(() => {
     zobrazeno.current = Date.now();
     setOveruji(false);
+    setHeslem(false);
     setChyba(undefined);
   }, [u?.id]);
 
@@ -71,7 +72,7 @@ export function Volani() {
   );
   const eskalace = privolani.some((p) => p.eskalovano);
   const ostatni = privolani.filter((p) => p.id !== u.id);
-  const jePin = uzivatel?.ma_pin ?? false;
+  const jePin = uzivatel?.ma_pin && !heslem;
   const kdoDite = dite(zarizeni);
 
   async function jit() {
@@ -86,13 +87,13 @@ export function Volani() {
   }
 
   async function overitAJit(kod: string) {
-    if (!u) return;
+    if (!u || busy) return;
     setBusy(true);
     setChyba(undefined);
     try {
       await ucet.odemknout(jePin ? { pin: kod } : { heslo: kod });
     } catch (e) {
-      setChyba(e instanceof ApiChyba && e.status === 429 ? e.message : jePin ? 'PIN nesedí.' : 'Heslo nesedí.');
+      setChyba(textChyby(e, 'Přivolání se nepodařilo potvrdit. Zkuste to znovu.'));
       setBusy(false);
       return;
     }
@@ -121,7 +122,7 @@ export function Volani() {
         {kdoDite ? <p className="volani-misto">{kdoDite} volá sestru</p> : <p className="volani-misto">Volá sestru</p>}
         <p className="volani-cas" aria-hidden>čeká {jakDlouho(u.cas, ted)}</p>
         {zamceno ? (
-          <p id="volani-popis" className="volani-popis">Co dítě řeklo, uvidíte po potvrzení.</p>
+          <p id="volani-popis" className="volani-popis">Podrobnosti se zobrazí po odemknutí.</p>
         ) : (
           <>
             <p id="volani-popis" className="volani-popis" style={{ display: 'flex', alignItems: 'flex-start', gap: '0.5rem' }}>
@@ -164,6 +165,7 @@ export function Volani() {
             <>
               <p style={{ fontWeight: 600, textAlign: 'center' }}>Potvrďte PINem, že jdete ({uzivatel?.jmeno})</p>
               <PinKlavesnice onHotovo={(pin) => void overitAJit(pin)} chyba={chyba} zaneprazdneno={busy} />
+              <Tlacitko male disabled={busy} onClick={() => { setChyba(undefined); setHeslem(true); }}>Použít heslo</Tlacitko>
             </>
           ) : (
             <HesloPotvrzeni jmeno={uzivatel?.jmeno ?? ''} chyba={chyba} busy={busy} onPotvrdit={(h) => void overitAJit(h)} />
@@ -317,7 +319,7 @@ export function Pruhy() {
       {zvuk === 'zablokovano' && privolani.length === 0 ? (
         <div className="pruh zvuk">
           <VolumeX aria-hidden />
-          <p>Zvuk přivolání je zatím vypnutý. Zapne se prvním klepnutím.</p>
+          <p>Zvuk přivolání je vypnutý</p>
           <Tlacitko male onClick={() => undefined}>Zapnout</Tlacitko>
         </div>
       ) : null}

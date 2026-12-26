@@ -16,7 +16,6 @@ import UpozorneniScreen from './screens/Upozorneni';
 import JaScreen from './screens/Ja';
 import { useUpozorneni } from './lib/upozorneni';
 import { nainstalovatZpet, pouzitTema } from './lib/stav';
-import { ToastProvider } from './ui/prvky';
 import './app.css';
 
 function Taby() {
@@ -82,11 +81,9 @@ pouzitTema();
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <HashRouter>
-      <ToastProvider>
-        <Brana nadZamkem={<Volani />}>
-          <Aplikace />
-        </Brana>
-      </ToastProvider>
+      <Brana nadZamkem={<Volani />}>
+        <Aplikace />
+      </Brana>
     </HashRouter>
   </StrictMode>,
 );
