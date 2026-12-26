@@ -33,7 +33,7 @@ Vydání nemocnice zobrazí jedinou povolenou adresu HTTPS podle `HUGO_MOBIL_ORI
 
 Hledání v místní síti, ruční zadání místní IP adresy a dříve použitá testovací připojení jsou dostupná jen v aplikaci označené **(test)**. Změny v `www/` vyžadují nové sestavení APK, změny ve `web/` se nasazují s Centrem.
 
-Ve složce `app` po instalaci závislostí Centra a prohlížeče Chromium pro Playwright spusťte `node --test mobile-v2/tests/android.mjs`. Proměnná `CHROMIUM` může obsahovat cestu k místnímu Chromiu. Testy spustí Vite na `127.0.0.1:5293`, napodobí nativní most obou aplikací a použijí smyšlené údaje ve webovém rozhraní v2. Volitelná proměnná `SNIMKY` určuje složku pro snímky obrazovky. Hledání přes Wi-Fi a oznámení je potřeba ověřit na zařízení.
+Ve složce `app` po instalaci závislostí Centra a prohlížeče Chromium pro Playwright spusťte `node --test mobile-v2/tests/android.mjs`. Proměnná `CHROMIUM` může obsahovat cestu k místnímu Chromiu. Testy spustí Vite na `127.0.0.1:5293`, napodobí nativní rozhraní obou aplikací a použijí smyšlené údaje ve webovém rozhraní v2. Pokud je port obsazený, zadejte volný místní port stejným způsobem jako [při zkoušce Centra](../README.md#11-vývoj-a-testy), například `$env:HUGO_E2E_PORT = '52000'` v PowerShellu. Obě sady zkoušek spouštějte postupně. Volitelná proměnná `SNIMKY` určuje složku pro snímky obrazovky. Hledání přes Wi-Fi a oznámení je potřeba ověřit na zařízení.
 
 ## Co je nové oproti verzi 1
 
