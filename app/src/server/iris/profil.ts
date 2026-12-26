@@ -20,36 +20,110 @@ const textPrilohy = (d: Zdroj) => {
   return typeof data === 'string' ? Buffer.from(data, 'base64').toString('utf8') : '';
 };
 
-export function vekZ(narozeni: string | undefined, dnes = new Date()): number | null {
-  if (!narozeni) return null;
-  const n = new Date(narozeni);
-  if (Number.isNaN(n.getTime())) return null;
-  let v = dnes.getFullYear() - n.getFullYear();
-  if (dnes.getMonth() < n.getMonth() || (dnes.getMonth() === n.getMonth() && dnes.getDate() < n.getDate())) v--;
-  return Math.max(0, v);
+const praha = new Intl.DateTimeFormat('cs-CZ', {
+  timeZone: 'Europe/Prague', year: 'numeric', month: '2-digit', day: '2-digit',
+});
+
+function denVPraze(dnes: Date) {
+  const casti = praha.formatToParts(dnes);
+  const cast = (typ: 'year' | 'month' | 'day') => casti.find((c) => c.type === typ)!.value;
+  return cast('year').padStart(4, '0') + '-' + cast('month') + '-' + cast('day');
 }
 
-/** nejvyšší věk dítěte v seznamu „Vydat“ (do 18 let včetně); dospělí pacienti nemocnice se nenabízejí */
+/** Samotný Date přijme i některé neexistující dny a převede je do následujícího měsíce. */
+function platnyDen(x: string): boolean {
+  if (!/^(?!0000)\d{4}-\d{2}-\d{2}$/.test(x)) return false;
+  const den = new Date(x + 'T00:00:00Z');
+  return Number.isFinite(den.getTime()) && den.toISOString().slice(0, 10) === x;
+}
+
+export function vekZ(narozeni: string | undefined, dnes = new Date()): number | null {
+  if (typeof narozeni !== 'string' || !platnyDen(narozeni) || !Number.isFinite(dnes.getTime())) return null;
+  const den = denVPraze(dnes);
+  if (narozeni > den) return null;
+  // U narození 29. února se v nepřestupném roce věk zvýší 1. března.
+  const predNarozeninami = den.slice(5) < narozeni.slice(5);
+  return Number(den.slice(0, 4)) - Number(narozeni.slice(0, 4)) - Number(predNarozeninami);
+}
+
+/** Nejvyšší věk v seznamu „Vydat“ včetně dne před devatenáctými narozeninami. */
 export const VEK_DITE_MAX = 18;
 
-/**
- * FHIR hledání `birthdate`: jen děti (narozené po dni, kdy by jim bylo VEK_DITE_MAX + 1).
- * Pacient bez data narození se tím skryje; nemocniční záznamy ho mají vždy a aplikace pacienty v IRIS nezakládá.
- */
+/** Předvýběr na serveru FHIR. Skutečnou způsobilost každého záznamu kontrolujeme i místně. */
 export function filtrDeti(dnes = new Date()): string {
-  const d = new Date(Date.UTC(dnes.getUTCFullYear() - (VEK_DITE_MAX + 1), dnes.getUTCMonth(), dnes.getUTCDate()));
-  return `gt${d.toISOString().slice(0, 10)}`;
+  const den = denVPraze(dnes);
+  const rok = Number(den.slice(0, 4)) - (VEK_DITE_MAX + 1);
+  const hranice = rok + den.slice(4);
+  // Při dotazu 29. února nesmíme ztratit děti narozené 1. března.
+  return 'gt' + (platnyDen(hranice) ? hranice : rok + '-02-28');
 }
 
-export function pacientZFhir(p: Zdroj, extra: { vysetreni?: string; doprovod?: string; vracejici?: boolean } = {}): PacientFhir {
-  const jmeno = (p.name as { text?: string; given?: string[] }[] | undefined)?.[0];
-  const jazyk = (p.communication as { language?: { coding?: { code?: string }[] } }[] | undefined)?.[0]?.language?.coding?.[0]?.code ?? 'cs';
-  const narozeni = typeof p.birthDate === 'string' ? p.birthDate : null;
+const objekt = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x);
+const CAS_SE_ZONOU = /^T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-](?:(?:0\d|1[0-3]):[0-5]\d|14:00))$/;
+
+/** Obě meze FHIR Period platí včetně uvedeného dne. Přesný čas vyžaduje časové pásmo. */
+function aktualniJmeno(period: unknown, dnes: Date): boolean {
+  if (period === undefined) return true;
+  if (!objekt(period) || (period.start === undefined && period.end === undefined)) return false;
+  for (const mez of ['start', 'end'] as const) {
+    const x = period[mez];
+    if (x === undefined) continue;
+    if (typeof x !== 'string') return false;
+    if (/^(?!0000)\d{4}(?:-(?:0[1-9]|1[0-2]))?$/.test(x) || platnyDen(x)) {
+      const den = denVPraze(dnes).slice(0, x.length);
+      if (mez === 'start' ? den < x : den > x) return false;
+    } else {
+      if (!platnyDen(x.slice(0, 10)) || !CAS_SE_ZONOU.test(x.slice(10))) return false;
+      const cas = Date.parse(x);
+      if (!Number.isFinite(cas) || (mez === 'start' ? dnes.getTime() < cas : dnes.getTime() > cas)) return false;
+    }
+  }
+  return true;
+}
+
+function krestniJmeno(hodnota: unknown): string | undefined {
+  if (typeof hodnota !== 'string') return;
+  const jmeno = hodnota.normalize('NFC');
+  if (jmeno.length > 40 || jmeno.toLocaleLowerCase('cs') === 'dítě') return;
+  if (/^\p{L}[\p{L}\p{M}]*(?:['’‐‑-]\p{L}[\p{L}\p{M}]*)*$/u.test(jmeno)) return jmeno;
+}
+
+/** Nikdy neodvozovat křestní jméno z celého jména, příjmení ani pořadí různých platných záznamů. */
+function jmenoPacienta(p: Zdroj, dnes: Date): string | undefined {
+  if (!Array.isArray(p.name)) return;
+  let jmeno: string | undefined;
+  for (const n of p.name) {
+    if (!objekt(n) || !Array.isArray(n.given) || !aktualniJmeno(n.period, dnes)) continue;
+    if (n.use !== undefined && n.use !== 'usual' && n.use !== 'official') continue;
+    const prvni = krestniJmeno(n.given[0]);
+    if (!prvni) continue;
+    if (jmeno && jmeno !== prvni) return;
+    jmeno = prvni;
+  }
+  return jmeno;
+}
+
+export function lzeNabidnoutPacienta(p: Zdroj, dnes = new Date()): boolean {
+  if (p?.resourceType !== 'Patient' || !idFhir(p.id)
+    || (Object.hasOwn(p, 'active') && p.active !== true)
+    || (Object.hasOwn(p, 'deceasedBoolean') && p.deceasedBoolean !== false)
+    || Object.hasOwn(p, 'deceasedDateTime') || Object.hasOwn(p, 'deceased')) return false;
+  const vek = vekZ(typeof p.birthDate === 'string' ? p.birthDate : undefined, dnes);
+  return vek !== null && vek <= VEK_DITE_MAX && !!jmenoPacienta(p, dnes);
+}
+
+export function pacientZFhir(
+  p: Zdroj, extra: { vysetreni?: string; doprovod?: string; vracejici?: boolean } = {}, dnes = new Date(),
+): PacientFhir {
+  const kod = (p.communication as { language?: { coding?: { code?: string }[] } }[] | undefined)?.[0]?.language?.coding?.[0]?.code ?? 'cs';
+  const jazyk = typeof kod === 'string' && /^[a-z]{2}(?:-[a-z0-9]{2,8})*$/i.test(kod) ? kod.slice(0, 2).toLowerCase() : '';
+  const vek = vekZ(typeof p.birthDate === 'string' ? p.birthDate : undefined, dnes);
   const vysetreni = vysetreniHugo(extra.vysetreni);
   return {
-    id: p.id ?? '', jmeno: jmeno?.given?.[0] ?? jmeno?.text ?? 'Dítě', vek: vekZ(narozeni ?? undefined), narozeni,
-    jazyk: typeof jazyk === 'string' ? jazyk.slice(0, 2) : '', ...(vysetreni ? { vysetreni_dnes: vysetreni } : {}),
-    ...(extra.doprovod ? { doprovod: extra.doprovod } : {}), vracejici: Boolean(extra.vracejici),
+    id: idFhir(p.id) ? p.id : '', jmeno: jmenoPacienta(p, dnes) ?? 'Dítě', vek,
+    narozeni: vek !== null && typeof p.birthDate === 'string' ? p.birthDate : null,
+    jazyk: Object.hasOwn(JAZYK, jazyk) ? jazyk : '', ...(vysetreni ? { vysetreni_dnes: vysetreni } : {}),
+    ...(extra.doprovod && DOPROVOD.has(extra.doprovod) ? { doprovod: extra.doprovod } : {}), vracejici: extra.vracejici === true,
   };
 }
 
@@ -86,11 +160,6 @@ function vysetreniHugo(kod: unknown): Procedura | undefined {
   return typeof kod === 'string' && Object.hasOwn(PROCEDURA_POPIS, kod) ? kod as Procedura : undefined;
 }
 
-function jmenoProHuga(jmeno: unknown) {
-  // Jen jedno křestní jméno. FHIR name.text může obsahovat i příjmení a další údaje.
-  return typeof jmeno === 'string' && /^[\p{L}][\p{L}\p{M}'’-]{0,39}$/u.test(jmeno) ? jmeno : 'Dítě';
-}
-
 const DOPROVOD = new Set(['maminka', 'tatínek', 'babička', 'dědeček', 'rodič', 'maminka a tatínek']);
 function kdo(r: Zdroj) {
   const text = (r.relationship as { text?: string }[] | undefined)?.[0]?.text;
@@ -114,9 +183,20 @@ export interface Podklady {
   zdroje: ZdrojProfilu[];
 }
 
+/** Od výběru se záznam mohl změnit. Před dotazy na související údaje dítě ověříme znovu. */
+async function overitDite(klient: FhirKlient, patient: string) {
+  overId(patient);
+  const p = await klient.cist('Patient', patient);
+  const dnes = new Date();
+  if (p?.id !== patient || !lzeNabidnoutPacienta(p, dnes)) {
+    throw new StorageError(409, 'Vybrané dítě se nepodařilo ověřit. Vyberte je znovu.');
+  }
+  return { p, dnes };
+}
+
 /** Detail pro personál může ukázat vlastní souhrny. Pro běžný návrh je vůbec nečteme. */
 export async function historieZFhir(klient: FhirKlient, patient: string): Promise<NavstevaFhir[]> {
-  overId(patient);
+  await overitDite(klient, patient);
   return historieNavstev(klient, patient, true);
 }
 
@@ -175,15 +255,11 @@ function zdrojeProfilu(typy: string[], demo: boolean): ZdrojProfilu[] {
 }
 
 export async function nactiPodklady(klient: FhirKlient, _pamet: VektorovaPamet | null, patient: string, vysetreniZarizeni?: string): Promise<Podklady> {
-  overId(patient);
   const vybrane = vysetreniHugo(vysetreniZarizeni);
   if (vysetreniZarizeni !== undefined && vybrane === undefined) {
     throw new StorageError(400, 'Vyberte vyšetření ze seznamu.');
   }
-  const p = await klient.cist('Patient', patient);
-  if (p.resourceType !== 'Patient' || p.id !== patient || p.active === false) {
-    throw new StorageError(409, 'Vybrané dítě se nepodařilo ověřit. Vyberte je znovu.');
-  }
+  const { p, dnes } = await overitDite(klient, patient);
   const tagy = (p.meta as { tag?: Kod['coding'] } | undefined)?.tag;
   const demo = !produkce() && kodHugo({ coding: tagy }) === 'demo';
   const subject = 'Patient/' + patient;
@@ -200,8 +276,7 @@ export async function nactiPodklady(klient: FhirKlient, _pamet: VektorovaPamet |
   const doprovod = doprovody.filter((r) => patri(r, 'RelatedPerson', patient) && r.active !== false).map(kdo).find(Boolean) ?? null;
   const poznamky = docs.filter((d) => patri(d, 'DocumentReference', patient) && d.status === 'current'
     && kodHugo(d.type) === 'poznamky-personalu' && !d.context).map(textPrilohy).filter(Boolean);
-  const pacient = pacientZFhir(p, { vysetreni, doprovod: doprovod ?? undefined, vracejici: navstevy.length > 0 });
-  pacient.jmeno = jmenoProHuga((p.name as { given?: string[] }[] | undefined)?.[0]?.given?.[0]);
+  const pacient = pacientZFhir(p, { vysetreni, doprovod: doprovod ?? undefined, vracejici: navstevy.length > 0 }, dnes);
   pacient.narozeni = null;
   const typy = ['Patient'];
   if (vysetreni && objednano.includes(vysetreni)) typy.push('ServiceRequest');
@@ -246,7 +321,7 @@ const NABIDKY = [
 /** Profil používá jen vybrané údaje. Žádné volné poznámky, citace ani texty od jiných dětí. */
 export function profilSablonou(p: Podklady, nabidka = 0): string {
   const { pacient: d } = p;
-  const jmeno = jmenoProHuga(d.jmeno);
+  const jmeno = krestniJmeno(d.jmeno) ?? 'Dítě';
   const rod = p.rod ?? urcitRod(undefined, jmeno);
   const ON = (m: string, f: string, n: string) => (rod === 'm' ? m : rod === 'f' ? f : n);
   const vek = d.vek != null && Number.isInteger(d.vek) && d.vek >= 0 && d.vek <= VEK_DITE_MAX ? d.vek : null;
