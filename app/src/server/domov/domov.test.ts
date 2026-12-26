@@ -97,7 +97,7 @@ describe('aktivace telefonu rodiče', () => {
   });
 
   it('po pěti chybách odpojí i živé spojení a zámek trvá 15 minut přes restart', async () => {
-    const { aktivovat, ucty, rodic, modul, hodiny, d } = pripravit();
+    const { aktivovat, ucty, rodic, modul, hodiny, d, sluzba, vycistit } = pripravit();
     const { token } = await aktivovat();
     const konec = vi.fn();
     const ws = modul.wsOtevrit(token, vi.fn(), konec);
@@ -106,9 +106,13 @@ describe('aktivace telefonu rodiče', () => {
     }
     expect(konec).toHaveBeenCalledOnce();
     ws?.zavrit();
+    expect(ucty.seznam()[0].zamceno_do).toBe(new Date(hodiny.ted + 15 * 60_000).toISOString());
+    await expect(sluzba.pujcit(medved, rodic.id, '2026-11-29')).rejects.toThrow('dočasně zamčený');
+    expect(vycistit).not.toHaveBeenCalled();
     const poRestartu = vytvoritDomov(d).sluzba.ucty;
     await expect(poRestartu.prihlasit(rodic.id, pin, token)).rejects.toMatchObject({ status: 429 });
     hodiny.ted += 15 * 60_000;
+    expect(ucty.seznam()[0].zamceno_do).toBeUndefined();
     expect((await poRestartu.prihlasit(rodic.id, pin, token)).token).toBe(token);
   });
 
@@ -163,6 +167,22 @@ describe('předání a vrácení medvídka', () => {
     vycistit.mockResolvedValueOnce(false);
     await expect(predat()).rejects.toThrow('nepotvrdil');
     expect(sluzba.rezervovano(medved)).toBe(false);
+  });
+
+  it.each([{ online: false }, { stav: 'wifi' }, { mluvi: true }])('po potvrzení smazání znovu ověří medvídka před zápisem (%o)', async (zmena) => {
+    const { sluzba, rodic, aktivovat, pripojeni, vycistit } = pripravit();
+    await aktivovat();
+    const zmenitStav = async () => { Object.assign(pripojeni, zmena); return true; };
+    vycistit.mockImplementationOnce(zmenitStav);
+    await expect(sluzba.pujcit(medved, rodic.id, '2026-11-29')).rejects.toMatchObject({ status: 409 });
+    expect(sluzba.zapujcky()).toEqual({});
+    expect(sluzba.rezervovano(medved)).toBe(false);
+    Object.assign(pripojeni, { online: true, mluvi: false, stav: 'klid' });
+    const z = await sluzba.pujcit(medved, rodic.id, '2026-11-29');
+    vycistit.mockImplementationOnce(zmenitStav);
+    await expect(sluzba.ukoncit(medved, z)).rejects.toMatchObject({ status: 409 });
+    expect(sluzba.zapujcky()[medved]?.od).toBe(z.od);
+    expect(sluzba.rezervovano(medved)).toBe(true);
   });
 
   it('v průběhu čekání na zařízení nedovolí dvě předání ani odhlášený telefon', async () => {

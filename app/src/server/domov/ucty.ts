@@ -119,6 +119,7 @@ export class UctyDomova {
     return this.stav.ucty.map((u) => ({
       id: u.id, revize: u.revize, jmeno: u.jmeno, dite: u.dite, oddeleni: u.oddeleni, vytvoreno: u.vytvoreno,
       pripojen: Boolean(u.pinHash && u.tokenHash), zarizeni: zarizeni.get(u.id) ?? null,
+      ...(u.zamekDo > this.now ? { zamceno_do: new Date(u.zamekDo).toISOString() } : {}),
       aktivace_do: u.kodHash && u.kodVyprsi && Date.parse(u.kodVyprsi) > this.now ? u.kodVyprsi : null,
     }));
   }

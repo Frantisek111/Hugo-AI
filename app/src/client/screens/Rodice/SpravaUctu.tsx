@@ -76,7 +76,7 @@ function KodTelefonu({ data }: { data: AktivaceRodice }) {
 
   return (
     <div className="flex flex-col gap-3">
-      <p>V aplikaci Nebojím se otevře rodič část „Hugo domů“, načte kód a zvolí si šestimístný PIN.</p>
+      <p>V aplikaci Nebojím se rodič otevře záložku „Můj Hugo“, vybere „Hugo domů“, načte kód a zvolí si šestimístný PIN.</p>
       {qr && <img className="mx-auto w-48 max-w-full" alt="Aktivační QR kód pro telefon rodiče" src={qr} />}
       {qr === '' && <p role="alert">QR kód se nepodařilo zobrazit. Kód lze zadat ručně.</p>}
       <div className="text-center">
@@ -109,11 +109,11 @@ export function SpravaUctu({ ucet, potvrdit, stav, overeno, obnovit, zavrit }: O
 
   useEffect(() => {
     if (!kod || platny) return;
-    if (ted?.pripojen && overeno) {
-      toast.show({ tone: 'ok', text: 'Rodič aktivoval telefon. Medvídka už můžete půjčit.' });
+    if (ted?.pripojen && dostupne && !ted.zamceno_do) {
+      toast.show({ tone: 'ok', text: 'Účet má aktivní telefon. Ověřte ho s rodičem.' });
     }
     zavrit();
-  }, [kod, platny, ted?.pripojen, overeno, toast, zavrit]);
+  }, [kod, platny, ted?.pripojen, ted?.zamceno_do, dostupne, toast, zavrit]);
   useEffect(() => {
     if (akce || platny || zmena) zpet.current?.focus();
   }, [akce, platny, zmena]);
@@ -168,7 +168,8 @@ export function SpravaUctu({ ucet, potvrdit, stav, overeno, obnovit, zavrit }: O
         : platny ? <KodTelefonu data={kod} />
         : akce ? <p>{zprava}{ucet.zarizeni && ' Zápůjčka tím neskončí.'}</p>
         : <>
-          <p>{ucet.pripojen ? 'Telefon rodiče je aktivní.' : ucet.aktivace_do ? 'Rodič může použít vydaný kód do ' + vyprsi(ucet.aktivace_do) + '.' : 'Po ověření totožnosti ukažte kód jen rodiči dítěte.'}</p>
+          <p>{ted?.zamceno_do ? 'Telefon je po chybném PINu zamčený do ' + vyprsi(ted.zamceno_do) + '.'
+            : ucet.pripojen ? 'Telefon rodiče je aktivní.' : ucet.aktivace_do ? 'Rodič může použít vydaný kód do ' + vyprsi(ucet.aktivace_do) + '.' : 'Po ověření totožnosti ukažte kód jen rodiči dítěte.'}</p>
           <div className="flex flex-wrap gap-3">
             <Button icon={<QrCode className="h-4 w-4" aria-hidden />} variant={aktivni ? 'secondary' : 'primary'}
               loading={ukladam} disabled={!dostupne} onClick={() => aktivni ? setAkce('novy') : provestAkci('novy')}>{novyKod}</Button>

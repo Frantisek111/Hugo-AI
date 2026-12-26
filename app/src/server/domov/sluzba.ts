@@ -97,6 +97,7 @@ export class SluzbaDomova {
     if (!d) throw new ChybaDomova(404, 'Medvídek neexistuje.');
     if (!u.oddeleni || d.oddeleni !== u.oddeleni) throw new ChybaDomova(409, 'Vyberte medvídka ze stejného oddělení.');
     if (!u.pinHash || !u.tokenHash) throw new ChybaDomova(409, 'Rodič musí nejdřív aktivovat telefon.');
+    if (u.zamekDo > this.now) throw new ChybaDomova(409, 'Přístup z telefonu je dočasně zamčený. Před zápůjčkou počkejte na odemknutí.');
     if (Object.hasOwn(this.data.zapujcky, id) || Object.values(this.data.zapujcky).some((z) => z.ucet === ucet)) {
       throw new ChybaDomova(409, 'Medvídek nebo rodič už má zápůjčku. Nejdřív ji ukončete.');
     }
@@ -106,16 +107,22 @@ export class SluzbaDomova {
     return u.tokenHash;
   }
 
-  /** Během čekání na potvrzení nedoručíme zprávy zařízení žádné rodině. */
-  private async predat(id: string, ulozit: () => void) {
-    if (this.predavani.has(id)) throw new ChybaDomova(409, 'Předání už probíhá.');
+  private overitPripravenost(id: string) {
     const spoj = this.d.spojeni(id);
     if (!spoj?.pripojeno) throw new ChybaDomova(409, 'Před předáním připojte medvídka k Centru.');
     if (spoj.v_rozhovoru) throw new ChybaDomova(409, 'Počkejte, až medvídek dokončí rozhovor.');
     if (spoj.stav !== 'klid') throw new ChybaDomova(409, 'Počkejte, až bude medvídek připravený k předání.');
+  }
+
+  /** Během čekání na potvrzení nedoručíme zprávy zařízení žádné rodině. */
+  private async predat(id: string, ulozit: () => void) {
+    if (this.predavani.has(id)) throw new ChybaDomova(409, 'Předání už probíhá.');
+    this.overitPripravenost(id);
     this.predavani.add(id);
     try {
       if (!await this.d.vycistit(id)) throw new ChybaDomova(409, 'Medvídek nepotvrdil smazání paměti. Zkuste to znovu.');
+      // Mezi odesláním příkazu a jeho potvrzením se mohl změnit stav medvídka.
+      this.overitPripravenost(id);
       ulozit();
       this.rozhovor.delete(id);
       this.strach.delete(id);

@@ -44,6 +44,17 @@ describe('Přehled zápůjček', () => {
     expect(r.zapujcene[0].zapujcka).toBeUndefined();
     expect(rozpis(zmena, '', 'hneda').zapujcene).toEqual([]);
   });
+
+  it('rozliší souběžně založené rodiny i při shodě času a začátku čísla účtu', () => {
+    const a = ucet('1234abcd-eeee-4444-aaaa-123456789012', 'Daniel', null);
+    const b = { ...a, id: '1234abcd-ffff-4444-aaaa-123456789012' };
+    const data = { ...stav, ucty: [a, b] };
+    expect(popisUctu(a, data)).not.toEqual(popisUctu(b, data));
+    const { bezMedvidka } = rozpis(data, '', 'ffff');
+    expect(bezMedvidka).toHaveLength(1);
+    expect(popisUctu(b, data)).toContain(bezMedvidka[0].rozliseni);
+    expect(bezMedvidka[0].rozliseni).not.toContain(b.revize);
+  });
   it('přijme jen volné medvídky stejného oddělení v klidu a bez existující zápůjčky', () => {
     const medvidek = (id: string, oddeleni = 'Odběry', stav = 'klid') => ({
       device: { id, oddeleni, nazev: id }, spojeni: { stav }, stav: 'online', vydan: false, vRozhovoru: false,

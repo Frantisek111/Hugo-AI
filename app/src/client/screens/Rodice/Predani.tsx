@@ -28,13 +28,14 @@ export function Predani({ ucet, zapujcka, stav, overeno, obnovit, zavrit }: Okno
       : !pujceny.pripraven ? 'Počkejte, až bude medvídek v klidu.' : ''
     : !pristupRodicu(stav.pristup) ? 'Přístup pro rodiče není dostupný. Počkejte na obnovení spojení.'
     : !ucetTed?.pripojen ? 'Rodič musí nejdřív aktivovat telefon.'
+    : ucetTed.zamceno_do ? 'Telefon je dočasně zamčený. Počkejte, až se rodič znovu přihlásí.'
     : !volni.length ? 'Na tomto oddělení není žádný volný medvídek v klidu.'
     : id && !vybrany ? 'Vybraný medvídek už není dostupný. Vyberte jiného.' : '';
   const chybaDne = !den || den < stav.dnes || den.length !== 10 ? 'Zadejte dnešní nebo pozdější datum.' : '';
   const povoleno = !duvod && (zapujcka ? prevzato : vybrany && !chybaDne);
 
   function hotovo() {
-    toast.show({ tone: 'ok', text: zapujcka ? 'Medvídek je zpátky na oddělení.' : 'Zápůjčka je potvrzená. Medvídka můžete předat rodiči.' });
+    toast.show({ tone: 'ok', text: zapujcka ? 'Medvídek je zpátky na oddělení.' : 'Zápůjčka je potvrzená. Před předáním ověřte spojení na telefonu rodiče.' });
     zavrit();
     obnovit();
   }

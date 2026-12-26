@@ -11,9 +11,24 @@ export interface Radek {
 
 const shoda = (u: UcetRodiceSestra) => JSON.stringify([u.jmeno, u.dite, u.oddeleni]).normalize('NFC').toLocaleLowerCase('cs');
 
+/** Při shodných jménech může být stejný i čas vytvoření. Rozlišuje je veřejné číslo účtu, nikoli kód nebo revize. */
+function rozliseniUctu(ucty: UcetRodiceSestra[]) {
+  const jmena = new Map<string, number>();
+  const cisla = new Map<string, number>();
+  const zacatek = (u: UcetRodiceSestra) => u.id.slice(0, 8).toUpperCase();
+  for (const u of ucty) {
+    jmena.set(shoda(u), (jmena.get(shoda(u)) ?? 0) + 1);
+    cisla.set(zacatek(u), (cisla.get(zacatek(u)) ?? 0) + 1);
+  }
+  return (u: UcetRodiceSestra) => {
+    if ((jmena.get(shoda(u)) ?? 0) < 2) return undefined;
+    const cislo = cisla.get(zacatek(u)) === 1 ? zacatek(u) : u.id.toUpperCase();
+    return 'Účet ' + cislo + ' · založen ' + datumCas(u.vytvoreno);
+  };
+}
+
 export function popisUctu(u: UcetRodiceSestra, stav: PrehledDomova) {
-  const stejny = stav.ucty.some((v) => v.id !== u.id && shoda(v) === shoda(u));
-  return [u.jmeno, u.dite, u.oddeleni, stejny && 'Účet založen ' + datumCas(u.vytvoreno)].filter(Boolean).join(' · ');
+  return [u.jmeno, u.dite, u.oddeleni, rozliseniUctu(stav.ucty)(u)].filter(Boolean).join(' · ');
 }
 
 export function pristupRodicu(stav: PrehledDomova['pristup']) {
@@ -30,15 +45,14 @@ export function rozpis(stav: PrehledDomova, oddeleni: string, dotaz: string) {
   const { obsahuje } = hledani(dotaz);
   const zapujcene: Radek[] = [];
   const bezMedvidka: Radek[] = [];
-  const pocty = new Map<string, number>();
-  for (const u of stav.ucty) pocty.set(shoda(u), (pocty.get(shoda(u)) ?? 0) + 1);
+  const rozlisit = rozliseniUctu(stav.ucty);
   for (const ucet of stav.ucty) {
     if (oddeleni && ucet.oddeleni !== oddeleni) continue;
     const z = ucet.zarizeni && stav.zapujcky[ucet.zarizeni];
     // Chybějící údaje nesmějí změnit zápůjčku na nabídku dalšího medvídka.
     const zapujcka = z && z.ucet === ucet.id && z.oddeleni === ucet.oddeleni ? z : undefined;
-    if (!obsahuje(ucet.jmeno, ucet.dite, ucet.oddeleni, zapujcka?.nazev ?? '')) continue;
-    const rozliseni = pocty.get(shoda(ucet))! > 1 ? 'Účet založen ' + datumCas(ucet.vytvoreno) : undefined;
+    const rozliseni = rozlisit(ucet);
+    if (!obsahuje(ucet.jmeno, ucet.dite, ucet.oddeleni, zapujcka?.nazev ?? '', rozliseni ?? '')) continue;
     (ucet.zarizeni ? zapujcene : bezMedvidka).push({ ucet, zapujcka, rozliseni });
   }
   const jmeno = (a: Radek, b: Radek) => a.ucet.dite.localeCompare(b.ucet.dite, 'cs') || a.ucet.jmeno.localeCompare(b.ucet.jmeno, 'cs');

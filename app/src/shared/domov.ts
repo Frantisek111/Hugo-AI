@@ -69,6 +69,8 @@ export interface UcetRodiceSestra extends NovyUcetRodice {
   vytvoreno: string;
   /** telefon aktivovaný (má PIN a token) */
   pripojen: boolean;
+  /** Přístup je přes aktivovaný telefon dočasně zablokovaný po chybném PINu. */
+  zamceno_do?: string;
   /** platný nepoužitý aktivační kód do … */
   aktivace_do: string | null;
   /** id zapůjčeného medvídka */

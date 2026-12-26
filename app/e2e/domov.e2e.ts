@@ -40,6 +40,8 @@ test('zápůjčka přes aktivovaný telefon končí až potvrzeným vrácením m
     await expect(okno.getByLabel('Oddělení')).toHaveValue(ODDELENI);
     await tlacitko(page, 'Vytvořit účet').click();
     await tlacitko(page, 'Vystavit kód').click();
+    await expect(okno).toContainText('„Můj Hugo“');
+    await expect(okno).toContainText('„Hugo domů“');
     const kod = await okno.getByText(/^[A-Z0-9]{3}-[A-Z0-9]{3}$/).innerText();
     await expect(okno.getByRole('img', { name: /Aktivační QR kód/ })).toBeVisible();
     expect(await okno.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
@@ -141,4 +143,30 @@ test('kód zmizí při odchodu a novější aktivaci nelze zrušit starším for
   } finally {
     await uklidit(page, data.dite);
   }
+});
+
+test('dvě shodná jména rozliší číslo účtu, dočasně zamčený telefon nemůže dostat novou zápůjčku', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 750 });
+  const zaklad = {
+    jmeno: 'Tereza Dvořáková', dite: 'Žofie', oddeleni: ODDELENI, vytvoreno: '2026-02-01T10:00:00Z',
+    revize: 'zmena', pripojen: true, aktivace_do: null, zarizeni: null,
+  };
+  await page.route('**/api/domov', (r) => r.fulfill({ json: {
+    pristup: 'pripojeno', dnes: '2026-02-01', vychoziDo: '2026-02-15', zapujcky: {},
+    ucty: [
+      { ...zaklad, id: 'afe65526-1111-4111-8111-012345678901', zamceno_do: '2026-02-01T10:15:00Z' },
+      { ...zaklad, id: '635ad469-2222-4222-8222-012345678901' },
+    ],
+  } }));
+  await otevrit(page);
+  const zamceny = page.locator('li').filter({ hasText: 'AFE65526' });
+  await expect(zamceny).toContainText('Telefon zamčený do');
+  const pujcit = new RegExp('^Půjčit domů.*' + ODDELENI);
+  await expect(zamceny.getByRole('button', { name: pujcit })).toBeDisabled();
+  await expect(page.locator('li').filter({ hasText: '635AD469' }).getByRole('button', { name: pujcit })).toBeEnabled();
+  await zamceny.getByRole('button', { name: /Správa účtu/ }).click();
+  const okno = page.getByRole('dialog');
+  await expect(okno).toContainText('AFE65526');
+  await expect(okno).toContainText('po chybném PINu');
+  expect(await okno.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
 });

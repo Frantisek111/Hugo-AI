@@ -5,6 +5,7 @@ import type { PrehledDomova, UcetRodiceSestra, Zapujcka } from '@shared/domov';
 import { useLive } from '../../hooks/useLive';
 import { useOddeleni } from '../../hooks/useOddeleni';
 import { useRole } from '../../hooks/useRole';
+import { datumCas } from '../../lib/format';
 import { Banner, Button, EmptyState, IconButton, Skeleton, StatusDot } from '../../ui';
 import { Hledat } from '../Navstevy/Hledat';
 import { ceskyDen, pristupRodicu, rozpis, type Radek } from './model';
@@ -92,12 +93,12 @@ function Seznam({ title, radky, stav, overeno, vybrat }: {
       <h2 className="text-lg font-semibold">{title} <span className="num ml-1 font-normal text-text-muted">{radky.length}</span></h2>
       <ul className="divide-y divide-border rounded-lg border border-border bg-surface-1">
         {radky.map(({ ucet: u, zapujcka: z, rozliseni }) => {
-          const popis = [u.dite, u.jmeno, rozliseni].filter(Boolean).join(', ');
+          const popis = [u.dite, u.jmeno, u.oddeleni, rozliseni].filter(Boolean).join(', ');
           const ucetText = u.pripojen || u.aktivace_do ? 'Správa účtu' : 'Aktivovat telefon';
           const datum = z && (z.vyprsela ? 'Po termínu' : z.den === stav.dnes ? 'Vrátit dnes' : 'Vrátit do');
           return (
             <li key={u.id} className="grid items-center gap-3 p-4 sm:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,1.15fr)] xl:gap-6">
-              <div>
+              <div className="min-w-0 [overflow-wrap:anywhere]">
                 <h3 className="text-base font-semibold">{u.dite}</h3>
                 <p>{u.jmeno}</p>
                 <p className="text-sm text-text-muted">{u.oddeleni}</p>
@@ -111,15 +112,16 @@ function Seznam({ title, radky, stav, overeno, vybrat }: {
                   </p>
                   <p className="text-sm text-text-muted">{!z.online ? 'Medvídek je odpojený' : z.pripraven ? 'Medvídek je v klidu' : 'Medvídek je připojený'}</p>
                 </> : u.zarizeni && <p className="text-warn-ink">Zápůjčku nelze ověřit. Obraťte se na správce.</p>}
-                {(!z || !u.pripojen) && <StatusDot tone={u.pripojen ? 'ok' : u.aktivace_do ? 'info' : 'offline'}
-                  text={u.pripojen ? 'Telefon aktivní' : u.aktivace_do ? 'Čeká na aktivaci' : 'Telefon neaktivní'} />}
+                {u.zamceno_do ? <p className="font-medium text-warn-ink">Telefon zamčený do <time dateTime={u.zamceno_do}>{datumCas(u.zamceno_do)}</time></p>
+                  : (!z || !u.pripojen) && <StatusDot tone={u.pripojen ? 'ok' : u.aktivace_do ? 'info' : 'offline'}
+                    text={u.pripojen ? 'Telefon aktivní' : u.aktivace_do ? 'Čeká na aktivaci' : 'Telefon neaktivní'} />}
               </div>
               <div className="flex flex-wrap gap-2 sm:justify-end">
                 <Button aria-label={ucetText + ' – ' + popis} variant={u.pripojen ? 'ghost' : 'secondary'} disabled={!overeno}
                   onClick={() => vybrat({ typ: 'pristup', ucet: u })}>{ucetText}</Button>
                 {z ? <Button aria-label={'Převzít zpět – ' + z.nazev + ', ' + popis} disabled={!overeno}
                   onClick={() => vybrat({ typ: 'predani', ucet: u, zapujcka: z })}>Převzít zpět</Button>
-                  : !u.zarizeni && u.pripojen && <Button aria-label={'Půjčit domů – ' + popis} disabled={!overeno || !pristupRodicu(stav.pristup)}
+                  : !u.zarizeni && u.pripojen && <Button aria-label={'Půjčit domů – ' + popis} disabled={!overeno || !pristupRodicu(stav.pristup) || Boolean(u.zamceno_do)}
                     onClick={() => vybrat({ typ: 'predani', ucet: u })}>Půjčit domů</Button>}
               </div>
             </li>
