@@ -4,7 +4,6 @@
  */
 import type { Device, Snapshot } from '../../shared/schema.js';
 import type { Upozorneni } from '../../shared/udalosti.js';
-import type { Navsteva } from '../../shared/vysetreni.js';
 import type { UzivatelVerejny } from '../../shared/ucty.js';
 import { vidiOddeleni, vidiUpozorneni } from './pristup.js';
 
@@ -29,10 +28,9 @@ export function upozorneniProPohled(u: Upozorneni, pohled: Pohled, oddeleniZariz
 
 const BEZ_DITETE = { CHILD_NAME: '', CHILD_AGE: '', PROCEDURE: '' as const };
 
-const proZamek = (d: Device): Device => ({ ...d, ...BEZ_DITETE, pamet: [], poznamka: '' });
-
-/** zamčená obrazovka: krok a čísla ano, nic o tom, o které dítě jde */
-const navstevaProZamek = (n: Navsteva): Navsteva => ({ ...n, dite_jmeno: '', dite_vek: '', souhrn: null, posledni_hugo: null });
+const proZamek = (d: Device): Device => ({
+  ...d, ...BEZ_DITETE, pamet: [], poznamka: '', pas: false, jazyk: 'cs', wifi_profil: '', mac: '',
+});
 
 const jenKlice = <T>(zaznam: Record<string, T> | undefined, klice: Set<string>): Record<string, T> =>
   Object.fromEntries(Object.entries(zaznam ?? {}).filter(([id]) => klice.has(id)));
@@ -43,19 +41,24 @@ export function snapshotProPohled(s: Snapshot, pohled: Pohled): Snapshot {
   const zarizeni = s.zarizeni.filter((d) => vidiOddeleni(uzivatel, d.oddeleni));
   const videna = new Set(zarizeni.map((d) => d.id));
   const spravce = uzivatel.role === 'spravce';
-  const navstevy = Object.entries(jenKlice(s.navstevy, videna));
   return {
     ...s,
     zarizeni: zamceno ? zarizeni.map(proZamek) : zarizeni,
     upozorneni: s.upozorneni.flatMap((u) => upozorneniProPohled(u, pohled, oddeleni.get(u.zarizeni)) ?? []),
-    zive: jenKlice(s.zive, videna),
-    spojeni: jenKlice(s.spojeni, videna),
-    navstevy: Object.fromEntries(zamceno ? navstevy.map(([id, n]) => [id, navstevaProZamek(n)]) : navstevy),
+    // Zamčená obrazovka přijímá přivolání. Nepotřebuje návštěvy (plán, FHIR), diagnostiku ani přepisy.
+    zive: zamceno ? {} : jenKlice(s.zive, videna),
+    spojeni: zamceno ? {} : jenKlice(s.spojeni, videna),
+    navstevy: zamceno ? {} : jenKlice(s.navstevy, videna),
+    chybySouboru: zamceno ? [] : s.chybySouboru,
     cekajiciNaParovani: spravce && !zamceno ? s.cekajiciNaParovani ?? [] : [],
     nastaveni: spravce && !zamceno ? s.nastaveni : {
       ...s.nastaveni,
       oddeleni: s.nastaveni.oddeleni.filter((o) => vidiOddeleni(uzivatel, o)),
       wifi_profily: [],
+      hlas_oddeleni: Object.fromEntries(Object.entries(s.nastaveni.hlas_oddeleni ?? {}).filter(([o]) => vidiOddeleni(uzivatel, o))),
+      firmware_slozka: '',
+      brana: { ...s.nastaveni.brana, app_url: '' },
+      upozorneni: { ...s.nastaveni.upozorneni, ntfy_server: '' },
       vychozi: { ...s.nastaveni.vychozi, ...BEZ_DITETE },
     },
     pinNastaven: false,

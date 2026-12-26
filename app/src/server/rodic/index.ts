@@ -6,6 +6,7 @@ import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type { WebSocket } from 'ws';
 import { z } from 'zod';
 import { PLAN_MAX } from '../../shared/rodic.js';
+import { Device } from '../../shared/schema.js';
 import { sendApiError } from '../routes/stav.js';
 import { StorageError, validBody } from '../storage/index.js';
 import { BEZ_OPRAVNENI, requireUzivatel, vidiOddeleni, zaznamenatCinnost } from '../ucty/pristup.js';
@@ -25,7 +26,7 @@ const Priprava = z.object({
 }).strict();
 export const NovaNav = z.object({
   jmeno: z.string().trim().min(1, 'Zadejte křestní jméno.').max(40),
-  vek: z.string().trim().regex(/^(\d{1,2})?$/, 'Věk číslem.').default(''),
+  vek: z.string().trim().pipe(Device.shape.CHILD_AGE).default(''),
   vysetreni: z.enum(['odber', 'ekg', 'uzv', 'jine']),
   oddeleni: z.string().trim().min(1).max(80),
   cas: z.string().datetime({ offset: true }).optional(),
@@ -84,7 +85,7 @@ export function vytvoritRodice(d: ZavislostiRodicu) {
     };
     app.options('/api/rodic/*', async (_request, reply) => reply
       .header('Access-Control-Allow-Origin', '*').header('Access-Control-Allow-Headers', 'Authorization, Content-Type')
-      .header('Access-Control-Allow-Methods', 'GET, POST').code(204).send());
+      .header('Access-Control-Allow-Methods', 'GET, POST, PUT').code(204).send());
     app.post('/api/rodic/pripojit', odpovedet);
     app.get('/api/rodic/navsteva', odpovedet);
     app.post('/api/rodic/priprava', odpovedet);

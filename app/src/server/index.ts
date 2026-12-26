@@ -17,11 +17,11 @@ const app = Fastify({ logger: { level: 'warn' } });
 
 await spustitUcty(app); // musí být první: pojistka přihlášení pak platí pro všechny další cesty
 await app.register(stavRoutes);
+await spustitFazi2(app); // před cestami zařízení: ochrana zápůjček musí platit i pro ovládání a export
 await app.register(zarizeniRoutes);
 await app.register(nastaveniRoutes);
 await app.register(hlasRoutes);
 await app.register(exportRoutes);
-await spustitFazi2(app); // fáze 2: události z medvídků, upozornění, relace, retence, Dnes
 
 try {
   await app.listen({ port: PORT, host: HOST });

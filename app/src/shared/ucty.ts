@@ -6,7 +6,7 @@
  *   data/uzivatele.json   – Uzivatel[] vč. heslo_hash (bcrypt, cost 12) a pin_hash; nikdy se neposílá klientovi
  *   data/audit.jsonl      – ZaznamCinnosti po řádcích (jen append)
  *
- * RELACE: httpOnly cookie `hugo_relace` (SameSite=Strict, Path=/, bez Hugo-Age = do zavření prohlížeče + serverový limit 12 h).
+ * RELACE: httpOnly cookie `hugo_relace` (SameSite=Strict, Path=/, bez Max-Age = do zavření prohlížeče + serverový limit 12 h).
  *   Server drží mapu token → { uzivatelId, posledniAktivita, zamceno }. Hlavička X-Hugo-Relace se ruší.
  *   ZÁMEK: když od poslední aktivity uběhlo 15 min, relace je zamčená. Aktivitu hlásí klient (POST /api/ucet/aktivita,
  *   max 1× za minutu při pohybu myši/klávesnici/dotyku) a každé API volání kromě /api/udalosti a /api/ucet/aktivita.
@@ -115,6 +115,8 @@ export const AKCE = [
   'iris_test', 'iris_seed', 'fhir_znovu', 'profil_odeslan',
   /* FÁZE 10 */
   'hlas_zmenen', 'hlas_zkouska', 'lekce_schvaleny', 'lekce_upraveny',
+  /* Hugo domů */
+  'rodic_ucet', 'zapujcka',
 ] as const;
 export type AkceCinnosti = (typeof AKCE)[number];
 

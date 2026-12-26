@@ -42,6 +42,8 @@ const AKCE_POPIS: Record<AkceCinnosti, { text: string; tone: Tone }> = {
   hlas_zkouska: { text: 'Zkouška hlasu na medvídkovi', tone: 'neutral' },
   lekce_schvaleny: { text: 'Lekce Huga schváleny', tone: 'warn' },
   lekce_upraveny: { text: 'Lekce Huga upraveny', tone: 'neutral' },
+  rodic_ucet: { text: 'Účet rodiče', tone: 'neutral' },
+  zapujcka: { text: 'Hugo domů', tone: 'neutral' },
 };
 
 const NA_STRANU = 100;

@@ -11,6 +11,7 @@ import {
 } from '../../shared/protokol.js';
 import type { CekajiciMedvidek, ParovaniRequest, PrikazVysledek, SpojeniZarizeni } from '../../shared/udalosti.js';
 import type { Faze2Sluzby } from '../events/faze2.js';
+import type { SluzbaDomova } from '../domov/sluzba.js';
 import { casUdalosti } from '../events/ingest.js';
 import type { Jadro } from '../events/jadro.js';
 import type { Link, PrikazBezId } from './index.js';
@@ -102,6 +103,7 @@ export class SpravceSpojeni implements Link {
 
   constructor(private readonly d: {
     jadro: Jadro; f2: Pick<Faze2Sluzby, 'prijmout' | 'navstevy'>; soubor: string; now?: () => number; casy?: Partial<CasyLinky>;
+    domov?: Pick<SluzbaDomova, 'zprava' | 'konfigurace' | 'rezervovano'>;
   }) {
     this.now = d.now ?? Date.now;
     this.casy = { ...CASY, ...d.casy };
@@ -276,6 +278,13 @@ export class SpravceSpojeni implements Link {
     const ted = new Date(this.now()).toISOString();
     stav.posledni_kontakt = ted;
     this.ulozitKontakt(spoj);
+    if (z.typ !== 'stav' && this.d.domov) {
+      const cas = this.casZpravy(spoj, 'ts' in z && typeof z.ts === 'number' ? z.ts : undefined);
+      if (this.d.domov.zprava(spoj.id, z, cas)) {
+        if (z.typ === 'upozorneni') this.poslat(spoj, { typ: 'upozorneni_ack', id: z.id });
+        return;
+      }
+    }
 
     switch (z.typ) {
       case 'stav':
@@ -377,13 +386,24 @@ export class SpravceSpojeni implements Link {
 
   /* ---------------------------------------------------- config a příkazy */
 
+  zapomenoutRozhovor(id: string): void {
+    const stav = this.stavy.get(id);
+    if (!stav) return;
+    delete stav.posledni_chyba;
+    Object.assign(stav, { v_rozhovoru: false, faze: null, jazyk: null, dychani: false, strach_pred: null, strach_po: null });
+  }
+
+  private konfigurace(d: Device): ConfigZprava {
+    return deviceToConfig(this.d.domov?.konfigurace(d) ?? d, this.d.jadro.getSettings());
+  }
+
   private poslatZmeny(): void {
     for (const spoj of this.spoje) {
       if (spoj.faze !== 'sparovany' || !spoj.poslanyConfig) continue;
       const zarizeni = this.d.jadro.getDevice(spoj.id);
       if (!zarizeni) continue;
       const dosud = spoj.poslanyConfig;
-      const novy = deviceToConfig(zarizeni, this.d.jadro.getSettings());
+      const novy = this.konfigurace(zarizeni);
       const jine = (k: keyof ConfigZprava) => (k === 'jmeno' ? (dosud.jmeno ?? '') !== novy.jmeno : dosud[k] !== novy[k]);
       const klice = (Object.keys(novy) as (keyof ConfigZprava)[]).filter((k) => k !== 'typ' && jine(k));
       if (!klice.length) continue;
@@ -400,13 +420,14 @@ export class SpravceSpojeni implements Link {
     const spoj = this.aktivni(id);
     if (!spoj) return false;
     if (zmeny) {
+      if (this.d.domov?.rezervovano(id)) return false; // profil, plán a lekce oddělení se domů neposílají
       spoj.poslanyConfig = { ...spoj.poslanyConfig, ...zmeny, typ: 'config' };
       this.poslat(spoj, { ...zmeny, typ: 'config' });
       return true;
     }
     const zarizeni = this.d.jadro.getDevice(id);
     if (!zarizeni) return false;
-    spoj.poslanyConfig = deviceToConfig(zarizeni, this.d.jadro.getSettings());
+    spoj.poslanyConfig = this.konfigurace(zarizeni);
     // celá konfigurace (po připojení): prázdné jméno neposílat, medvídek by smazal jméno, které mu dal příkaz vydat
     this.poslat(spoj, bezPrazdnehoJmena(spoj.poslanyConfig));
     return true;
@@ -469,6 +490,10 @@ export class SpravceSpojeni implements Link {
 
   parovat(zadost: ParovaniRequest): Device {
     const { mac, nazev, oddeleni, umisteni } = zadost;
+    const puvodniId = this.parovani.podleMac(mac)?.id;
+    if ([puvodniId, zadost.id].some((id) => id && this.d.domov?.rezervovano(id))) {
+      throw new ChybaParovani(409, 'Před párováním ukončete zápůjčku domů.');
+    }
     const spoj = [...this.spoje].find((s) => s.faze === 'ceka' && s.mac === mac);
     if (!spoj?.cekajici) throw new ChybaParovani(404, 'Medvídek s touto adresou nečeká na spárování.');
     if (zadost.id && !this.d.jadro.getDevice(zadost.id)) throw new ChybaParovani(404, 'Zařízení nebylo nalezeno.');
@@ -478,7 +503,6 @@ export class SpravceSpojeni implements Link {
     for (const jine of this.d.jadro.seznamZarizeni()) {
       if (jine.id !== id && jine.mac === mac) this.d.jadro.upravZarizeni(jine.id, { mac: '' });
     }
-    const puvodniId = this.parovani.podleMac(mac)?.id;
     const { token, odebrane } = this.parovani.sparovat(mac, id);
     if (puvodniId && puvodniId !== id) this.stavy.delete(puvodniId);
     for (const s of this.spoje) {
@@ -570,8 +594,11 @@ export class SpravceSpojeni implements Link {
   hacky(zaklad: Faze2Sluzby['hooks']) {
     return {
       snapshot: (): Hacky & ReturnType<SpravceSpojeni['snimek']> => ({ ...zaklad.snapshot(), ...this.snimek() }),
-      overlay: (devices: Device[]) => this.overlay(zaklad.overlay(devices)),
-      noveDite: zaklad.noveDite,
+      overlay: (devices: Device[]) => this.overlay(zaklad.overlay(devices).filter((d) => !this.d.domov?.rezervovano(d.id))),
+      noveDite: async (id: string) => {
+        this.zapomenoutRozhovor(id);
+        await zaklad.noveDite(id);
+      },
       smazano: async (id: string) => {
         this.zarizeniSmazano(id);
         await zaklad.smazano(id);
