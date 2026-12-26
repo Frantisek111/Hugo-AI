@@ -447,26 +447,28 @@ export const planOtazky = {
   divat: {
     text: 'Kam se chceš dívat?',
     moznosti: [
-      { id: 'divat', text: 'Chci se dívat', ikona: 'divat', fraze: 'dívá se' },
-      { id: 'jinam', text: 'Raději jinam', ikona: 'jinam', fraze: 'kouká jinam' },
+      { id: 'divat', text: 'Chci se dívat', ikona: 'divat', fraze: 'se dívat' },
+      { id: 'jinam', text: 'Raději jinam', ikona: 'jinam', fraze: 'koukat jinam' },
     ],
   },
   pomoc: {
     text: 'Co chceš zkusit? Vyber jednu nebo dvě věci.',
     moznosti: [
-      { id: 'dychat', text: 'Dýchat s Hugem', ikona: 'srdce', fraze: 'dýchá s Hugem' },
-      { id: 'pocitat', text: 'Počítat do deseti', ikona: 'deset', fraze: 'počítá do deseti' },
-      { id: 'pohadka', text: 'Poslouchat pohádku', ikona: 'kniha', fraze: 'poslouchá pohádku' },
-      { id: 'medvidek', text: 'Mačkat medvídka', ikona: 'medvidek', fraze: 'mačká medvídka' },
+      { id: 'dychat', text: 'Dýchat s Hugem', ikona: 'srdce', fraze: 'dýchat s Hugem' },
+      { id: 'pocitat', text: 'Počítat do deseti', ikona: 'deset', fraze: 'počítat do deseti' },
+      { id: 'pohadka', text: 'Poslouchat pohádku', ikona: 'kniha', fraze: 'poslouchat pohádku' },
+      { id: 'medvidek', text: 'Mačkat medvídka', ikona: 'medvidek', fraze: 'mačkat medvídka' },
     ],
   },
   ruka: {
-    text: 'Čí ruku si přeješ držet, když to půjde?',
+    text: 'Chceš se s někým držet za ruku? Můžeš říct i ne.',
     moznosti: [
-      { id: 'maminka', text: 'Maminka', ikona: 'maminka', fraze: 'maminka drží ruku' },
-      { id: 'tatinek', text: 'Tatínek', ikona: 'tatinek', fraze: 'tatínek drží ruku' },
-      { id: 'babicka', text: 'Babička', ikona: 'babicka', fraze: 'babička drží ruku' },
-      { id: 'dedecek', text: 'Dědeček', ikona: 'dedecek', fraze: 'dědeček drží ruku' },
+      { id: 'bez', text: 'Bez držení', ikona: 'dite', fraze: 'se držet za ruku' },
+      { id: 'jiny', text: 'Někdo jiný', ikona: 'srdce', fraze: 'držet za ruku někoho jiného' },
+      { id: 'maminka', text: 'Maminka', ikona: 'maminka', fraze: 'držet za ruku maminku' },
+      { id: 'tatinek', text: 'Tatínek', ikona: 'tatinek', fraze: 'držet za ruku tatínka' },
+      { id: 'babicka', text: 'Babička', ikona: 'babicka', fraze: 'držet za ruku babičku' },
+      { id: 'dedecek', text: 'Dědeček', ikona: 'dedecek', fraze: 'držet za ruku dědečka' },
     ],
   },
 } as const satisfies Record<string, { text: string; moznosti: readonly { id: string; text: string; ikona: SpriteId; fraze: string }[] }>;
@@ -477,14 +479,19 @@ export interface Plan {
   ruka: string;
 }
 
-/** „kouká jinam, dýchá s Hugem, maminka drží ruku“ (max 200 znaků, posílá se medvídkovi) */
-export function textPlanu(p: Plan): string {
+/** Dítě čte vlastní přání. Rodič, tým a Hugo dostávají stejnou volbu ve třetí osobě. */
+export function textPlanu(p: Plan, proDite = false): string {
+  const ruka = planOtazky.ruka.moznosti.find((m) => m.id === p.ruka);
   const casti = [
     planOtazky.divat.moznosti.find((m) => m.id === p.divat)?.fraze,
     ...p.pomoc.map((id) => planOtazky.pomoc.moznosti.find((m) => m.id === id)?.fraze),
-    planOtazky.ruka.moznosti.find((m) => m.id === p.ruka)?.fraze,
-  ].filter(Boolean) as string[];
-  return casti.join(', ').slice(0, 200);
+    ruka?.id === 'bez' ? undefined : ruka?.fraze,
+  ].filter(Boolean);
+  if (!casti.length) return '';
+  const posledni = casti.pop();
+  const prani = casti.length ? `${casti.join(', ')} a ${posledni}` : posledni;
+  const bezDrzeni = ruka?.id === 'bez' ? `. ${proDite ? 'Nechci' : 'Nechce'} ${ruka.fraze}` : '';
+  return `${proDite ? 'Chci' : 'chce'} ${prani}${bezDrzeni}`.slice(0, 200);
 }
 
 /* ------------------------------------------------------------------ pro rodiče: před návštěvou */

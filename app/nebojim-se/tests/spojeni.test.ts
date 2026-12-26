@@ -77,7 +77,7 @@ test('sledování funguje bez sdílení, souhlas posílá jen uloženou přípra
   sdiletPripravu(ziskat().vazba!);
   await krok();
   assert.deepEqual(JSON.parse(String(odeslane()[0].init.body)), {
-    plan: 'kouká jinam, dýchá s Hugem, maminka drží ruku', pripraveno: ['priprava'],
+    plan: 'chce koukat jinam, dýchat s Hugem a držet za ruku maminku', pripraveno: ['priprava'],
   });
   assert.equal(new Headers(odeslane()[0].init.headers).get('authorization'), 'Bearer test-Ema');
   assert.equal(ziskat().fronta, null);
