@@ -1,0 +1,13 @@
+{
+  "/api/rodic/pripojit": ["POST"],
+  "/api/rodic/navsteva": ["GET"],
+  "/api/rodic/priprava": ["POST"],
+  "/api/rodic/aktivovat": ["POST"],
+  "/api/rodic/prihlasit": ["POST"],
+  "/api/rodic/ja": ["GET"],
+  "/api/rodic/medvidek": ["GET"],
+  "/api/rodic/medvidek/nastaveni": ["GET", "PUT"],
+  "/api/rodic/medvidek/najit": ["POST"],
+  "/api/rodic/upozorneni": ["GET"],
+  "/api/rodic/upozorneni/precteno": ["POST"]
+}

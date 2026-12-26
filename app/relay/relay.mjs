@@ -3,18 +3,18 @@ import { createServer, STATUS_CODES } from 'node:http';
 import { isIP } from 'node:net';
 import { pathToFileURL } from 'node:url';
 import WebSocket, { WebSocketServer } from 'ws';
+import cesty from './cesty.json' with { type: 'json' };
 
-const CESTY = new Map([
-  ['/api/rodic/pripojit', 'POST'],
-  ['/api/rodic/navsteva', 'GET'],
-  ['/api/rodic/priprava', 'POST'],
-]);
+// Stejný seznam kontroluje před předáním požadavku i Centrum.
+const CESTY = new Map(Object.entries(cesty));
 const NEDOSTUPNE = 'HUGO Centrum není připojené';
 const MAX_TELO = 16 * 1024;
 const MAX_TUNEL = 1024 * 1024;
 const MAX_CEKAJICICH = 256;
 const MAX_RODICU = 512;
 const OTUKANI_MS = 20_000;
+const VYTIZENO = 'Rodičovské spojení je vytížené. Zkuste to za chvíli.';
+const platnyToken = (token) => typeof token === 'string' && /^[\x21-\x7e]+$/.test(token);
 
 const otisk = (hodnota) => createHash('sha256').update(hodnota).digest();
 
@@ -53,7 +53,10 @@ async function prectiTelo(req, res) {
     }
     casti.push(cast);
   }
-  return delka ? JSON.parse(Buffer.concat(casti).toString('utf8')) : null;
+  if (!delka && req.method === 'POST') return null; // např. „Najít medvídka“ nemá tělo
+  const telo = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(casti)));
+  if (!telo || typeof telo !== 'object' || Array.isArray(telo)) throw new Error('Očekáván objekt JSON');
+  return telo;
 }
 
 function posli(socket, zprava) {
@@ -67,7 +70,7 @@ function posli(socket, zprava) {
 }
 
 export function vytvorRelay({ token, timeoutMs = 15_000 }) {
-  if (!token) throw new Error('Chybí RELAY_TOKEN');
+  if (!platnyToken(token)) throw new Error('Nastavte RELAY_TOKEN bez mezer a diakritiky.');
   const ocekavanyOtisk = otisk(token);
   const tunely = new WebSocketServer({ noServer: true, maxPayload: MAX_TUNEL });
   const rodice = new WebSocketServer({ noServer: true, maxPayload: MAX_TELO });
@@ -85,16 +88,24 @@ export function vytvorRelay({ token, timeoutMs = 15_000 }) {
 
   const server = createServer({ requestTimeout: 20_000 }, async (req, res) => {
     const cesta = req.url?.split('?')[0];
-    const metoda = CESTY.get(cesta);
-    if (!metoda) return odpovez(res, 404, { chyba: 'Cesta neexistuje' });
-    if (metoda !== req.method) {
-      res.setHeader('Allow', metoda);
+    const metody = CESTY.get(cesta);
+    if (!metody) return odpovez(res, 404, { chyba: 'Cesta neexistuje' });
+    const metoda = req.method;
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    if (metoda === 'OPTIONS') {
+      res.setHeader('Access-Control-Allow-Methods', metody.join(', '));
+      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+      const pozadovana = req.headers['access-control-request-method'];
+      if (!pozadovana || metody.includes(pozadovana)) return odpovez(res, 204);
+    }
+    if (!metody.includes(metoda)) {
+      res.setHeader('Allow', [...metody, 'OPTIONS'].join(', '));
       return odpovez(res, 405, { chyba: 'Metoda není povolená' });
     }
     const socket = tunel;
     if (socket?.readyState !== WebSocket.OPEN) return odpovez(res, 503, { chyba: NEDOSTUPNE });
     let telo;
-    if (metoda === 'POST') {
+    if (metoda === 'POST' || metoda === 'PUT') {
       try {
         telo = await prectiTelo(req, res);
       } catch {
@@ -102,7 +113,7 @@ export function vytvorRelay({ token, timeoutMs = 15_000 }) {
       }
       if (res.writableEnded || res.destroyed) return;
     }
-    if (pozadavky.size >= MAX_CEKAJICICH) return odpovez(res, 503, { chyba: 'Relay je zaneprázdněný' });
+    if (pozadavky.size >= MAX_CEKAJICICH) return odpovez(res, 503, { chyba: VYTIZENO });
     const id = randomUUID();
     const casovac = setTimeout(() => dokonci(504, { chyba: 'HUGO Centrum neodpovědělo včas' }), timeoutMs);
     function uklid() {
@@ -115,9 +126,14 @@ export function vytvorRelay({ token, timeoutMs = 15_000 }) {
     }
     pozadavky.set(id, dokonci);
     res.once('close', uklid);
-    if (socket !== tunel || !posli(socket, {
-      t: 'http', id, metoda, cesta, autorizace: req.headers.authorization, ip: ipKlienta(req), telo,
-    })) dokonci(503, { chyba: NEDOSTUPNE });
+    try {
+      if (socket !== tunel || !posli(socket, {
+        t: 'http', id, metoda, cesta, autorizace: req.headers.authorization, ip: ipKlienta(req), telo,
+      })) dokonci(503, { chyba: NEDOSTUPNE });
+    } catch {
+      // I platný JSON může být pro serializaci zprávy tunelu příliš hluboký.
+      dokonci(400, { chyba: 'Neplatné tělo požadavku' });
+    }
   });
 
   server.on('upgrade', (req, socket, head) => {
@@ -137,7 +153,7 @@ export function vytvorRelay({ token, timeoutMs = 15_000 }) {
         tunel = novy;
         sleduj(novy, () => odpojTunel(novy));
         novy.on('message', (raw, binary) => {
-          if (binary || novy !== tunel) return;
+          if (binary || novy !== tunel || novy.readyState !== WebSocket.OPEN) return;
           let msg;
           try { msg = JSON.parse(raw.toString()); } catch { return; }
           if (msg?.t === 'ping') return posli(novy, { t: 'pong' });
@@ -149,7 +165,9 @@ export function vytvorRelay({ token, timeoutMs = 15_000 }) {
           } else if (msg.t === 'ws-zavrit') {
             const rodic = spojeni.get(msg.id);
             spojeni.delete(msg.id);
-            rodic?.close(1008);
+            // Stejně jako na bráně znamená 4001 konec přístupu. Výpadek tunelu má vlastní 1012.
+            if (msg.kod === 1011) rodic?.close(1011, 'Spojení se přerušilo.');
+            else rodic?.close(4001, 'Přístup skončil.');
           }
         });
       });
@@ -160,7 +178,7 @@ export function vytvorRelay({ token, timeoutMs = 15_000 }) {
     if (!rodicToken) return odmitni(socket, 401, 'Chybí token rodiče');
     const kanal = tunel;
     if (kanal?.readyState !== WebSocket.OPEN) return odmitni(socket, 503, NEDOSTUPNE);
-    if (spojeni.size >= MAX_RODICU) return odmitni(socket, 503, 'Relay je zaneprázdněný');
+    if (rodice.clients.size >= MAX_RODICU) return odmitni(socket, 503, VYTIZENO);
     rodice.handleUpgrade(req, socket, head, (rodic) => {
       const id = randomUUID();
       spojeni.set(id, rodic);
@@ -168,10 +186,12 @@ export function vytvorRelay({ token, timeoutMs = 15_000 }) {
         if (spojeni.delete(id)) posli(kanal, { t: 'ws-zavrit', id });
       });
       rodic.on('message', (raw, binary) => {
-        if (binary || !spojeni.has(id)) return;
-        let data;
-        try { data = JSON.parse(raw.toString()); } catch { return rodic.close(1007); }
-        posli(kanal, { t: 'ws-zprava', id, data });
+        if (binary || kanal !== tunel || spojeni.get(id) !== rodic || rodic.readyState !== WebSocket.OPEN) return;
+        try {
+          posli(kanal, { t: 'ws-zprava', id, data: JSON.parse(raw.toString()) });
+        } catch {
+          rodic.close(1007);
+        }
       });
       if (!posli(kanal, { t: 'ws-otevrit', id, token: rodicToken, ip: ipKlienta(req) })) rodic.close(1012, NEDOSTUPNE);
     });
@@ -198,7 +218,7 @@ function sleduj(socket, poOdpojeni) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const port = Number(process.env.RELAY_PORT ?? 3010);
-  if (!process.env.RELAY_TOKEN || !Number.isInteger(port) || port < 1 || port > 65535) {
+  if (!platnyToken(process.env.RELAY_TOKEN) || !Number.isInteger(port) || port < 1 || port > 65535) {
     console.error('Nastavte RELAY_TOKEN a platný RELAY_PORT.');
     process.exitCode = 1;
   } else {

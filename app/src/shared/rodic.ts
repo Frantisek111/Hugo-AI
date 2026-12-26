@@ -106,12 +106,13 @@ export interface RodicSnapshot {
 
 export type TunelZprava =
   /** VPS → server: požadavek rodiče */
-  | { t: 'http'; id: string; metoda: 'GET' | 'POST'; cesta: string; autorizace?: string; ip: string; telo?: unknown }
+  | { t: 'http'; id: string; metoda: 'GET' | 'POST' | 'PUT'; cesta: string; autorizace?: string; ip: string; telo?: unknown }
   /** server → VPS */
   | { t: 'odpoved'; id: string; status: number; telo: unknown }
   /** VPS → server: rodič otevřel /ws/rodic?token=… */
   | { t: 'ws-otevrit'; id: string; token: string; ip: string }
   /** obousměrně: zpráva pro rodiče (server → VPS) */
   | { t: 'ws-zprava'; id: string; data: unknown }
-  | { t: 'ws-zavrit'; id: string; duvod?: string }
+  /** 1011 při chybě obsluhy, jinak uzavření ze strany Centra znamená konec přístupu (4001). */
+  | { t: 'ws-zavrit'; id: string; duvod?: string; kod?: 1011 }
   | { t: 'ping' } | { t: 'pong' };
