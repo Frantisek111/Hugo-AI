@@ -96,8 +96,9 @@ export const api = {
   ponechat: (id: string, ponechat: boolean) => call<Upozorneni>('POST', `/api/upozorneni/${e(id)}/ponechat`, { ponechat }),
   rozhovory: (id: string, jenDulezite = false) =>
     call<UlozenaUdalost[]>('GET', `/api/zarizeni/${e(id)}/rozhovory${jenDulezite ? '?jen_dulezite=1' : ''}`),
-  dnes: () => call<Dnes>('GET', '/api/dnes'),
-  pregenerovat: (id: string) => call<SouhrnDne>('POST', `/api/dnes/${e(id)}/pregenerovat`),
+  dnes: (signal?: AbortSignal) => call<Dnes>('GET', '/api/dnes', undefined, signal),
+  pregenerovat: (id: string, navsteva: string | null, signal?: AbortSignal) =>
+    call<SouhrnDne>('POST', `/api/dnes/${e(id)}/pregenerovat`, { navsteva }, signal),
 
   /* FÁZE 3 – párování, vydání dítěti, příkazy, firmware (správce) */
   sparovat: (req: ParovaniRequest) => call<Device>('POST', '/api/parovani', req),

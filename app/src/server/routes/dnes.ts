@@ -1,6 +1,8 @@
 import type { FastifyPluginAsync } from 'fastify';
 import type { Dnes, DnesKarta, PasOddeleni, UlozenaUdalost, Upozorneni } from '../../shared/udalosti.js';
 import { nastavZdrojeSouhrnu, odpovidaPrepisu, souhrny } from '../ai/souhrn.js';
+import { produkce } from '../podminky.js';
+import { getSecret } from '../secrets.js';
 import { denUdalosti, statistiky } from '../statistiky.js';
 import { getSnapshot, storage, StorageError } from '../storage/index.js';
 import { BEZ_OPRAVNENI, requireUzivatel, uzivatelZRelace, vidiOddeleni, vidiUpozorneni } from '../ucty/pristup.js';
@@ -53,7 +55,9 @@ export const dnesRoutes: FastifyPluginAsync<DnesRouteOptions> = async (app, opti
   app.get('/api/dnes', async (request): Promise<Dnes> => {
     const u = request.uzivatel!;
     const den = denUdalosti();
-    const zarizeni = getSnapshot().zarizeni.filter((d) => !options.rezervovano?.(d.id) && vidiOddeleni(u, d.oddeleni));
+    const snapshot = getSnapshot();
+    const zarizeni = snapshot.zarizeni.filter((d) => !options.rezervovano?.(d.id) && vidiOddeleni(u, d.oddeleni));
+    const generovani_dostupne = Boolean(getSecret('ANTHROPIC_API_KEY'));
     const alerts = upozorneniOddeleni().filter((alert) => denUdalosti(alert.cas) === den);
     const viditelne: Upozorneni[] = [];
     const prepisy: (readonly UlozenaUdalost[])[] = [];
@@ -69,23 +73,37 @@ export const dnesRoutes: FastifyPluginAsync<DnesRouteOptions> = async (app, opti
       viditelne.push(...upozorneni);
       if (!repliky && !upozorneni.length && !transcript.some((event) => event.typ === 'rozhovor_start' || event.typ === 'rozhovor_konec')) return [];
       return [{
-        zarizeni: id, nazev, umisteni, oddeleni, dite: { jmeno: CHILD_NAME, vek: CHILD_AGE, procedura: PROCEDURE },
+        zarizeni: id, navsteva: snapshot.navstevy?.[id]?.id ?? null,
+        nazev, umisteni, oddeleni, dite: { jmeno: CHILD_NAME, vek: CHILD_AGE, procedura: PROCEDURE },
+        generovani_dostupne,
         ...souhrny.state(id, den, repliky > 0, transcript), repliky, upozorneni,
       }];
     });
     return { den, pas: u.role === 'spravce' ? statistiky.pas(den) : pasZ(prepisy, viditelne), karty };
   });
 
-  app.post<{ Params: { id: string } }>('/api/dnes/:id/pregenerovat', async (request) => {
+  app.post<{ Params: { id: string }; Body: { navsteva?: unknown } }>('/api/dnes/:id/pregenerovat', async (request) => {
     const { params, uzivatel } = request;
     const oddeleni = storage.requireDevice(params.id).oddeleni;
     if (!vidiOddeleni(uzivatel!, oddeleni)) throw new StorageError(403, BEZ_OPRAVNENI);
     const od = odPrevzeti(params.id);
     if (options.rezervovano?.(params.id)) throw new StorageError(409, 'Medvídek není k dispozici na oddělení.');
+    const aktualni = () => getSnapshot().navstevy?.[params.id]?.id ?? null;
+    const navsteva = aktualni();
+    const cil = request.body?.navsteva;
+    // Starší vývojové prostředí bez návštěv ještě posílá prázdný požadavek.
+    const starsiPozadavek = cil === undefined && navsteva === null && !produkce();
+    if (!starsiPozadavek && cil !== navsteva) {
+      throw new StorageError(409, 'Ověřte aktuální návštěvu. Obnovte přehled.');
+    }
+    if (produkce() && !getSecret('ANTHROPIC_API_KEY')) {
+      throw new StorageError(503, 'Automatické souhrny nejsou dostupné. Požádejte správce o kontrolu nastavení.');
+    }
     const souhrn = await souhrny.refresh(params.id);
     const ted = uzivatelZRelace(request);
     if (!ted || ted.id !== uzivatel!.id || !vidiOddeleni(ted, oddeleni)) throw new StorageError(403, BEZ_OPRAVNENI);
-    if (options.rezervovano?.(params.id) || od !== odPrevzeti(params.id) || storage.requireDevice(params.id).oddeleni !== oddeleni) {
+    if (navsteva !== aktualni() || options.rezervovano?.(params.id) || od !== odPrevzeti(params.id)
+      || storage.requireDevice(params.id).oddeleni !== oddeleni) {
       throw new StorageError(409, 'Medvídek byl mezitím předán. Obnovte přehled.');
     }
     return souhrn;
