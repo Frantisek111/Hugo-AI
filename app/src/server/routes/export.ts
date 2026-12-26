@@ -1,12 +1,11 @@
-import { readFileSync, statSync, writeFileSync } from 'node:fs';
+import { lstatSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import type { FastifyPluginAsync } from 'fastify';
 import type { ExportNahled, ZapisVysledek } from '../../shared/api.js';
-import { FirmwareConfig } from '../../shared/schema.js';
-import { firmwareSecrets, generateConfigH, sketchOverrides } from '../export/configh.js';
+import { firmwareConfig, firmwareSecrets, generateConfigH, safeForBackup, sketchOverrides } from '../export/configh.js';
 import { appendHistory } from '../history.js';
 import { APP_DIR } from '../paths.js';
-import { proSluzby } from '../podminky.js';
+import { produkce } from '../podminky.js';
 import { readSecrets } from '../secrets.js';
 import { writeAtomic } from '../storage/atomic.js';
 import { storage, StorageError, type YamlStorage } from '../storage/index.js';
@@ -16,7 +15,7 @@ import { requireLocalRequest, sendApiError } from './stav.js';
 function configContext(store: YamlStorage, id: string) {
   const device = store.requireDevice(id);
   const settings = store.getSettings();
-  const secrets = proSluzby(readSecrets());
+  const secrets = readSecrets();
   const folder = path.resolve(APP_DIR, secrets.FIRMWARE_DIR || settings.firmware_slozka);
   const target = path.join(folder, 'config.h');
   const folderExists = statSync(folder, { throwIfNoEntry: false })?.isDirectory() ?? false;
@@ -25,6 +24,11 @@ function configContext(store: YamlStorage, id: string) {
 }
 
 function readExisting(file: string): Buffer | null {
+  if (produkce()) {
+    const info = lstatSync(file, { throwIfNoEntry: false });
+    if (!info) return null;
+    if (!info.isFile()) throw new StorageError(409, 'Cíl config.h musí být běžný soubor bez symbolického odkazu.');
+  }
   try { return readFileSync(file); } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
     throw error;
@@ -35,6 +39,9 @@ function saveFirmware(target: string, text: string, previous: Buffer | null): Za
   const stamp = new Date().toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-');
   const backup = previous ? `${target}.bak-${stamp}` : null;
   if (backup && previous) {
+    if (produkce() && !safeForBackup(previous.toString('utf8'))) {
+      throw new StorageError(409, 'Obsah původního config.h nelze bezpečně zálohovat. Přesuňte ho do chráněného úložiště a zápis opakujte.');
+    }
     try { writeFileSync(backup, previous, { flag: 'wx', mode: 0o600 }); } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
         throw new StorageError(409, 'Záloha pro tento čas už existuje. Počkejte sekundu a zkuste to znovu.');
@@ -81,13 +88,13 @@ export const exportRoutes: FastifyPluginAsync<{ store?: YamlStorage }> = async (
     const download = query.stahnout === '1';
     if (download) {
       reply.header('Content-Disposition', 'attachment; filename="config.h"');
-      zaznamenatCinnost(request, { akce: 'nastaveni_zmeneno', popis: `Stažen config.h s klíči: ${device.nazev}`, zarizeni: device.id });
+      zaznamenatCinnost(request, { akce: 'nastaveni_zmeneno', popis: 'Stažen config.h s klíči', zarizeni: device.id });
     }
     return generateConfigH(device, settings, secrets, { mask: !download, template });
   });
 
   app.get<{ Params: { id: string } }>('/api/zarizeni/:id/config', async ({ params }) =>
-    FirmwareConfig.parse(store.requireDevice(params.id)));
+    firmwareConfig(store.requireDevice(params.id)));
 
   app.post<{ Params: { id: string } }>('/api/zarizeni/:id/zapsat-firmware', async (request) => {
     const { params } = request;
@@ -95,7 +102,7 @@ export const exportRoutes: FastifyPluginAsync<{ store?: YamlStorage }> = async (
     if (!folderExists) throw new StorageError(404, 'Složka se sketchem nebyla nalezena. Zkontrolujte cestu v Nastavení.');
     const result = saveFirmware(target, generateConfigH(device, settings, secrets, { mask: false, template }), previous);
     appendHistory([{ zarizeni: device.id, pole: 'config.h', stara: '', nova: 'Zapsáno do firmwaru' }]);
-    zaznamenatCinnost(request, { akce: 'nastaveni_zmeneno', popis: `Zapsán config.h do firmwaru: ${device.nazev}`, zarizeni: device.id });
+    zaznamenatCinnost(request, { akce: 'nastaveni_zmeneno', popis: 'Zapsán config.h do firmwaru', zarizeni: device.id });
     return result;
   });
 };
