@@ -34,8 +34,10 @@ type Zamer = 'obnovit' | 'odebrat';
 
 function Pozvanka({ navsteva, onZmena, variant, className, ukazatPlatnost }: PozvatRodiceProps) {
   const { spojeni } = useLive();
-  const { obnovit } = useCekarna();
-  const dostupne = spojeni === 'pripojeno';
+  const { obnovit, chyba: chybaCekarny, cekajici } = useCekarna();
+  // Živý snímek nese vydané návštěvy. U čekajících potřebujeme i úspěšné načtení čekárny.
+  const nelzeOverit = navsteva.stav === 'ceka' && (Boolean(chybaCekarny) || !cekajici?.some((n) => n.id === navsteva.id));
+  const dostupne = spojeni === 'pripojeno' && !nelzeOverit;
   // undefined = zavřeno, null = žádná platná pozvánka. Otevřený dialog nepřebírá cizí revizi.
   const [revize, setRevize] = useState<string | null>();
   const otevreno = revize !== undefined;
@@ -77,6 +79,18 @@ function Pozvanka({ navsteva, onZmena, variant, className, ukazatPlatnost }: Poz
     const casovac = window.setTimeout(zavrit, Math.max(0, Date.parse(platnost) - Date.now()));
     return () => window.clearTimeout(casovac);
   }, [otevreno, platnost]);
+
+  useEffect(() => {
+    if (!otevreno || (dostupne && !zmena)) return;
+    dotaz.current?.abort();
+    dotaz.current = undefined;
+    setBusy(false);
+    setPotvrdit(null);
+    setPozvanka(null);
+    setQr('');
+    setOznameni('');
+    setChyba('');
+  }, [otevreno, dostupne, zmena]);
 
   useEffect(() => {
     if (!pozvanka || zmena || !dostupne) return;
@@ -144,7 +158,7 @@ function Pozvanka({ navsteva, onZmena, variant, className, ukazatPlatnost }: Poz
     <>
       <Button variant={variant} className={className} aria-haspopup="dialog" disabled={!dostupne}
         icon={<QrCode className="h-4 w-4" aria-hidden />} onClick={otevrit}>Pozvat rodiče</Button>
-      {ukazatPlatnost && platnost && <span className="text-sm text-text-muted">
+      {ukazatPlatnost && platnost && dostupne && <span className="text-sm text-text-muted">
         Kód platí do <time dateTime={platnost} className="num">{formatVyprsi.format(new Date(platnost))}</time>
       </span>}
       <Dialog open={otevreno} onClose={zavrit} title="Pozvat rodiče" size="sm"
@@ -163,7 +177,11 @@ function Pozvanka({ navsteva, onZmena, variant, className, ukazatPlatnost }: Poz
           </Button>}
         </>}
       >
-        {!dostupne ? <p role="alert">Spojení s Centrem se přerušilo. Ověřte přístup po opětovném připojení.</p>
+        {spojeni !== 'pripojeno' ? <p role="alert">Spojení s Centrem se přerušilo. Ověřte přístup po opětovném připojení.</p>
+          : nelzeOverit ? <div role="alert" className="flex flex-col items-start gap-2">
+            Čekající návštěvu se nepodařilo ověřit. Kód zatím rodičům nepředávejte.
+            <Button onClick={obnovit}>Zkusit znovu</Button>
+          </div>
           : zmena ? <p role="alert">Přístup rodiče se mezitím změnil. Zavřete okno a znovu otevřete pozvánku.</p>
           : rozhodnuti ? <p role="alert">{potvrdit === 'obnovit'
             ? 'Nový kód odpojí všechny telefony u této návštěvy. Rodičům bude potřeba předat nový kód.'

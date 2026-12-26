@@ -46,7 +46,7 @@ function Shell() {
         <AlertsProvider>
           <OddeleniProvider>
             {/* Přivolání sestry a „Jde: …“ leží mimo #aplikace: zůstanou stisknutelné nad okny i nad zámkem obrazovky. */}
-            <PrubehPrivolani />
+            <PrubehPrivolani key={pristup} />
             <div id="aplikace">
               {!zamceno && (
                 <>

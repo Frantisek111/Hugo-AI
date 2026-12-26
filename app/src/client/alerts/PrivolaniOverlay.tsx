@@ -295,7 +295,13 @@ export function PrubehPrivolani() {
   const { zamceno } = useUcet();
   const { snapshot } = useLive();
   const koren = useRef<HTMLDivElement>(null);
-  const [vyresit, setVyresit] = useState<Upozorneni | null>(null);
+  const [vyresit, setVyresit] = useState<string | null>(null);
+  const vybrane = !zamceno && vyresit
+    ? probihajici.find((u) => u.id === vyresit) ?? prosby.find((u) => u.id === vyresit)
+    : undefined;
+  useEffect(() => {
+    if (!vybrane) setVyresit(null);
+  }, [vybrane]);
   const prazdny = probihajici.length === 0 && prosby.length === 0;
 
   useEffect(() => {
@@ -321,7 +327,7 @@ export function PrubehPrivolani() {
       {/* Průsvitné stavové barvy karet potřebují neprůhledný podklad nad obsahem stránky. */}
       <div ref={koren} data-prubeh-privolani className="sticky top-0 z-40 bg-surface-1 max-md:max-h-[32dvh] max-md:overflow-y-auto max-md:overscroll-contain">
         {prosby.map((u) => (
-          <ProsbaKarta key={u.id} u={u} zarizeni={snapshot?.zarizeni.find((d) => d.id === u.zarizeni)} onVyresit={() => setVyresit(u)} />
+          <ProsbaKarta key={u.id} u={u} zarizeni={snapshot?.zarizeni.find((d) => d.id === u.zarizeni)} onVyresit={() => setVyresit(u.id)} />
         ))}
         <div role="status">
         {probihajici.map((u) => {
@@ -338,7 +344,7 @@ export function PrubehPrivolani() {
                 {zamceno ? (
                   <span>Po odemknutí obrazovky potvrdíte „Vyřešeno“.</span>
                 ) : (
-                  <Button icon={<Check className="h-4 w-4" />} onClick={() => setVyresit(u)} className="border-ok bg-surface-1 text-ok-ink hover:bg-surface-2">
+                  <Button icon={<Check className="h-4 w-4" />} onClick={() => setVyresit(u.id)} className="border-ok bg-surface-1 text-ok-ink hover:bg-surface-2">
                     Vyřešeno
                   </Button>
                 )}
@@ -348,7 +354,7 @@ export function PrubehPrivolani() {
         })}
         </div>
       </div>
-      <VyreseniDialog u={vyresit} onClose={() => setVyresit(null)} />
+      {vybrane && <VyreseniDialog key={vybrane.id} u={vybrane} onClose={() => setVyresit(null)} />}
     </>
   );
 }

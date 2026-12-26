@@ -90,3 +90,45 @@ test('potvrzení se ovládá samostatně, Escape se vrací do panelu a z něj na
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.locator('#aplikace')).not.toHaveAttribute('inert');
 });
+
+test('zámek zruší rozepsanou poznámku i fokus vyřízení, trvající přivolání zůstane', async ({ page }) => {
+  // Přidáme stálé přivolání do skutečného proudu Centra i po novém přihlášení k odběru.
+  await page.addInitScript((zarizeni) => {
+    window.EventSource = class extends EventSource {
+      constructor(url: string | URL, options?: EventSourceInit) {
+        super(url, options);
+        this.addEventListener('snapshot', (e) => {
+          const obsah = JSON.parse((e as MessageEvent).data);
+          obsah.upozorneni = [{
+            id: 'zkouska', zarizeni, nazev_zarizeni: 'Bruno', umisteni: 'Odběry', cas: new Date().toISOString(),
+            uroven: 'nalehave', popis: '', citace: '', zdroj: 'medvidek', stav: 'jde', volat: true,
+            jde_kdo: 'Sestra', eskalovano: false, ponechat: false,
+          }];
+          Object.defineProperty(e, 'data', { value: JSON.stringify(obsah) });
+        });
+      }
+    };
+  }, medvidek);
+  await prihlasitUI(page, SESTRA);
+  const pruh = page.locator('[data-prubeh-privolani]');
+  const vyresit = pruh.getByRole('button', { name: 'Vyřešeno' });
+  await vyresit.click();
+  const okno = page.getByRole('dialog', { name: 'Přivolání vyřešeno' });
+  await okno.getByLabel('Poznámka').fill('Soukromá poznámka');
+  expect((await page.request.post('/api/ucet/zamknout')).status()).toBe(200);
+  const zamek = page.getByRole('dialog', { name: 'Obrazovka je zamčená' });
+  await expect(zamek).toBeVisible();
+  await expect(pruh).toContainText('Po odemknutí');
+  await expect(okno).toHaveCount(0);
+  await expect(page.locator('[role="dialog"]')).toHaveCount(1);
+  const heslo = zamek.getByLabel('Heslo', { exact: true });
+  await heslo.fill(SESTRA.heslo);
+  await page.keyboard.press('Tab');
+  await expect(heslo).not.toBeFocused();
+  expect(await zamek.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+  await zamek.getByRole('button', { name: 'Odemknout', exact: true }).click();
+  await expect(vyresit).toBeVisible();
+  await expect(okno).toHaveCount(0);
+  await vyresit.click();
+  await expect(okno.getByLabel('Poznámka')).toHaveValue('');
+});

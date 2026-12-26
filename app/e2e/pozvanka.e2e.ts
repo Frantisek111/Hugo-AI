@@ -81,3 +81,26 @@ test('starší potvrzení nemůže nahradit ani zrušit novější kód jiné st
     await page.request.post(url + '/uzavrit');
   }
 });
+
+test('výpadek čekárny skryje otevřený kód i při běžícím živém spojení', async ({ page }) => {
+  const { otevrit, url, kod, okno } = await navsteva(page);
+  try {
+    await otevrit.click();
+    await expect(kod).toBeVisible();
+    await expect(okno.getByRole('img')).toBeVisible();
+    const dotaz = '**/api/navstevy?stav=ceka';
+    await page.route(dotaz, (r) => r.fulfill({ status: 503, json: { chyba: 'Čekárna je dočasně nedostupná.' } }));
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await expect(okno.getByRole('alert')).toContainText('návštěvu se nepodařilo ověřit');
+    await expect(kod).toHaveCount(0);
+    await expect(okno.getByRole('img')).toHaveCount(0);
+    await expect(okno.getByRole('button', { name: /Nový kód|Zneplatnit/ })).toHaveCount(0);
+    await page.unroute(dotaz);
+    await okno.getByRole('button', { name: 'Zkusit znovu' }).click();
+    await expect(okno.getByRole('button', { name: 'Nový kód' })).toBeVisible();
+    await expect(kod).toHaveCount(0);
+    await expect(okno.getByRole('img')).toHaveCount(0);
+  } finally {
+    await page.request.post(url + '/uzavrit');
+  }
+});
