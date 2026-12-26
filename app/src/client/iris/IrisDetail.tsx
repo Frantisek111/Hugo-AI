@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Send } from 'lucide-react';
+import { PROCEDURA_POPIS, PROCEDURY } from '@shared/schema';
 import type { FhirStav, NavstevaFhir } from '@shared/iris';
 import { api, ApiChyba } from '../api';
 import { Badge, Button, Card, type Tone, useToast } from '../ui';
@@ -10,7 +11,10 @@ const STAV: Record<Exclude<FhirStav, 'vypnuto'>, { text: string; tone: Tone }> =
   ceka: { text: 'IRIS FHIR: čeká na zápis', tone: 'warn' },
   chyba: { text: 'IRIS FHIR: chyba zápisu', tone: 'danger' },
 };
-const VYSETRENI: Record<string, string> = { odber: 'Odběr krve', ekg: 'EKG', uzv: 'Echo srdíčka', jine: 'Jiné vyšetření' };
+function druhVysetreni(kod: string) {
+  const typ = PROCEDURY.find((v) => v === kod);
+  return typ ? PROCEDURA_POPIS[typ] : undefined;
+}
 const datum = new Intl.DateTimeFormat('cs-CZ', { day: 'numeric', month: 'numeric', year: 'numeric' });
 
 /** Štítek stavu zápisu návštěvy do FHIR; bez IRIS nic. */
@@ -55,7 +59,7 @@ function PredchoziNavstevy({ patient }: { patient: string }) {
       {navstevy.map((n) => (
         <li key={n.encounter} className="border-l-4 border-border pl-3">
           <p className="font-medium">
-            {[n.datum ? datum.format(new Date(n.datum)) : 'Dříve', VYSETRENI[n.vysetreni]].filter(Boolean).join(' · ')}
+            {[n.datum ? datum.format(new Date(n.datum)) : 'Dříve', druhVysetreni(n.vysetreni)].filter(Boolean).join(' · ')}
             {n.strach_pred != null ? <span className="num ml-2 font-normal text-text-muted">strach {n.strach_pred} → {n.strach_po ?? '?'}</span> : null}
           </p>
           {n.souhrn ? <p className="mt-1 whitespace-pre-line text-sm text-text-muted [overflow-wrap:anywhere]">{n.souhrn}</p> : null}

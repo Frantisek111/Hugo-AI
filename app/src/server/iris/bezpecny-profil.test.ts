@@ -137,7 +137,7 @@ describe('Vazby nemocničních záznamů', () => {
     expect(klient.hledatSoukrome).not.toHaveBeenCalledWith('ServiceRequest', expect.anything());
     expect(p.vysetreni).toBe('uzv');
     expect(p.zdroje.map((z) => z.typ)).not.toContain('ServiceRequest');
-    expect((await sestavitProfil(p)).text).toContain('Dnes echo srdíčka.');
+    expect((await sestavitProfil(p)).text).toContain('Dnes ultrazvuk.');
     expect((await nactiPodklady(klient, null, 'P1', 'ekg')).vysetreni).toBe('ekg');
     expect((await nactiPodklady(klient, null, 'P1')).vysetreni).toBe('');
     expect((await nactiPodklady(fhir([zadost('ekg'), zadost('neznámé')]), null, 'P1')).vysetreni).toBe('');

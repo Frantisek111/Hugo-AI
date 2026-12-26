@@ -268,7 +268,7 @@ export const LED_POPIS: Record<LedBarva, string> = {
 export const PROCEDURA_POPIS: Record<Procedura, string> = {
   odber: 'Odběr krve',
   ekg: 'EKG',
-  uzv: 'Echo srdíčka',
+  uzv: 'Ultrazvuk',
   jine: 'Jiné vyšetření',
   '': 'Bez vyšetření',
 };

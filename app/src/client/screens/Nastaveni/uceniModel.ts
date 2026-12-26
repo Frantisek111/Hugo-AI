@@ -1,4 +1,5 @@
 /** Čisté pomocné funkce obrazovky „Co se Hugo naučil“ (testy v uceniModel.test.ts). */
+import { PROCEDURA_POPIS } from '@shared/schema';
 import { LEKCE_MAX, MAX_ODRAZEK, type DruhLekce, type Lekce, type SkupinaLekce, type StavUceni } from '@shared/uceni';
 import type { Tone } from '../../ui';
 import { sklonuj } from '../../lib/format';
@@ -10,9 +11,9 @@ export const DRUH_POPIS: Record<DruhLekce, { text: string; tone: Tone }> = {
 };
 
 export const SKUPINY: { id: SkupinaLekce; nazev: string }[] = [
-  { id: 'odber', nazev: 'Odběr krve' },
-  { id: 'ekg', nazev: 'EKG' },
-  { id: 'uzv', nazev: 'Echo srdíčka' },
+  { id: 'odber', nazev: PROCEDURA_POPIS.odber },
+  { id: 'ekg', nazev: PROCEDURA_POPIS.ekg },
+  { id: 'uzv', nazev: PROCEDURA_POPIS.uzv },
   { id: 'obecne', nazev: 'Obecné' },
 ];
 

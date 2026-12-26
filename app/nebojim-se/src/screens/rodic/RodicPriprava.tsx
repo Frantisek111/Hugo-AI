@@ -1,7 +1,7 @@
 /** Rodič, Příprava: kroky dospělými slovy, „Jak pomoct“, před návštěvou. Nahoře, jak je dítě připravené. */
 import { useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
-import Animated, { FadeIn } from 'react-native-reanimated';
+import Animated, { FadeIn, useReducedMotion } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
 import { Karta, Mono, Nadpis, Telo, Tlacitko } from '../../components/prvky';
 import { PixelArt } from '../../components/PixelArt';
@@ -67,6 +67,7 @@ function Podrobnosti({ v, setV, kDitete, pozvanka }: {
   const rozdelano = useStav((s) => s.rozdelano[v]);
   const rozdelanyPlan = useStav((s) => !!s.rozdelanyPlan);
   const odskrtnuto = useStav((s) => s.odskrtnuto);
+  const omezitPohyb = useReducedMotion();
   const [otevreny, setOtevreny] = useState<string | null>(null);
   const p = postupy[v];
   const b = barvaVysetreni[v];
@@ -131,15 +132,15 @@ function Podrobnosti({ v, setV, kDitete, pozvanka }: {
                   <PixelArt sprite={k.ikona} velikost={32} />
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Mono>{`${i + 1}. ${cs.rodic.jakDlouho.toLowerCase()}: ${k.rodic.jakDlouho}`}</Mono>
+                  <Mono>{cs.rodic.krok(i + 1, p.kroky.length)}</Mono>
                   <Nadpis velikost={19}>{k.nazev}</Nadpis>
                 </View>
                 {hotovo.includes(k.id) ? <PixelArt sprite="check" velikost={22} barvy={{ w: barvy.mintLip }} /> : null}
               </View>
               <Telo velikost={15}>{k.rodic.co}</Telo>
               {otevreno ? (
-                <Animated.View entering={FadeIn.duration(180)} style={{ gap: 8, backgroundColor: barvy.mintLight, borderRadius: 14, padding: 12 }}>
-                <Text style={{ fontFamily: pismo.teloTucne, fontSize: 16, color: barvy.potvrzeni }}>{cs.rodic.jakPomoct}</Text>
+                <Animated.View entering={omezitPohyb ? undefined : FadeIn.duration(180)} style={{ gap: 8, backgroundColor: barvy.mintLight, borderRadius: 14, padding: 12 }}>
+                  <Text style={{ fontFamily: pismo.teloTucne, fontSize: 16, color: barvy.potvrzeni }}>{cs.rodic.jakPomoct}</Text>
                   {k.rodic.tipy.map((t) => (
                     <View key={t} style={{ flexDirection: 'row', gap: 8 }}>
                       <View style={{ width: 6, height: 6, backgroundColor: barvy.mintLip, marginTop: 8 }} />

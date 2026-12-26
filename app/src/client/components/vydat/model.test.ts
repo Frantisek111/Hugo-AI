@@ -159,7 +159,7 @@ describe('Vydat: seznam dětí a profil', () => {
 
   it('nejdřív čekající návštěvy, pak děti z nemocnice, s krátkým doplňkem odděleným pomlčkou', () => {
     expect(polozky.map((p) => [p.klic, p.jmeno, p.vek, p.doplnek, p.puvod])).toEqual([
-      ['navsteva:6f1c0d8e-0000-4000-8000-000000000001', 'Ema', '5', 'echo srdíčka – slovenština', 'Čekající návštěva'],
+      ['navsteva:6f1c0d8e-0000-4000-8000-000000000001', 'Ema', '5', 'ultrazvuk – slovenština', 'Čekající návštěva'],
       ['navsteva:n-2', 'Tomáš', '6', 'bez vyšetření – 10:30', 'Čekající návštěva'],
       ['iris:pat-1', 'Tomáš', '6', 'EKG – ukrajinština – vrací se', 'Z nemocnice'],
       ['iris:pat-2', 'Žofie', '', '', 'Z nemocnice'],
@@ -172,7 +172,7 @@ describe('Vydat: seznam dětí a profil', () => {
     expect(casNavstevy(null, ted)).toBe('');
     expect(casNavstevy('nesmysl', ted)).toBe('');
     const [, druha] = polozkyDeti([navsteva(), navsteva({ id: 'n-3', planovano: zitra0905 })], [], ted);
-    expect(druha.doplnek).toBe('echo srdíčka – slovenština – 30. 11. 09:05');
+    expect(druha.doplnek).toBe('ultrazvuk – slovenština – 30. 11. 09:05');
   });
 
   it('hledání bez diakritiky; vybrané dítě zůstane vidět', () => {

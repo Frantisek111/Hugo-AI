@@ -5,13 +5,17 @@
 import { JAZYKY, type Jazyk } from '@shared/protokol';
 import { datumNarozeni, jednotkaVeku } from '../../iris/pacient';
 import { KONTEXT_MAX, type PacientFhir } from '@shared/iris';
-import { PROCEDURY, type Procedura } from '@shared/schema';
+import { PROCEDURA_POPIS, PROCEDURY, type Procedura } from '@shared/schema';
 import type { VydatRequest } from '@shared/udalosti';
 import type { Navsteva } from '@shared/vysetreni';
 
 export type Krok = 1 | 2 | 3;
 
-const VYSETRENI_MALE: Record<Procedura, string> = { '': 'bez vyšetření', odber: 'odběr krve', ekg: 'EKG', uzv: 'echo srdíčka', jine: 'jiné vyšetření' };
+function vysetreniVeVete(kod: string): string {
+  const typ = PROCEDURY.find((v) => v === kod);
+  if (typ === undefined) return '';
+  return typ === 'ekg' ? PROCEDURA_POPIS[typ] : PROCEDURA_POPIS[typ].toLocaleLowerCase('cs-CZ');
+}
 
 export const KROKY: readonly { cislo: Krok; nazev: string }[] = [
   { cislo: 1, nazev: 'Dítě' },
@@ -183,14 +187,14 @@ const JAZYK_REKAP: Record<Jazyk, string> = { cs: 'čeština', uk: 'ukrajinština
 /** Rekapitulace před vydáním: „Ema, 6 let, odběr krve, čeština“ */
 export function rekapitulace(f: Formular): string {
   const datum = f.zdroj.typ === 'iris' ? datumNarozeni(f.zdroj.narozeni) : '';
-  return [diteSVekem(f.jmeno, f.vek), datum, VYSETRENI_MALE[f.vysetreni], JAZYK_REKAP[f.jazyk]].filter(Boolean).join(', ');
+  return [diteSVekem(f.jmeno, f.vek), datum, vysetreniVeVete(f.vysetreni), JAZYK_REKAP[f.jazyk]].filter(Boolean).join(', ');
 }
 
 /** Zástupný text prázdného profilu: podle jména, věku a vyšetření, aby sestra věděla, co sem patří. Neodesílá se. */
 export function zastupnyProfil(jmeno: string, vek: string, vysetreni: Procedura): string {
   const kdo = jmeno.trim() || 'Dítě';
   const kolik = vek.trim() ? ` (${vek.trim()} ${jednotkaVeku(Number(vek))})` : '';
-  const co = vysetreni ? `jde na ${VYSETRENI_MALE[vysetreni]}` : 'dnes nemá vyšetření';
+  const co = vysetreni ? `jde na ${vysetreniVeVete(vysetreni)}` : 'dnes nemá vyšetření';
   return `${kdo}${kolik} ${co}. Co dítě baví, čeho se bojí a co mu pomáhá. Bez diagnóz, léků a výsledků.`;
 }
 
@@ -233,7 +237,7 @@ export function polozkyDeti(cekajici: readonly Navsteva[], pacienti: readonly Pa
     jmeno: n.dite_jmeno,
     vek: n.dite_vek ?? '',
     doplnek: [
-      VYSETRENI_MALE[PROCEDURY.find((p) => p === n.vysetreni) ?? ''],
+      vysetreniVeVete(n.vysetreni),
       n.jazyk && n.jazyk !== 'cs' ? JAZYK_MALE[n.jazyk] : '',
       casNavstevy(n.planovano, ted),
     ].filter(Boolean).join(ODDELOVAC),
@@ -246,7 +250,7 @@ export function polozkyDeti(cekajici: readonly Navsteva[], pacienti: readonly Pa
     vek: p.vek != null ? String(p.vek) : '',
     doplnek: [
       datumNarozeni(p.narozeni),
-      p.vysetreni_dnes ? VYSETRENI_MALE[PROCEDURY.find((typ) => typ === p.vysetreni_dnes) ?? ''] : '',
+      p.vysetreni_dnes ? vysetreniVeVete(p.vysetreni_dnes) : '',
       p.jazyk && p.jazyk !== 'cs' ? JAZYK_MALE[p.jazyk] ?? p.jazyk : '',
       p.vracejici ? 'vrací se' : '',
     ].filter(Boolean).join(ODDELOVAC),

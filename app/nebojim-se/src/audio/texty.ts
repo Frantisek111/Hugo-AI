@@ -25,6 +25,7 @@ export function hlasoveTexty(): Record<string, string> {
     'plan.pomoc': planOtazky.pomoc.text,
     'plan.ruka': planOtazky.ruka.text,
   };
+  for (const osoba of cs.hry.doprovod) t[`hra.kdo.${osoba.id}`] = osoba.veta;
   for (const v of poradiVysetreni) {
     const p = postupy[v];
     t[`mapa.uvod.${v}`] = cs.mapa.maxUvod(p.kratce);
