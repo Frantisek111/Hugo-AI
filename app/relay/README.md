@@ -1,38 +1,50 @@
-# Rodičovské spojení přes relay
+# Spojení rodičů s HUGO Centrem
 
-HUGO Centrum v nemocnici otevírá jediný odchozí WebSocket do VPS. Telefon rodiče se připojuje přes HTTPS k `centrum.hugo-ai.cz`. Relay předává jen tři rodičovské HTTP cesty a `/ws/rodic`. Přihlášení rodiče, omezení pokusů a zpracování dat obstarává HUGO Centrum.
+Telefon se připojuje přes HTTPS a WSS k veřejné adrese Centra. Caddy předává požadavky místní službě relay na VPS. HUGO Centrum v nemocnici udržuje jeden odchozí tunel WebSocket na portu 443. Přihlášení rodiče, omezení pokusů a oprávnění k návštěvě nebo zápůjčce ověřuje Centrum.
 
-## VPS
+## Co smí projít tunelem
 
-1. Nasměrujte DNS `centrum.hugo-ai.cz` na VPS s Caddy a Node.js 22 nebo novějším. Pro Caddy zpřístupněte veřejné porty 80 a 443.
-2. Zkopírujte na VPS `app/relay/`. V tomto adresáři spusťte `npm ci --omit=dev`. Nastavte `RELAY_TOKEN` v prostředí služby na náhodnou hodnotu, například z `openssl rand -hex 32`. Stejný token nastavte v nemocnici. S těmito proměnnými spouštějte `npm start` pod správcem služeb.
-3. Použijte přiložený `Caddyfile` a před načtením ověřte konfiguraci příkazem `caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile`. Relay naslouchá na `127.0.0.1:3010`. Pokud změníte `RELAY_PORT`, upravte také port v Caddy. Caddy předává IP přímého klienta do relay a neukládá URL ani hlavičky požadavků do provozních logů. Při přidání další proxy nastavte důvěryhodný zdroj IP podle topologie.
+Obě strany čtou stejný soubor `app/relay/cesty.json`. Každý řádek tabulky uvádí povolenou metodu a konec adresy za `/api/rodic/`.
+
+| Služba | Metoda | Cesty |
+| --- | --- | --- |
+| Návštěva | POST | `pripojit`, `priprava` |
+| Návštěva | GET | `navsteva` |
+| Hugo domů | POST | `aktivovat`, `prihlasit`, `medvidek/najit`, `upozorneni/precteno` |
+| Hugo domů | GET | `ja`, `medvidek`, `medvidek/nastaveni`, `upozorneni` |
+| Hugo domů | PUT | `medvidek/nastaveni` |
+
+Předběžný požadavek CORS (`OPTIONS`) vyřídí relay místně. Povolí metody dané cesty a hlavičky `Authorization` a `Content-Type`. Přihlášení používá token rodiče v hlavičce `Authorization`. Relay nepředává cookies personálu. Zápis přijímá objekt JSON v UTF-8 do 16 KiB. Příkaz „Najít medvídka“ může přijít bez těla.
+
+Na `/ws/rodic` obdrží rodič návštěvy nejprve snímek `snapshot`. Rodič s medvídkem doma dostane stav `stav` a následně změny a oznámení. Každé spojení má vlastní identifikátor. Centrum po odebrání přístupu ukončí příslušné spojení kódem `4001`. Při chybě obsluhy přijde `1011`, při odpojení nebo výměně tunelu `1012`.
+
+## Nasazení na VPS
+
+1. Nasměrujte DNS `centrum.hugo-ai.cz` na VPS s Caddy a Node.js 22 nebo novějším. Pro Caddy zpřístupněte porty 80 a 443. Službu relay ponechte na `127.0.0.1:3010`. Změnu `RELAY_PORT` promítněte i do `Caddyfile`.
+2. Přeneste celou složku `app/relay/` včetně `cesty.json`, `package.json` a `package-lock.json`. Vynechte místní `node_modules/`. Ve složce spusťte `npm ci --omit=dev` a `npm test`. Na obou stranách nasazujte stejnou verzi seznamu cest.
+3. Vygenerujte pro tuto dvojici služeb náhodný klíč, například příkazem `openssl rand -hex 32`. Uložte ho do prostředí služby jako `RELAY_TOKEN` a stejnou hodnotu nastavte v Centru. Spouštějte `npm start` pod samostatným účtem s automatickým restartem služby. Nové ověřené spojení na `/tunel` nahradí předchozí Centrum.
+4. Před načtením přiloženého souboru ověřte konfiguraci pomocí `caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile`. Caddy má přepsat `X-Forwarded-For` jedinou IP adresou přímého klienta. Při další proxy ověřte zdroj adres podle skutečného zapojení, aby se rodičům neslučovaly limity pokusů.
+5. Ponechte zapnutý filtr záznamů v Caddy. Služba relay přenáší citlivé údaje v paměti. Adresa WebSocketu obsahuje token rodiče. Na všech proxy, v dohledu i při hlášení chyb vynechte adresy s parametry, hlavičky a těla požadavků i odpovědí. Klíče nepatří do repozitáře ani do historie příkazů.
 
 ### HUGO Centrum v nemocnici
 
-Do `app/.env` přidejte následující hodnoty a restartujte HUGO Centrum.
+V `app/.env` nastavte veřejnou adresu pro pozvánky, adresu tunelu a klíč služby. Příklad používá zástupnou hodnotu klíče.
 
 ```dotenv
+RODIC_URL=https://centrum.hugo-ai.cz
 RELAY_URL=wss://centrum.hugo-ai.cz/tunel
-RELAY_TOKEN=<stejný náhodný token jako na VPS>
+RELAY_TOKEN=<stejný náhodný klíč jako na VPS>
 ```
 
-Tunel potřebuje jen odchozí spojení na port 443. Pokud je HUGO Centrum mimo provoz, relay vrátí HTTP `503` s textem „HUGO Centrum není připojené“. Pokud Centrum neodpoví na předaný požadavek do 15 sekund, relay vrátí `504`.
+Restartujte Centrum. Na místním serveru musí zůstat dostupný také soubor `app/relay/cesty.json`. Při výměně klíče aktualizujte obě služby. Během výměny se rodičovská spojení přeruší.
 
-### HUGO Centrum přímo na VPS
+### Centrum a Caddy na jednom počítači
 
-Pokud HUGO Centrum běží na stejném VPS, vypněte relay, vynechte `RELAY_URL` a `RELAY_TOKEN` a v Caddy nastavte upstream na rodičovskou bránu `127.0.0.1:3001`. Ponechte přepis `X-Forwarded-For` a filtr logů. Veřejné požadavky nesměrujte na interní API na portu 8787.
+Při přímém spojení vypněte relay a vynechte `RELAY_URL` a `RELAY_TOKEN`. Přiložený `Caddyfile` je určen pro relay. Samostatnou konfiguraci pro bránu `127.0.0.1:3001` omezte na rodičovské cesty uvedené výše, jejich předběžné dotazy a `/ws/rodic`. Brána obsluhuje také medvídky a aktualizace. Nepublikujte ji celou ani interní API na portu 8787. Ponechte filtr záznamů a přepis IP adresy.
 
-## Ověření
+## Ověření před provozem
 
-Pro testovací návštěvu vygenerujte kód. Příklady počítají s proměnnou `KOD` a po připojení s proměnnou `RODIC_TOKEN` s hodnotou `token` z odpovědi. Výstup s tokenem nezveřejňujte.
-
-```sh
-curl -i -H 'Content-Type: application/json' \
-  -d "{\"kod\":\"$KOD\"}" https://centrum.hugo-ai.cz/api/rodic/pripojit
-curl -i -H "Authorization: Bearer $RODIC_TOKEN" \
-  https://centrum.hugo-ai.cz/api/rodic/navsteva
-wscat -c "wss://centrum.hugo-ai.cz/ws/rodic?token=$RODIC_TOKEN"
-```
-
-Po připojení přes WebSocket přijde nejprve zpráva `snapshot`. Relay samotný otestujete příkazem `npm test` v `app/relay/`.
+- V `app/relay/` spusťte `npm test`. V `app/` spusťte `npm test -- src/server/rodic/relay-klient.test.ts`. Testy používají dočasné porty na `127.0.0.1` a zkušební údaje.
+- Zkontrolujte platnost certifikátu, připojení tunelu a chování při výpadku. Neznámá cesta vrací `404`, nepovolená metoda `405`, chybné tělo `400` a příliš velké tělo `413`. Bez tunelu nebo při přetížení vrací relay `503`. Po 15 sekundách bez odpovědi Centra vrací `504`. Před opakováním změny po vypršení času nejprve zkontrolujte aktuální stav.
+- Na zkušebním telefonu ověřte návštěvu, aktivaci zápůjčky, změnu jasu, vyhledání medvídka a zprávy ve schránce. S druhým účtem zkontrolujte oddělení obou rodin. Odeberte přístup a ověřte, že původní telefon nedostává další zprávy.
+- Vyzkoušejte přechod mezi Wi-Fi a mobilní sítí, uspání telefonu a návrat do aplikace. Ověřte oznámení na cílovém zařízení i doručení změny skutečnému medvídkovi. Samotné spojení WebSocket nezaručuje upozornění při uspání aplikace.
