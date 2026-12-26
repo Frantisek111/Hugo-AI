@@ -3,7 +3,7 @@ import { Play, RefreshCw, Save, Square } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { detailyHlasu } from './hlasModel';
 import { sklonuj } from '../../lib/format';
-import type { SeznamHlasu } from '@shared/hlas';
+import type { HlasOddeleni, SeznamHlasu } from '@shared/hlas';
 import { api, ApiChyba } from '../../api';
 import { useLive } from '../../hooks/useLive';
 import { useRole } from '../../hooks/useRole';
@@ -26,6 +26,7 @@ export default function HlasScreen() {
   const [hlasId, setHlasId] = useState('');
   const [rychlost, setRychlost] = useState(0.95);
   const [zmeneno, setZmeneno] = useState(false);
+  const [obnoveni, setObnoveni] = useState<HlasOddeleni | null>(null);
   const [ukladam, setUkladam] = useState(false);
   const [ulozeno, setUlozeno] = useState(false);
   const [prehrava, setPrehrava] = useState('');
@@ -54,17 +55,26 @@ export default function HlasScreen() {
   useEffect(() => () => audio.current?.pause(), []);
 
   useEffect(() => {
-    if (!settings || oddeleni || settings.oddeleni.length === 0) return;
-    const prvni = settings.oddeleni[0];
-    const ulozene = settings.hlas_oddeleni[prvni];
-    setOddeleni(prvni);
+    if (!settings) return;
+    const platne = settings.oddeleni.includes(oddeleni);
+    if (platne && zmeneno) return;
+    const vyber = platne ? oddeleni : settings.oddeleni[0] ?? '';
+    const ulozene = settings.hlas_oddeleni[vyber];
     setHlasId(ulozene?.voice_id ?? settings.vychozi.VOICE_ID);
     setRychlost(ulozene?.rychlost ?? settings.vychozi.VOICE_SPEED);
-  }, [settings, oddeleni]);
+    if (vyber !== oddeleni) {
+      setOddeleni(vyber);
+      setObnoveni(null);
+      setZmeneno(false);
+      setUlozeno(false);
+      setChybaUlozeni('');
+    }
+  }, [settings, oddeleni, zmeneno]);
 
   function vybratOddeleni(next: string) {
     if (!settings) return;
     const ulozene = settings.hlas_oddeleni[next];
+    setObnoveni(null);
     setChybaUlozeni('');
     setOddeleni(next);
     setHlasId(ulozene?.voice_id ?? settings.vychozi.VOICE_ID);
@@ -73,16 +83,42 @@ export default function HlasScreen() {
     setUlozeno(false);
   }
 
+  function obnovit() {
+    const puvodni = settings?.hlas_oddeleni[oddeleni];
+    if (!settings || !puvodni) return;
+    setObnoveni({ oddeleni, ...puvodni });
+    setHlasId(settings.vychozi.VOICE_ID);
+    setRychlost(settings.vychozi.VOICE_SPEED);
+    setChybaUlozeni('');
+    setZmeneno(true);
+    setUlozeno(false);
+  }
+
   async function ulozit() {
-    if (!oddeleni || !hlasId || ukladam) return;
+    if (!oddeleni || (!hlasId && !obnoveni) || ukladam) return;
     setChybaUlozeni('');
     setUkladam(true);
     setUlozeno(false);
     try {
-      await api.ulozitHlasOddeleni({ oddeleni, voice_id: hlasId, rychlost });
+      if (obnoveni) {
+        // Ukládá se celá mapa hlasů. Vezmeme aktuální nastavení i pro ostatní oddělení.
+        const stav = await api.stav();
+        const hlasy = { ...stav.nastaveni.hlas_oddeleni };
+        const nyni = hlasy[oddeleni];
+        if (obnoveni.oddeleni !== oddeleni || !stav.nastaveni.oddeleni.includes(oddeleni)
+          || nyni?.voice_id !== obnoveni.voice_id || nyni.rychlost !== obnoveni.rychlost) {
+          setChybaUlozeni('Hlas oddělení se mezitím změnil. Zrušte obnovení a zkontrolujte aktuální nastavení.');
+          return;
+        }
+        delete hlasy[oddeleni];
+        await api.ulozitNastaveni({ hlas_oddeleni: hlasy });
+        setObnoveni(null);
+      } else {
+        await api.ulozitHlasOddeleni({ oddeleni, voice_id: hlasId, rychlost });
+      }
       setZmeneno(false);
       setUlozeno(true);
-      toast.show({ tone: 'ok', text: `Výchozí hlas pro oddělení ${oddeleni} je uložený.` });
+      toast.show({ tone: 'ok', text: obnoveni ? `Oddělení „${oddeleni}“ opět používá výchozí hlas a rychlost řeči.` : `Hlas pro oddělení „${oddeleni}“ je uložený.` });
     } catch (e) {
       setChybaUlozeni(e instanceof ApiChyba ? e.message : 'Výchozí hlas se nepodařilo uložit.');
     } finally {
@@ -162,8 +198,8 @@ export default function HlasScreen() {
               action={<Link className="inline-flex min-h-9 items-center rounded border border-border px-3 font-medium text-accent-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent coarse:min-h-11" to="/nastaveni">Otevřít obecné nastavení</Link>}
             />
         ) : (
-          <div className="grid gap-4 sm:grid-cols-[minmax(12rem,0.7fr)_minmax(14rem,1.3fr)] sm:items-end">
-            <Field label="Oddělení" help="Výchozí hlas platí pro medvídky bez vlastního nastavení.">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-[minmax(0,0.7fr)_minmax(0,1.3fr)] sm:items-end">
+            <Field label="Oddělení" help="Hlas oddělení platí pro medvídky bez vlastního nastavení.">
               <Select disabled={ukladam} value={oddeleni} options={wardOptions} onChange={vybratOddeleni} />
             </Field>
             <Field label="Hlas oddělení">
@@ -171,7 +207,7 @@ export default function HlasScreen() {
                 value={hlasId}
                 options={hasVoice || !hlasId ? hlasOptions : [{ value: hlasId, label: fallbackName || `Aktuální hlas (${hlasId})` }, ...hlasOptions]}
                 onChange={(value) => { setHlasId(value); setZmeneno(true); setUlozeno(false); }}
-                disabled={ukladam || !overeno || hlasOptions.length === 0}
+                disabled={ukladam || Boolean(obnoveni) || !overeno || hlasOptions.length === 0}
                 placeholder="Vyberte hlas"
               />
             </Field>
@@ -189,13 +225,23 @@ export default function HlasScreen() {
                 step={0.05}
                 ariaLabel="Rychlost řeči"
                 valueText={rychlostText(rychlost)}
-                disabled={!oddeleni || !overeno || ukladam || !hasVoice}
+                disabled={!oddeleni || !overeno || ukladam || !hasVoice || Boolean(obnoveni)}
               />
             </Field>
+            {obnoveni ? (
+              <p role="status" className="text-sm [overflow-wrap:anywhere] sm:col-span-2">
+                Po uložení bude oddělení „{oddeleni}“ používat hlas a rychlost řeči z obecných nastavení. Vlastní nastavení jednotlivých medvídků se nezmění.
+              </p>
+            ) : null}
             <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
-              <Button variant="primary" icon={<Save className="h-4 w-4" />} loading={ukladam} disabled={!oddeleni || !overeno || !hasVoice || !zmeneno} onClick={() => void ulozit()}>
-                Uložit hlas oddělení
+              <Button variant="primary" icon={<Save className="h-4 w-4" />} loading={ukladam} disabled={!oddeleni || !zmeneno || (!obnoveni && (!overeno || !hasVoice))} onClick={() => void ulozit()}>
+                {obnoveni ? 'Uložit obnovení hlasu' : 'Uložit hlas oddělení'}
               </Button>
+              {obnoveni || Object.hasOwn(settings.hlas_oddeleni, oddeleni) ? (
+                <Button disabled={ukladam} onClick={() => obnoveni ? vybratOddeleni(oddeleni) : obnovit()}>
+                  {obnoveni ? 'Zrušit obnovení' : 'Obnovit výchozí hlas'}
+                </Button>
+              ) : null}
               {chybaUlozeni ? <p role="alert" className="text-danger-ink">{chybaUlozeni}</p> : null}
               {ulozeno ? <Badge tone="ok">Uloženo</Badge> : null}
               {hlasId && overeno && !hasVoice ? <Badge tone="warn">Aktuální hlas není v účtu</Badge> : null}

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { FolderOpen } from 'lucide-react';
-import { wifiPassEnvKey, type Hlas, type WifiProfil } from '@shared/schema';
+import { wifiPassEnvKey, type Hlas, type Snapshot, type WifiProfil } from '@shared/schema';
 import { api, ApiChyba } from '../../api';
 import { AlertsSettings } from '../../components/AlertsSettings';
 import { DefaultsEditor } from '../../components/DefaultsEditor';
@@ -20,6 +20,21 @@ function chybaZ(e: unknown, vychozi: string): string {
   return pole ? `${e.message} ${pole}` : e.message;
 }
 
+/** Kontrola podle posledního stavu. Účty a návštěvy mimo tento přehled ověří server při uložení. */
+function duvodyOddeleni(snapshot: Snapshot) {
+  const duvody = new Map<string, string>();
+  for (const o of Object.keys(snapshot.nastaveni.hlas_oddeleni)) {
+    duvody.set(o, 'V části Hlas Huga nejdřív obnovte výchozí hlas tohoto oddělení a změnu uložte.');
+  }
+  for (const z of snapshot.zarizeni) {
+    if (z.oddeleni) duvody.set(z.oddeleni, 'Nejdřív v části Zařízení přesuňte všechny medvídky z tohoto oddělení, včetně odpojených.');
+  }
+  for (const n of Object.values(snapshot.navstevy ?? {})) {
+    if (n.oddeleni) duvody.set(n.oddeleni, 'Na oddělení probíhá návštěva. S úpravou počkejte na její ukončení.');
+  }
+  return duvody;
+}
+
 /** Ukládání jedné sekce: pošle jen její část a ohlásí výsledek. */
 function useSectionSave() {
   const toast = useToast();
@@ -34,7 +49,10 @@ function useSectionSave() {
       toast.show({ tone: 'ok', text: hotovo });
       onOk();
     } catch (e) {
-      setError(chybaZ(e, 'Nastavení se nepodařilo uložit.'));
+      const zprava = chybaZ(e, 'Nastavení se nepodařilo uložit.');
+      setError(patch.oddeleni && e instanceof ApiChyba && e.status === 409
+        ? `Oddělení se nepodařilo uložit. ${zprava} Rozpracované změny zůstaly ve formuláři.`
+        : zprava);
     } finally {
       setSaving(false);
     }
@@ -49,7 +67,8 @@ function NastaveniSpravce() {
   const n = snapshot?.nastaveni;
 
   const wifi = useDraft<WifiProfil[]>(n?.wifi_profily ?? []);
-  const oddeleni = useDraft<string[]>(n?.oddeleni ?? []);
+  // Ukládá se celý seznam. Při souběžné úpravě nesmíme potichu přepsat změny jiného správce.
+  const [uprava, setUprava] = useState<{ puvodni: string[]; nazvy: string[] } | null>(null);
   const hlasy = useDraft<Hlas[]>(n?.hlasy ?? []);
   const firmware = useDraft<string>(n?.firmware_slozka ?? '');
   const sWifi = useSectionSave();
@@ -57,7 +76,7 @@ function NastaveniSpravce() {
   const sHlasy = useSectionSave();
   const sFw = useSectionSave();
 
-  if (!n) return <SkeletonRows rows={4} columns={3} />;
+  if (!snapshot || !n) return <SkeletonRows rows={4} columns={3} />;
 
   async function otevritSlozku() {
     try {
@@ -71,13 +90,20 @@ function NastaveniSpravce() {
   const wifiNeplatne = wifiHotove.some((p) => !p.nazev || !p.ssid);
   // Názvy se při ukládání hesla převádějí na klíče bez diakritiky a interpunkce.
   const duplicitniProfil = new Set(wifiHotove.map((p) => wifiPassEnvKey(p.nazev))).size !== wifiHotove.length;
-  const oddeleniHotova = oddeleni.draft.map((o) => o.trim());
-  const chybaOddeleni = oddeleniHotova.includes('') ? 'Vyplňte nebo odeberte prázdný název oddělení.'
-    : new Set(oddeleniHotova).size !== oddeleniHotova.length ? 'Každé oddělení musí mít jiný název.' : null;
+  const oddeleni = uprava?.nazvy ?? n.oddeleni;
+  const oddeleniHotova = oddeleni.map((o) => o.trim());
+  const zastarale = uprava && !sOdd.saving && JSON.stringify(uprava.puvodni) !== JSON.stringify(n.oddeleni);
+  const odebrana = n.oddeleni.filter((o) => !oddeleniHotova.includes(o));
+  const duvody = duvodyOddeleni(snapshot);
+  const blokovane = odebrana.find((o) => duvody.has(o));
+  const chybaOddeleni = zastarale ? 'Seznam oddělení se mezitím změnil. Před použitím tlačítka „Zahodit změny“ si poznamenejte své úpravy. Potom je zadejte do aktuálního seznamu.'
+    : oddeleniHotova.includes('') ? 'Vyplňte nebo odeberte prázdný název oddělení.'
+    : new Set(oddeleniHotova).size !== oddeleniHotova.length ? 'Každé oddělení musí mít jiný název.'
+    : blokovane ? `Vraťte oddělení „${blokovane}“ do seznamu. ${duvody.get(blokovane)}` : null;
   const chybaHlasu = hlasy.draft.some((h) => !h.nazev.trim() || !h.id.trim()) ? 'U každého hlasu vyplňte název a ID.' : null;
 
   return (
-    <div className="flex max-w-4xl flex-col gap-6">
+    <div className="flex max-w-4xl flex-col gap-6 [overflow-wrap:anywhere]">
       <ParovaniSekce />
       <FirmwareSekce />
 
@@ -114,18 +140,29 @@ function NastaveniSpravce() {
       <SettingsSection
         id="s-oddeleni"
         title="Oddělení"
-        description="Seznam, ze kterého vybíráte oddělení u medvídka a v horní liště."
-        dirty={oddeleni.dirty}
+        description="Přejmenováním se původní oddělení odebere a vznikne nové. Před odebráním nebo přejmenováním zkontrolujte přiřazení medvídků, uživatelů a návštěv."
+        dirty={Boolean(uprava)}
         saving={sOdd.saving}
         invalid={Boolean(chybaOddeleni)}
-        error={oddeleni.dirty && chybaOddeleni || sOdd.error}
+        error={sOdd.error ?? (uprava && chybaOddeleni)}
         onReset={() => {
-          oddeleni.reset();
+          setUprava(null);
           sOdd.setError(null);
         }}
-        onSave={() => void sOdd.save({ oddeleni: oddeleniHotova }, 'Oddělení jsou uložená.', oddeleni.markSaved)}
+        onSave={() => {
+          if (!uprava || chybaOddeleni || sOdd.saving) return;
+          void sOdd.save({ oddeleni: oddeleniHotova }, 'Oddělení jsou uložená.', () => setUprava(null));
+        }}
       >
-        <OddeleniEditor value={oddeleni.draft} onChange={oddeleni.setDraft} />
+        <OddeleniEditor
+          value={oddeleni}
+          duvody={duvody}
+          odebrana={zastarale ? [] : odebrana}
+          onChange={(nazvy) => {
+            sOdd.setError(null);
+            setUprava({ puvodni: uprava?.puvodni ?? n.oddeleni, nazvy });
+          }}
+        />
       </SettingsSection>
 
       <DefaultsEditor settings={n} />
