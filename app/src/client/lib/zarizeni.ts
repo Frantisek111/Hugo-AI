@@ -60,6 +60,27 @@ export function pohledZarizeni(device: Device, snapshot: Pick<Snapshot, 'spojeni
   };
 }
 
+/** Spojení s Centrem hlídá obrazovka. Připojený medvídek musí sám potvrdit klid. */
+export function lzeVydat(p: PohledZarizeni): boolean {
+  return !p.vydan && p.stav === 'online' && p.spojeni?.stav === 'klid' && !p.vRozhovoru;
+}
+
+export function probihaRozhovor(p: PohledZarizeni): boolean {
+  return p.stav === 'online' && (p.vRozhovoru || ['mluví', 'poslouchá', 'přemýšlí'].includes(p.spojeni?.stav ?? ''));
+}
+
+/** Proč se právě nedá použít nepřidělený medvídek. */
+export function duvodNedostupnosti(p: PohledZarizeni, pripojeno: boolean): string {
+  if (!pripojeno) return 'Čekám na spojení s Centrem';
+  if (p.stav === 'neznamy') return 'Nespárovaný';
+  if (p.stav === 'offline') return 'Odpojený';
+  if (p.stav === 'chyba') return 'Chyba medvídka';
+  if (probihaRozhovor(p)) return 'Probíhá rozhovor';
+  if (p.spojeni?.stav === 'start') return 'Medvídek se spouští';
+  if (p.spojeni?.stav === 'wifi') return 'Medvídek se připojuje k Wi-Fi';
+  return 'Čekám na stav medvídka';
+}
+
 const kratce = new Intl.RelativeTimeFormat('cs-CZ', { style: 'short' });
 
 /** „před 12 min“ nebo „—“, když medvídek od startu serveru nic neposlal */
