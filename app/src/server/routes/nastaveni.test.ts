@@ -115,7 +115,8 @@ it('do výchozích údajů ani do historie nepřenese údaje dítěte při vydá
   const vydano = await post('vydat', { jmeno: 'SOUKROME', vek: '7', vysetreni: 'uzv', pas: true, zacit: false });
   expect(vydano.statusCode).toBe(200);
   expect(s.zarizeni()).toMatchObject({ CHILD_NAME: 'SOUKROME', CHILD_AGE: '7', pas: true });
-  expect((await post('vratit')).statusCode).toBe(200);
+  const navsteva = s.navstevy.aktivni('hugo-01')!.id;
+  expect((await post('vratit', { navsteva })).statusCode).toBe(200);
   expect(s.zarizeni()).toMatchObject({ CHILD_NAME: '', CHILD_AGE: '', pas: false });
   expect(JSON.stringify(s.historie)).not.toContain('SOUKROME');
   expect(fs.readFileSync(s.soubory.settings, 'utf8')).not.toContain('SOUKROME');
