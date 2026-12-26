@@ -31,9 +31,9 @@ function useDeti(pripojeno: boolean, vydane: ReadonlySet<string>) {
   const [pacienti, setPacienti] = useState<PacientFhir[]>([]);
   const [pokus, setPokus] = useState(0);
   useEffect(() => {
+    setNavstevy(undefined);
     if (!pripojeno) return;
     let aktivni = true;
-    setNavstevy(undefined);
     void api.navstevy.seznam('ceka').then(
       (l) => { if (aktivni) setNavstevy(Array.isArray(l) ? l : null); },
       () => { if (aktivni) setNavstevy(null); },
@@ -60,6 +60,12 @@ function useDeti(pripojeno: boolean, vydane: ReadonlySet<string>) {
   return { navstevy, pacienti, obnovit: () => setPokus((p) => p + 1) };
 }
 
+/** Po obnovení seznamu nesmí pod stejným ID projít změněné údaje bez nového výběru. */
+function stejnaNavsteva(f: Formular, n: Navsteva) {
+  return f.zdroj.typ === 'navsteva' && f.zdroj.id === n.id && f.zdroj.fhir === (n.fhir_patient || undefined)
+    && f.jmeno === n.dite_jmeno && f.vek === n.dite_vek && f.vysetreni === n.vysetreni && f.jazyk === n.jazyk;
+}
+
 interface Props {
   otevreno: boolean;
   zarizeniId: string | null;
@@ -84,11 +90,12 @@ function Vydani({ zarizeniId, oddeleni, onZavrit }: Omit<Props, 'otevreno'>) {
     .filter((d) => !oddeleni || d.oddeleni === oddeleni)
     .filter((d) => {
       const p = pohledZarizeni(d, snapshot);
-      return p.stav === 'online' && !p.vydan && !snapshot.navstevy?.[d.id];
+      return p.stav === 'online' && !p.vydan && !p.vRozhovoru && !snapshot.navstevy?.[d.id];
     }).sort(porovnatMisto) : [], [snapshot, oddeleni]);
   const prvni = zarizeniId ? volni.find((d) => d.id === zarizeniId) : volni[0];
   const [f, setF] = useState(() => novyFormular(prvni?.id ?? '', prvni?.PROCEDURE, prvni?.umisteni ?? ''));
   const [oddeleniMedvidka, setOddeleniMedvidka] = useState(prvni?.oddeleni);
+  const [konflikt, setKonflikt] = useState(false);
   const [hledat, setHledat] = useState('');
   const [chyby, setChyby] = useState<Chyby>({});
   const [busy, setBusy] = useState(false);
@@ -97,23 +104,32 @@ function Vydani({ zarizeniId, oddeleni, onZavrit }: Omit<Props, 'otevreno'>) {
     n.stav === 'ceka' && !n.konec && !n.zarizeni && !n.anonymizovano && !vydane.has(n.id) && n.oddeleni === vybrany?.oddeleni,
   );
   const { zdroj } = f;
-  const navsteva = zdroj.typ === 'navsteva' ? cekajici.find((n) => n.id === zdroj.id) : undefined;
-  const vydani = navsteva ? zNavstevy(f, navsteva) : f;
+  const propojena = zdroj.typ === 'navsteva';
+  const medvidci = propojena ? volni.filter((d) => d.oddeleni === oddeleniMedvidka) : volni;
+  const navsteva = propojena && !konflikt ? cekajici.find((n) => stejnaNavsteva(f, n)) : undefined;
+  const nutnyVyber = propojena && (konflikt || (navstevy != null && !navsteva));
   const polozky = zdroj.typ === 'nove' ? polozkyDeti(cekajici, pacienti) : [];
   const viditelne = filtrovatDeti(polozky, hledat);
   const duvod = !pripojeno ? 'Čekám na spojení s centrem. Údaje zůstanou vyplněné.'
     : !vybrany ? 'Medvídek už není dostupný nebo volný. Vyberte jiného na oddělení.'
-    : zdroj.typ === 'navsteva' && !navsteva ? (navstevy === undefined ? 'Ověřuji návštěvu…' :
-      navstevy === null ? 'Obnovte seznam návštěv.' : 'Návštěva už není volná. Vyberte jinou.')
+    : nutnyVyber ? 'Návštěva se změnila nebo už není volná. Zvolte „Změnit dítě“.'
+    : propojena && !navsteva ? (navstevy === undefined ? 'Ověřuji návštěvu…' : 'Obnovte seznam návštěv.')
     : '';
 
-  // Odpojení celé aplikace ponechá rozepsané údaje. Ztráta konkrétního medvídka ruší výběr.
+  // Během výpadku ponechat rozepsané údaje. Ztráta nebo přesun medvídka ruší celý list.
+  const ztracen = pripojeno && !vybrany && !!(f.medvidek || zarizeniId || !volni.length);
   useEffect(() => {
-    if (pripojeno && f.medvidek && !vybrany && !busy) {
-      setF(novyFormular('', undefined, ''));
-      setHledat('');
+    if (ztracen) {
+      if (!busy) oznam({ ton: 'info', text: 'Medvídek už není dostupný nebo volný. Vyberte jiného na oddělení.' });
+      onZavrit();
     }
-  }, [pripojeno, f.medvidek, vybrany, busy]);
+  }, [ztracen, busy, onZavrit, oznam]);
+
+  useEffect(() => {
+    if (!nutnyVyber || busy) return;
+    setKonflikt(true);
+    formular.current?.querySelector<HTMLElement>('[data-vybrano]')?.focus();
+  }, [nutnyVyber, busy]);
 
   function zmenit(data: Partial<Formular>) {
     setChyby({});
@@ -122,7 +138,7 @@ function Vydani({ zarizeniId, oddeleni, onZavrit }: Omit<Props, 'otevreno'>) {
 
   function vybratMedvidka(id: string) {
     if (vybrany?.id === id) return;
-    const d = volni.find((m) => m.id === id);
+    const d = medvidci.find((m) => m.id === id);
     if (!d) return;
     const zmenaOddeleni = d.oddeleni !== oddeleniMedvidka;
     if (zmenaOddeleni) setHledat('');
@@ -135,6 +151,7 @@ function Vydani({ zarizeniId, oddeleni, onZavrit }: Omit<Props, 'otevreno'>) {
 
   function vybratDite(z: Zdroj) {
     const zaklad = zNoveho(f, vybrany?.PROCEDURE);
+    setKonflikt(false);
     setHledat('');
     if (z.typ === 'navsteva') {
       const n = cekajici.find((n) => n.id === z.id);
@@ -149,18 +166,22 @@ function Vydani({ zarizeniId, oddeleni, onZavrit }: Omit<Props, 'otevreno'>) {
     formular.current?.querySelector<HTMLElement>('[aria-invalid="true"], [data-chyba]')?.focus();
   }, [chyby]);
 
+  const predchoziZdroj = useRef(zdroj.typ);
   useEffect(() => {
-    if (zdroj.typ !== 'nove') formular.current?.querySelector<HTMLElement>('[data-vybrano]')?.focus();
+    if (predchoziZdroj.current !== zdroj.typ) {
+      formular.current?.querySelector<HTMLElement>('[data-vybrano]')?.focus();
+      predchoziZdroj.current = zdroj.typ;
+    }
   }, [zdroj.typ]);
 
   async function odeslat() {
     if (busy || duvod || !vybrany) return;
-    const e = chybyKroku(1, vydani, { maMedvidka: true, cekajici });
+    const e = chybyKroku(1, f, { maMedvidka: true, cekajici });
     setChyby(e);
     if (Object.keys(e).length) return;
     setBusy(true);
     try {
-      const r = await api.vydat(vybrany.id, teloVydani(vydani));
+      const r = await api.vydat(vybrany.id, teloVydani(f));
       if (!formular.current) return;
       const v = vyhodnotit(r, 'Medvídek je vydaný dítěti.');
       if (!v.hotovo) {
@@ -170,10 +191,11 @@ function Vydani({ zarizeniId, oddeleni, onZavrit }: Omit<Props, 'otevreno'>) {
       oznam({ ton: v.tone, text: v.text });
       onZavrit();
     } catch (err) {
+      if (!formular.current) return;
       if (err instanceof ApiChyba && err.status === 409) {
-        if (zdroj.typ === 'navsteva') setF(zNoveho(f, vybrany.PROCEDURE));
+        if (propojena) setKonflikt(true);
         obnovit();
-        setChyby({ server: 'Vydání se nezdařilo. Zkontrolujte medvídka a vyberte dítě z aktuálního seznamu.' });
+        if (!propojena) setChyby({ server: 'Vydání se nezdařilo. Zkontrolujte medvídka a vyberte dítě z aktuálního seznamu.' });
       } else {
         setChyby({ server: err instanceof ApiChyba && err.status ? err.message : 'Centrum nepotvrdilo vydání. Před dalším pokusem zkontrolujte stav medvídka.' });
       }
@@ -182,6 +204,7 @@ function Vydani({ zarizeniId, oddeleni, onZavrit }: Omit<Props, 'otevreno'>) {
     }
   }
 
+  if (ztracen) return null;
   return (
     <List
       otevreno
@@ -200,8 +223,8 @@ function Vydani({ zarizeniId, oddeleni, onZavrit }: Omit<Props, 'otevreno'>) {
     >
       <form ref={formular} onSubmit={(e) => e.preventDefault()}>
         <fieldset className="vydani" disabled={busy}>
-          {!zarizeniId && (volni.length > 1 || (!vybrany && volni.length > 0)) ? (
-            <Volby nazev="Medvídek" hodnota={vybrany?.id ?? ''} moznosti={volni.map((d) => ({
+          {!zarizeniId && (medvidci.length > 1 || (!vybrany && medvidci.length > 0)) ? (
+            <Volby nazev="Medvídek" hodnota={vybrany?.id ?? ''} moznosti={medvidci.map((d) => ({
               value: d.id, label: [d.nazev, d.umisteni, !oddeleni && d.oddeleni].filter(Boolean).join(', '),
             }))} onZmena={vybratMedvidka} />
           ) : null}
@@ -209,9 +232,9 @@ function Vydani({ zarizeniId, oddeleni, onZavrit }: Omit<Props, 'otevreno'>) {
           {chyby.server ? <p className="pruh spojeni" role="alert" data-chyba tabIndex={-1}>{chyby.server}</p> : null}
           {vybrany ? (
             <>
-              {zdroj.typ === 'nove' || (zdroj.typ === 'navsteva' && !navsteva) ? <div className="pole">
+              {zdroj.typ === 'nove' ? <div className="pole">
                 <div className="vydani-radek">
-                  <h3>Čekající návštěvy</h3>
+                  <h3 tabIndex={-1} data-vybrano>Čekající návštěvy</h3>
                   <Tlacitko male varianta="tiche" disabled={!pripojeno || navstevy === undefined} onClick={obnovit} ikona={<RefreshCw size={17} aria-hidden />}>Obnovit</Tlacitko>
                 </div>
                 {navstevy === undefined ? <p className="muted" role="status">Načítám návštěvy…</p>
@@ -252,15 +275,18 @@ function Vydani({ zarizeniId, oddeleni, onZavrit }: Omit<Props, 'otevreno'>) {
               ) : (
                 <div className="pole">
                   <div className="vydani-radek">
-                    <h3 tabIndex={-1} data-vybrano>{zdroj.typ === 'iris' ? 'Z nemocnice' : 'Vybraná návštěva'}</h3>
+                    <h3 tabIndex={-1} data-vybrano>{zdroj.typ === 'iris' ? 'Z nemocnice' : nutnyVyber ? 'Výběr návštěvy' : 'Vybraná návštěva'}</h3>
                     <Tlacitko male onClick={() => vybratDite({ typ: 'nove' })}>Změnit dítě</Tlacitko>
                   </div>
                   {zdroj.typ === 'iris' || navsteva ? (
-                    <strong>{vydani.jmeno}{vydani.vek ? ', ' + let_(vydani.vek) : ''}</strong>
+                    <strong>{f.jmeno}{f.vek ? ', ' + let_(f.vek) : ''}</strong>
+                  ) : null}
+                  {propojena && !nutnyVyber && navstevy === null ? (
+                    <Tlacitko disabled={!pripojeno} onClick={obnovit} ikona={<RefreshCw size={17} aria-hidden />}>Obnovit</Tlacitko>
                   ) : null}
                   {navsteva ? (
                     <>
-                      <p>{[PROCEDURA_POPIS[vydani.vysetreni], JAZYK_POPIS[vydani.jazyk], casNavstevy(navsteva.planovano)].filter(Boolean).join(' · ')}</p>
+                      <p>{[PROCEDURA_POPIS[f.vysetreni], JAZYK_POPIS[f.jazyk], casNavstevy(navsteva.planovano)].filter(Boolean).join(' · ')}</p>
                       <Priprava navsteva={navsteva} />
                     </>
                   ) : null}
@@ -275,10 +301,14 @@ function Vydani({ zarizeniId, oddeleni, onZavrit }: Omit<Props, 'otevreno'>) {
                   <Volby nazev="Jazyk dítěte" hodnota={f.jazyk} moznosti={JAZYKY_VOLBY} onZmena={(jazyk) => zmenit({ jazyk })} />
                 </>
               ) : null}
-              <Pole nazev="Místnost" htmlFor={id + '-m'}>
-                <input id={id + '-m'} className="vstup" value={f.umisteni} onChange={(e) => zmenit({ umisteni: e.target.value })} maxLength={80} autoComplete="off" />
-              </Pole>
-              <Prepinac zapnuto={f.zacit} onZmena={(zacit) => zmenit({ zacit })} popis="Medvídek dítě hned pozdraví.">Začít hned</Prepinac>
+              {!propojena || navsteva ? (
+                <>
+                  <Pole nazev="Místnost" htmlFor={id + '-m'}>
+                    <input id={id + '-m'} className="vstup" value={f.umisteni} onChange={(e) => zmenit({ umisteni: e.target.value })} maxLength={80} autoComplete="off" />
+                  </Pole>
+                  <Prepinac zapnuto={f.zacit} onZmena={(zacit) => zmenit({ zacit })} popis="Medvídek dítě hned pozdraví.">Začít hned</Prepinac>
+                </>
+              ) : null}
             </>
           ) : null}
         </fieldset>

@@ -172,6 +172,18 @@ const vydano = {
 };
 const tlacitko = (stranka, name) => stranka.getByRole('button', { name, exact: true });
 
+// Odpověď pustíme až po změně role nebo zámku. Další požadavky už obslouží běžná maketa.
+async function pozastavit(page, cesta, akce) {
+  let pozde;
+  await page.route(cesta, route => { pozde = route; }, { times: 1 });
+  await akce();
+  await expect.poll(() => !!pozde).toBe(true);
+  return async data => {
+    await pozde.fulfill(data);
+    await (await pozde.request().response()).finished();
+  };
+}
+
 async function oddeleni(t) {
   if (!vite) {
     const { createServer } = await import('vite');
@@ -183,16 +195,17 @@ async function oddeleni(t) {
   }
   const page = await telefon(t);
   const api = {
-    zamceno: false, vydani: [], chybaVydani: 0, chybaSeznamu: false,
+    zamceno: false, role: 'sestra', vydani: [], vraceni: [], chybaVydani: 0, chybaSeznamu: false,
     cekajici: [navsteva, { ...navsteva, id: '2', dite_jmeno: 'Klára', oddeleni: 'Ambulance' },
       { ...navsteva, id: '3', dite_jmeno: 'Neaktivní', stav: 'uzavreno' }],
     pacienti: [], prepis: [], cteni: 0,
   };
   await page.route('**/api/**', route => {
     const cesta = new URL(route.request().url()).pathname;
-    if (cesta === '/api/ucet/stav') return route.fulfill({ json: {
+    if (cesta === '/api/ucet/odemknout') api.zamceno = false;
+    if (cesta === '/api/ucet/stav' || cesta === '/api/ucet/odemknout') return route.fulfill({ json: {
       prvniSpusteni: false, zamceno: api.zamceno,
-      uzivatel: { id: 'demo', role: 'sestra', oddeleni: zive.nastaveni.oddeleni, jmeno: 'Eva Testová', ma_pin: true },
+      uzivatel: { id: 'demo', role: api.role, oddeleni: zive.nastaveni.oddeleni, jmeno: 'Eva Testová', ma_pin: true },
     } });
     if (cesta === '/api/navstevy' && route.request().url().endsWith('?stav=ceka')) {
       return api.chybaSeznamu ? route.fulfill({ status: 503, json: {} }) : route.fulfill({ json: api.cekajici });
@@ -207,6 +220,10 @@ async function oddeleni(t) {
       api.vydani.push({ cesta, ...route.request().postDataJSON() });
       return api.chybaVydani ? route.fulfill({ status: api.chybaVydani, json: { chyba: 'Chyba vydání' } }) : route.fulfill({ json: { ok: true } });
     }
+    if (cesta.endsWith('/vratit')) {
+      api.vraceni.push({ cesta, telo: route.request().postDataJSON() });
+      return api.konfliktVraceni ? route.fulfill({ status: 409, json: { chyba: 'Stará návštěva' } }) : route.fulfill({ json: { ok: true } });
+    }
     return route.fulfill({ status: 204 });
   });
   await page.addInitScript(stav => {
@@ -219,6 +236,7 @@ async function oddeleni(t) {
           this.dispatchEvent(new MessageEvent('snapshot', { data: JSON.stringify(data) }));
         };
         window.vypadek = () => this.onerror();
+        window.poPripojeni = data => { stav = data; };
         queueMicrotask(() => window.snapshot(stav));
       }
       close() {}
@@ -246,6 +264,12 @@ test('Výběr podle oddělení, změna medvídka, správné údaje i plán v det
   assert.equal(api.vydani.length, 0);
   await tobias.click();
   await expect(list).toContainText(navsteva.plan.text);
+  await expect(list.getByRole('button', { name: /Běla/ })).toHaveCount(0);
+  await expect(list.getByLabel('Křestní jméno')).toHaveCount(0);
+  await expect(list.getByLabel('Věk', { exact: true })).toHaveCount(0);
+  await expect(list.getByRole('group', { name: 'Vyšetření' })).toHaveCount(0);
+  await tlacitko(list, 'Změnit dítě').press('Enter');
+  await expect(list.getByText('Čekající návštěvy')).toBeFocused();
   await list.getByRole('button', { name: /Běla/ }).click();
   await expect(list).not.toContainText(/Tobiáš|držet/);
   await expect(list).toContainText('Klára');
@@ -313,17 +337,62 @@ test('Konflikt návštěvy, obsazení, výpadek a odebrání medvídka během v�
   api.cekajici = [];
   api.chybaVydani = 409;
   await odeslat.click();
-  await expect(list.getByRole('alert')).toContainText('aktuálního seznamu');
-  await expect(list.getByLabel('Křestní jméno')).toHaveValue('');
+  await expect(list.getByRole('status')).toContainText('Změnit dítě');
+  await expect(list.getByRole('heading', { name: 'Výběr návštěvy' })).toBeFocused();
+  await expect(odeslat).toBeDisabled();
+  await expect(list.getByLabel('Křestní jméno')).toHaveCount(0);
   await expect(list).not.toContainText('Tobiáš');
+  await obrazovka(page, 'navsteva-konflikt');
+  await page.keyboard.press('Tab');
+  await expect(tlacitko(list, 'Změnit dítě')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(list.getByLabel('Křestní jméno')).toHaveValue('');
   for (const zmena of [vydano, { ...zive, spojeni: {} }, { ...zive, zarizeni: [] }]) {
     await snapshot(zmena);
-    await expect(odeslat).toBeDisabled();
-    await expect(list.getByLabel('Křestní jméno')).toHaveCount(0);
+    await expect(list).toHaveCount(0);
+    await snapshot(zive);
+    await tlacitko(page, 'Vydat k návštěvě').click();
+    await expect(list).toBeVisible();
   }
   assert.equal(api.vydani.length, 1);
   await page.keyboard.press('Escape');
   await expect(list).toHaveCount(0);
+});
+
+test('Po návratu spojení se stejným číslem návštěvy nelze změnit pacienta', async t => {
+  const { page, list, api, odeslat, otevrit, snapshot } = await oddeleni(t);
+  await otevrit.click();
+  await list.getByRole('button', { name: /Tobiáš/ }).click();
+  await page.evaluate(() => window.vypadek());
+  await expect(odeslat).toBeDisabled();
+  api.cekajici = [{ ...navsteva, fhir_patient: 'jina-vazba' }];
+  await snapshot(zive);
+  await expect(list.getByRole('status')).toContainText('Změnit dítě');
+  await expect(list).not.toContainText(/Tobiáš|držet/);
+  await expect(odeslat).toBeDisabled();
+  await tlacitko(list, 'Změnit dítě').click();
+  await list.getByRole('button', { name: /Tobiáš/ }).click();
+  await odeslat.click();
+  await expect(list).toHaveCount(0);
+  assert.equal(api.vydani.length, 1);
+  assert.equal(api.vydani[0].fhir_patient, 'jina-vazba');
+});
+
+test('Pozdní seznam z předchozí role se neobjeví v novém výběru', async t => {
+  const { page, list, api, otevrit } = await oddeleni(t);
+  await otevrit.click();
+  await expect(list).toContainText('Tobiáš');
+  const odpoved = await pozastavit(page, '**/api/navstevy?stav=ceka', () => tlacitko(list, 'Obnovit').click());
+  await expect(list).toContainText('Načítám návštěvy');
+  api.role = 'spravce';
+  api.cekajici = [];
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(list).toHaveCount(0);
+  await otevrit.click();
+  await expect(list).toContainText('Na oddělení nikdo nečeká.');
+  await odpoved({ json: [navsteva] });
+  await expect(list).not.toContainText('Tobiáš');
+  await expect(list).toContainText('Na oddělení nikdo nečeká.');
 });
 
 test('Návštěva vydaná na jiném telefonu se po vrácení medvídka znovu nenabídne', async t => {
@@ -417,6 +486,105 @@ test('Detail používá poslední větu ze snapshotu. Předání ani odebrání 
   await snapshot({ ...zive, zarizeni: [] });
   await expect(page.getByText('Přepis už není dostupný.')).toBeVisible();
   assert.equal(api.cteni, 1);
+});
+
+const odpojit = 'Odepnout pacienta a smazat údaje';
+const potvrdit = 'Odepnout a smazat';
+
+test('Vrácení medvídka ověřuje původní návštěvu, odmítá konflikt a posílá i výslovné null', async t => {
+  const { page, list, api, snapshot } = await oddeleni(t);
+  await snapshot(vydano);
+  await page.getByRole('link', { name: /Tobiáš/ }).click();
+  await tlacitko(page, odpojit).click();
+  await expect(list.getByRole('heading')).toBeFocused();
+  await obrazovka(page, 'vraceni');
+  await page.keyboard.press('Escape');
+  await expect(tlacitko(page, odpojit)).toBeFocused();
+  await page.keyboard.press('Enter');
+  api.konfliktVraceni = true;
+  await tlacitko(list, potvrdit).click();
+  await expect(list).toHaveCount(0);
+  await expect(page.locator('.toast')).toContainText('Návštěva se změnila');
+  assert.deepEqual(api.vraceni, [{ cesta: '/api/zarizeni/b1/vratit', telo: { navsteva: navsteva.id } }]);
+  api.konfliktVraceni = false;
+  await snapshot({ ...vydano, navstevy: {} });
+  await tlacitko(page, odpojit).click();
+  await tlacitko(list, potvrdit).click();
+  await expect(list).toHaveCount(0);
+  assert.deepEqual(api.vraceni[1].telo, { navsteva: null });
+});
+
+test('Při jiné návštěvě, změně role či výměně dítěte bez návštěvy se potvrzení i zpráva zavřou', async t => {
+  const { page, list, api, snapshot } = await oddeleni(t);
+  await snapshot(vydano);
+  await page.getByRole('link', { name: /Tobiáš/ }).click();
+  const zprava = page.getByLabel('Text zprávy');
+  const zmeny = [
+    { ...vydano, navstevy: { b1: { ...vydano.navstevy.b1, id: 'dalsi' } } },
+    { ...vydano, navstevy: {} },
+    { ...vydano, navstevy: {}, zarizeni: [{ ...vydano.zarizeni[0], CHILD_NAME: 'Pavel' }] },
+  ];
+  for (const zmena of zmeny) {
+    await zprava.fill('Starý vzkaz');
+    await tlacitko(page, odpojit).click();
+    await expect(tlacitko(list, potvrdit)).toBeVisible();
+    await snapshot(zmena);
+    await expect(list).toHaveCount(0);
+    await expect(zprava).toHaveValue('');
+  }
+  await tlacitko(page, odpojit).click();
+  api.role = 'spravce';
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(list).toHaveCount(0);
+  await expect(tlacitko(page, odpojit)).toBeVisible();
+  assert.deepEqual(api.vraceni, []);
+});
+
+test('Pozdní konflikt nesmí zavřít potvrzení u dalšího dítěte', async t => {
+  const { page, list, snapshot } = await oddeleni(t);
+  await snapshot(vydano);
+  await page.getByRole('link', { name: /Tobiáš/ }).click();
+  await tlacitko(page, odpojit).click();
+  const odpoved = await pozastavit(page, '**/api/zarizeni/b1/vratit', () => tlacitko(list, potvrdit).click());
+  await snapshot({
+    ...vydano, zarizeni: [{ ...vydano.zarizeni[0], CHILD_NAME: 'Pavel' }],
+    navstevy: { b1: { ...vydano.navstevy.b1, id: 'dalsi', dite_jmeno: 'Pavel', plan: null } },
+  });
+  await expect(list).toHaveCount(0);
+  await tlacitko(page, odpojit).click();
+  await odpoved({ status: 409, json: { chyba: 'Předchozí dítě' } });
+  await expect(list).toContainText('Pavel');
+  await expect(tlacitko(list, potvrdit)).toBeEnabled();
+  await expect(page.locator('.toast')).toHaveCount(0);
+  await expect(page.locator('body')).not.toContainText(/Předchozí dítě|Tobiáš|držet/);
+});
+
+test('Zámek odstraní i staré oznámení a pozdní odpověď, přivolání jde potvrdit PINem', async t => {
+  const { page, api, snapshot } = await oddeleni(t);
+  await snapshot(vydano);
+  await page.getByRole('link', { name: /Tobiáš/ }).click();
+  await page.route('**/api/zarizeni/b1/souhrn', r => r.fulfill({ status: 409, json: { chyba: 'Soukromý souhrn' } }));
+  await tlacitko(page, 'Vyžádat souhrn').click();
+  await expect(page.locator('.toast')).toContainText('Soukromý souhrn');
+  await page.getByLabel('Text zprávy').fill('Soukromá zpráva');
+  const odpoved = await pozastavit(page, '**/api/zarizeni/b1/rict', () => tlacitko(page, 'Poslat medvídkovi').click());
+  api.zamceno = true;
+  const upozorneni = [{ id: 'a', stav: 'nove', volat: true, uroven: 'nalehave', zarizeni: 'b1', nazev_zarizeni: 'Bruno', cas: new Date().toISOString() }];
+  await snapshot({ ...zive, zarizeni: [], zamceno: true, upozorneni });
+  const vyzva = page.getByRole('alertdialog');
+  await expect(vyzva.getByText('Podrobnosti se zobrazí po odemknutí.')).toBeVisible();
+  await odpoved({ status: 409, json: { chyba: 'Soukromá odpověď' } });
+  await expect(page.locator('.toasty, textarea, .list')).toHaveCount(0);
+  await expect(page.locator('body')).not.toContainText(/Tobiáš|držet|Soukrom/);
+  await obrazovka(page, 'zamcene-volani');
+  await page.waitForTimeout(850);
+  await tlacitko(vyzva, 'Jdu tam').click();
+  await page.evaluate(s => window.poPripojeni(s), zive);
+  const potvrzeni = page.waitForRequest('**/api/upozorneni/a/jdu');
+  for (const cislo of '9356') await tlacitko(vyzva, cislo).click();
+  assert.equal((await potvrzeni).method(), 'POST');
+  await expect(page.getByText('Medvídek je volný')).toBeVisible();
+  await expect(page.locator('body')).not.toContainText(/Tobiáš|držet|Soukrom/);
 });
 
 test('Stav připojení, upozornění a nastavení Androidu používají české popisky', async t => {

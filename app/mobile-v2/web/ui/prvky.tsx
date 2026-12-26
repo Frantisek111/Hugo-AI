@@ -1,5 +1,5 @@
 /** Stavební prvky mobilní aplikace. Vzhled je v app.css, tady jen chování a přístupnost. */
-import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { Delete } from 'lucide-react';
 import { useUcet } from '@client/ucty/ucet';
 import { nativni } from '../lib/native';
@@ -240,29 +240,52 @@ export interface Toast {
   ton: 'ok' | 'info' | 'danger';
 }
 
-const ToastCtx = createContext<(t: Omit<Toast, 'id'>) => void>(() => undefined);
-export const useOznam = () => useContext(ToastCtx);
+type Oznamit = (t: Omit<Toast, 'id'>) => void;
+const ToastCtx = createContext<Oznamit>(() => undefined);
+
+/** Odpověď na požadavek zavřené obrazovky nesmí promluvit do další návštěvy. */
+export function useOznam(): Oznamit {
+  const oznam = useContext(ToastCtx);
+  const aktivni = useRef(false);
+  useLayoutEffect(() => {
+    aktivni.current = true;
+    return () => { aktivni.current = false; };
+  }, []);
+  return useCallback<Oznamit>((t) => { if (aktivni.current) oznam(t); }, [oznam]);
+}
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasty, setToasty] = useState<Toast[]>([]);
   const { zamceno } = useUcet();
-  useEffect(() => { if (zamceno) setToasty([]); }, [zamceno]);
-  const ukazat = useCallback((t: Omit<Toast, 'id'>) => {
-    const id = Date.now() + Math.random();
+  // Brána při změně oprávnění nebo zámku zahodí celý zásobník včetně časovačů.
+  const casovace = useRef(new Set<number>());
+  useLayoutEffect(() => {
+    const aktivni = casovace.current;
+    return () => {
+      aktivni.forEach((id) => window.clearTimeout(id));
+      aktivni.clear();
+    };
+  }, []);
+  const ukazat = useCallback<Oznamit>((t) => {
+    if (zamceno) return;
+    const id = window.setTimeout(() => {
+      casovace.current.delete(id);
+      setToasty((l) => l.filter((x) => x.id !== id));
+    }, t.ton === 'danger' ? 8000 : 4500);
+    casovace.current.add(id);
     setToasty((l) => [...l.slice(-2), { ...t, id }]);
     if (t.ton === 'danger') nativni.hmat('varovani');
-    window.setTimeout(() => setToasty((l) => l.filter((x) => x.id !== id)), t.ton === 'danger' ? 8000 : 4500);
-  }, []);
+  }, [zamceno]);
   return (
     <ToastCtx.Provider value={ukazat}>
       {children}
-      <div className="toasty" role="status" aria-live="polite" hidden={zamceno}>
+      {!zamceno ? <div className="toasty" role="status" aria-live="polite">
         {toasty.map((t) => (
           <div key={t.id} className="toast" data-ton={t.ton}>
             <span>{t.text}</span>
           </div>
         ))}
-      </div>
+      </div> : null}
     </ToastCtx.Provider>
   );
 }

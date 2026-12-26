@@ -3,7 +3,7 @@
  *   načítání / centrum neodpovídá → přihlášení → povinná změna hesla → aplikace (+ zámek po 15 min nečinnosti).
  * Přivolání sestry leží nad zámkem (viz Volani.tsx), takže zvoní i na zamčené obrazovce.
  */
-import { useEffect, useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useState, type ReactNode } from 'react';
 import { Eye, EyeOff, LockKeyhole, Server } from 'lucide-react';
 import { OsobniCislo } from '@shared/ucty';
 import { useLive } from '@client/hooks/useLive';
@@ -241,7 +241,8 @@ function HlidacZamku({ children }: { children: ReactNode }) {
   const ucet = useUcet();
   const { privolani } = useUpozorneni();
   const zamceno = snapshot?.zamceno;
-  useEffect(() => snapshotRekl(zamceno), [zamceno]);
+  // Zámek ze živého spojení platí už před vykreslením dalšího snímku.
+  useLayoutEffect(() => snapshotRekl(zamceno), [zamceno]);
   // Při zámku zahodit i rozepsaný formulář a seznam pacientů. Přivolání práci jen přeruší.
   if (ucet.zamceno) return privolani.length ? null : <Zamek />;
   if (zamceno) return null;
@@ -264,7 +265,7 @@ export function Brana({ children, nadZamkem }: { children: ReactNode; nadZamkem:
   if (u.uzivatel.musi_zmenit_heslo) return u.zamceno ? <Zamek /> : <ZmenaHesla />;
   // Živé spojení a přivolání až po přihlášení: bez relace by server spojení jen odmítal.
   return (
-    <ToastProvider key={JSON.stringify([u.uzivatel.id, u.uzivatel.role, u.uzivatel.oddeleni])}>
+    <ToastProvider key={JSON.stringify([u.uzivatel.id, u.uzivatel.role, u.uzivatel.oddeleni, u.zamceno])}>
       <UpozorneniProvider>
         <HlidacZamku>{children}</HlidacZamku>
         {nadZamkem}
