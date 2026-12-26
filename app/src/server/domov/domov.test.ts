@@ -23,13 +23,13 @@ function pripravit() {
   uklid.push(() => rmSync(t.dir, { recursive: true, force: true }));
   t.jadro.upravZarizeni(medved, { CHILD_NAME: '', CHILD_AGE: '' });
   t.jadro.upravZarizeni('hugo-02', { CHILD_NAME: '', CHILD_AGE: '', oddeleni: 'EKG' });
-  const pripojeni = { online: true, mluvi: false, vydan: false };
+  const pripojeni = { online: true, mluvi: false, vydan: false, stav: 'klid' as string | null };
   const nalehave = vi.fn();
   const vycistit = vi.fn(async (_id: string) => true);
   const najit = vi.fn(async (_id: string) => ({ ok: true }));
   const d: ZavislostiDomova = {
     dataDir: t.dir, cost: 4, now: () => t.hodiny.ted, getDevice: t.jadro.getDevice,
-    spojeni: () => ({ pripojeno: pripojeni.online, v_rozhovoru: pripojeni.mluvi } as ReturnType<ZavislostiDomova['spojeni']>),
+    spojeni: () => ({ pripojeno: pripojeni.online, v_rozhovoru: pripojeni.mluvi, stav: pripojeni.stav } as ReturnType<ZavislostiDomova['spojeni']>),
     hlasy: () => [{ id: hlas, nazev: 'Denisa' }], oddeleni: () => ['Odběry', 'EKG'], vydany: () => pripojeni.vydan,
     zmena: t.jadro.notifyChange, nalehave, vycistit, najit, verejnaUrl: () => 'https://rodice.example',
   };
@@ -154,6 +154,11 @@ describe('předání a vrácení medvídka', () => {
     pripojeni.mluvi = true;
     await expect(predat()).rejects.toThrow('rozhovor');
     pripojeni.mluvi = false;
+    for (const stav of ['start', 'mluví', 'wifi', 'chyba', null]) {
+      pripojeni.stav = stav;
+      await expect(predat()).rejects.toThrow('připravený');
+    }
+    pripojeni.stav = 'klid';
     expect(vycistit).not.toHaveBeenCalled();
     vycistit.mockResolvedValueOnce(false);
     await expect(predat()).rejects.toThrow('nepotvrdil');
@@ -176,13 +181,13 @@ describe('předání a vrácení medvídka', () => {
     const { token, z } = await pujcit();
     const medvidek = d.getDevice(medved)!;
     for (const hodnota of [{ jas: 101 }, { hlasitost: -1 }, { hlas: 'cizí' }, { jazyk: 'auto' }, { model: 'x' }]) {
-      expect((await volat('PUT', 'medvidek/nastaveni', token, hodnota)).status).toBe(400);
+      expect((await volat('PUT', 'medvidek/nastaveni', token, { od: z.od, ...hodnota })).status).toBe(400);
     }
     const uprava = { hlasitost: 0, jas: 100, hlas, jazyk: 'sk' };
-    expect((await volat('PUT', 'medvidek/nastaveni', token, uprava)).telo).toMatchObject(uprava);
+    expect((await volat('PUT', 'medvidek/nastaveni', token, { od: z.od, ...uprava })).telo).toMatchObject(uprava);
     expect(deviceToConfig(vytvoritDomov(d).sluzba.konfigurace(medvidek))).toMatchObject({ ...uprava, jas: 255, vysetreni: '' });
     expect(medvidek.DEFAULT_VOLUME).toBe(75);
-    expect((await volat('POST', 'medvidek/najit', token)).telo).toEqual({ ok: true, online: true });
+    expect((await volat('POST', 'medvidek/najit', token, { od: z.od })).telo).toEqual({ ok: true, online: true });
     expect(najit).toHaveBeenCalledWith(medved);
     await expect(sluzba.ukoncit(medved, { ...z, od: 'jiná zápůjčka' })).rejects.toThrow('změnila');
     vycistit.mockResolvedValueOnce(false);
@@ -191,7 +196,23 @@ describe('předání a vrácení medvídka', () => {
     await sluzba.ukoncit(medved, z);
     expect(sluzba.medvidek(rodic.id)).toBeNull();
     expect(sluzba.konfigurace(medvidek)).toBe(medvidek);
-    expect((await volat('POST', 'medvidek/najit', token)).status).toBe(409);
+    expect((await volat('POST', 'medvidek/najit', token, { od: z.od })).status).toBe(409);
+  });
+
+  it('opožděný příkaz neovládá další zápůjčku stejné rodiny', async () => {
+    const { sluzba, pujcit, rodic, volat, hodiny, najit } = pripravit();
+    const { token, z } = await pujcit();
+    await sluzba.ukoncit(medved, z);
+    hodiny.ted += 1000;
+    const dalsi = await sluzba.pujcit(medved, rodic.id, '2026-11-29');
+    expect((await volat('PUT', 'medvidek/nastaveni', token, { hlasitost: 0 })).status).toBe(400);
+    expect((await volat('POST', 'medvidek/najit', token, {})).status).toBe(400);
+    expect((await volat('PUT', 'medvidek/nastaveni', token, { od: z.od, hlasitost: 0 })).status).toBe(409);
+    expect((await volat('POST', 'medvidek/najit', token, { od: z.od })).status).toBe(409);
+    expect(najit).not.toHaveBeenCalled();
+    expect(sluzba.nastaveni(rodic.id).hlasitost).toBe(75);
+    expect((await volat('PUT', 'medvidek/nastaveni', token, { od: dalsi.od, hlasitost: 20 })).status).toBe(200);
+    expect(sluzba.nastaveni(rodic.id).hlasitost).toBe(20);
   });
 
   it('po termínu už rodič nemá přístup, sestra však musí převzít medvídka zpět', async () => {
@@ -203,7 +224,7 @@ describe('předání a vrácení medvídka', () => {
     sluzba.zmeneno();
     expect(posli).toHaveBeenLastCalledWith({ typ: 'stav', medvidek: null });
     expect((await volat('GET', 'medvidek', token)).telo).toEqual({ zapujcka: null });
-    expect((await volat('PUT', 'medvidek/nastaveni', token, { jas: 20 })).status).toBe(409);
+    expect((await volat('PUT', 'medvidek/nastaveni', token, { od: z.od, jas: 20 })).status).toBe(409);
     expect(sluzba.rezervovano(medved)).toBe(true);
     expect(() => ucty.smazat(rodic.id)).toThrow('vraťte');
     await expect(sluzba.pujcit(medved, rodic.id, '2026-12-05')).rejects.toThrow('zápůjčku');

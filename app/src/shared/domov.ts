@@ -17,8 +17,9 @@
  *   GET  /api/rodic/ja                                -> JaRodic
  *   GET  /api/rodic/medvidek                          -> StavMedvidkaDomov | { zapujcka: null }
  *   GET  /api/rodic/medvidek/nastaveni                -> NastaveniDomov
- *   PUT  /api/rodic/medvidek/nastaveni  Partial<ZmenaNastaveni> -> NastaveniDomov (→ config medvídkovi)
- *   POST /api/rodic/medvidek/najit                    -> { ok, online }
+ *   PUT  /api/rodic/medvidek/nastaveni  { od, ...Partial<ZmenaNastaveni> } -> NastaveniDomov
+ *   POST /api/rodic/medvidek/najit      { od }          -> { ok, online }
+ *   od je přesná hodnota zapujcka.od načtená pro daného medvídka. Po změně zápůjčky server vrátí 409.
  *   GET  /api/rodic/upozorneni                        -> PolozkaDomov[] (nejnovější první, max 100)
  *   POST /api/rodic/upozorneni/precteno { id? }       -> { ok }  (bez id = všechno)
  *   WS   /ws/rodic?token=…  → { typ:'stav', medvidek } hned a při změně; { typ:'upozorneni'|'souhrn'|'strach', polozka }

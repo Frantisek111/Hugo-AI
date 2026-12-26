@@ -68,9 +68,11 @@ export class SluzbaDomova {
     return Object.keys(this.data.zapujcky).find((id) => this.platna(id)?.ucet === ucet);
   }
 
-  private nutneZarizeni(ucet: string): string {
+  private nutneZarizeni(ucet: string, od?: string): string {
     const id = this.zarizeniUctu(ucet);
     if (!id) throw new ChybaDomova(409, 'Hugo teď u vás není zapůjčený.');
+    // Po vrácení může mít stejná rodina už jiného medvídka. Příkaz patřil původní zápůjčce.
+    if (od !== undefined && this.data.zapujcky[id].od !== od) throw new ChybaDomova(409, 'Zápůjčka se změnila. Obnovte stav medvídka.');
     return id;
   }
 
@@ -105,6 +107,7 @@ export class SluzbaDomova {
     const spoj = this.d.spojeni(id);
     if (!spoj?.pripojeno) throw new ChybaDomova(409, 'Před předáním připojte medvídka k Centru.');
     if (spoj.v_rozhovoru) throw new ChybaDomova(409, 'Počkejte, až medvídek dokončí rozhovor.');
+    if (spoj.stav !== 'klid') throw new ChybaDomova(409, 'Počkejte, až bude medvídek připravený k předání.');
     this.predavani.add(id);
     try {
       if (!await this.d.vycistit(id)) throw new ChybaDomova(409, 'Medvídek nepotvrdil smazání paměti. Zkuste to znovu.');
@@ -185,16 +188,16 @@ export class SluzbaDomova {
     };
   }
 
-  zmenitNastaveni(ucet: string, z: Partial<ZmenaNastaveni>): NastaveniDomov {
-    const id = this.nutneZarizeni(ucet);
+  zmenitNastaveni(ucet: string, od: string, z: Partial<ZmenaNastaveni>): NastaveniDomov {
+    const id = this.nutneZarizeni(ucet, od);
     if (z.hlas && !this.d.hlasy().some((h) => h.id === z.hlas)) throw new ChybaDomova(400, 'Tenhle hlas není v nabídce.');
     this.ucty.zmen((data) => Object.assign(data.zapujcky[id].nastaveni, z));
     this.d.zmena();
     return this.nastaveni(ucet);
   }
 
-  async najit(ucet: string): Promise<{ ok: boolean; online: boolean }> {
-    const id = this.nutneZarizeni(ucet);
+  async najit(ucet: string, od: string): Promise<{ ok: boolean; online: boolean }> {
+    const id = this.nutneZarizeni(ucet, od);
     if (!this.d.spojeni(id)?.pripojeno) return { ok: false, online: false };
     return { ok: (await this.d.najit(id)).ok, online: true };
   }

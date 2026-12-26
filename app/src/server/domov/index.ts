@@ -23,6 +23,8 @@ const NovyUcet = z.object({
 }).strict();
 const Pujcit = z.object({ ucet: z.string().uuid(), do: z.string().date().optional() }).strict();
 const Vratit = z.object({ ucet: z.string().uuid(), od: z.string().datetime() }).strict();
+const Prikaz = Vratit.pick({ od: true });
+const Zmena = Nastaveni.extend(Prikaz.shape);
 
 /** cesty rodiče pod /api/rodic/, které obsluhuje tenhle modul (ostatní patří návštěvám, rodic/index.ts) */
 export const CESTY_DOMOV: readonly ['GET' | 'POST' | 'PUT', string][] = [
@@ -53,8 +55,13 @@ export function vytvoritDomov(d: ZavislostiDomova) {
       if (metoda === 'GET' && cesta === '/api/rodic/ja') return { status: 200, telo: sluzba.ja(id) };
       if (metoda === 'GET' && cesta === '/api/rodic/medvidek') return { status: 200, telo: sluzba.medvidek(id) ?? { zapujcka: null } };
       if (metoda === 'GET' && cesta === '/api/rodic/medvidek/nastaveni') return { status: 200, telo: sluzba.nastaveni(id) };
-      if (metoda === 'PUT' && cesta === '/api/rodic/medvidek/nastaveni') return { status: 200, telo: sluzba.zmenitNastaveni(id, validBody(Nastaveni, telo)) };
-      if (metoda === 'POST' && cesta === '/api/rodic/medvidek/najit') return { status: 200, telo: await sluzba.najit(id) };
+      if (metoda === 'PUT' && cesta === '/api/rodic/medvidek/nastaveni') {
+        const { od, ...nastaveni } = validBody(Zmena, telo);
+        return { status: 200, telo: sluzba.zmenitNastaveni(id, od, nastaveni) };
+      }
+      if (metoda === 'POST' && cesta === '/api/rodic/medvidek/najit') {
+        return { status: 200, telo: await sluzba.najit(id, validBody(Prikaz, telo).od) };
+      }
       if (metoda === 'GET' && cesta === '/api/rodic/upozorneni') return { status: 200, telo: sluzba.schranka(id) };
       if (metoda === 'POST' && cesta === '/api/rodic/upozorneni/precteno') {
         sluzba.precteno(id, validBody(Precteno, telo ?? {}).id);
