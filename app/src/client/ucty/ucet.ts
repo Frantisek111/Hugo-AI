@@ -5,9 +5,8 @@
  *   const { nacteno, uzivatel, zamceno, prvniSpusteni } = useUcet();
  *   await ucet.prihlasit('12345', 'heslo');
  *
- * Zámek obrazovky řídí server (15 min bez aktivity). Klient jen hlásí aktivitu (nejvýš 1× za minutu),
- * a když sám po 15 minutách nic nezaznamenal, zeptá se serveru na stav. Zamčený snapshot z SSE a odpověď 423
- * zámek také prozradí.
+ * Zámek řídí server. Klient hlásí vstup nejvýš 1× za minutu a po 15 minutách bez potvrzené
+ * aktivity skryje data i při výpadku sítě. Po návratu z uspání kontroluje čas před prvním vstupem.
  */
 import { useSyncExternalStore } from 'react';
 import type { UcetStav, UzivatelVerejny } from '@shared/ucty';
@@ -36,70 +35,130 @@ function set(next: Partial<UcetState>) {
 }
 
 function otisk(s: UcetStav | null): string {
-  return s ? `${s.uzivatel?.id ?? '-'}|${s.zamceno}|${s.prvniSpusteni}` : '-';
+  const u = s?.uzivatel;
+  return JSON.stringify([u?.id, u?.role, u?.oddeleni, u?.musi_zmenit_heslo, s?.zamceno, s?.prvniSpusteni]);
 }
 
 /** Přijme nový stav; když se změnil uživatel nebo zámek, zahodí živý snapshot a otevře nové spojení. */
-function prijmout(stav: UcetStav, oznameni?: string | null) {
-  const zmena = otisk(state.stav) !== otisk(stav);
+function prijmout(stav: UcetStav, oznameni?: string | null, novaRelace = false) {
+  const zmena = novaRelace || otisk(state.stav) !== otisk(stav);
   const pocatek = state.stav?.uzivatel ?? null;
   // přihlášený zmizel, aniž by se odhlásil: relace skončila nebo uživatele deaktivovali
   const vyhozen = pocatek != null && stav.uzivatel == null && oznameni === undefined;
+  if (zmena) {
+    const u = stav.uzivatel;
+    resetLive(!u || u.musi_zmenit_heslo ? 'odhlasen' : stav.zamceno ? 'zamceno' : 'plny');
+  }
   set({
     nacteno: true,
     nedostupny: false,
     stav,
-    oznameni: vyhozen ? 'Vaše přihlášení skončilo. Přihlaste se znovu.' : (oznameni ?? null),
+    oznameni: vyhozen ? 'Vaše přihlášení skončilo. Přihlaste se znovu.'
+      : !stav.uzivatel && oznameni === undefined ? state.oznameni : (oznameni ?? null),
   });
-  if (zmena) resetLive();
-  naplanovatHlidani();
+  if (zmena) naplanovatHlidani();
 }
 
 let nacitani: Promise<void> | null = null;
+let akce: symbol | null = null;
+const BEZ_UCTU: UcetStav = { prvniSpusteni: false, uzivatel: null, zamceno: false };
+
+// Při výpadku sítě mohla cookie zůstat platná i po odchodu obsluhy. Příznak v kartě může
+// přístup jen omezit, nikdy ho nepřidá. Přežije i ruční obnovení stránky.
+const OMEZENI = 'hugo-nepotvrzene-omezeni';
+let omezeni: string | null = null;
+try { omezeni = sessionStorage.getItem(OMEZENI); } catch { /* soukromé okno */ }
+function omezit(hodnota: 'odhlasen' | 'zamceno' | null) {
+  omezeni = hodnota;
+  try {
+    if (hodnota) sessionStorage.setItem(OMEZENI, hodnota);
+    else sessionStorage.removeItem(OMEZENI);
+  } catch { /* příznak zůstane aspoň v paměti */ }
+}
 
 /** Zeptá se serveru, kdo je přihlášený a jestli je obrazovka zamčená. */
 export function obnovitUcet(): Promise<void> {
+  if (akce) return Promise.resolve();
   if (nacitani) return nacitani;
-  nacitani = api.ucet
+  const dotaz: Promise<void> = api.ucet
     .stav()
-    .then((s) => prijmout(s))
-    // výpadek po přihlášení neschová aplikaci: ta má vlastní ukazatel spojení, tady jen počkáme na další pokus
-    .catch(() => { if (!state.stav) set({ nacteno: true, nedostupny: true }); })
+    .then((s) => {
+      if (nacitani !== dotaz) return;
+      if (!s.uzivatel || (omezeni === 'zamceno' && s.zamceno)) omezit(null);
+      // Po nezdařeném ručním zamčení si u stejného účtu vyžádáme zamčený pohled s přivoláními.
+      if (omezeni === 'zamceno' && s.uzivatel?.id === state.stav?.uzivatel?.id) return ucet.zamknout();
+      if (omezeni === 'odhlasen') prijmout(BEZ_UCTU, state.oznameni);
+      else prijmout(omezeni === 'zamceno' ? { ...s, zamceno: true } : s);
+    })
+    .catch(() => { if (nacitani === dotaz && !state.stav) set({ nacteno: true, nedostupny: true }); })
     .finally(() => {
-      nacitani = null;
+      if (nacitani === dotaz) nacitani = null;
     });
-  return nacitani;
+  nacitani = dotaz;
+  return dotaz;
 }
 
 /* ------------------------------------------------------------- akce */
 
+/** Starší čtení ani odpověď na předchozí akci nesmějí změnit uživatele pod novou obrazovkou. */
+async function zmenit(provest: () => Promise<UcetStav>, novaRelace = false) {
+  const pokus = Symbol();
+  akce = pokus;
+  nacitani = null;
+  try {
+    const stav = await provest();
+    // Po odemčení navazuje i „Jdu tam“. Nesmí pokračovat pod cizím jménem.
+    if (akce !== pokus) throw new Error('Přihlášení se mezitím změnilo.');
+    omezit(null);
+    prijmout(stav, null, novaRelace);
+  } finally {
+    if (akce === pokus) akce = null;
+  }
+}
+
+function skrytData() {
+  const s = state.stav;
+  nacitani = null;
+  akce = null;
+  if (s?.uzivatel && !s.zamceno) prijmout({ ...s, zamceno: true });
+}
+
 export const ucet = {
   async prvniSpravce(b: Parameters<typeof api.ucet.prvniSpravce>[0]) {
-    prijmout(await api.ucet.prvniSpravce(b));
+    await zmenit(() => api.ucet.prvniSpravce(b), true);
   },
   async prihlasit(osobniCislo: string, heslo: string) {
-    prijmout(await api.ucet.prihlasit(osobniCislo.trim(), heslo));
+    await zmenit(() => api.ucet.prihlasit(osobniCislo.trim(), heslo), true);
     zapamatovatCislo(osobniCislo.trim());
   },
   /** PIN nebo heslo přihlášeného; po úspěchu se nahraje plný snapshot */
   async odemknout(b: { pin?: string; heslo?: string }) {
-    prijmout(await api.ucet.odemknout(b));
+    const kdo = state.stav?.uzivatel?.id;
+    await zmenit(() => api.ucet.odemknout(b));
+    if (!kdo || state.stav?.uzivatel?.id !== kdo || state.stav.zamceno) throw new Error('Přihlášení se mezitím změnilo.');
   },
   async zamknout() {
-    prijmout(await api.ucet.zamknout());
+    omezit('zamceno');
+    skrytData();
+    await zmenit(() => api.ucet.zamknout());
   },
   async odhlasit() {
+    omezit('odhlasen');
+    prijmout(BEZ_UCTU, null);
     try {
-      await api.ucet.odhlasit();
-    } finally {
-      prijmout({ prvniSpusteni: false, uzivatel: null, zamceno: false }, null);
+      await zmenit(async () => {
+        await api.ucet.odhlasit();
+        return BEZ_UCTU;
+      });
+    } catch {
+      if (omezeni === 'odhlasen') set({ oznameni: 'Server nepotvrdil odhlášení. Přihlaste se znovu.' });
     }
   },
   async zmenitHeslo(stare: string, nove: string) {
-    prijmout(await api.ucet.zmenitHeslo(stare, nove));
+    await zmenit(() => api.ucet.zmenitHeslo(stare, nove));
   },
   async nastavitPin(pin: string | null, heslo: string) {
-    prijmout(await api.ucet.nastavitPin(pin, heslo));
+    await zmenit(() => api.ucet.nastavitPin(pin, heslo));
   },
 };
 
@@ -123,66 +182,76 @@ function zapamatovatCislo(c: string) {
 
 /* ------------------------------------------------------------- aktivita a zámek */
 
-let posledniVstup = Date.now();
-let posledniHlaseni = 0;
+let limit = 0;
+let posledniHlaseni = -Infinity;
 let hlidac: number | null = null;
-let hlidaniPripojeno = false;
 
-function vstup() {
+function vstup(e: Event) {
+  if (!e.isTrusted || hlidac == null || zkontrolovatNecinnost()) return;
   const ted = Date.now();
-  posledniVstup = ted;
-  const s = state.stav;
-  if (!s?.uzivatel || s.zamceno) return;
   if (ted - posledniHlaseni >= HLASENI_AKTIVITY_MS) {
     posledniHlaseni = ted;
-    void api.ucet.aktivita().catch(() => undefined);
+    const puvodni = hlidac;
+    void api.ucet.aktivita().then(() => {
+      // Neprodloužit jinou relaci ani neudržet soukromá data při výpadku sítě.
+      if (puvodni === hlidac && !zkontrolovatNecinnost()) nastavitLimit(ted);
+    }).catch(() => undefined);
   }
 }
 
-function zkontrolovatNecinnost() {
-  const s = state.stav;
-  if (!s?.uzivatel || s.zamceno) return;
-  if (Date.now() - posledniVstup >= LIMIT_NECINNOSTI_MS) void obnovitUcet();
+function zkontrolovatNecinnost(): boolean {
+  if (hlidac == null || Date.now() < limit) return false;
+  // Nečekat na síť se zobrazenými údaji. Čerstvý stav zohlední i aktivitu v další kartě.
+  skrytData();
+  void obnovitUcet();
+  return true;
+}
+
+function nastavitLimit(od: number) {
+  if (hlidac != null) window.clearTimeout(hlidac);
+  limit = od + LIMIT_NECINNOSTI_MS;
+  const casovac = window.setTimeout(() => {
+    if (hlidac === casovac && !zkontrolovatNecinnost()) nastavitLimit(od);
+  }, Math.max(0, limit - Date.now()));
+  hlidac = casovac;
 }
 
 function naplanovatHlidani() {
+  if (hlidac != null) window.clearTimeout(hlidac);
+  hlidac = null;
+  posledniHlaseni = -Infinity;
   const s = state.stav;
-  const hlidat = Boolean(s?.uzivatel) && !s?.zamceno;
-  if (hlidat && hlidac == null) {
-    posledniVstup = Date.now();
-    posledniHlaseni = Date.now();
-    hlidac = window.setInterval(zkontrolovatNecinnost, 15_000);
-  } else if (!hlidat && hlidac != null) {
-    window.clearInterval(hlidac);
-    hlidac = null;
-  }
+  if (s?.uzivatel && !s.zamceno) nastavitLimit(Date.now());
 }
 
 function pripojitHlidani() {
-  if (hlidaniPripojeno || typeof window === 'undefined') return;
-  hlidaniPripojeno = true;
-  for (const ev of ['pointerdown', 'keydown', 'touchstart', 'wheel'] as const) window.addEventListener(ev, vstup, { passive: true, capture: true });
-  // myš jen občas, ať se nevolá při každém pixelu
-  let mys = 0;
-  window.addEventListener('pointermove', () => {
-    const t = Date.now();
-    if (t - mys > 5_000) {
-      mys = t;
-      vstup();
-    }
-  }, { passive: true, capture: true });
+  if (typeof window === 'undefined') return;
+  for (const ev of ['pointerdown', 'pointermove', 'keydown', 'touchstart', 'wheel', 'click'] as const) {
+    window.addEventListener(ev, vstup, { passive: true, capture: true });
+  }
+  const poNavratu = () => {
+    if (zkontrolovatNecinnost()) return;
+    nacitani = null; // dotaz před uspáním už neplatí
+    void obnovitUcet();
+  };
   // karta se po delší době vrátí do popředí: stav mezitím mohl být jiný (zámek, deaktivace)
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') void obnovitUcet();
+    if (document.visibilityState === 'visible') poNavratu();
   });
-  window.addEventListener('online', () => void obnovitUcet());
+  window.addEventListener('pageshow', (e) => { if (e.persisted) poNavratu(); });
+  window.addEventListener('online', poNavratu);
 
   odebiratZmenyRelace((status) => {
-    // 401: relace skončila (deaktivace, restart serveru); 423: zamčeno. V obou případech se zeptáme, jak to je.
-    if (status === 401 || status === 423) void obnovitUcet();
+    if (!state.stav?.uzivatel) return;
+    if (status === 401) {
+      nacitani = null;
+      akce = null;
+      prijmout(BEZ_UCTU);
+    } else if (!state.stav.zamceno) skrytData();
+    void obnovitUcet();
   });
   nastavitNaKonecSpojeni(() => {
-    if (state.stav?.uzivatel) void obnovitUcet();
+    if (state.stav?.uzivatel) poNavratu();
   });
 }
 
@@ -190,7 +259,10 @@ pripojitHlidani();
 
 /** Snapshot ze SSE řekl, že je relace zamčená, ale stav účtu o tom ještě neví. */
 export function snapshotRekl(zamceno: boolean | undefined) {
-  if (zamceno && state.stav && !state.stav.zamceno) void obnovitUcet();
+  if (zamceno && state.stav?.uzivatel && !state.stav.zamceno) {
+    skrytData();
+    void obnovitUcet();
+  }
 }
 
 /* ------------------------------------------------------------- hook */

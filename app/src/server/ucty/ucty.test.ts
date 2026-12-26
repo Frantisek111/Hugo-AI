@@ -11,6 +11,7 @@ import type { ZaznamCinnosti } from '../../shared/ucty.js';
 import { zapsatCinnost } from '../audit.js';
 import { registerFaze2 } from '../events/hooks.js';
 import { davka, START, testovaciFaze2, udalost } from '../events/testovaci-jadro.js';
+import * as mobil from '../mobil.js';
 import { diagnostikaRoutes } from '../routes/diagnostika.js';
 import { dnesRoutes } from '../routes/dnes.js';
 import { exportRoutes } from '../routes/export.js';
@@ -20,6 +21,7 @@ import { parovaniRoutes } from '../routes/parovani.js';
 import { publishSse, stavRoutes } from '../routes/stav.js';
 import { falesnyLink } from '../routes/testovaci-server.js';
 import { zarizeniRoutes } from '../routes/zarizeni.js';
+import { navstevyRoutes } from '../vysetreni/routes.js';
 import { ZNAKY_HESLA } from './hesla.js';
 import { spustitUcty } from './index.js';
 import { requireSpravce, uzivatelZRelace } from './pristup.js';
@@ -167,6 +169,31 @@ async function server() {
 }
 
 describe('první spuštění', () => {
+  it('telefon smí zjistit stav a přihlásit se, prvního správce vytvoří jen počítač Centra', async () => {
+    const s = await server();
+    const host = '192.168.1.50:5173';
+    const headers = { host, origin: `http://${host}` };
+    const povoleny = vi.spyOn(mobil, 'jeMobilniHost').mockImplementation((h) => h === host);
+    try {
+      expect((await s.app.inject({ url: '/api/ucet/stav', headers })).json().prvniSpusteni).toBe(true);
+      const prvni = { method: 'POST' as const, url: '/api/ucet/prvni-spravce', payload: SPRAVCE };
+      for (const odkud of [{ headers }, { remoteAddress: '192.168.1.51' }, { headers: { origin: 'http://cizi.example' } }]) {
+        const r = await s.app.inject({ ...prvni, ...odkud });
+        expect(r.statusCode).toBe(403);
+        expect(r.headers['set-cookie']).toBeUndefined();
+      }
+      expect(s.sluzba.seznam()).toHaveLength(0);
+      const mistni = await s.app.inject({ ...prvni, headers: { host: '[::1]:5173', origin: 'http://[::1]:5173' }, remoteAddress: '::1' });
+      expect(mistni.statusCode).toBe(200);
+      const { osobni_cislo, heslo } = SPRAVCE;
+      const telefon = await s.app.inject({ method: 'POST', url: '/api/ucet/prihlasit', headers, payload: { osobni_cislo, heslo } });
+      expect(telefon.statusCode).toBe(200);
+      expect((await s.app.inject({ url: '/api/uzivatele', headers: { ...headers, cookie: s.cookieZ(telefon) } })).statusCode).toBe(403);
+    } finally {
+      povoleny.mockRestore();
+    }
+  });
+
   it('bez uživatelů funguje jen průvodce; první správce je rovnou přihlášený; podruhé 409', async () => {
     const s = await server();
     expect((await s.volat('GET', '/api/ucet/stav')).json()).toEqual({ prvniSpusteni: true, uzivatel: null, zamceno: false });
@@ -277,7 +304,7 @@ describe('přihlášení', () => {
     expect((await s.volat('GET', '/api/stav', prvni)).statusCode).toBe(401);
     const odhlaseni = await s.volat('POST', '/api/ucet/odhlasit', druha);
     expect(odhlaseni.statusCode).toBe(204);
-    expect(String(odhlaseni.headers['set-cookie'])).toContain('Hugo-Age=0');
+    expect(odhlaseni.headers['set-cookie']).toBe('hugo_relace=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0');
     expect((await s.volat('GET', '/api/stav', druha)).statusCode).toBe(401);
   });
 
@@ -496,6 +523,47 @@ describe('deaktivace a poslední správce', () => {
 });
 
 describe('zámek po 15 minutách', () => {
+  it('čtení návštěv každých 15 s ani správa neprodlužují relaci, přivolání funguje i po zamčení', async () => {
+    const s = await server();
+    await s.app.register(navstevyRoutes, { kniha: { vse: () => [] }, oddeleniZarizeni: () => undefined });
+    const spravce = await s.zalozitSpravce();
+    const { cookie } = await s.zalozitSestru(spravce);
+    const spojeni = await s.sledovat(cookie);
+    expect((await spojeni.dalsi('snapshot'))!.data.zamceno).toBe(false);
+    for (let t = 15_000; t <= ZAMEK_MS; t += 15_000) {
+      s.hodiny.ted += 15_000;
+      const kod = t < ZAMEK_MS ? 200 : 423;
+      expect((await s.volat('GET', '/api/navstevy?stav=ceka', cookie)).statusCode, String(t)).toBe(kod);
+      expect((await s.volat('GET', '/api/uzivatele', spravce)).statusCode, String(t)).toBe(kod);
+    }
+    const zamceny = (await spojeni.dalsi('snapshot'))!.data;
+    expect(zamceny.zamceno).toBe(true);
+    expect(JSON.stringify(zamceny)).not.toContain('Ema');
+    s.volani('hugo-01', 'chci maminku');
+    const volani = (await spojeni.dalsi('upozorneni'))!.data.upozorneni;
+    expect(volani).toMatchObject({ volat: true, citace: '', popis: '', umisteni: 'pokoj 12' });
+    const jdu = () => s.volat('POST', `/api/upozorneni/${volani.id}/jdu`, cookie);
+    expect((await jdu()).statusCode).toBe(423);
+    await s.volat('POST', '/api/ucet/odemknout', cookie, { heslo: 'sesterske-heslo' });
+    s.hodiny.ted += ZAMEK_MS - 1;
+    expect((await jdu()).statusCode).toBe(200);
+    s.hodiny.ted += ZAMEK_MS - 1;
+    expect((await s.volat('GET', '/api/stav', cookie)).statusCode).toBe(200);
+    s.hodiny.ted++;
+    expect((await s.volat('GET', '/api/stav', cookie)).statusCode).toBe(423);
+  });
+
+  it('ověří odemčení i když se po výpadku zatím zamkl jen klient', async () => {
+    const s = await server();
+    const cookie = await s.zalozitSpravce();
+    const odemknout = (heslo: string) => s.volat('POST', '/api/ucet/odemknout', cookie, { heslo });
+    s.hodiny.ted += ZAMEK_MS - 1;
+    expect((await odemknout('spatne')).statusCode).toBe(400);
+    s.hodiny.ted++;
+    expect((await s.volat('GET', '/api/ucet/stav', cookie)).json().zamceno).toBe(true);
+    expect((await odemknout(SPRAVCE.heslo)).statusCode).toBe(200);
+  });
+
   it('aktivita zámek odkládá, zamčenou relaci už neodemkne; data 423; odemkne jen PIN nebo heslo', async () => {
     const s = await server();
     const spravce = await s.zalozitSpravce();

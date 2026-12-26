@@ -5,7 +5,7 @@ import { Heslo, NovyUzivatel, Pin, PrvniSpravce, UpravaUzivatele, type ZaznamCin
 import { AUDIT_SOUBOR, cinnostiCsv, nacistCinnosti, type FiltrCinnosti } from '../audit.js';
 import { requireLocalRequest, sendApiError } from '../routes/stav.js';
 import {
-  COOKIE, NEPRIHLASEN, prihlasenyZPozadavku, requireSpravce, tokenZCookie, ZAMCENO,
+  COOKIE, naPocitaciCentra, NEPRIHLASEN, prihlasenyZPozadavku, requireSpravce, tokenZCookie, ZAMCENO,
 } from './pristup.js';
 import type { NovePrihlaseni, Prihlaseny, SluzbaUctu } from './sluzba.js';
 import { ChybaUctu } from './uloziste.js';
@@ -37,14 +37,10 @@ const prihlasit = (reply: FastifyReply, p: NovePrihlaseni) => {
 };
 
 /** přihlášený i s povinnou změnou hesla; zamčeného pustí jen tam, kde to dává smysl */
-function vlastniRelace(request: FastifyRequest, sluzba: SluzbaUctu, volby: { iZamcena?: boolean } = {}): Prihlaseny {
+function vlastniRelace(request: FastifyRequest, volby: { iZamcena?: boolean } = {}): Prihlaseny {
   const p = prihlasenyZPozadavku(request);
   if (!p) throw new ChybaUctu(401, NEPRIHLASEN);
-  if (p.relace.zamceno) {
-    if (!volby.iZamcena) throw new ChybaUctu(423, ZAMCENO);
-  } else {
-    sluzba.relace.aktivita(p.relace);
-  }
+  if (p.relace.zamceno && !volby.iZamcena) throw new ChybaUctu(423, ZAMCENO);
   return p;
 }
 
@@ -83,6 +79,7 @@ export const uctyRoutes = (sluzba: SluzbaUctu, volby: { auditSoubor?: string } =
   app.get('/api/ucet/stav', async (request) => sluzba.stav(tokenZCookie(request)));
 
   app.post('/api/ucet/prvni-spravce', async (request, reply) => {
+    if (!naPocitaciCentra(request)) throw new ChybaUctu(403, 'Prvního správce vytvořte na počítači HUGO Centra.');
     if (sluzba.uloziste.pocet() > 0) throw new ChybaUctu(409, 'První správce už existuje. Přihlaste se.');
     return prihlasit(reply, await sluzba.prvniSpravce(telo(PrvniSpravce, request.body), tokenZCookie(request)));
   });
@@ -92,32 +89,34 @@ export const uctyRoutes = (sluzba: SluzbaUctu, volby: { auditSoubor?: string } =
     return prihlasit(reply, await sluzba.prihlasit(osobni_cislo, heslo, tokenZCookie(request)));
   });
 
-  app.post('/api/ucet/zamknout', async (request) => sluzba.zamknout(vlastniRelace(request, sluzba, { iZamcena: true })));
+  app.post('/api/ucet/zamknout', async (request) => sluzba.zamknout(vlastniRelace(request, { iZamcena: true })));
 
   app.post('/api/ucet/odemknout', async (request) => {
-    const p = vlastniRelace(request, sluzba, { iZamcena: true });
+    const p = vlastniRelace(request, { iZamcena: true });
     return sluzba.odemknout(p, telo(Odemceni, request.body));
   });
 
   app.post('/api/ucet/aktivita', async (request, reply) => {
-    vlastniRelace(request, sluzba, { iZamcena: true }); // zamčenou relaci aktivita neodemkne
+    sluzba.relace.aktivita(vlastniRelace(request, { iZamcena: true }).relace); // zamčenou relaci aktivita neodemkne
     return reply.code(204).send();
   });
 
   app.post('/api/ucet/odhlasit', async (request, reply) => {
     sluzba.odhlasit(tokenZCookie(request));
-    return reply.header('Set-Cookie', `${COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Hugo-Age=0`).code(204).send();
+    return reply.header('Set-Cookie', `${COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`).code(204).send();
   });
 
   app.post('/api/ucet/zmenit-heslo', async (request) => {
-    const p = vlastniRelace(request, sluzba);
+    const p = vlastniRelace(request);
     const { stare, nove } = telo(ZmenaHesla, request.body);
+    sluzba.relace.aktivita(p.relace);
     return sluzba.zmenitHeslo(p, stare, nove);
   });
 
   app.post('/api/ucet/pin', async (request) => {
-    const p = vlastniRelace(request, sluzba);
+    const p = vlastniRelace(request);
     const { pin, heslo } = telo(NastaveniPinu, request.body);
+    sluzba.relace.aktivita(p.relace);
     return sluzba.nastavitPin(p, pin, heslo);
   });
 

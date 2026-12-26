@@ -6,7 +6,7 @@ vi.mock('react', () => ({
     odebirat(() => {});
     return hodnota();
   },
-  useEffect: () => {},
+  useEffect: (f: () => void) => f(),
   useRef: (current: unknown) => ({ current }),
 }));
 
@@ -43,6 +43,78 @@ afterEach(() => {
 });
 
 describe('hlídání živého spojení', () => {
+  it('po změně účtu ignoruje zprávy, chyby i ping z původního zdroje', async () => {
+    const { resetLive, useSseEvent, nastavitNaKonecSpojeni } = await import('./useLive');
+    const stary = posledni();
+    const konec = vi.fn();
+    const udalost = vi.fn();
+    nastavitNaKonecSpojeni(konec);
+    useSseEvent('upozorneni', udalost);
+    resetLive();
+    const novy = posledni();
+    expect(stary.zavreno).toBe(true);
+    expect(useLive().snapshot).toBeNull();
+    await vi.advanceTimersByTimeAsync(5000);
+    stary.onopen!();
+    stary.posli('ping');
+    stary.posli('snapshot', { zarizeni: ['stare'] });
+    expect(useLive()).toEqual({ snapshot: null, spojeni: 'pripojuji' });
+    novy.posli('snapshot', { zarizeni: ['nove'] });
+    novy.posli('upozorneni', { id: 'nove' });
+    await vi.advanceTimersByTimeAsync(5000);
+    stary.posli('upozorneni', { id: 'stare' });
+    stary.posli('snapshot', { zarizeni: ['stare'] });
+    stary.onerror!();
+    stary.posli('ping');
+    expect(konec).not.toHaveBeenCalled();
+    expect(udalost.mock.calls).toEqual([[{ id: 'nove' }]]);
+    expect(useLive().snapshot?.zarizeni).toEqual(['nove']);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(novy.zavreno).toBe(true); // pozdní ping neprodloužil nový časovač
+  });
+
+  it('na zámku přijímá jen zamčený pohled a jeho přivolání až do ověřeného odemčení', async () => {
+    const { resetLive, useSseEvent, nastavitNaKonecSpojeni } = await import('./useLive');
+    const overit = vi.fn();
+    nastavitNaKonecSpojeni(overit);
+    const zpravy = vi.fn();
+    useSseEvent('upozorneni', zpravy);
+    useSseEvent('rozhovor', zpravy);
+    const stary = posledni();
+    resetLive('zamceno');
+    stary.posli('snapshot', { zamceno: false });
+    posledni().posli('snapshot', { zamceno: false });
+    posledni().posli('snapshot', { zamceno: false });
+    expect(overit).toHaveBeenCalledOnce();
+    expect(useLive().snapshot).toBeNull();
+    posledni().posli('snapshot', { zamceno: true });
+    posledni().posli('upozorneni', { volat: true, citace: '' });
+    posledni().posli('rozhovor', { zarizeni: 'hugo-01' });
+    posledni().posli('snapshot', { zamceno: false });
+    posledni().posli('upozorneni', { citace: 'soukromá' });
+    expect(useLive().snapshot).toEqual({ zamceno: true });
+    expect(zpravy.mock.calls).toEqual([[{ volat: true, citace: '' }]]);
+    resetLive();
+    posledni().posli('snapshot', { zamceno: false });
+    expect(useLive().snapshot?.zamceno).toBe(false);
+  });
+
+  it('po odhlášení staré časovače ani zbývající odběratelé spojení nevrátí', async () => {
+    const { resetLive } = await import('./useLive');
+    const stary = posledni();
+    stary.onerror!();
+    stary.readyState = FalesnyEventSource.CLOSED;
+    stary.onerror!();
+    resetLive('odhlasen');
+    expect(useLive().snapshot).toBeNull();
+    stary.posli('snapshot', { zarizeni: ['stare'] });
+    await vi.advanceTimersByTimeAsync(40_000);
+    expect(useLive()).toEqual({ snapshot: null, spojeni: 'pripojuji' });
+    expect(FalesnyEventSource.vsechny).toHaveLength(1);
+    resetLive();
+    expect(FalesnyEventSource.vsechny).toHaveLength(2);
+  });
+
   it('dokud chodí ping, spojení drží', async () => {
     for (let i = 0; i < 8; i++) {
       await vi.advanceTimersByTimeAsync(15_000);
