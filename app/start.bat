@@ -1,24 +1,33 @@
 @echo off
 chcp 65001 >nul
-cd /d "%~dp0"
-where node >nul 2>nul
-if errorlevel 1 (
-  echo Node.js neni nainstalovany. Stahni ho z https://nodejs.org ^(verze 20 nebo novejsi^) a spust start.bat znovu.
-  pause
-  exit /b 1
-)
-rem Instalace pri prvnim spusteni i po kazde aktualizaci aplikace (zmeneny package-lock.json)
-node -e "const f=require('fs');let a=f.statSync('package-lock.json').mtimeMs,b=0;try{b=f.statSync('node_modules/.package-lock.json').mtimeMs}catch(e){};process.exit(a>b?1:0)"
-if errorlevel 1 (
-  echo Instaluji zavislosti, chvili to trva...
-  call npm install
-  if errorlevel 1 (
-    echo Instalace selhala.
-    pause
-    exit /b 1
-  )
-)
-if not exist .env copy .env.example .env >nul
-start "" http://localhost:5173
-call npm run dev
+setlocal
+cd /d "%~dp0" || exit /b 1
+where node.exe >nul 2>nul || goto :chybiNode
+where npm.cmd >nul 2>nul || goto :chybiNode
+if not exist "node_modules\.bin\tsx.cmd" goto :pripravit
+if not exist "dist\index.html" goto :pripravit
+if not exist "dist\mobile-v2\web\index.html" goto :pripravit
+
+echo Spouštím HUGO Centrum. Otevřete v prohlížeči adresu, kterou vypíše server.
+echo Po dobu provozu ponechte toto okno otevřené.
+call npm start
+if errorlevel 1 goto :chyba
+exit /b 0
+
+:chybiNode
+echo Chybí Node.js nebo npm. Požádejte správce o instalaci Node.js 22 nebo novějšího.
+goto :konec
+
+:pripravit
+echo HUGO Centrum zatím není připravené. Ve složce app spusťte postupně oba příkazy.
+echo   npm ci --include=dev
+echo   npm run build
+echo Potom znovu spusťte start.bat.
+goto :konec
+
+:chyba
+echo HUGO Centrum se zastavilo. Zkontrolujte výpis serveru.
+:konec
+echo Postup nasazení najdete v souboru docs\SPUSTENI.md.
 pause
+exit /b 1

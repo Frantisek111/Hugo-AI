@@ -62,8 +62,14 @@ export function requireLocalRequest(request: FastifyRequest): void {
   const host = request.headers.host ?? '';
   const origin = request.headers.origin;
   const loopback = /^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/i.test(host);
-  // mobilní přístup (HUGO_MOBIL=1): i adresa tohoto počítače v síti, nikdy cizí jméno
-  if (!(loopback || jeMobilniHost(host)) || request.headers['sec-fetch-site'] === 'cross-site' || (origin && origin !== `http://${host}`)) {
+  const provoz = process.env.NODE_ENV === 'production';
+  // Proxy musí přepsat Host na jméno oddělení. Z přeposlaných hlaviček nikdy neodvozujeme důvěru.
+  const mistniSpojeni = !provoz || ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(request.raw.socket.remoteAddress ?? '');
+  const presProxy = ['forwarded', 'x-forwarded-host', 'x-forwarded-proto', 'x-forwarded-for'].some((k) => request.headers[k] !== undefined);
+  const povolenyHost = loopback ? !(provoz && presProxy) : jeMobilniHost(host);
+  const ocekavanyOrigin = `${provoz && !loopback ? 'https' : 'http'}://${host}`;
+  if (!mistniSpojeni || !povolenyHost || request.headers['sec-fetch-site'] === 'cross-site' ||
+      (origin !== undefined && origin !== ocekavanyOrigin)) {
     throw new StorageError(403, 'Tato funkce je dostupná pouze z místní aplikace.');
   }
 }
