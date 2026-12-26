@@ -3,6 +3,9 @@ import { after, before, test } from 'node:test';
 import { strict as assert } from 'node:assert';
 import { mkdir } from 'node:fs/promises';
 import { chromium, expect } from '@playwright/test';
+import { PORTY } from '../../e2e/porty.mjs';
+
+const port = process.env.HUGO_E2E_PORT ? PORTY.web : 5293;
 
 let browser;
 before(async () => {
@@ -189,7 +192,7 @@ async function oddeleni(t) {
     const { createServer } = await import('vite');
     vite = await createServer({
       cacheDir: 'node_modules/.vite-mobile-v2', logLevel: 'error',
-      server: { host: '127.0.0.1', port: 5293, strictPort: true, hmr: false },
+      server: { host: '127.0.0.1', port, strictPort: true, hmr: false },
     });
     await vite.listen();
   }
@@ -245,7 +248,7 @@ async function oddeleni(t) {
       close() {}
     };
   }, zive);
-  await page.goto('http://127.0.0.1:5293/mobile-v2/web/');
+  await page.goto(`http://127.0.0.1:${port}/mobile-v2/web/`);
   const otevrit = tlacitko(page, 'Vydat k návštěvě');
   await expect(otevrit).toBeVisible({ timeout: 20000 });
   const list = page.getByRole('dialog');
