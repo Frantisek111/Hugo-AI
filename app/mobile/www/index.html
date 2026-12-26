@@ -11,21 +11,23 @@
     <main aria-labelledby="title">
       <header>
         <p class="brand"><img src="hugo-znak.svg" width="36" height="36" alt=""> Hugo AI</p>
-        <h1 id="title">Připojení k oddělení</h1>
-        <p>Zadejte adresu HUGO Centra. Potom se přihlásíte svým účtem.</p>
+        <h1 id="title">Připojit k Centru</h1>
+        <p>Na Wi-Fi oddělení zadejte adresu HTTPS od správce.</p>
       </header>
-      <form class="panel">
-        <label for="server">Adresa serveru</label>
+      <form class="panel" novalidate>
+        <label for="server">Adresa centra</label>
         <input id="server" name="server" type="text" inputmode="url" autocomplete="off" spellcheck="false"
-          autocapitalize="none" enterkeyhint="go" placeholder="Např. 192.168.1.50" aria-describedby="address-help" required>
-        <small id="address-help">Stačí zadat místní IP adresu nebo vložit celý odkaz.</small>
-        <p id="error" role="alert" hidden></p>
+          autocapitalize="none" enterkeyhint="go" placeholder="https://centrum.nemocnice.cz" aria-describedby="address-help error" required>
+        <small id="address-help">Zadejte jen adresu a případný port, bez cesty a přihlašovacích údajů.</small>
+        <p id="target" hidden></p>
+        <p id="error" role="alert" tabindex="-1" hidden></p>
         <button type="submit">Ověřit a připojit</button>
-        <p id="progress" class="sr-only" role="status"></p>
+        <p id="progress" role="status"></p>
       </form>
       <details class="panel help">
-        <summary>Kde najdu adresu?</summary>
-        <p>Vyžádejte si adresu od správce oddělení. Je to adresa počítače, na kterém běží Hugo AI. Telefon a počítač musí být ve stejné síti.</p>
+        <summary>Když se nedaří připojit</summary>
+        <p>Zkontrolujte Wi-Fi a adresu včetně portu. Ověřte se správcem, že je Centrum spuštěné a povoluje přístup z telefonu.</p>
+        <p>V testovací síti stačí místní IP adresa. Doplníme port 5173. Přenos přes HTTP není šifrovaný. Používejte jen smyšlené údaje.</p>
       </details>
     </main>
   </body>

@@ -6,12 +6,11 @@
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { Eye, EyeOff, LockKeyhole, Server } from 'lucide-react';
 import { OsobniCislo } from '@shared/ucty';
-import { ApiChyba } from '@client/api';
 import { useLive } from '@client/hooks/useLive';
 import { obnovitUcet, snapshotRekl, textChyby, ucet, ulozeneCislo, useUcet } from '@client/ucty/ucet';
 import { nativni } from '../lib/native';
-import { UpozorneniProvider } from '../lib/upozorneni';
-import { Pole, PinKlavesnice, Tlacitko } from '../ui/prvky';
+import { UpozorneniProvider, useUpozorneni } from '../lib/upozorneni';
+import { Pole, PinKlavesnice, Tlacitko, ToastProvider } from '../ui/prvky';
 import { Logo } from '../ui/Logo';
 
 function Znak() {
@@ -109,9 +108,9 @@ function CentrumRadek() {
         <Server aria-hidden />
         <span>
           Centrum
-          <small>{nativni.adresa().replace(/^https?:\/\//, '')}</small>
+          <small>{nativni.adresa()}</small>
         </span>
-        <span className="btn tiche male" aria-hidden>Změnit</span>
+        <span className="btn tiche male">Změnit</span>
       </button>
     </div>
   );
@@ -187,7 +186,7 @@ function Zamek() {
       await ucet.odemknout(b);
     } catch (e) {
       setHeslo('');
-      setChyba(e instanceof ApiChyba && (e.status === 429 || e.status === 0) ? e.message : b.pin ? 'PIN nesedí.' : 'Heslo nesedí.');
+      setChyba(textChyby(e, 'Odemčení se nezdařilo. Zkuste to znovu.'));
       setBusy(false);
     }
   }
@@ -237,11 +236,16 @@ function Nacitani({ nedostupny }: { nedostupny: boolean }) {
   );
 }
 
-function HlidacZamku() {
+function HlidacZamku({ children }: { children: ReactNode }) {
   const { snapshot } = useLive();
+  const ucet = useUcet();
+  const { privolani } = useUpozorneni();
   const zamceno = snapshot?.zamceno;
   useEffect(() => snapshotRekl(zamceno), [zamceno]);
-  return null;
+  // Při zámku zahodit i rozepsaný formulář a seznam pacientů. Přivolání práci jen přeruší.
+  if (ucet.zamceno) return privolani.length ? null : <Zamek />;
+  if (zamceno) return null;
+  return <div hidden={privolani.length > 0}>{children}</div>;
 }
 
 export function Brana({ children, nadZamkem }: { children: ReactNode; nadZamkem: ReactNode }) {
@@ -257,14 +261,14 @@ export function Brana({ children, nadZamkem }: { children: ReactNode; nadZamkem:
     return <Stranka nadpis="Centrum zatím nemá účty" uvod="Prvního správce vytvořte na počítači HUGO Centra. Pak se tady přihlásíte svým osobním číslem." />;
   }
   if (!u.uzivatel) return <Prihlaseni />;
-  if (u.uzivatel.musi_zmenit_heslo) return <ZmenaHesla />;
+  if (u.uzivatel.musi_zmenit_heslo) return u.zamceno ? <Zamek /> : <ZmenaHesla />;
   // Živé spojení a přivolání až po přihlášení: bez relace by server spojení jen odmítal.
   return (
-    <UpozorneniProvider>
-      <HlidacZamku />
-      {children}
-      {u.zamceno ? <Zamek /> : null}
-      {nadZamkem}
-    </UpozorneniProvider>
+    <ToastProvider key={JSON.stringify([u.uzivatel.id, u.uzivatel.role, u.uzivatel.oddeleni])}>
+      <UpozorneniProvider>
+        <HlidacZamku>{children}</HlidacZamku>
+        {nadZamkem}
+      </UpozorneniProvider>
+    </ToastProvider>
   );
 }

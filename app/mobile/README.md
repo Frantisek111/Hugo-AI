@@ -2,9 +2,9 @@
 
 Mobilní aplikace pro sestry. Centrum běží na počítači oddělení, telefon zobrazuje stejné přihlášení a živé údaje. Přístup k oddělením a oprávnění kontroluje server.
 
-## Instalace na telefon
+## Instalace na testovací telefon
 
-1. Na telefonu s Androidem 8 nebo novějším stáhněte [HUGO Centrum 1.2 (.apk)](release/HUGO-Centrum-1.2.apk). Jde o podepsané sestavení.
+1. [HUGO Centrum 1.2 (.apk)](release/HUGO-Centrum-1.2.apk) je starší sestavení pro Android 8 a novější. Aktuální připojovací obrazovku obsahuje až nové sestavení ze zdrojů. V nemocnici použijte aplikaci podepsanou a distribuovanou správcem.
 2. Otevřete stažený soubor. Pokud Android instalaci zablokuje, v zobrazeném nastavení povolte **Instalovat neznámé aplikace** pro prohlížeč nebo správce souborů, ze kterého APK otevíráte. Vraťte se k souboru a potvrďte **Instalovat**. Po instalaci můžete povolení zase vypnout.
 3. Připojte telefon k síti oddělení a pokračujte podle pokynů pro první připojení níže.
 
@@ -28,12 +28,14 @@ APK je určené pro Android 8 a novější. Složku `android/` generuje Capacito
 
 ## První připojení
 
-1. Správce nastaví `HUGO_MOBIL=1` v souboru `app/.env`, restartuje centrum a poskytne vám jeho adresu v síti oddělení. Například `http://192.168.1.50:5173`. Aplikační API zůstává za stejnou adresou a používá stávající přihlášení.
-2. Otevřete aplikaci, zadejte adresu a stiskněte **Ověřit a připojit**. V provozu používejte HTTPS. Místní adresa IPv4 přes HTTP je určená pro ověření v důvěryhodné testovací síti.
+1. Vyžádejte si od správce adresu HTTPS v síti oddělení. Aplikační API zůstává za stejnou adresou a používá stávající přihlášení.
+2. Otevřete aplikaci, zadejte adresu bez cesty a přihlašovacích údajů a stiskněte **Ověřit a připojit**. V provozu používejte HTTPS. V důvěryhodné testovací síti stačí místní IPv4, například `192.168.1.50`. Aplikace doplní `http://` a port `5173`. U celé adresy respektuje zadaný protokol i port.
 3. Přihlaste se účtem sestry a povolte oznámení v Androidu.
 4. Adresu lze změnit tlačítkem **Změnit adresu** při chybě spojení nebo po stisku systémového tlačítka Zpět na úvodní stránce.
 
-Pro lokální vývoj s emulátorem lze použít `adb reverse tcp:5173 tcp:5173` a adresu `http://127.0.0.1:5173` se spuštěným `npm run dev` v `app/`.
+Pro místní test na oddělené síti se smyšlenými údaji zapněte `HUGO_MOBIL=1` v `app/.env` a restartujte Centrum. Tento přepínač nezajišťuje HTTPS. Pro lokální vývoj s emulátorem lze použít `adb reverse tcp:5173 tcp:5173` a adresu `http://127.0.0.1:5173` se spuštěným `npm run dev` v `app/`.
+
+Po neúspěšném ověření zkontrolujte adresu a Wi-Fi oddělení a zkuste se připojit znovu. Protokol HTTPS se při opakování zachová. Úpravy úvodní obrazovky jsou ve zdrojích `www/` a vyžadují nové sestavení aplikace. Dříve vydaný soubor APK se tím nezmění.
 
 ## Přivolání a vyšetření
 

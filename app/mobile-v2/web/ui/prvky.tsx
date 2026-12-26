@@ -1,6 +1,7 @@
 /** Stavební prvky mobilní aplikace. Vzhled je v app.css, tady jen chování a přístupnost. */
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { Delete } from 'lucide-react';
+import { useUcet } from '@client/ucty/ucet';
 import { nativni } from '../lib/native';
 import { useZpet } from '../lib/stav';
 
@@ -119,21 +120,38 @@ export function List({
 }) {
   const id = useId();
   const koren = useRef<HTMLDivElement>(null);
+  const zavrit = useRef(onZavrit);
+  zavrit.current = onZavrit;
   useZpet(otevreno, onZavrit);
   useEffect(() => {
     if (!otevreno) return;
     const predtim = document.activeElement as HTMLElement | null;
     // fokus na nadpis, ne do prvního pole: klávesnice nevyskočí dřív, než si sestra list přečte
-    koren.current?.querySelector<HTMLElement>('[data-fokus]')?.focus() ?? koren.current?.focus();
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') onZavrit(); };
-    document.addEventListener('keydown', esc);
+    koren.current?.querySelector<HTMLElement>('[data-fokus]')?.focus();
+    const klavesy = (e: KeyboardEvent) => {
+      const list = koren.current;
+      if (!list || list.closest('[hidden]')) return;
+      if (e.key === 'Escape') zavrit.current();
+      if (e.key !== 'Tab') return;
+      const prvky = Array.from(list.querySelectorAll<HTMLElement>(
+        'button:enabled, input:enabled, textarea:enabled, select:enabled, summary, a[href], [tabindex="0"]',
+      )).filter((p) => p.tabIndex >= 0 && p.getClientRects().length);
+      const prvni = prvky[0];
+      const posledni = prvky[prvky.length - 1];
+      if (!prvni || !list.contains(e.target as Node) || (e.shiftKey
+        ? e.target === prvni || e.target === list.querySelector('[data-fokus]')
+        : e.target === posledni)) {
+        e.preventDefault();
+        ((e.shiftKey ? posledni : prvni) ?? list).focus();
+      }
+    };
+    document.addEventListener('keydown', klavesy);
     document.body.style.overflow = 'hidden';
     return () => {
-      document.removeEventListener('keydown', esc);
+      document.removeEventListener('keydown', klavesy);
       document.body.style.overflow = '';
       predtim?.focus?.();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [otevreno]);
   if (!otevreno) return null;
   return (
@@ -171,13 +189,17 @@ export function PinKlavesnice({ onHotovo, chyba, zaneprazdneno }: { onHotovo: (p
   }, [chyba]);
   const hotovoRef = useRef(onHotovo);
   hotovoRef.current = onHotovo;
+  useEffect(() => {
+    if (pin.length !== 4) return;
+    const t = window.setTimeout(() => hotovoRef.current(pin), 80);
+    return () => window.clearTimeout(t);
+  }, [pin]);
   const pridat = useCallback(
     (c: string) => {
       if (zaneprazdneno || pinRef.current.length >= 4) return;
       nativni.hmat('tap');
       const dalsi = pinRef.current + c;
       setPin(dalsi);
-      if (dalsi.length === 4) window.setTimeout(() => hotovoRef.current(dalsi), 80);
     },
     [zaneprazdneno],
   );
@@ -223,6 +245,8 @@ export const useOznam = () => useContext(ToastCtx);
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasty, setToasty] = useState<Toast[]>([]);
+  const { zamceno } = useUcet();
+  useEffect(() => { if (zamceno) setToasty([]); }, [zamceno]);
   const ukazat = useCallback((t: Omit<Toast, 'id'>) => {
     const id = Date.now() + Math.random();
     setToasty((l) => [...l.slice(-2), { ...t, id }]);
@@ -232,7 +256,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastCtx.Provider value={ukazat}>
       {children}
-      <div className="toasty" role="status" aria-live="polite">
+      <div className="toasty" role="status" aria-live="polite" hidden={zamceno}>
         {toasty.map((t) => (
           <div key={t.id} className="toast" data-ton={t.ton}>
             <span>{t.text}</span>
