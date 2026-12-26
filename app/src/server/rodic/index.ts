@@ -30,7 +30,7 @@ export const NovaNav = z.object({
   vysetreni: z.enum(['odber', 'ekg', 'uzv', 'jine']),
   oddeleni: z.string().trim().min(1).max(80),
   cas: z.string().datetime({ offset: true }).optional(),
-  fhir_patient: z.string().trim().regex(/^[A-Za-z0-9\-.]{1,64}$/, 'Neplatné id pacienta.').optional(),
+  fhir_patient: z.string().trim().regex(/^(?!\.{1,2}$)[A-Za-z0-9\-.]{1,64}$/, 'Neplatný identifikátor pacienta.').optional(),
 }).strict();
 
 export function vytvoritRodice(d: ZavislostiRodicu) {
@@ -49,7 +49,7 @@ export function vytvoritRodice(d: ZavislostiRodicu) {
         if (metoda === 'GET' && cesta === '/api/rodic/navsteva') return { status: 200, telo: sluzba.snapshot(sluzba.overit(token)) };
         if (metoda === 'POST' && cesta === '/api/rodic/priprava') {
           const id = sluzba.overit(token);
-          return { status: 200, telo: sluzba.priprava(id, validBody(Priprava, telo) as never) };
+          return { status: 200, telo: sluzba.priprava(id, validBody(Priprava, telo)) };
         }
         return { status: 404, telo: { chyba: 'Neznámá cesta.' } };
       } catch (e) {
@@ -61,14 +61,30 @@ export function vytvoritRodice(d: ZavislostiRodicu) {
     wsOtevrit(token, _ip, posli, zavri) {
       let id: string;
       try { id = sluzba.overit(token); } catch { zavri('neplatný token'); return { zavrit: () => {} }; }
-      const odhlasit = sluzba.odebirat(id, (data) => {
-        // každá zpráva: token pořád platí? (zneplatnění, uzavření)
-        try { sluzba.overit(token); } catch { zavri('přístup vypršel'); return; }
-        posli(data);
-        if ((data as { typ?: string }).typ === 'konec') zavri('návštěva uzavřena');
-      });
-      const ping = setInterval(() => posli({ typ: 'ping', ts: Math.floor(Date.now() / 1000) }), 20_000);
-      return { zavrit: () => { clearInterval(ping); odhlasit(); } };
+      let zavreno = false;
+      let ping: NodeJS.Timeout | undefined;
+      let odhlasit: (() => void) | undefined;
+      const zavrit = () => {
+        zavreno = true;
+        clearInterval(ping);
+        odhlasit?.();
+      };
+      const dorucit = (data: unknown) => {
+        if (zavreno) return;
+        try {
+          // Přístup končí i bez nových událostí z medvídka.
+          if (sluzba.overit(token) === id && (data as { typ?: string }).typ !== 'konec') {
+            posli(data);
+            return;
+          }
+        } catch { /* do veřejné odpovědi nesmí příčina ani údaje dítěte */ }
+        zavrit();
+        zavri('přístup vypršel');
+      };
+      odhlasit = sluzba.odebirat(id, dorucit);
+      if (zavreno) odhlasit();
+      else ping = setInterval(() => dorucit({ typ: 'ping', ts: Math.floor(Date.now() / 1000) }), 20_000);
+      return { zavrit };
     },
   };
 
@@ -120,6 +136,7 @@ export function vytvoritRodice(d: ZavislostiRodicu) {
     app.post('/api/navstevy', async (request) => {
       const nova = validBody(NovaNav, request.body);
       if (!vidiOddeleni(request.uzivatel!, nova.oddeleni)) throw new ChybaRodice(403, BEZ_OPRAVNENI);
+      if (d.oddeleni && !d.oddeleni().includes(nova.oddeleni)) throw new ChybaRodice(400, 'Vyberte existující oddělení.');
       const n = d.kniha.naplanovat(nova);
       zaznamenatCinnost(request, { akce: 'vydat', popis: `Naplánovaná návštěva (${nova.oddeleni})` });
       return n;
@@ -137,7 +154,10 @@ export function vytvoritRodice(d: ZavislostiRodicu) {
       return { ok: true };
     });
     app.post<{ Params: { id: string } }>('/api/navstevy/:id/uzavrit', async (request) => {
-      vlastni(request, request.params.id);
+      const puvodni = vlastni(request, request.params.id);
+      if (!puvodni.konec && puvodni.zarizeni) {
+        throw new ChybaRodice(409, 'Návštěva má přiděleného medvídka. Ukončete ji vrácením medvídka.');
+      }
       const n = d.kniha.uzavrit(request.params.id)!;
       sluzba.uzavreno(request.params.id);
       zaznamenatCinnost(request, { akce: 'vratit', popis: 'Návštěva uzavřena' });
@@ -145,5 +165,5 @@ export function vytvoritRodice(d: ZavislostiRodicu) {
     });
   };
 
-  return { sluzba, handler, branaRoutes, naWebSocket, sestraRoutes, zastavit: () => clearInterval(udrzba) };
+  return { sluzba, handler, branaRoutes, naWebSocket, sestraRoutes, zastavit: () => { clearInterval(udrzba); sluzba.zastavit(); } };
 }

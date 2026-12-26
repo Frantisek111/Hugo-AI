@@ -125,7 +125,7 @@ export interface ZaznamCinnosti {
   /** id + jméno v okamžiku akce (jméno se uloží, aby historie přežila přejmenování) */
   uzivatel: { id: string; jmeno: string } | null;
   akce: AkceCinnosti;
-  /** česky, lidsky, např. „Medvídek Bruno → Ema, 6 let, odběr“ nebo „Jdu tam za 18 s“ */
+  /** Česky, bez údajů dítěte, například „Medvídek Bruno vydán dítěti“ nebo „Převzato za 18 s“. */
   popis: string;
   zarizeni?: string;
   /** u přivolání: sekundy od vzniku do „Jdu tam“ / do „Vyřešeno“ */

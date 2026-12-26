@@ -104,7 +104,9 @@ export const api = {
   odparovat: (id: string) => call<{ ok: true }>('POST', `/api/zarizeni/${e(id)}/odparovat`),
   /** FÁZE 5: jazyk dítěte jde ve „vydat“ (výchozí cs) */
   vydat: (id: string, req: VydatRequest & { jazyk?: Jazyk; navsteva?: string }) => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/vydat`, req),
-  vratit: (id: string) => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/vratit`),
+  /** null znamená, že při otevření potvrzení neměl medvídek přiřazenou návštěvu. */
+  vratit: (id: string, navsteva?: string | null) =>
+    call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/vratit`, navsteva === undefined ? undefined : { navsteva }),
   prikaz: (id: string, req: PrikazRequest) => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/prikaz`, req),
   /* FÁZE 5 – vyšetření (viz src/shared/vysetreni.ts) */
   faze: (id: string, faze: Krok) => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/faze`, { faze }),

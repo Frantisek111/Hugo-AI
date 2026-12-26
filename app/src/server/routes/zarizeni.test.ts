@@ -4,8 +4,8 @@ import { testovaciServer, type TestovaciServer } from './testovaci-server.js';
 
 const servery: TestovaciServer[] = [];
 afterEach(async () => { await Promise.all(servery.splice(0).map((s) => s.app.close())); });
-async function server() {
-  const s = await testovaciServer();
+async function server(volny = false) {
+  const s = await testovaciServer({ volny });
   servery.push(s);
   return s;
 }
@@ -14,8 +14,8 @@ const post = (s: TestovaciServer, url: string, payload?: object, headers: Record
 const VYDAT = { jmeno: ' Ola ', vek: '7', vysetreni: 'uzv', umisteni: 'Sonografie 2', zacit: true };
 
 describe('Vydat dítěti', () => {
-  it('uloží dítě do yaml, smaže data předchozího (dřív než se příkaz pošle) a pošle vydat', async () => {
-    const s = await server();
+  it('uloží dítě do yaml, vyčistí předchozí přepisy a pošle vydat', async () => {
+    const s = await server(true);
     s.link.pripojene.add('hugo-01');
     const r = await post(s, '/api/zarizeni/hugo-01/vydat', VYDAT);
     expect([r.statusCode, r.json()]).toEqual([200, { ok: true, zprava: '', odlozeno: false }]);
@@ -26,7 +26,7 @@ describe('Vydat dítěti', () => {
   });
 
   it('PAS (autismus): uloží se u medvídka, jde ve „vydat“ a Odepnout pacienta ho vypne', async () => {
-    const s = await server();
+    const s = await server(true);
     s.link.pripojene.add('hugo-01');
     await post(s, '/api/zarizeni/hugo-01/vydat', { ...VYDAT, pas: true });
     expect(s.zarizeni().pas).toBe(true);
@@ -37,24 +37,85 @@ describe('Vydat dítěti', () => {
   });
 
   it('vydání k čekající návštěvě: dítě z IRIS vybrané při založení návštěvy jde do návštěvy i bez fhir_patient v těle', async () => {
-    const s = await server();
+    const s = await server(true);
     s.link.pripojene.add('hugo-01');
     const oddeleni = s.zarizeni().oddeleni;
     const n = s.navstevy.naplanovat({ jmeno: 'Ema', vek: '5', vysetreni: 'uzv', oddeleni, fhir_patient: '2665' });
     const r = await post(s, '/api/zarizeni/hugo-01/vydat', { ...VYDAT, jmeno: 'Ema', vek: '5', navsteva: n.id });
     expect(r.statusCode).toBe(200);
     expect(s.navstevy.podleId(n.id)).toMatchObject({ stav: 'probiha', zarizeni: 'hugo-01', fhir_patient: '2665' });
-    // dítě vybrané teď v dialogu má přednost
+    await post(s, '/api/zarizeni/hugo-01/vratit', { navsteva: n.id });
     const m = s.navstevy.naplanovat({ jmeno: 'Ola', vek: '7', vysetreni: 'uzv', oddeleni, fhir_patient: '2665' });
-    await post(s, '/api/zarizeni/hugo-01/vydat', { ...VYDAT, navsteva: m.id, fhir_patient: '2669' });
-    expect(s.navstevy.podleId(m.id)?.fhir_patient).toBe('2669');
+    expect((await post(s, '/api/zarizeni/hugo-01/vydat', { ...VYDAT, navsteva: m.id, fhir_patient: '2669' })).statusCode).toBe(409);
+    expect(s.navstevy.podleId(m.id)).toMatchObject({ stav: 'ceka', fhir_patient: '2665' });
+  });
+
+  it('nepřipojí plán jinému dítěti, na jiném oddělení ani po uzavření', async () => {
+    const s = await server(true);
+    const { id } = s.navstevy.naplanovat({ jmeno: 'Ola', vek: '7', vysetreni: 'uzv', oddeleni: 'Odběry' });
+    const vydat = (data: object = {}, zarizeni = 'hugo-01', headers = s.sestra) =>
+      post(s, '/api/zarizeni/' + zarizeni + '/vydat', { ...VYDAT, navsteva: id, ...data }, headers);
+    for (const zmena of [{ jmeno: 'Ema' }, { vek: '5' }, { vysetreni: 'ekg' }, { fhir_patient: '2665' }]) {
+      expect((await vydat(zmena)).statusCode).toBe(409);
+    }
+    expect((await vydat({}, 'hugo-02', s.spravce)).statusCode).toBe(409);
+    expect((await vydat({}, 'hugo-02', s.ucty.hlavicky('sestra', ['EKG']))).statusCode).toBe(403);
+    s.navstevy.uzavrit(id);
+    expect((await vydat()).statusCode).toBe(409);
+    expect(s.link.prikazy).toEqual([]);
+    expect(s.volaniFaze2).toEqual([]);
+    expect(s.zarizeni().CHILD_NAME).toBe('');
+  });
+
+  it('nedovolí přepsat starší údaje, aktivní návštěvu ani vrátit jiné dítě', async () => {
+    const s = await server();
+    const vydat = () => post(s, '/api/zarizeni/hugo-01/vydat', VYDAT);
+    expect((await vydat()).statusCode).toBe(409);
+    expect(s.zarizeni().CHILD_NAME).toBe('Ema');
+    expect((await post(s, '/api/zarizeni/hugo-01/vratit', { navsteva: null })).statusCode).toBe(200);
+    expect((await vydat()).statusCode).toBe(200);
+    const n = s.navstevy.aktivni('hugo-01')!;
+    expect((await vydat()).statusCode).toBe(409);
+    expect((await post(s, '/api/zarizeni/hugo-01/vratit', { navsteva: n.id })).statusCode).toBe(200);
+    expect((await vydat()).statusCode).toBe(200);
+    for (const navsteva of [null, n.id]) {
+      expect((await post(s, '/api/zarizeni/hugo-01/vratit', { navsteva })).statusCode).toBe(409);
+    }
+    expect((await post(s, '/api/zarizeni/hugo-01/vratit', { navsteva: 'x' })).statusCode).toBe(400);
+    expect(s.navstevy.aktivni('hugo-01')!.id).not.toBe(n.id);
+    expect(s.zarizeni().CHILD_NAME).toBe('Ola');
+    expect(s.link.prikazy).toHaveLength(4);
+  });
+
+  it('při chybě zápisu návštěvy obnoví původní konfiguraci a nic nepošle', async () => {
+    const s = await server(true);
+    const pred = s.zarizeni();
+    s.navstevy.vydat = () => { throw new Error('Zápis selhal.'); };
+    const r = await post(s, '/api/zarizeni/hugo-01/vydat', VYDAT);
+    expect(r.statusCode).toBe(500);
+    expect(s.zarizeni()).toEqual(pred);
+    expect(s.link.prikazy).toEqual([]);
+    expect(s.volaniFaze2).toEqual([]);
+    expect(s.ucty.zaznamy).toEqual([]);
+  });
+
+  it('po vydání propojené návštěvy chrání dítě i přesun na jiné oddělení', async () => {
+    const s = await server(true);
+    const { id } = s.navstevy.naplanovat({ jmeno: 'Ola', vek: '7', vysetreni: 'uzv', oddeleni: 'Odběry' });
+    expect((await post(s, '/api/zarizeni/hugo-01/vydat', { ...VYDAT, navsteva: id })).statusCode).toBe(200);
+    for (const payload of [{ CHILD_NAME: 'Ema' }, { oddeleni: 'EKG' }, { CHILD_AGE: '8' }, { PROCEDURE: 'ekg' }]) {
+      const r = await s.app.inject({ method: 'PUT', url: '/api/zarizeni/hugo-01', headers: s.spravce, payload });
+      expect(r.statusCode).toBe(409);
+    }
+    expect(s.zarizeni()).toMatchObject({ CHILD_NAME: 'Ola', oddeleni: 'Odběry' });
+    expect(s.navstevy.podleId(id)).toMatchObject({ dite_jmeno: 'Ola', oddeleni: 'Odběry' });
   });
 
   it.each([
     ['offline', (s: TestovaciServer) => { s.link.pripojene.clear(); }, /offline/],
     ['neodpověděl', (s: TestovaciServer) => { s.link.pripojene.add('hugo-01'); s.link.odpoved = { ok: false, zprava: 'Medvídek neodpověděl.' }; }, /po připojení/],
   ])('medvídek %s → uloženo a odloženo (ok, ať UI neukáže chybu)', async (_n, nastav, zprava) => {
-    const s = await server();
+    const s = await server(true);
     nastav(s);
     const r = (await post(s, '/api/zarizeni/hugo-01/vydat', VYDAT)).json();
     expect(r).toMatchObject({ ok: true, odlozeno: true });

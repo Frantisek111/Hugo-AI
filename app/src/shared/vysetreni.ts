@@ -46,6 +46,8 @@ export interface Navsteva {
   zacatek: string;
   /** „Vrátit“, nebo null = probíhá */
   konec: string | null;
+  /** První dokončení vyšetření bez ohledu na pozdější příchod souhrnu či vrácení medvídka. */
+  dokonceno?: string;
   faze_aktualni: Krok | null;
   /** časová osa kroků: „Vpich 10:42:15, Hotovo 10:43:02“ */
   casova_osa: KrokCas[];

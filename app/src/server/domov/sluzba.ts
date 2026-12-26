@@ -224,7 +224,12 @@ export class SluzbaDomova {
     const zapujcka = this.platna(id);
     // Firmware měří v celých sekundách. Při nejasném pořadí posíláme jen obecné
     // naléhavé upozornění oddělení, nikdy informace předchozí rodiny další rodině.
-    if (!zapujcka || cas < Date.parse(zapujcka.od)) return true;
+    if (!zapujcka || cas < Date.parse(zapujcka.od)) {
+      // I předání po termínu se musí potvrdit právě jednou. Jinak by se opakovaná zpráva
+      // mohla po fyzickém vrácení objevit i u dalšího dítěte na oddělení.
+      if (klic) this.ucty.zmen((data) => { data.odeslano = [...data.odeslano, klic].slice(-2000); });
+      return true;
+    }
     if (z.typ === 'rozhovor_konec') {
       this.rozhovor.set(id, this.iso(cas));
       this.vyslatStav(zapujcka.ucet);

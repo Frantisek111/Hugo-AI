@@ -452,11 +452,19 @@ export class SpravceSpojeni implements Link {
   private async poslatCekajiciPrikaz(spoj: Spoj): Promise<void> {
     const ceka = this.parovani.podleMac(spoj.mac)?.ceka_prikaz;
     const zarizeni = this.d.jadro.getDevice(spoj.id);
-    if (!ceka || !zarizeni) return;
+    if (!ceka || !zarizeni || (ceka.prikaz === 'vydat' && this.d.domov?.rezervovano(spoj.id))) return;
+    const n = this.d.f2.navstevy.aktivni(spoj.id);
+    const shoda = n && n.oddeleni === zarizeni.oddeleni && n.dite_jmeno === zarizeni.CHILD_NAME
+      && n.dite_vek === zarizeni.CHILD_AGE && n.vysetreni === zarizeni.PROCEDURE;
+    const pripraveno = shoda && n.priprava?.map((k) => k.krok).join(',');
     // údaje o dítěti se berou z aktuálního yaml; opožděné vydání samo rozhovor nezahajuje
     const p: PrikazBezId = ceka.prikaz === 'vratit'
       ? { prikaz: 'vratit' }
-      : { prikaz: 'vydat', jmeno: zarizeni.CHILD_NAME, vek: zarizeni.CHILD_AGE, vysetreni: zarizeni.PROCEDURE, jazyk: zarizeni.jazyk, pas: zarizeni.pas, zacit: false };
+      : {
+        prikaz: 'vydat', jmeno: zarizeni.CHILD_NAME, vek: zarizeni.CHILD_AGE, vysetreni: zarizeni.PROCEDURE,
+        jazyk: zarizeni.jazyk, pas: zarizeni.pas, zacit: false,
+        ...(shoda && n.plan?.text ? { plan: n.plan.text } : {}), ...(pripraveno ? { pripraveno } : {}),
+      };
     if ((await this.odeslat(spoj, p)).ok) this.potvrzenyCekajici(spoj.mac, ceka.cislo);
   }
 

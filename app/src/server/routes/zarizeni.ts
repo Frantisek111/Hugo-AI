@@ -9,7 +9,7 @@ import { z } from 'zod';
 import { FIELDS } from '../../shared/fields.js';
 import { KONTEXT_MAX } from '../../shared/iris.js';
 import { JAZYK_POPIS, JAZYKY, KROK_POPIS, krokyPro, type Krok } from '../../shared/protokol.js';
-import { Device, DevicePatch, Procedura, PROCEDURA_POPIS } from '../../shared/schema.js';
+import { Device, DevicePatch, Procedura } from '../../shared/schema.js';
 import type { AkceCinnosti } from '../../shared/ucty.js';
 import type { PrikazVysledek } from '../../shared/udalosti.js';
 import { faze2 as hackyFaze2 } from '../events/hooks.js';
@@ -17,7 +17,7 @@ import { link as spojka, type Link, type PrikazBezId } from '../link/index.js';
 import { storage, StorageError, validBody, type YamlStorage } from '../storage/index.js';
 import { BEZ_OPRAVNENI, requireSpravce, requireUzivatel, vidiOddeleni, zaznamenatCinnost } from '../ucty/pristup.js';
 import { navstevy as spojkaNavstev, type Navstevy } from '../vysetreni/hooks.js';
-import type { UpravaNavstevy } from '../vysetreni/kniha.js';
+import { chybaPrirazeni, type UpravaNavstevy } from '../vysetreni/kniha.js';
 import { requireLocalRequest, sendApiError } from './stav.js';
 
 /**
@@ -39,11 +39,8 @@ function doNavstevy(d: Device, zmenena: string[]): UpravaNavstevy {
   };
 }
 
-/** „Ema, věk 6, odběr krve“ do záznamu činností */
-function popisDitete(d: Pick<Device, 'CHILD_NAME' | 'CHILD_AGE' | 'PROCEDURE'>): string {
-  return [d.CHILD_NAME || 'dítě bez jména', d.CHILD_AGE ? `věk ${d.CHILD_AGE}` : '', PROCEDURA_POPIS[d.PROCEDURE].toLowerCase()]
-    .filter(Boolean).join(', ');
-}
+const Vraceni = z.object({ navsteva: z.string().uuid().nullable() }).strict();
+const obsazeny = (d: Device) => Boolean(d.CHILD_NAME || d.CHILD_AGE || d.pamet.length || d.pas);
 
 const Vydani = z.object({
   jmeno: z.string().trim().max(40, 'Nejvýše 40 znaků.'),
@@ -53,7 +50,7 @@ const Vydani = z.object({
   zacit: z.boolean(),
   jazyk: z.enum(JAZYKY).default('cs'),
   /** FÁZE 7: dítě z nemocničního systému a Profil pro HUGO schválený sestrou */
-  fhir_patient: z.string().trim().regex(/^[A-Za-z0-9\-.]{1,64}$/, 'Neplatné id pacienta.').optional(),
+  fhir_patient: z.string().trim().regex(/^(?!\.{1,2}$)[A-Za-z0-9\-.]{1,64}$/, 'Neplatný identifikátor pacienta.').optional(),
   kontext: z.string().trim().max(KONTEXT_MAX, `Nejvýše ${KONTEXT_MAX} znaků.`).optional(),
   /** FÁZE 9: id návštěvy založené dopředu (příprava doma, plán) */
   navsteva: z.string().uuid().optional(),
@@ -115,16 +112,12 @@ export const zarizeniRoutes: FastifyPluginAsync<Partial<ZavislostiZarizeni>> = a
     return { ok: true, odlozeno: true, zprava };
   }
 
-  /**
-   * Zapíše návštěvu, smaže data předchozího dítěte a pošle příkaz.
-   * Příkaz (smazání paměti) odejde, i když zápis nebo mazání selže.
-   */
-  async function predat(id: string, zapsatNavstevu: () => unknown, prikaz: PrikazBezId): Promise<PrikazVysledek> {
+  /** Při vracení je důležité smazat paměť medvídka i po chybě zápisu do knihy. */
+  async function vratit(id: string): Promise<PrikazVysledek> {
     const chyby: unknown[] = [];
-    // návštěva dřív než příkaz: odpovědi medvídka už musí patřit novému dítěti
-    try { zapsatNavstevu(); } catch (e) { chyby.push(e); }
+    try { navstevy.ukoncit(id); } catch (e) { chyby.push(e); }
     try { await faze2.noveDite(id); } catch (e) { chyby.push(e); }
-    const vysledek = await link.prikaz(id, prikaz);
+    const vysledek = await link.prikaz(id, { prikaz: 'vratit' });
     if (chyby.length) throw chyby[0];
     return odlozene(id, vysledek);
   }
@@ -142,6 +135,14 @@ export const zarizeniRoutes: FastifyPluginAsync<Partial<ZavislostiZarizeni>> = a
     const zmenena = Object.entries(zmena).filter(([k, v]) => !isDeepStrictEqual(Reflect.get(nyni, k), v)).map(([k]) => k);
     if (request.uzivatel!.role !== 'spravce' && zmenena.some((k) => !PRO_SESTRU.has(k))) {
       return reply.code(403).send({ chyba: BEZ_OPRAVNENI });
+    }
+    const navsteva = navstevy.aktivni(nyni.id);
+    if (zmenena.includes('oddeleni') && (navsteva || obsazeny(nyni))) {
+      throw new StorageError(409, 'Před změnou oddělení nejdřív vraťte medvídka.');
+    }
+    if (navsteva && (navsteva.rodic || navsteva.fhir_patient || navsteva.planovano !== undefined)
+        && zmenena.some((k) => ['CHILD_NAME', 'CHILD_AGE', 'PROCEDURE'].includes(k))) {
+      throw new StorageError(409, 'Údaje dítěte nelze změnit u propojené návštěvy. Nejdřív vraťte medvídka.');
     }
     const ulozene = store.patch(request.params.id, zmena);
     // jen názvy polí: hodnoty můžou být údaje o dítěti
@@ -167,46 +168,62 @@ export const zarizeniRoutes: FastifyPluginAsync<Partial<ZavislostiZarizeni>> = a
     const { id } = request.params;
     const { jmeno, vek, vysetreni, umisteni, zacit, jazyk, fhir_patient: zTela, kontext, navsteva, pas = false } = validBody(Vydani, request.body);
     const cekajici = navsteva ? navstevy.podleId(navsteva) : undefined;
-    // dítě z IRIS vybrané už při založení návštěvy: profil a vazba Encounter → Patient jako při vydání přímo z IRIS
-    const fhir_patient = zTela ?? cekajici?.fhir_patient;
-    if (navsteva && (!cekajici || cekajici.stav !== 'ceka')) throw new StorageError(409, 'Návštěva už není volná (má medvídka nebo je uzavřená).');
     if (cekajici && !vidiOddeleni(request.uzivatel!, cekajici.oddeleni)) throw new StorageError(403, BEZ_OPRAVNENI);
+    const pred = store.requireDevice(id);
+    const udaje = {
+      zarizeni: id, nazev_zarizeni: pred.nazev, oddeleni: pred.oddeleni, umisteni: umisteni ?? pred.umisteni,
+      vysetreni, jazyk, dite_jmeno: jmeno, dite_vek: vek, ...(zTela ? { fhir_patient: zTela } : {}),
+    };
+    const chyba = navsteva ? chybaPrirazeni(cekajici, udaje) : undefined;
+    if (chyba) throw new StorageError(409, chyba);
+    if (obsazeny(pred) || navstevy.aktivni(id) || link.spojeni(id)?.v_rozhovoru) {
+      throw new StorageError(409, 'Medvídek už není volný. Zkontrolujte návštěvu a před dalším vydáním ho vraťte.');
+    }
     const priprava = cekajici?.priprava?.map((p) => p.krok).join(',');
     // nejdřív yaml: když ho nejde zapsat, nic se nemaže
     const vydane = store.patch(id, { CHILD_NAME: jmeno, CHILD_AGE: vek, PROCEDURE: vysetreni, jazyk, pas, pamet: [], ...(umisteni === undefined ? {} : { umisteni }) });
-    zaznamenatCinnost(request, { akce: 'vydat', popis: `${vydane.nazev} → ${popisDitete(vydane)}${fhir_patient ? ' (z nemocničního systému)' : ''}`, zarizeni: id });
+    // Zápisy jsou synchronní. Při chybě knihy obnovíme původní YAML dřív, než odejde příkaz nebo změna.
+    try {
+      navstevy.vydat(udaje, navsteva);
+    } catch (e) {
+      store.patch(id, { ...BEZ_DITETE, PROCEDURE: pred.PROCEDURE, jazyk: pred.jazyk, umisteni: pred.umisteni });
+      throw e;
+    }
+    zaznamenatCinnost(request, { akce: 'vydat', popis: `Medvídek ${vydane.nazev} vydán dítěti`, zarizeni: id });
+    await faze2.noveDite(id);
     // profil schválila sestra v aplikaci; do záznamu jen to, že odešel, nikdy jeho text
     if (kontext) zaznamenatCinnost(request, { akce: 'profil_odeslan', popis: `${vydane.nazev}: Profil pro HUGO odeslán s vydáním`, zarizeni: id });
-    return predat(id, () => navstevy.vydat({
-      zarizeni: id, nazev_zarizeni: vydane.nazev, oddeleni: vydane.oddeleni, umisteni: vydane.umisteni,
-      vysetreni, jazyk, dite_jmeno: jmeno, dite_vek: vek, ...(fhir_patient ? { fhir_patient } : {}),
-    }, navsteva), {
+    return odlozene(id, await link.prikaz(id, {
       // FÁZE 11: pas posílat vždy (firmware ho při novém dítěti vypne a čeká ho u každého vydat)
       prikaz: 'vydat', jmeno, vek, vysetreni, zacit, jazyk, pas, ...(kontext ? { kontext } : {}),
       // FÁZE 9 (PROTOCOL 8b): plán a připravené kroky z domova
       ...(cekajici?.plan?.text ? { plan: cekajici.plan.text } : {}), ...(priprava ? { pripraveno: priprava } : {}),
-    });
+    }));
   });
 
-  /** smaže dítě ze zařízení a zapíše, komu byl medvídek vydaný */
+  /** V záznamu zůstává pracovník, čas a medvídek. Údaje dítěte mají vlastní dobu uchování v knize. */
   function odebratDite(request: FastifyRequest, id: string): Device {
+    if (request.body !== undefined) {
+      const { navsteva } = validBody(Vraceni, request.body);
+      if ((navstevy.aktivni(id)?.id ?? null) !== navsteva) {
+        throw new StorageError(409, 'Návštěva se mezitím změnila. Zkontrolujte, kdo má medvídka nyní.');
+      }
+    }
     const pred = store.requireDevice(id);
+    uceniHook.zachytit(id);
     const po = store.patch(id, BEZ_DITETE);
-    zaznamenatCinnost(request, { akce: 'vratit', popis: `Pacient odepnut od medvídka ${pred.nazev} (${popisDitete(pred)})`, zarizeni: id });
+    zaznamenatCinnost(request, { akce: 'vratit', popis: `Medvídek ${pred.nazev} vrácen`, zarizeni: id });
     return po;
   }
 
   app.post<{ Params: { id: string } }>('/api/zarizeni/:id/vratit', async (request) => {
-    // FÁZE 10: rozhovor vyhodnotit (zachytit přepis) dřív, než ho Vrátit smaže
-    uceniHook.zachytit(request.params.id);
     odebratDite(request, request.params.id);
-    return predat(request.params.id, () => navstevy.ukoncit(request.params.id), { prikaz: 'vratit' });
+    return vratit(request.params.id);
   });
 
   /** starší tlačítko „Nové dítě": totéž co vrácení, ale na potvrzení medvídka se nečeká */
   app.post<{ Params: { id: string } }>('/api/zarizeni/:id/nove-dite', async (request) => {
     const { params } = request;
-    uceniHook.zachytit(params.id);
     const zarizeni = odebratDite(request, params.id);
     try {
       try {

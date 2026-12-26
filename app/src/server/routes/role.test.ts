@@ -116,14 +116,15 @@ describe('sestra a oddělení', () => {
     expect(s.ucty.zaznamy[0].popis).not.toContain('Ola');
   });
 
-  it('vydání a vrácení se zapíše: kdo, které dítě, který medvídek', async () => {
-    const s = await server();
+  it('u vydání a vrácení zůstane kdo a který medvídek, bez jména, věku a vyšetření dítěte', async () => {
+    const s = await testovaciServer({ volny: true });
+    servery.push(s);
     const headers = s.ucty.relaceZa(s.ucty.uzivatel('sestra', ['Odběry'], { jmeno: 'Jana Nováková' }));
     await s.app.inject({ method: 'POST', url: '/api/zarizeni/hugo-01/vydat', headers, payload: { jmeno: 'Ola', vek: '7', vysetreni: 'uzv', zacit: false } });
     await s.app.inject({ method: 'POST', url: '/api/zarizeni/hugo-01/vratit', headers });
     expect(s.ucty.zaznamy).toEqual([
-      { uzivatel: { id: expect.any(String), jmeno: 'Jana Nováková' }, akce: 'vydat', popis: 'Bruno → Ola, věk 7, echo srdíčka', zarizeni: 'hugo-01' },
-      { uzivatel: { id: expect.any(String), jmeno: 'Jana Nováková' }, akce: 'vratit', popis: 'Pacient odepnut od medvídka Bruno (Ola, věk 7, echo srdíčka)', zarizeni: 'hugo-01' },
+      { uzivatel: { id: expect.any(String), jmeno: 'Jana Nováková' }, akce: 'vydat', popis: 'Medvídek Bruno vydán dítěti', zarizeni: 'hugo-01' },
+      { uzivatel: { id: expect.any(String), jmeno: 'Jana Nováková' }, akce: 'vratit', popis: 'Medvídek Bruno vrácen', zarizeni: 'hugo-01' },
     ]);
   });
 

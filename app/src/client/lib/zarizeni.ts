@@ -17,7 +17,7 @@ export interface PohledZarizeni {
   tone: DotTone;
   /** ISO čas poslední zprávy medvídka, nebo null */
   videnoNaposled: string | null;
-  /** medvídek je vydaný dítěti (zadané jméno nebo věk) */
+  /** Aktivní návštěvu i zbylé údaje dítěte je nutné před dalším vydáním vymazat vrácením. */
   vydan: boolean;
   /** je právě v rozhovoru */
   vRozhovoru: boolean;
@@ -25,9 +25,9 @@ export interface PohledZarizeni {
 
 const AKTIVITA_TEXT: Record<string, string> = { klid: 'v klidu', 'poslouchá': 'poslouchá', 'přemýšlí': 'přemýšlí', 'mluví': 'mluví' };
 
-export function pohledZarizeni(device: Device, snapshot: Pick<Snapshot, 'spojeni'>): PohledZarizeni {
+export function pohledZarizeni(device: Device, snapshot: Pick<Snapshot, 'spojeni' | 'navstevy'>): PohledZarizeni {
   const spojeni = snapshot.spojeni?.[device.id] ?? null;
-  const vydan = device.CHILD_NAME !== '' || device.CHILD_AGE !== '';
+  const vydan = Boolean(device.CHILD_NAME || device.CHILD_AGE || device.pamet?.length || device.pas || snapshot.navstevy?.[device.id]);
 
   let stav: StavKlic;
   let stavText: string;

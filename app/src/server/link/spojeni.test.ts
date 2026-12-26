@@ -570,6 +570,24 @@ describe('config a příkazy', () => {
     expect(await m2.cekej('prikaz')).toMatchObject({ prikaz: 'vydat', jmeno: 'Ondra', vek: '8', vysetreni: 'uzv', zacit: false });
   });
 
+  it('při opětovném připojení doplní přípravu jen z právě vydané návštěvy, do párování ji neukládá', async () => {
+    const t = await testovaciSpojeni();
+    const { m, token } = await t.sparovany();
+    await m.odpoj();
+    const d = t.zarizeni.get('hugo-01')!;
+    const n = t.f2.navstevy.vydat({
+      zarizeni: d.id, nazev_zarizeni: d.nazev, umisteni: d.umisteni, oddeleni: d.oddeleni,
+      dite_jmeno: d.CHILD_NAME, dite_vek: d.CHILD_AGE, jazyk: d.jazyk, vysetreni: d.PROCEDURE,
+    });
+    t.f2.navstevy.plan({ navsteva: n.id }, 'Držet za ruku', 'domov', t.hodiny.ted);
+    t.f2.navstevy.pripravenoZDomova(n.id, ['priprava']);
+    await t.spravce.prikaz(d.id, { prikaz: 'vydat', jmeno: d.CHILD_NAME, vek: d.CHILD_AGE, vysetreni: d.PROCEDURE, zacit: true });
+    const znovu = await t.pripoj();
+    znovu.hello({ token });
+    expect(await znovu.cekej('prikaz')).toMatchObject({ prikaz: 'vydat', zacit: false, plan: 'Držet za ruku', pripraveno: 'priprava' });
+    expect(fs.readFileSync(path.join(t.dir, 'parovani.json'), 'utf8')).not.toContain('Držet za ruku');
+  });
+
   it('nepotvrzené smazání paměti zkouší znovu i bez odpojení, ne ale během rozhovoru', async () => {
     const t = await testovaciSpojeni();
     const { m } = await t.sparovany();

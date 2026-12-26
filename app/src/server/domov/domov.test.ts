@@ -214,6 +214,23 @@ describe('předání a vrácení medvídka', () => {
     ws?.zavrit();
   });
 
+  it('zpožděné naléhavé hlášení i po termínu vyřídí jen jednou, včetně opakování po restartu', async () => {
+    const { sluzba, pujcit, hodiny, nalehave, d, soubor } = pripravit();
+    const { z } = await pujcit();
+    hodiny.ted = Date.parse(z.do) + 1;
+    const u = BearZprava.parse({ typ: 'upozorneni', id: 'mimo-termin', uroven: 'nalehave', popis: 'Osobní údaj', citace: '' });
+    expect(sluzba.zprava(medved, u, hodiny.ted)).toBe(true);
+    expect(sluzba.zprava(medved, u, hodiny.ted)).toBe(true);
+    expect(nalehave).toHaveBeenCalledOnce();
+    expect(readFileSync(soubor, 'utf8')).not.toContain('Osobní údaj');
+    await sluzba.ukoncit(medved, z);
+    const poRestartu = vytvoritDomov(d);
+    uklid.push(() => poRestartu.sluzba.zastavit());
+    expect(poRestartu.sluzba.zprava(medved, u, hodiny.ted + 10_000)).toBe(true);
+    expect(poRestartu.sluzba.zprava(medved, { ...u, id: 'novy' } as typeof u, hodiny.ted + 10_000)).toBe(false);
+    expect(nalehave).toHaveBeenCalledOnce();
+  });
+
   it('neukládá citace, po návratu zastaví opožděné zprávy a nepřepošle je další rodině', async () => {
     const { sluzba, modul, nazev, pujcit, hodiny, nalehave, volat, rodic, soubor } = { ...pripravit(), nazev: 'Soukromá věta' };
     const { token, z } = await pujcit();

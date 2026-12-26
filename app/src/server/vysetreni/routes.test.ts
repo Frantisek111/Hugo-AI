@@ -7,7 +7,7 @@ import { verejny } from '../ucty/uloziste.js';
 const servery: TestovaciServer[] = [];
 afterEach(async () => { await Promise.all(servery.splice(0).map((s) => s.app.close())); });
 async function server() {
-  const s = await testovaciServer();
+  const s = await testovaciServer({ volny: true });
   servery.push(s);
   s.link.pripojene.add('hugo-01');
   return s;
@@ -264,10 +264,10 @@ describe('snapshot.navstevy', () => {
     expect(pohled(['Odběry'], false)['hugo-01']).toMatchObject({ dite_jmeno: 'Ema', souhrn: { text: 'Ema se bála jehly' } });
   });
 
-  it('zamčená obrazovka nedostane jméno, věk ani souhrn; čísla ano', async () => {
+  it('zamčená obrazovka nedostane žádnou návštěvu ani měření', async () => {
     const pohled = await snimek();
     const v = pohled(['Odběry', 'EKG'], true);
-    expect(v['hugo-01']).toMatchObject({ dite_jmeno: '', dite_vek: '', souhrn: null, strach: { pred: 4 } });
+    expect(v).toEqual({});
     for (const tajne of ['Ema', 'Petr', 'jehly']) expect(JSON.stringify(v)).not.toContain(tajne);
   });
 });

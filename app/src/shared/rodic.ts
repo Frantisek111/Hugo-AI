@@ -9,13 +9,13 @@
  * SESTRA (cookie relace, sestra jen svá oddělení, vše do Záznamu činností):
  *   POST   /api/navstevy                     body NovaNavsteva            -> Navsteva (stav ceka)
  *   GET    /api/navstevy?stav=ceka|probiha|hotovo|uzavreno                -> Navsteva[]
- *   POST   /api/navstevy/:id/rodic                                        -> PozvankaRodice (nový kód, starý tím neplatí)
+ *   POST   /api/navstevy/:id/rodic                                        -> PozvankaRodice (starý kód i všechna připojení skončí)
  *   DELETE /api/navstevy/:id/rodic                                        -> { ok } (kód i tokeny rodiče zneplatní)
- *   POST   /api/navstevy/:id/uzavrit                                      -> Navsteva (uzavreno; tokeny, kód a události pro rodiče smazané)
+ *   POST   /api/navstevy/:id/uzavrit                                      -> Navsteva (jen bez medvídka, jinak použít vrácení)
  *   POST   /api/zarizeni/:id/vydat  + navsteva?: string (id čekající návštěvy) → návštěva dostane medvídka (probiha);
  *                                   plan a pripraveno z návštěvy jdou medvídkovi v příkazu vydat.
  *
- * RODIČ (veřejně jen přes bránu 3001 / relay; NIKDY přes lokální API 8787):
+ * RODIČ (v produkci jen šifrovaný tunel, v místním testu i brána 3001, nikdy přes lokální API 8787):
  *   POST /api/rodic/pripojit   body { kod }         -> PripojeniRodice  (rate limit 5/min na IP, po 20 špatných zámek 15 min)
  *   GET  /api/rodic/navsteva   Authorization: Bearer <token>            -> RodicSnapshot
  *   POST /api/rodic/priprava   Bearer, body PripravaRodice              -> RodicSnapshot (medvídek online → config plan/pripraveno)
@@ -28,7 +28,7 @@
  *   Logy bez jmen a bez textu prosby.
  *
  * RELAY (nemocnice bez otevřených portů): lokální server se připojí VEN na RELAY_URL (wss) s RELAY_TOKEN a VPS jen přeposílá
- *   požadavky rodičů tunelem (TunelZprava). Na VPS Caddy: centrum.hugo-ai.cz → relay (nebo rovnou na bránu 3001).
+ *   požadavky rodičů tunelem (TunelZprava). Na VPS Caddy přeposílá pouze povolené cesty na relay.
  */
 import type { Krok } from './protokol';
 

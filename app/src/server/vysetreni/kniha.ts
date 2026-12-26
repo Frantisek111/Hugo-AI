@@ -10,7 +10,7 @@ import type { Navsteva } from '../../shared/vysetreni.js';
 import { jakoRadky, nactiRadky, pridejRadek, zapisAtomicky } from '../events/soubory.js';
 
 /** o kolik smí být zpráva „starší" než vydání a pořád patřit jemu (medvídek posílá celé sekundy) */
-const TOLERANCE_MS = 4_000;
+const TOLERANCE_MS = 1_000;
 /** jak dlouho po vrácení ještě doplní souhrn a strach „po" právě ukončenou návštěvu */
 const DOBIHANI_MS = 2 * 60_000;
 /** návštěva bez vydání nemá „Vrátit": uzavře se sama po tomto tichu (jinak by se její souhrn nikdy neanonymizoval) */
@@ -40,15 +40,29 @@ const naRadek = (z: Zaznam): Radek => ({
   typ: 'nova', navsteva: z.navsteva, ...(z.bezVydani ? { bez_vydani: true } : {}), posledni: iso(z.posledni),
 });
 // anonymní statistika zůstává: vyšetření, strach, počet připravených kroků, jestli byl plán (bez jeho textu)
-const doRetence = (n: Navsteva): Navsteva => ({
-  ...n, dite_jmeno: '', dite_vek: '', souhrn: null, anonymizovano: true, ...(n.plan ? { plan: { ...n.plan, text: '' } } : {}),
-});
+const doRetence = (n: Navsteva): Navsteva => {
+  const { fhir_patient, fhir_stav, posledni_hugo, rodic, planovano, ...statistika } = n;
+  return {
+    ...statistika, dite_jmeno: '', dite_vek: '', umisteni: '', souhrn: null, anonymizovano: true,
+    ...(n.plan ? { plan: { ...n.plan, text: '' } } : {}),
+  };
+};
+
+/** Zkontrolovat ještě před přepsáním údajů medvídka. Přípravu ani pozvánku nelze převést na jiné dítě. */
+export function chybaPrirazeni(n: Navsteva | undefined, u: VydaniNavstevy): string | undefined {
+  if (!n || n.zarizeni || n.konec !== null || n.anonymizovano) return 'Návštěva už není volná. Obnovte seznam návštěv.';
+  if (u.oddeleni !== n.oddeleni) return 'Vyberte medvídka ze stejného oddělení jako návštěva.';
+  if (u.dite_jmeno !== n.dite_jmeno || u.dite_vek !== n.dite_vek || u.vysetreni !== n.vysetreni
+      || (u.fhir_patient !== undefined && u.fhir_patient !== n.fhir_patient)) {
+    return 'Údaje dítěte se neshodují s návštěvou. Znovu vyberte správnou návštěvu.';
+  }
+}
 
 /** FÁZE 9: stav návštěvy (shared/rodic.ts) z jejích údajů */
-export function stavNavstevy(n: Pick<Navsteva, 'konec' | 'zarizeni' | 'faze_aktualni' | 'strach'>): StavNavstevy {
+export function stavNavstevy(n: Pick<Navsteva, 'konec' | 'zarizeni' | 'faze_aktualni' | 'strach' | 'dokonceno'>): StavNavstevy {
   if (n.konec) return 'uzavreno';
   if (!n.zarizeni) return 'ceka';
-  if (n.faze_aktualni === 'hotovo' || n.strach.po !== null) return 'hotovo';
+  if (n.dokonceno || n.faze_aktualni === 'hotovo' || n.strach.po !== null) return 'hotovo';
   return 'probiha';
 }
 
@@ -75,9 +89,9 @@ export class KnihaNavstev {
   private vystup(z: Zaznam): Navsteva {
     const n = structuredClone(z.navsteva);
     n.stav = stavNavstevy(n);
-    const fhir = n.zarizeni ? this.stavFhir(n.id, n.oddeleni) : undefined;
+    const fhir = n.zarizeni && !n.anonymizovano ? this.stavFhir(n.id, n.oddeleni) : undefined;
     if (fhir) n.fhir_stav = fhir;
-    const rodic = this.infoRodic(n.id);
+    const rodic = !n.konec && !n.anonymizovano ? this.infoRodic(n.id) : undefined;
     if (rodic) n.rodic = rodic;
     return n;
   }
@@ -111,6 +125,9 @@ export class KnihaNavstev {
 
   private pouzit(z: Zaznam, zmena: Partial<Navsteva>, kdy: number): void {
     z.navsteva = { ...z.navsteva, ...zmena };
+    if (!z.navsteva.dokonceno && stavNavstevy(z.navsteva) === 'hotovo' && Number.isFinite(kdy)) {
+      z.navsteva.dokonceno = iso(kdy);
+    }
     if (kdy > z.posledni) z.posledni = kdy;
     const { id, zarizeni, konec } = z.navsteva;
     if (konec !== null && this.probihajici.get(zarizeni) === id) this.probihajici.delete(zarizeni);
@@ -162,13 +179,15 @@ export class KnihaNavstev {
       this.zmenit(aktivni, { konec: iso(aktivni.posledni) }, aktivni.posledni);
       aktivni = undefined;
     }
-    if (aktivni && cas >= zacatek(aktivni) - TOLERANCE_MS) return aktivni;
+    // Firmware zaokrouhluje čas dolů na sekundy. Starší sekunda už může patřit předchozímu dítěti.
+    const od = (z: Zaznam) => Math.floor(zacatek(z) / TOLERANCE_MS) * TOLERANCE_MS;
+    if (aktivni && cas >= od(aktivni)) return aktivni;
 
     let existujeNovejsi = false;
     const odNejnovejsi = [...this.zaznamy.values()].reverse();
     for (const starsi of odNejnovejsi) {
       if (starsi.navsteva.zarizeni !== z.zarizeni) continue;
-      if (cas < zacatek(starsi) - TOLERANCE_MS) { existujeNovejsi = true; continue; }
+      if (cas < od(starsi)) { existujeNovejsi = true; continue; }
       const konec = Date.parse(starsi.navsteva.konec ?? '');
       if (cas <= konec + (zaverecna ? DOBIHANI_MS : TOLERANCE_MS)) return starsi;
       break;
@@ -182,15 +201,14 @@ export class KnihaNavstev {
 
   /** „Vydat dítěti": ukončí předchozí návštěvu a založí novou */
   vydat(udaje: VydaniNavstevy, cekajici?: string): Navsteva {
-    this.ukoncit(udaje.zarizeni);
     // FÁZE 9: návštěva založená dopředu dostane medvídka; příprava a plán z domova zůstávají
     const z = cekajici ? this.zaznamy.get(cekajici) : undefined;
-    if (z && !z.navsteva.zarizeni && z.navsteva.konec === null) {
-      const { zarizeni, nazev_zarizeni, oddeleni, umisteni, vysetreni, jazyk, dite_jmeno, dite_vek, fhir_patient } = udaje;
-      this.zmenit(z, {
-        zarizeni, nazev_zarizeni, oddeleni, umisteni, vysetreni, jazyk, dite_jmeno, dite_vek, zacatek: iso(this.now()),
-        ...(fhir_patient ? { fhir_patient } : {}),
-      }, this.now());
+    const chyba = cekajici === undefined ? undefined : chybaPrirazeni(z?.navsteva, udaje);
+    if (chyba) throw new Error(chyba);
+    this.ukoncit(udaje.zarizeni);
+    if (z) {
+      const { zarizeni, nazev_zarizeni, umisteni, jazyk } = udaje;
+      this.zmenit(z, { zarizeni, nazev_zarizeni, umisteni, jazyk, zacatek: iso(this.now()) }, this.now());
       return this.vystup(z);
     }
     return this.vystup(this.zalozit(udaje, this.now(), false));
@@ -277,7 +295,7 @@ export class KnihaNavstev {
   hugo(zarizeni: string, r: { text: string; preklad?: string }, cas: number): void {
     const z = this.zaznamAktivni(zarizeni);
     const text = r.text.trim().slice(0, 500);
-    if (!z || !text) return;
+    if (!z || !text || cas < Math.floor(zacatek(z) / 1000) * 1000) return;
     const preklad = r.preklad?.trim().slice(0, 500);
     this.posledniHugo.set(z.navsteva.id, { text, ...(preklad ? { preklad } : {}), cas: iso(cas) });
     this.priZmene();
@@ -357,7 +375,8 @@ export class KnihaNavstev {
     }
     const hranice = ted - retenceHodin * 3_600_000;
     const stare = [...this.zaznamy.values()]
-      .filter((z) => !z.navsteva.anonymizovano && z.navsteva.konec !== null && Date.parse(z.navsteva.konec) <= hranice);
+      .filter(({ navsteva: n }) => n.konec !== null && Date.parse(n.konec) <= hranice
+        && (!n.anonymizovano || n.fhir_patient || n.umisteni || n.planovano || n.dite_jmeno || n.dite_vek || n.plan?.text || n.souhrn));
     if (!stare.length) return;
     const anonymni = new Map(stare.map((z) => [z, doRetence(z.navsteva)]));
     zapisAtomicky(this.soubor, jakoRadky([...this.zaznamy.values()]

@@ -4,6 +4,17 @@ import { api, odebiratZmenyRelace } from './api';
 afterEach(() => vi.unstubAllGlobals());
 
 describe('česká odezva pro Centrum a mobil', () => {
+  it('při vrácení pošle původní návštěvu, i když původně žádná nebyla', async () => {
+    const fetch = vi.fn(async (_url: string, _init: RequestInit) => Response.json({ ok: true }));
+    vi.stubGlobal('fetch', fetch);
+    await api.vratit('bruno', 'navsteva-1');
+    await api.vratit('bruno', null);
+    await api.vratit('bruno');
+    expect(fetch.mock.calls.map(([, options]) => options.body)).toEqual([
+      '{"navsteva":"navsteva-1"}', '{"navsteva":null}', undefined,
+    ]);
+  });
+
   it('nabídne krok při výpadku sítě pro čtení, zápis i soubor', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('Failed to fetch')));
     for (const volat of [api.stav, () => api.noveDite('bruno'), () => api.firmwareNahrat(new File(['test'], 'hugo.bin'))]) {

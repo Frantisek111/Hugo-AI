@@ -49,6 +49,8 @@ export async function spustitFazi2(app: FastifyInstance): Promise<void> {
   const primo = !produkce();
   const jenMistne = jenMistniBrana(env);
   const f2 = vytvorFazi2({ dataDir: DATA_DIR, jadro });
+  // Stejný medvídek může postupně sloužit doma i na oddělení. Události rodiny nepatří k nové návštěvě.
+  const nemocnicniUpozorneni = () => f2.getUpozorneni().filter((u) => !u.domov);
   f2.registrujDalsi({ zaznamenej, zaznamenejUpozorneni, onRozhovorKonec, zrusSouhrn });
   const verejnaUrl = () => rodicUrl || (primo
     ? `http://${jenMistne ? '127.0.0.1' : [...adresyTohotoPocitace()][0] ?? 'localhost'}:${getSettings().brana.port}` : '');
@@ -67,7 +69,7 @@ export async function spustitFazi2(app: FastifyInstance): Promise<void> {
     },
     zmena: notifyChange,
     nalehave: (d, cas) => f2.upozorneni.nahlasit({
-      zarizeni: d.id, nazev_zarizeni: d.nazev, oddeleni: d.oddeleni, umisteni: 'Doma', cas,
+      domov: true, zarizeni: d.id, nazev_zarizeni: d.nazev, oddeleni: d.oddeleni, umisteni: 'Doma', cas,
       uroven: 'nalehave', popis: 'Naléhavé upozornění ze zápůjčky domů', citace: '', zdroj: 'medvidek', volat: true,
     }),
   });
@@ -88,18 +90,18 @@ export async function spustitFazi2(app: FastifyInstance): Promise<void> {
     });
   });
   await app.register(navstevyRoutes, { kniha: f2.navstevy, oddeleniZarizeni: (id) => getDevice(id)?.oddeleni });
-  await app.register(dnesRoutes, { getUpozorneni: f2.getUpozorneni, nactiPrepis: (id) => f2.prepisy.nacti(id) });
+  await app.register(dnesRoutes, { getUpozorneni: nemocnicniUpozorneni, nactiPrepis: (id) => f2.prepisy.nacti(id) });
   // FÁZE 7: InterSystems IRIS for Health (FHIR + vektory); bez IRIS jen nepersonalizuje
   // FÁZE 10: Hugo se učí z minulých rozhovorů (hodnocení → lekce → schválení → config lekce)
   const uceni = new Uceni({
     dataDir: DATA_DIR, aktivni: (id) => f2.navstevy.aktivni(id), aktivniVsechny: () => f2.navstevy.aktivniVsechny(),
-    prepis: (id) => f2.prepisy.nacti(id), upozorneni: f2.getUpozorneni, idZarizeni: () => storage.getSnapshot().zarizeni.map((d) => d.id),
+    prepis: (id) => f2.prepisy.nacti(id), upozorneni: nemocnicniUpozorneni, idZarizeni: () => storage.getSnapshot().zarizeni.map((d) => d.id),
     spojeni: (id) => spravce.spojeni(id), posliConfig: (id, z) => spravce.posliConfig(id, z), apiKey: () => getSecret('ANTHROPIC_API_KEY'),
     doPameti: (z) => iris.doPameti(z),
   });
   registrovatUceni((id) => uceni.zachytit(id));
   const iris = vytvoritIris({
-    dataDir: DATA_DIR, kniha: f2.navstevy, upozorneni: f2.getUpozorneni, zarizeni: getDevice, onChange,
+    dataDir: DATA_DIR, kniha: f2.navstevy, upozorneni: nemocnicniUpozorneni, zarizeni: getDevice, onChange,
     demoUceni: async () => { uceni.naplnitDemo(); await uceni.pregenerovat(); },
     coNefungovalo: (p, oddeleni) => uceni.coNefungovalo(p, oddeleni),
   });
@@ -110,7 +112,8 @@ export async function spustitFazi2(app: FastifyInstance): Promise<void> {
   });
   // FÁZE 9: rodiče (příprava doma, živé sledování); veřejně jen přes bránu / relay
   const rodice = vytvoritRodice({
-    kniha: f2.navstevy, dataDir: DATA_DIR, upozorneni: f2.getUpozorneni, spojeni: (id) => spravce.spojeni(id),
+    oddeleni: () => getSettings().oddeleni, zmena: notifyChange,
+    kniha: f2.navstevy, dataDir: DATA_DIR, upozorneni: nemocnicniUpozorneni, spojeni: (id) => spravce.spojeni(id),
     posliConfig: (id, zmeny) => spravce.posliConfig(id, zmeny),
     // V produkci je bez veřejné adresy vydávání pozvánek vypnuté.
     verejnaUrl,
