@@ -14,7 +14,7 @@ import { FirmwareDialog } from './FirmwareDialog';
 import { Mrizka } from './Mrizka';
 import { FILTRY_STAVU, odpovidaHledani, odpovidaStavu } from './model';
 import { RadkoveAkce } from './RadkoveAkce';
-import { useVydani } from './useVydani';
+import { blokujeZkratku, useVydani } from './useVydani';
 import { VratitDialog } from './VratitDialog';
 
 const KLIC_ZOBRAZENI = 'hugo-zarizeni-zobrazeni';
@@ -74,7 +74,7 @@ export default function ZarizeniScreen() {
 
   useShortcuts({
     '/': (e) => {
-      if (document.querySelector('dialog[open]')) return;
+      if (blokujeZkratku()) return;
       e.preventDefault();
       hledatRef.current?.focus();
     },

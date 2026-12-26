@@ -4,6 +4,12 @@ import { useLive } from '../../hooks/useLive';
 import { duvodNedostupnosti, lzeVydat, type PohledZarizeni } from '../../lib/zarizeni';
 import { useShortcuts, useToast } from '../../ui';
 
+/** Panel i vnořená okna jsou portály s rolí dialog. Jen N smí obsloužit samotný panel. */
+export function blokujeZkratku(povolitPanel = false): boolean {
+  if (document.querySelector('dialog[open], [role="alertdialog"], [role="menu"]')) return true;
+  return document.querySelectorAll('[role="dialog"]').length > (povolitPanel ? 1 : 0);
+}
+
 /** Přehled i Zařízení musí při stisku N respektovat otevřený panel nebo řádek pod fokusem. */
 export function useVydani(pohledy: PohledZarizeni[], otevreny: PohledZarizeni | null) {
   const { spojeni, snapshot } = useLive();
@@ -30,7 +36,7 @@ export function useVydani(pohledy: PohledZarizeni[], otevreny: PohledZarizeni | 
 
   useShortcuts({
     n: (e) => {
-      if (document.querySelectorAll('dialog[open]').length > (otevreny ? 1 : 0)) return;
+      if (blokujeZkratku(!!otevreny)) return;
       e.preventDefault();
       const radek = document.activeElement?.closest('tr, [data-karta]');
       const id = radek?.querySelector('[data-zarizeni]')?.getAttribute('data-zarizeni');
