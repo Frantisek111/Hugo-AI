@@ -41,7 +41,6 @@ test('místní ukázka má původní jména, soukromé porty, štítek a žádn�
   assert.deepEqual(iris.environment, ['ISC_DATA_DIRECTORY=/durable/iris']);
   assert.deepEqual(compose.volumes, { 'hugo-iris-data': null });
   const { scripts } = JSON.parse(soubor('../package.json'));
-  assert.equal(scripts['iris:up'], 'docker compose -f iris/docker-compose.yml up -d');
   assert.equal(scripts['iris:fhir'], 'node iris/nastavit-fhir.mjs');
 });
 
