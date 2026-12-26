@@ -74,6 +74,9 @@ function priprav(t) {
       zapis(join(cwd, 'android/app/build.gradle'), stav.sablona);
       zapis(join(cwd, 'android/app/src/main/AndroidManifest.xml'), stav.manifest);
     } else if (args.includes(':app:assembleRelease')) {
+      assert.deepEqual(args.slice(0, 2), ['-jar', join(cwd, 'gradle/wrapper/gradle-wrapper.jar')]);
+      assert.ok(args.includes('--offline'));
+      assert.ok(args.includes('-Pandroid.builder.sdkDownload=false'));
       assert.match(readFileSync(join(cwd, 'app/build.gradle'), 'utf8'), /release \{[^}]*signingConfig = null/);
       zapis(join(cwd, 'app/build/outputs/apk/release', stav.soubor ?? 'app-release-unsigned.apk'));
     } else if (args.includes('sign')) {

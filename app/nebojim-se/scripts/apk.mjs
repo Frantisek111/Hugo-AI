@@ -172,8 +172,9 @@ function pripravProjekt(koren, docasny, p, prikaz, env) {
   // Přímo přes Javu i ve Windows, aby shell nikdy nevyhodnocoval argumenty.
   prikaz(p.java, [
     '-jar', join(android, 'gradle', 'wrapper', 'gradle-wrapper.jar'),
-    '--no-daemon', '--no-build-cache', '-PreactNativeArchitectures=armeabi-v7a,arm64-v8a', ':app:assembleRelease',
-  ], android, 'Sestavení selhalo. Zkontrolujte JDK, Android SDK a dostupnost závislostí.');
+    '--no-daemon', '--no-build-cache', '--offline', '-Pandroid.builder.sdkDownload=false',
+    '-PreactNativeArchitectures=armeabi-v7a,arm64-v8a', ':app:assembleRelease',
+  ], android, 'Sestavení selhalo. Zkontrolujte místní JDK, Android SDK, Gradle a předem uložené závislosti.');
   const slozka = join(android, 'app', 'build', 'outputs', 'apk', 'release');
   over(!existsSync(join(slozka, 'app-release.apk')), 'Gradle vytvořil podepsaný soubor. Zkontrolujte nastavení podpisu.');
   return soubor(join(slozka, 'app-release-unsigned.apk'), 'Gradle nevytvořil samostatné nepodepsané APK.');
