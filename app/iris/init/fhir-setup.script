@@ -1,10 +1,22 @@
-zn "%SYS"
-do ##class(Security.Users).UnExpireUserPasswords("*")
-zn "HSLIB"
-set namespace = "FHIRSERVER"
-set appKey = "/fhir/r4"
-if '##class(%SYS.Namespace).Exists(namespace) { do ##class(HS.Util.Installer.Foundation).Install(namespace) }
-zn namespace
-if '##class(HS.FHIRServer.ServiceAdmin).EndpointExists(appKey) { do ##class(HS.FHIRServer.Installer).InstallNamespace()  do ##class(HS.FHIRServer.Installer).InstallInstance(appKey, "HS.FHIRServer.Storage.JsonAdvSQL.InteractionsStrategy", $lb("hl7.fhir.r4.core@4.0.1")) }
-write !, "HUGO: FHIR endpoint ", appKey, " v ", namespace, " je pripraven.", !
+if '$get(hugoDemo) { halt }
+try {
+  zn "HSLIB"
+  set nova='##class(%SYS.Namespace).Exists("FHIRSERVER")
+  if nova {
+    set stav=##class(HS.Util.Installer.Foundation).Install("FHIRSERVER")
+    if $system.Status.IsError(stav) { halt }
+  }
+  zn "FHIRSERVER"
+  if $namespace'="FHIRSERVER" { halt }
+  if nova {
+    do ##class(HS.FHIRServer.Installer).InstallNamespace()
+    do ##class(HS.FHIRServer.Installer).InstallInstance("/fhir/r4","HS.FHIRServer.Storage.JsonAdvSQL.InteractionsStrategy",$lb("hl7.fhir.r4.core@4.0.1"),,,,,,,.vysledek)
+    if $data(vysledek)#2 { if $system.Status.IsError(vysledek) { halt } }
+  }
+  if $namespace'="FHIRSERVER" { halt }
+  if '##class(HS.FHIRServer.ServiceAdmin).EndpointExists("/fhir/r4") { halt }
+  write !,"HUGO-DEMO-","FHIR-OK",!
+} catch chyba {
+  halt
+}
 halt

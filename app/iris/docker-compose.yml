@@ -1,14 +1,14 @@
-# InterSystems IRIS for Health pro HUGO Centrum (FHIR R4 + Vector Search).
-# Spuštění:  cd app/iris  &&  docker compose up -d   (poprvé pak:  npm run iris:fhir  – založí FHIR endpoint /fhir/r4)
-# Obraz od InterSystems pro hackathon dosaďte do IRIS_IMAGE (jinak veřejná Community edice).
+# Pouze místní ukázka se smyšlenými daty. Nejdříve ověřte projekt a svazek podle README.md.
 services:
   iris:
     image: ${IRIS_IMAGE:-containers.intersystems.com/intersystems/irishealth-community:latest-em}
     container_name: hugo-iris
-    restart: unless-stopped
+    labels:
+      cz.hugo.iris-demo: "${HUGO_DEMO:?Pro místní ukázku nastavte HUGO_DEMO=1}"
+    restart: "no"
     ports:
-      - "52773:52773"   # web: Management Portal + FHIR REST
-      - "1972:1972"     # SQL superserver (ovladač intersystems-irispython)
+      - "127.0.0.1:52773:52773"   # Management Portal a FHIR
+      - "127.0.0.1:1972:1972"     # SQL
     volumes:
       - ./init:/hugo-init:ro
       - hugo-iris-data:/durable
