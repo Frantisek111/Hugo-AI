@@ -8,7 +8,7 @@ První verze otevírá přihlášení a obrazovky Centra pro počítač. [Druhá
 2. Klepněte na **Ověřit a připojit**. Přihlaste se osobním účtem a povolte oznámení Androidu. Pokud se připojení nezdaří, ověřte Wi-Fi a požádejte správce o kontrolu dostupnosti Centra a certifikátu.
 3. Po přechodu ze starší verze bude potřeba znovu ověřit připojení a přihlásit se. Aplikace znovu kontroluje uloženou adresu i při spuštění služby na pozadí. Při novém připojení smaže místní relaci. Změna adresy nemocnice vyžaduje nové sestavení.
 
-Přivolání potvrďte tlačítkem **Jdu tam** v aplikaci. Telefon používá na pozadí samostatné spojení se stejnou relací. Oznámení Androidu obsahuje jen obecnou výzvu, bez jmen, místností a slov dítěte. Skutečné doručení závisí na spojení i nastavení telefonu.
+Otevřete aplikaci, zkontrolujte, odkud přivolání přišlo, a potvrďte ho. Telefon používá na pozadí samostatné spojení se stejnou relací. Oznámení Androidu obsahuje jen obecnou výzvu, bez jmen, místností a slov dítěte. Skutečné doručení závisí na spojení i nastavení telefonu.
 
 ## Sestavení obou verzí pro správce
 

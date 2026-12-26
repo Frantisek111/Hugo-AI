@@ -87,6 +87,21 @@ for (const edice of ['mobile', 'mobile-v2']) {
     }
   });
 
+  test(edice + ' • oznámení platí pro oddělení i domácí zápůjčku', () => {
+    const sluzba = precist('java/VolaniService.java');
+    assert.doesNotMatch(sluzba, /Jdu tam|Přebírám/i);
+    assert.match(sluzba, /urgent \? "Naléhavé přivolání sestry" : "Přivolání sestry"/);
+    assert.match(sluzba, /\.setContentText\("Otevřete (?:Hugo AI|HUGO) a potvrďte přivolání\."\)/);
+    if (edice === 'mobile-v2') {
+      for (const metoda of ['notifyCall(boolean', 'notifyProsba()']) {
+        const sablona = sluzba.split('private void ' + metoda)[1].split('\n    }')[0];
+        assert.match(sablona, /\.setContentText\("Odemkněte telefon a otevřete HUGO\."\)/);
+        assert.match(sablona, /\.setVisibility\(Notification\.VISIBILITY_PRIVATE\)\.setPublicVersion\(verejne\)/);
+      }
+      assert.match(sluzba, /\.setContentText\("Otevřete HUGO a zkontrolujte prosbu\."\)/);
+    }
+  });
+
   test(edice + ' • nastavení soukromí a zachování naléhavých přivolání ve zdrojích', () => {
     const manifest = precist('AndroidManifest.xml');
     assert.match(manifest, /android:allowBackup="false"/);

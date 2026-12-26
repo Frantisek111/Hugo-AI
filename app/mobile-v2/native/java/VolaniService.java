@@ -81,7 +81,7 @@ public final class VolaniService extends Service {
         link.setDescription("Trvalé oznámení, že telefon hlídá přivolání.");
         link.setShowBadge(false);
         notifications.createNotificationChannel(link);
-        channel(NORMAL, "Přivolání sestry", "Medvídek volá sestru k dítěti.", RingtoneManager.TYPE_NOTIFICATION, new long[]{0, 300, 180, 300}, NotificationManager.IMPORTANCE_HIGH);
+        channel(NORMAL, "Přivolání sestry", "Nové přivolání čeká na potvrzení.", RingtoneManager.TYPE_NOTIFICATION, new long[]{0, 300, 180, 300}, NotificationManager.IMPORTANCE_HIGH);
         channel(URGENT, "Naléhavé přivolání sestry", "Naléhavé nebo dlouho nevyřízené přivolání. Zvoní jako budík.", RingtoneManager.TYPE_ALARM, new long[]{0, 650, 200, 650}, NotificationManager.IMPORTANCE_HIGH);
         channel(PROSBA, "Prosba dítěte", "Dítě o něco prosí (deka, pití, maminka). Bez poplachu.", RingtoneManager.TYPE_NOTIFICATION, new long[]{0, 120}, NotificationManager.IMPORTANCE_DEFAULT);
     }
@@ -244,14 +244,13 @@ public final class VolaniService extends Service {
         zobrazenePrivolani = podpis(previous);
         boolean urgent = isUrgent();
         String title = urgent ? "Naléhavé přivolání sestry" : "Přivolání sestry";
-        String text = "Otevřete HUGO a potvrďte „Jdu tam“.";
         Notification verejne = new Notification.Builder(this, urgent ? URGENT : NORMAL)
             .setSmallIcon(R.drawable.hugo_notification).setColor(urgent ? RED : TEAL)
-            .setContentTitle(urgent ? "Naléhavé přivolání sestry" : "Přivolání sestry")
+            .setContentTitle(title)
             .setContentText("Odemkněte telefon a otevřete HUGO.").build();
         Notification.Builder b = new Notification.Builder(this, urgent ? URGENT : NORMAL)
             .setSmallIcon(R.drawable.hugo_notification).setColor(urgent ? RED : TEAL).setColorized(urgent)
-            .setContentTitle(title).setContentText(text)
+            .setContentTitle(title).setContentText("Otevřete HUGO a potvrďte přivolání.")
             .setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(verejne)
             .setCategory(Notification.CATEGORY_ALARM)
             .setContentIntent(openApp(36))
@@ -269,7 +268,7 @@ public final class VolaniService extends Service {
         notifications.notify(PROSBA_ID, new Notification.Builder(this, PROSBA)
             .setSmallIcon(R.drawable.hugo_notification).setColor(TEAL)
             .setContentTitle("Prosba dítěte")
-            .setContentText("Klepněte a potvrďte „Vyřizuji“.")
+            .setContentText("Otevřete HUGO a zkontrolujte prosbu.")
             .setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(verejne)
             .setCategory(Notification.CATEGORY_MESSAGE)
             .setContentIntent(openApp(39)).setAutoCancel(true).build());

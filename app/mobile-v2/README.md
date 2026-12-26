@@ -42,7 +42,7 @@ akce byly useknuté a texty radily klávesové zkratky. Teď:
 
 - **Oddělení**: děti s medvídkem nahoře (jméno a věk, medvídek, místnost, krok vyšetření, strach), pod nimi volní medvídci s tlačítkem *Vydat*, nakonec nedostupní.
   Každého medvídka představuje **kruh v barvě jeho LED**: zelený při připojení, šedý přerušovaný při odpojení, červený při chybě; když medvídek mluví, kruh oběhne světlo jako na skutečném plyšákovi.
-- **Přivolání** přes celou obrazovku: medvídek, místnost, dítě, jak dlouho čeká, co dítě řeklo. **Jdu tam** je dole pod palcem a 0,8 s se „nabíjí“, aby přivolání, které se objeví uprostřed práce, nikoho neposlalo omylem. Na zamčené obrazovce se potvrdí PINem nebo heslem. Víc přivolání naráz: přepínání mezi nimi.
+- **Přivolání** se zobrazí přes celou obrazovku. V aplikaci nejprve zkontrolujte, odkud přišlo. U dítěte na oddělení podržte **Jdu tam** po dobu 0,8 sekundy. Při zamčení potvrďte přivolání PINem nebo heslem. Mezi více přivoláními můžete přepínat.
 - **Prosby dětí** (deka, pití) jako jantarový pruh s *Vyřizuji*, „jde Novotná“ jako tenký zelený pruh s *Vyřešeno*.
 - **Medvídek**: vyšetření jako svislý seznam kroků s časy, **Další krok** vždy dole; při vpichu se kruh medvídka změní v **dýchací kruh** (nádech, výdech). Strach před a po, předání (kopírovat, vyžádat znovu), zpráva dítěti, jazyk, hlasitost, *Najít*, *Vrátit* s potvrzením. Během vyšetření displej nezhasne.
 - **Přepis** jako konverzace: dítě vlevo, Hugo vpravo, překlad pod větou, důležité věty s pruhem, prosby jantarově.
