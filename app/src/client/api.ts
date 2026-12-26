@@ -94,8 +94,8 @@ export const api = {
   jduTam: (id: string) => call<Upozorneni>('POST', `/api/upozorneni/${e(id)}/jdu`),
   vyreseno: (id: string, poznamka?: string) => call<Upozorneni>('POST', `/api/upozorneni/${e(id)}/vyreseno`, poznamka?.trim() ? { poznamka: poznamka.trim() } : {}),
   ponechat: (id: string, ponechat: boolean) => call<Upozorneni>('POST', `/api/upozorneni/${e(id)}/ponechat`, { ponechat }),
-  rozhovory: (id: string, jenDulezite = false) =>
-    call<UlozenaUdalost[]>('GET', `/api/zarizeni/${e(id)}/rozhovory${jenDulezite ? '?jen_dulezite=1' : ''}`),
+  rozhovory: (id: string, navsteva: string | null, jenDulezite = false, signal?: AbortSignal) =>
+    call<UlozenaUdalost[]>('GET', `/api/zarizeni/${e(id)}/rozhovory?navsteva=${e(navsteva ?? '')}${jenDulezite ? '&jen_dulezite=1' : ''}`, undefined, signal),
   dnes: (signal?: AbortSignal) => call<Dnes>('GET', '/api/dnes', undefined, signal),
   pregenerovat: (id: string, navsteva: string | null, signal?: AbortSignal) =>
     call<SouhrnDne>('POST', `/api/dnes/${e(id)}/pregenerovat`, { navsteva }, signal),

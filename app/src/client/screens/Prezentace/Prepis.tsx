@@ -1,78 +1,8 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { UlozenaUdalost } from '@shared/udalosti';
-import { api, ApiChyba } from '../../api';
-import { useLive, useSseEvent } from '../../hooks/useLive';
+import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { cn } from '../../ui';
 import type { Veta } from './model';
 
-const ODKLAD_MS = 150;
-const OPAKOVAT_PO_CHYBE_MS = 4000;
 const PRIJEZD_MS = 450;
-
-/**
- * Přepis jednoho medvídka: načte se hned, po každé nové replice (SSE „rozhovor“) a po obnovení spojení.
- * Na zamčené obrazovce se nečte (server ho nevydá) a nic ze starého se nedrží.
- */
-export function usePrepis(id: string, zapnuto: boolean): { udalosti: UlozenaUdalost[] | null; chyba: string } {
-  const [data, setData] = useState<{ id: string; udalosti: UlozenaUdalost[] } | null>(null);
-  const [chyba, setChyba] = useState('');
-  const obnovit = useRef<() => void>(() => {});
-  const { spojeni } = useLive();
-
-  useEffect(() => {
-    if (!zapnuto) {
-      setData(null);
-      return;
-    }
-    let aktivni = true;
-    let bezi = false;
-    let znovu = false;
-    let casovac: number | undefined;
-    async function nacist() {
-      bezi = true;
-      znovu = false;
-      try {
-        const udalosti = await api.rozhovory(id);
-        if (!aktivni) return;
-        setData({ id, udalosti });
-        setChyba('');
-      } catch (e) {
-        if (!aktivni) return;
-        setChyba(e instanceof ApiChyba ? e.message : 'Přepis se nepodařilo načíst.');
-        // bez oprávnění nebo na zamčené obrazovce nemá smysl to zkoušet dokola
-        if (!(e instanceof ApiChyba && [401, 403, 404, 423].includes(e.status))) naplanovat(OPAKOVAT_PO_CHYBE_MS);
-      } finally {
-        bezi = false;
-        if (znovu && aktivni) naplanovat();
-      }
-    }
-    function naplanovat(za = ODKLAD_MS) {
-      if (!aktivni) return;
-      if (bezi && za === ODKLAD_MS) {
-        znovu = true;
-        return;
-      }
-      window.clearTimeout(casovac);
-      casovac = window.setTimeout(() => void nacist(), za);
-    }
-    setChyba('');
-    obnovit.current = () => naplanovat();
-    naplanovat();
-    return () => {
-      aktivni = false;
-      window.clearTimeout(casovac);
-    };
-  }, [id, zapnuto]);
-
-  useSseEvent<{ zarizeni: string }>('rozhovor', ({ zarizeni }) => {
-    if (zarizeni === id) obnovit.current();
-  });
-  useEffect(() => {
-    if (spojeni === 'pripojeno') obnovit.current();
-  }, [spojeni]);
-
-  return { udalosti: data?.id === id ? data.udalosti : null, chyba };
-}
 
 const KDO: Record<Veta['kdo'], string> = { dite: 'Dítě', hugo: 'Hugo', sestra: 'Sestra' };
 const BUBLINA: Record<Veta['kdo'], string> = {
