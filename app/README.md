@@ -199,34 +199,23 @@ zavřete Arduino IDE, sketch otevřete znovu a nahrajte. Běžné nastavení dí
 
 ## 9. Zkouška bez medvídka: `npm run sim`
 
-Vývojový simulátor (není součástí aplikace) spustí falešné medvídky, kteří mluví **přesně stejným protokolem** jako firmware:
-hledání přes UDP, WebSocket, párování, stav, rozhovory, paměť, upozornění (opakuje je, dokud je server nepotvrdí), příkazy a OTA.
+Na zkoušku použijte samostatnou vývojovou instalaci se smyšlenými údaji. Nepřipojujte simulátor k nemocničnímu Centru. V adresáři `app` spusťte v jednom okně `npm run dev` a ve druhém následující příkaz.
 
 ```bash
-npm run dev                      # v jednom okně
-npm run sim                      # ve druhém: 3 medvídci
+npm run sim -- --pocet 1
 ```
 
-1. V aplikaci (Technik → Párování) spárujte tři čekající medvídky.
-2. **Vydat dítěti** se „Začít hned“ spustí rozhovor: medvídek 1 klidný, medvídek 2 vystrašené dítě (**důležité**),
-   medvídek 3 dítě, které řekne, že mu někdo ubližuje (**naléhavé**).
+Simulátor se ve výchozím nastavení připojí k `ws://127.0.0.1:3001/ws/zarizeni` na stejném počítači. Jinou zkušební bránu v oddělené síti zadejte výslovně přes `--url` s její soukromou IP adresou a portem. Příklad pro testovací počítač s adresou 192.168.10.32 uvádí příkaz níže.
 
-| Volba | Význam |
-|---|---|
-| `-- --pocet 1` | jen jeden medvídek (1–3) |
-| `-- --hned` | rozhovor začne hned po přihlášení |
-| `-- --rychlost 3` | rychlejší rozhovory |
-| `-- --dokola` | rozhovory se opakují |
-| `-- --url ws://127.0.0.1:3001/ws/zarizeni` | bez hledání přes UDP |
-| `-- --zapomen` | smaže uložené tokeny (`.sim-tokeny.json`), medvídci znovu čekají na spárování |
+```bash
+npm run sim -- --pocet 1 --url ws://192.168.10.32:3001/ws/zarizeni
+```
 
-## 10. Protokol medvídek ↔ aplikace
+V Centru otevřete jako správce **Nastavení → Párování medvídků** a porovnejte adresu MAC s výpisem simulátoru. Po spárování vydejte medvídka smyšlenému dítěti a po zkoušce ho vraťte. Další volby, ukládání párování a opakování zkoušky popisuje [příručka simulátoru](docs/SIMULATOR.md).
 
-Zdroj pravdy je `firmware-arduino/PROTOCOL.md` (firmware je hotový). V aplikaci ho přesně popisuje `src/shared/protokol.ts`.
-Stručně: UDP 47800 `HUGO_DISCOVER <MAC> <FW>` → odpověď s adresou WebSocketu; WebSocket `/ws/zarizeni`: `hello` →
-`sparovani_ceka` / `sparovano` / `vitej` / `odmitnuto`, pak `config`; medvídek posílá `stav` (10 s), `rozhovor_start/konec`,
-`replika`, `pamet`, `chyba`, `upozorneni` (server potvrdí `upozorneni_ack`), `ack`, `ota`; server posílá `config` a `prikaz`
-(`vydat`, `vratit`, `najit`, `zacit`, `ukoncit`, `hlasitost`, `restart`, `odparovat`, `ota`).
+## 10. Spojení fyzického medvídka s Centrem
+
+Fyzický medvídek v povolené síti může najít Centrum přes UDP na portu 47800. Simulátor používá předem zvolenou adresu. Místní zkouška tak neověří dostupnost brány z Wi-Fi oddělení. Párování, příkazy a potvrzení vysvětluje [protokol medvídka](docs/PROTOKOL.md).
 
 ## 11. Vývoj a testy
 
@@ -248,7 +237,7 @@ npm run build       # produkční sestavení
 | Příznak | Co zkusit |
 |---|---|
 | V záhlaví „Připojuji se k serveru“ | Běží `npm run dev`? Okno nezavírejte. |
-| Nový medvídek se neobjeví | Je ve stejné Wi-Fi (jen 2,4 GHz)? Pustí firewall UDP 47800 a TCP 3001? Zkuste `npm run sim`: když simulátor funguje, chyba je v síti. Nebo nastavte `APP_URL` v `config.h`. |
+| Nový medvídek se neobjeví | Je ve stejné Wi-Fi (jen 2,4 GHz)? Pustí firewall UDP 47800 a TCP 3001? Ověřte adresu brány v konfiguraci zařízení a spojení ze zkušební sítě. Simulátor běžící na počítači Centra neověří dostupnost Wi-Fi ani příjem UDP. |
 | Medvídek je stále „Offline“ | Ověřte Wi-Fi medvídka v sériovém monitoru (115200 baud). Po výpadku serveru se medvídek připojí sám a dorovná zprávy. |
 | Spárovaný medvídek najednou čeká na spárování | Někdo ho odpároval, nebo se změnil soubor `parovani.json`. Spárujte ho znovu. |
 | Zvuk upozornění neslyšet | Klikněte kamkoli do stránky a zkontrolujte zvuk v Nastavení. |

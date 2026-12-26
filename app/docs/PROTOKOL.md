@@ -27,6 +27,8 @@ Již vydaného medvídka nejdřív vraťte. U zápůjčky ho vraťte na stránce
 
 ## Ověření bez hardwaru
 
-Na oddělené vývojové instalaci se smyšlenými daty lze z `app` připojit místní simulátor příkazem `npm run sim -- --pocet 1 --url ws://127.0.0.1:3001/ws/zarizeni`. Zkontrolujte port zkušební brány a zvolte **Spárovat**. Při vydání zkontrolujte dítě, vyšetření a volbu **Začít hned**. Vyzkoušejte odpojení během vrácení a opětovné připojení. Po potvrzení smí být medvídek znovu volný.
+Na oddělené vývojové instalaci se smyšlenými daty spusťte z `app` příkaz `npm run sim -- --pocet 1`. Simulátor používá ve výchozím nastavení `ws://127.0.0.1:3001/ws/zarizeni`. Pro jinou zkušební bránu zadejte přes `--url` její soukromou IP adresu, port a cestu `/ws/zarizeni`. Simulátor nevyhledává Centrum přes UDP. Příjem zpráv o vyhledávání ověřte fyzickým medvídkem. Další možnosti uvádí [příručka simulátoru](SIMULATOR.md).
+
+Zkontrolujte port zkušební brány a zvolte **Spárovat**. Při vydání zkontrolujte dítě, vyšetření a volbu **Začít hned**. Vyzkoušejte odpojení během vrácení a opětovné připojení. Po potvrzení smí být medvídek znovu volný.
 
 [Popis rodičovského API a ukázky](RODIC-API.md) vysvětluje pozvánky, přípravu, živé události a samostatné zápůjčky. Další podrobnosti uvádějí [nastavení tunelu](../relay/README.md) a [příprava konfigurace medvídka](FIRMWARE.md).
