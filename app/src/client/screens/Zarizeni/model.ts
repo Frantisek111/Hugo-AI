@@ -60,12 +60,7 @@ export function odpovidaHledani(p: PohledZarizeni, dotaz: string): boolean {
 export const KROK_HLASITOSTI = 10;
 export const omezitHlasitost = (n: number) => Math.max(0, Math.min(100, n));
 
-/** Důvod, proč teď nejde aktualizovat firmware; null = jde to. */
-export function duvodBezAktualizace(p: PohledZarizeni): string | null {
-  if (p.stav !== 'online' && p.stav !== 'chyba') return 'Medvídek je offline';
-  if (p.vRozhovoru) return 'Medvídek je v rozhovoru';
-  return null;
-}
+export { duvodBezAktualizace } from '../../lib/firmware';
 
 /** Uložené hodnoty u všech polí, která má formulář rozpracovaná: tělo pro „Vrátit zpět“. */
 export function zpetnyPatch(ulozene: Device, rozpracovana: (klic: (typeof FIELDS)[number]['klic']) => unknown): DevicePatch {
