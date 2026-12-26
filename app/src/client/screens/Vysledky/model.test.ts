@@ -1,12 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import type { VysledkyRadek } from '@shared/vysetreni';
-import { bodyText, cestaSloupce, cislo, dataGrafu, dvaRadky, jeObdobi, MAX_SKUPINA, MIN_SKUPINA, sirkaSkupiny, snizeni, zmenaText } from './model';
+import { bodyText, cestaSloupce, cislo, dataGrafu, dvaRadky, jeObdobi, MAX_SKUPINA, MIN_SKUPINA, rozdeleni, sirkaSkupiny, snizeni, zmenaText } from './model';
 
 const radek = (navsteva: string, cas: string, pred: number | null, po: number | null): VysledkyRadek => ({
   navsteva, popisek: 'Ema, 6 let', vysetreni: 'odber', oddeleni: 'A', jazyk: 'cs', cas, pred, po, souhrn: null,
 });
 
 describe('texty čísel', () => {
+  it('porovnává hodnocení u stejné návštěvy a rozliší nulu i obě chybějící hodnoty', () => {
+    const data = [[4, 1], [1, 4], [0, 0], [1, 0], [null, 2], [3, null], [null, null]];
+    expect(rozdeleni(data.map(([pred, po], i) => radek(String(i), '', pred, po))))
+      .toEqual({ nizsi: 2, stejne: 1, vyssi: 1, neuplne: 3 });
+    expect(snizeni({ snizeni_body: null, snizeni_procent: null }).nadpis).toBe('Změna strachu');
+    expect(snizeni({ snizeni_body: 0, snizeni_procent: 1 }).doplnek).toContain('zaokrouhlení');
+    expect(snizeni({ snizeni_body: 0.1, snizeni_procent: 0 }).doplnek).not.toContain('0 %');
+  });
+
   it('píše česká desetinná čísla a skloňuje body', () => {
     expect(cislo(3.8)).toBe('3,8');
     expect(cislo(null)).toBe('—');

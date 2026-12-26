@@ -38,6 +38,23 @@ describe('výsledky', () => {
     expect(sestavitVysledky([navsteva({ pred: 2, po: 3 })], 'vse')).toMatchObject({ snizeni_body: -1, snizeni_procent: -50 });
   });
 
+  it('odliší nulu od chybějících nebo neplatných hodnot ve starších záznamech', () => {
+    const v = sestavitVysledky([
+      navsteva({ pred: 0, po: 2 }), navsteva({ pred: 7, po: 0 }), navsteva({ pred: 3, po: -1 }),
+      navsteva({ pred: 1.5, po: 0 }), navsteva({ pred: 4, po: Number.NaN }),
+    ], 'vse');
+    expect(v).toMatchObject({ pocet_vysetreni: 5, pocet_s_merenim: 1, prumer_pred: 0, prumer_po: 2, snizeni_body: -2, snizeni_procent: null });
+    expect(v.radky.map((r) => [r.pred, r.po])).toEqual([[0, 2], [null, 0], [3, null], [null, 0], [4, null]]);
+  });
+
+  it('po anonymizaci nenechá ve výsledcích ani v exportu zbylé jméno, věk či text předání', () => {
+    const v = sestavitVysledky([navsteva({
+      anonymizovano: true, pred: 2, po: 1, souhrn: { text: 'Soukromá poznámka', cas: mistni(28).toISOString() },
+    })], 'den');
+    expect(v.radky[0]).toMatchObject({ popisek: 'Dítě 28.11. 10:42', souhrn: null, pred: 2, po: 1 });
+    expect(vysledkyCsv(v.radky)).not.toMatch(/Ema|6 let|Soukromá/);
+  });
+
   it.each([
     ['Ema', '6', 'Ema, 6 let'], ['Jan', '1', 'Jan, 1 rok'], ['Ola', '3', 'Ola, 3 roky'], ['Míša', '', 'Míša'],
     ['', '', 'Dítě 28.11. 10:42'], ['', '6', 'Dítě 28.11. 10:42'],

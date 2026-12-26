@@ -1,4 +1,4 @@
-/** Výsledky: kolik vyšetření bylo s medvídkem a o kolik klesl strach. Počítá se jen z uložených návštěv. */
+/** Výsledky vyšetření s medvídkem. Oba průměry počítáme ze stejných návštěv. */
 import { JAZYK_POPIS } from '../../shared/protokol.js';
 import { PROCEDURA_POPIS, type Procedura } from '../../shared/schema.js';
 import type { Navsteva, Vysledky, VysledkyRadek } from '../../shared/vysetreni.js';
@@ -36,16 +36,19 @@ const roky = (vek: number) => (vek === 1 ? 'rok' : vek >= 2 && vek <= 4 ? 'roky'
 
 /** „Ema, 6 let"; bez jména (nebo po anonymizaci) „Dítě 28.11. 10:42" */
 function popisek(n: Navsteva): string {
-  if (!n.dite_jmeno) {
+  if (n.anonymizovano || !n.dite_jmeno) {
     const d = new Date(n.zacatek);
     return `Dítě ${d.getDate()}.${d.getMonth() + 1}. ${hodiny(d)}`;
   }
   return n.dite_vek ? `${n.dite_jmeno}, ${n.dite_vek} ${roky(Number(n.dite_vek))}` : n.dite_jmeno;
 }
 
+// Starší záznamy mohou mít neúplná data. Nula je platné hodnocení na stupnici 0–5.
+const hodnoceni = (n: number | null) => n != null && Number.isInteger(n) && n >= 0 && n <= 5 ? n : null;
+
 const radek = (n: Navsteva): VysledkyRadek => ({
   navsteva: n.id, popisek: popisek(n), vysetreni: druh(n), oddeleni: n.oddeleni, jazyk: n.jazyk, cas: n.zacatek,
-  pred: n.strach.pred, po: n.strach.po, souhrn: n.souhrn?.text ?? null,
+  pred: hodnoceni(n.strach?.pred), po: hodnoceni(n.strach?.po), souhrn: n.anonymizovano ? null : n.souhrn?.text ?? null,
 });
 
 const na1 = (x: number) => Math.round(x * 10) / 10;
