@@ -100,6 +100,22 @@ test('obě chybějící rozhraní a shodné porty ohlásí najednou', (t) => {
   assert.match(vystup, /shodují/);
 });
 
+test('služba SQL nevyhrazuje port 47811, ale Centrum a brána jej nesmějí sdílet', (t) => {
+  const { spust, vloz } = priprav(t);
+  const iris = { IRIS_ENABLED: '1', IRIS_ODDELENI: 'Ultrazvuk', IRIS_USER: soukrome, IRIS_PASS: soukrome };
+  const centrum = { ...iris, HUGO_API_PORT: '47811' };
+  const over = (env: Record<string, string>) => {
+    const text = spust(0, env);
+    assert.match(text, /Povolená připojení.*IRIS/);
+    assert.doesNotMatch(text, /POZOR|CHYBA/);
+  };
+  over(centrum);
+  over({ ...iris, IRIS_SQL_PORT: '47811' });
+  vloz('data/nastaveni.yaml', vzor.replace('port: 3001', 'port: 47811'));
+  over(iris);
+  assert.match(spust(1, centrum), /CHYBA.*Porty Centra a brány se shodují/);
+});
+
 test('odmítne smíšení dat, .env a dist i přes odkaz na nadřazený adresář', (t) => {
   const { spust, cesta } = priprav(t);
   fs.symlinkSync(cesta('dist'), cesta('odkaz'), 'junction');

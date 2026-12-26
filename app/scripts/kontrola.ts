@@ -32,7 +32,7 @@ function nastaveni(app: string, data: string): Settings | undefined {
   }
 }
 
-function pripojeni(env: Prostredi, cfg: Settings | undefined, api: number) {
+function pripojeni(env: Prostredi, cfg: Settings | undefined) {
   if (env.HUGO_DEMO === '1' || cfg?.demo_rezim) pozor.push('Vypněte ukázkový režim. Při npm start se HUGO_DEMO a demo_rezim ignorují.');
   if (!jenMistniBrana(env)) {
     sluzby.push('brána v síti');
@@ -53,7 +53,6 @@ function pripojeni(env: Prostredi, cfg: Settings | undefined, api: number) {
     if (iris.zapnuto) {
       sluzby.push('IRIS');
       if (cfg && !cfg.oddeleni.includes(iris.oddeleni ?? '')) pozor.push('Ověřte přesný název IRIS_ODDELENI v seznamu oddělení.');
-      if ([api, cfg?.brana.port, iris.sqlPort].includes(47811)) pozor.push('Uvolněte místní port 47811 pro pomocnou službu IRIS.');
     }
   } catch (e) {
     if (!(e instanceof ChybaProvozu)) throw e;
@@ -89,7 +88,7 @@ async function kontrola() {
     if (cfg.brana.port === api) chyby.push('Porty Centra a brány se shodují. Změňte HUGO_API_PORT nebo brana.port v nastaveni.yaml.');
     else informace.push(`Centrum na tomto počítači používá port ${api}. Brána medvídků používá port ${cfg.brana.port}.`);
   }
-  pripojeni(env, cfg, api);
+  pripojeni(env, cfg);
   if (sluzby.length) informace.push('Povolená připojení – ' + sluzby.join(', ') + '.');
   else if (!chyby.length) informace.push('Volitelná připojení jsou vypnutá.');
 }
