@@ -1,0 +1,412 @@
+// Spuštění z app/ přes node --test mobile-v2/tests/android.mjs. Všechny údaje jsou smyšlené.
+import { after, before, test } from 'node:test';
+import { strict as assert } from 'node:assert';
+import { mkdir } from 'node:fs/promises';
+import { chromium, expect } from '@playwright/test';
+
+let browser;
+before(async () => {
+  browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined });
+});
+after(async () => { await browser?.close(); });
+
+async function telefon(t) {
+  const page = await browser.newPage({ viewport: { width: 320, height: 680 }, hasTouch: true, locale: 'cs-CZ' });
+  t.after(() => page.close());
+  const chyby = [];
+  page.on('pageerror', e => chyby.push(e.message));
+  t.after(() => assert.deepEqual(chyby, []));
+  return page;
+}
+
+async function obrazovka(page, jmeno) {
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, jmeno);
+  if (!process.env.SNIMKY) return;
+  await mkdir(process.env.SNIMKY, { recursive: true });
+  await page.screenshot({ path: process.env.SNIMKY + '/' + jmeno + '.png', fullPage: true, animations: 'disabled' });
+}
+
+for (const edice of ['mobile', 'mobile-v2']) {
+  test(edice + ' • ověření adresy, chyba a opakování bez změny HTTPS', async t => {
+    const page = await telefon(t);
+    await page.addInitScript(() => {
+      window.pokusy = [];
+      window.Capacitor = { nativePromise: (plugin, metoda, telo) => {
+        if (plugin === 'HugoServer' && metoda === 'connect') {
+          window.pokusy.push(telo.address);
+          return new Promise((ok, chyba) => {
+            window.uspech = ok;
+            window.odmitni = () => chyba(new Error('Native plugin unavailable'));
+          });
+        }
+        if (metoda === 'discover') return Promise.resolve({ adresy: ['http://192.168.10.8:5173'] });
+        return Promise.resolve({ adresy: ['http://192.168.10.8:5173', 'https://centrum.detska.nemocnice.test:8443', 'http://8.8.8.8'] });
+      }};
+    });
+    const url = new URL('../../' + edice + '/www/index.html', import.meta.url).href;
+    await page.goto(url);
+    const pole = page.locator('#server');
+    const odeslat = page.locator('[type="submit"]');
+    for (const spatna of ['', 'http://8.8.8.8', 'http://10.2.3.test', '192.168.01.4', '172.32.0.4',
+                           'https://a@b.test', 'https://b.test/ucet', 'https://b.test?q', 'https://b.test#',
+                           'https://b.test:0', '10.0.0.1:65536', '10.0.0.999']) {
+      await pole.fill(spatna);
+      await odeslat.click();
+      await expect(pole).toHaveAttribute('aria-invalid', 'true');
+      await expect(pole).toBeFocused();
+    }
+    assert.deepEqual(await page.evaluate(() => window.pokusy), []);
+    for (const [vstup, adresa] of [
+      [' 192.168.0.5 ', 'http://192.168.0.5:5173'],
+      ['172.31.0.1:5193', 'http://172.31.0.1:5193'],
+      ['http://10.0.0.1:80/', 'http://10.0.0.1'],
+      ['https://Centrum.test/', 'https://centrum.test'],
+      ['https://192.168.10.8:8443', 'https://192.168.10.8:8443'],
+    ]) {
+      await pole.fill(vstup);
+      if (adresa.startsWith('http:')) await expect(page.locator('#target')).toContainText(adresa);
+      await pole.press('Enter');
+      await expect(odeslat).toBeDisabled();
+      await page.evaluate(() => document.querySelector('form').requestSubmit());
+      assert.equal(await page.evaluate(() => window.pokusy.at(-1)), adresa);
+      await page.evaluate(() => window.odmitni());
+      await expect(page.getByRole('alert')).toContainText('Wi-Fi');
+      await expect(page.getByRole('alert')).not.toContainText('Native plugin');
+      await expect(pole).toHaveValue(adresa);
+      await expect(odeslat).toBeEnabled();
+    }
+    await obrazovka(page, edice + '-chyba');
+    await odeslat.click();
+    assert.equal(await page.evaluate(() => window.pokusy.length), 6);
+    assert.equal(await page.evaluate(() => window.pokusy.at(-1)), 'https://192.168.10.8:8443');
+    await page.evaluate(() => window.uspech());
+    await expect(page.locator('#progress')).toContainText('Otevírám');
+    await expect(odeslat).toBeDisabled();
+    if (edice === 'mobile-v2') {
+      await page.reload();
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await expect(page.locator('#nedavne button')).toBeVisible();
+      await expect(page.locator('#nedavne-test button')).toBeHidden();
+      await expect(page.locator('#najit')).toBeHidden();
+      await obrazovka(page, 'mobile-v2-pripojit');
+      await page.locator('summary').click();
+      await expect(page.locator('#nedavne-test button')).toContainText('http://192.168.10.8:5173');
+      await page.locator('#najit').click();
+      await expect(page.locator('#nalezene button')).toBeVisible();
+      await obrazovka(page, 'mobile-v2-nalezeno');
+      assert(await page.locator('#nedavne button b').evaluate(b => b.clientHeight <= Math.ceil(parseFloat(getComputedStyle(b).lineHeight))));
+      await page.locator('#nedavne button').click();
+      await expect(page.locator('#najit')).toBeDisabled();
+      await expect(page.locator('#nalezene button')).toBeDisabled();
+      await page.evaluate(() => window.odmitni());
+      await expect(pole).toHaveValue('https://centrum.detska.nemocnice.test:8443');
+      await page.locator('#nalezene button').click();
+      assert.deepEqual(await page.evaluate(() => window.pokusy), ['https://centrum.detska.nemocnice.test:8443', 'http://192.168.10.8:5173']);
+    }
+    await page.reload();
+    await page.evaluate(() => { delete window.Capacitor; });
+    await pole.fill('127.0.0.1');
+    await odeslat.click();
+    await expect(page.getByRole('alert')).toContainText('Android');
+  });
+}
+
+// Vite načte běžnou vstupní stránku aplikace. SSE a API řídíme z testu kvůli souběhu připojení,
+// zámku a vydání na druhém telefonu. Žádné volání nesmí zamířit na skutečné Centrum.
+let vite;
+after(async () => { await vite?.close(); });
+
+const navsteva = {
+  id: '6bd25045-476f-46a1-8352-74dc8c08f711', stav: 'ceka', zarizeni: '', oddeleni: 'Odběry',
+  dite_jmeno: 'Tobiáš', dite_vek: '6', vysetreni: 'ekg', jazyk: 'sk', fhir_patient: 'test-456',
+  konec: null, strach: { pred: null, po: null, behem: [] }, planovano: '2026-09-10T09:30:00Z',
+  plan: { text: 'Chci držet tátu za ruku.', zdroj: 'domov' },
+  priprava: [{ krok: 'priprava', jak: 'vysvetleno' }, { krok: 'nalepky', jak: 'zkouska' }],
+};
+const zvire = { id: 'b1', nazev: 'Bruno', oddeleni: 'Odběry', umisteni: 'Pokoj 1', CHILD_NAME: '', CHILD_AGE: '', PROCEDURE: '', DEFAULT_VOLUME: 40 };
+const zive = {
+  zarizeni: [{ ...zvire, id: 'b2', nazev: 'Běla', umisteni: 'Pokoj 2', oddeleni: 'Ambulance' }, zvire],
+  spojeni: { b1: { pripojeno: true, stav: 'klid' }, b2: { pripojeno: true, stav: 'klid' } },
+  nastaveni: { oddeleni: ['Odběry', 'Ambulance'] }, upozorneni: [], navstevy: {},
+};
+const vydano = {
+  ...zive, zarizeni: [{ ...zvire, CHILD_NAME: 'Tobiáš', CHILD_AGE: '6', PROCEDURE: 'ekg' }],
+  navstevy: { b1: { ...navsteva, stav: 'probiha', zarizeni: 'b1' } },
+};
+const tlacitko = (stranka, name) => stranka.getByRole('button', { name, exact: true });
+
+async function oddeleni(t) {
+  if (!vite) {
+    const { createServer } = await import('vite');
+    vite = await createServer({
+      cacheDir: 'node_modules/.vite-mobile-v2', logLevel: 'error',
+      server: { host: '127.0.0.1', port: 5293, strictPort: true, hmr: false },
+    });
+    await vite.listen();
+  }
+  const page = await telefon(t);
+  const api = {
+    zamceno: false, vydani: [], chybaVydani: 0, chybaSeznamu: false,
+    cekajici: [navsteva, { ...navsteva, id: '2', dite_jmeno: 'Klára', oddeleni: 'Ambulance' },
+      { ...navsteva, id: '3', dite_jmeno: 'Neaktivní', stav: 'uzavreno' }],
+    pacienti: [], prepis: [], cteni: 0,
+  };
+  await page.route('**/api/**', route => {
+    const cesta = new URL(route.request().url()).pathname;
+    if (cesta === '/api/ucet/stav') return route.fulfill({ json: {
+      prvniSpusteni: false, zamceno: api.zamceno,
+      uzivatel: { id: 'demo', role: 'sestra', oddeleni: zive.nastaveni.oddeleni, jmeno: 'Eva Testová', ma_pin: true },
+    } });
+    if (cesta === '/api/navstevy' && route.request().url().endsWith('?stav=ceka')) {
+      return api.chybaSeznamu ? route.fulfill({ status: 503, json: {} }) : route.fulfill({ json: api.cekajici });
+    }
+    if (cesta === '/api/iris/pacienti') return route.fulfill({ json: api.pacienti });
+    if (cesta === '/api/upozorneni') return route.fulfill({ json: [] });
+    if (cesta.endsWith('/rozhovory')) {
+      api.cteni++;
+      return route.fulfill({ json: api.prepis });
+    }
+    if (cesta.endsWith('/vydat')) {
+      api.vydani.push({ cesta, ...route.request().postDataJSON() });
+      return api.chybaVydani ? route.fulfill({ status: api.chybaVydani, json: { chyba: 'Chyba vydání' } }) : route.fulfill({ json: { ok: true } });
+    }
+    return route.fulfill({ status: 204 });
+  });
+  await page.addInitScript(stav => {
+    window.EventSource = class extends EventTarget {
+      static CLOSED = 2;
+      constructor() {
+        super();
+        window.snapshot = data => {
+          stav = data;
+          this.dispatchEvent(new MessageEvent('snapshot', { data: JSON.stringify(data) }));
+        };
+        window.vypadek = () => this.onerror();
+        queueMicrotask(() => window.snapshot(stav));
+      }
+      close() {}
+    };
+  }, zive);
+  await page.goto('http://127.0.0.1:5293/mobile-v2/web/');
+  const otevrit = tlacitko(page, 'Vydat k návštěvě');
+  await expect(otevrit).toBeVisible({ timeout: 20000 });
+  const list = page.getByRole('dialog');
+  const odeslat = tlacitko(list, 'Vydat');
+  const snapshot = data => page.evaluate(s => window.snapshot(s), data);
+  return { page, list, odeslat, api, otevrit, snapshot };
+}
+
+test('Výběr podle oddělení, změna medvídka, správné údaje i plán v detailu', async t => {
+  const { page, list, api, otevrit, odeslat, snapshot } = await oddeleni(t);
+  await obrazovka(page, 'oddeleni');
+  await otevrit.click();
+  const tobias = list.getByRole('button', { name: /Tobiáš/ });
+  await expect(tobias).toBeVisible();
+  await expect(list).not.toContainText(/Klára|Neaktivní/);
+  await obrazovka(page, 'navstevy');
+  await list.getByRole('searchbox').fill('tobias');
+  await page.keyboard.press('Enter');
+  assert.equal(api.vydani.length, 0);
+  await tobias.click();
+  await expect(list).toContainText(navsteva.plan.text);
+  await list.getByRole('button', { name: /Běla/ }).click();
+  await expect(list).not.toContainText(/Tobiáš|držet/);
+  await expect(list).toContainText('Klára');
+  await expect(list.getByLabel('Křestní jméno')).toHaveValue('');
+  await list.getByRole('button', { name: /Bruno/ }).click();
+  await tobias.click();
+  await list.locator('summary').click();
+  await expect(list).toContainText('Nanečisto');
+  await obrazovka(page, 'vybrano');
+  await odeslat.click();
+  await expect(list).toHaveCount(0);
+  assert.deepEqual(api.vydani, [{
+    cesta: '/api/zarizeni/b1/vydat', jmeno: 'Tobiáš', vek: '6', vysetreni: 'ekg', jazyk: 'sk',
+    umisteni: 'Pokoj 1', zacit: true, pas: false, fhir_patient: navsteva.fhir_patient, navsteva: navsteva.id,
+  }]);
+  await snapshot(vydano);
+  await page.getByRole('link', { name: /Tobiáš/ }).click();
+  await expect(page.getByText(navsteva.plan.text)).toBeVisible();
+  await page.locator('summary').click();
+  await expect(page.getByText('Nanečisto')).toBeVisible();
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
+  await obrazovka(page, 'priprava');
+  await snapshot({ ...zive, zarizeni: [] });
+  await expect(page.getByText('Medvídek tu není')).toBeVisible();
+  await expect(page.locator('body')).not.toContainText(/Tobiáš|držet/);
+  await expect(tlacitko(page, 'Vydat dítěti')).toHaveCount(0);
+});
+
+test('Chyba načtení, ruční vydání a návrat po výpadku bez přepsání formuláře', async t => {
+  const { page, list, api, odeslat, snapshot } = await oddeleni(t);
+  api.chybaSeznamu = true;
+  await tlacitko(page, 'Vydat dítěti: Bruno').click();
+  await expect(list.getByRole('alert')).toContainText('nepodařilo načíst');
+  await odeslat.click();
+  const jmeno = list.getByLabel('Křestní jméno');
+  await expect(jmeno).toBeFocused();
+  await jmeno.fill('Ema');
+  await list.getByLabel('Věk').fill('7');
+  api.chybaSeznamu = false;
+  await tlacitko(list, 'Obnovit').click();
+  await expect(list).toContainText('Tobiáš');
+  await page.evaluate(() => window.vypadek());
+  await expect(odeslat).toBeDisabled();
+  await snapshot(zive);
+  await expect(jmeno).toHaveValue('Ema');
+  api.chybaVydani = 503;
+  await odeslat.click();
+  await expect(list.getByRole('alert')).toContainText('Chyba vydání');
+  await expect(jmeno).toHaveValue('Ema');
+  api.chybaVydani = 0;
+  await odeslat.click();
+  await expect(list).toHaveCount(0);
+  assert.equal(api.vydani.length, 2);
+  assert.equal(api.vydani[1].jmeno, 'Ema');
+  assert(!('navsteva' in api.vydani[1] || 'fhir_patient' in api.vydani[1]));
+});
+
+test('Konflikt návštěvy, obsazení, výpadek a odebrání medvídka během výběru', async t => {
+  const { page, list, api, odeslat, snapshot } = await oddeleni(t);
+  await page.getByRole('button', { name: /Všechna oddělení/ }).click();
+  await tlacitko(list, 'Odběry').click();
+  await tlacitko(page, 'Vydat k návštěvě').click();
+  await list.getByRole('button', { name: /Tobiáš/ }).click();
+  await expect(list).not.toContainText('Běla');
+  api.cekajici = [];
+  api.chybaVydani = 409;
+  await odeslat.click();
+  await expect(list.getByRole('alert')).toContainText('aktuálního seznamu');
+  await expect(list.getByLabel('Křestní jméno')).toHaveValue('');
+  await expect(list).not.toContainText('Tobiáš');
+  for (const zmena of [vydano, { ...zive, spojeni: {} }, { ...zive, zarizeni: [] }]) {
+    await snapshot(zmena);
+    await expect(odeslat).toBeDisabled();
+    await expect(list.getByLabel('Křestní jméno')).toHaveCount(0);
+  }
+  assert.equal(api.vydani.length, 1);
+  await page.keyboard.press('Escape');
+  await expect(list).toHaveCount(0);
+});
+
+test('Návštěva vydaná na jiném telefonu se po vrácení medvídka znovu nenabídne', async t => {
+  const { list, odeslat, otevrit, snapshot } = await oddeleni(t);
+  await otevrit.click();
+  await list.getByRole('button', { name: /Tobiáš/ }).click();
+  await snapshot({
+    ...zive, zarizeni: [zvire, { ...vydano.zarizeni[0], id: 'b3' }],
+    navstevy: { b3: { ...vydano.navstevy.b1, zarizeni: 'b3' } },
+  });
+  await expect(odeslat).toBeDisabled();
+  await expect(list).not.toContainText(/Tobiáš|držet/);
+  await snapshot(zive);
+  await expect(odeslat).toBeDisabled();
+  await tlacitko(list, 'Změnit dítě').click();
+  await expect(list).toContainText('Na oddělení nikdo nečeká.');
+});
+
+test('Přivolání má přednost, zámek odstraňuje údaje z otevřeného listu', async t => {
+  const { page, list, api, otevrit, snapshot } = await oddeleni(t);
+  await otevrit.click();
+  await list.getByRole('button', { name: /Tobiáš/ }).click();
+  const upozorneni = [{ id: 'p', stav: 'nove', volat: true, uroven: 'nalehave', zarizeni: 'b1', nazev_zarizeni: 'Bruno', cas: new Date().toISOString() }];
+  await snapshot({ ...zive, upozorneni });
+  await expect(page.getByRole('alertdialog')).toBeVisible();
+  await expect(list).toBeHidden();
+  await snapshot(zive);
+  await expect(list).toContainText(navsteva.plan.text);
+  api.zamceno = true;
+  await snapshot({ ...zive, zamceno: true, zarizeni: [] });
+  await expect(page.getByRole('dialog', { name: /zamčená/ })).toBeVisible();
+  await expect(page.locator('body')).not.toContainText(/Tobiáš|držet/);
+  await expect(page.locator('.vydani')).toHaveCount(0);
+});
+
+test('Zamčené přivolání po zablokování PINu nabídne heslo bez zobrazení dítěte', async t => {
+  const { page, api, snapshot } = await oddeleni(t);
+  api.zamceno = true;
+  await page.route('**/api/ucet/odemknout', route => route.fulfill({
+    status: 429, json: { chyba: 'PIN je vypnutý. Zadejte heslo.' },
+  }));
+  const upozorneni = [{ id: 'a', stav: 'nove', volat: true, uroven: 'nalehave', zarizeni: 'b1', nazev_zarizeni: 'Bruno', cas: new Date().toISOString() }];
+  await snapshot({ ...zive, zamceno: true, upozorneni });
+  const vyzva = page.getByRole('alertdialog');
+  await expect(vyzva.getByText('Podrobnosti se zobrazí po odemknutí.')).toBeVisible();
+  // Pojistka proti náhodnému klepnutí trvá 800 ms.
+  await page.waitForTimeout(850);
+  await tlacitko(vyzva, 'Jdu tam').click();
+  for (const cislo of '9356') await tlacitko(vyzva, cislo).click();
+  await expect(vyzva.getByRole('alert')).toContainText('Zadejte heslo');
+  await tlacitko(vyzva, 'Použít heslo').click();
+  await expect(vyzva.getByLabel(/Heslo/)).toBeFocused();
+  await expect(page.locator('body')).not.toContainText(/Tobiáš|držet/);
+});
+
+test('Výběr z IRIS a přechod na jiné dítě zahodí původní vazbu', async t => {
+  const { page, list, api, odeslat, otevrit } = await oddeleni(t);
+  api.pacienti = [{ id: 'test-333', jmeno: 'Tereza', vek: 7, vysetreni_dnes: 'ekg', jazyk: 'uk' }];
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await otevrit.click();
+  await page.keyboard.press('Shift+Tab');
+  await expect(odeslat).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(list.getByRole('button', { name: /Bruno/ })).toBeFocused();
+  await list.getByRole('button', { name: /Tereza/ }).click();
+  await expect(tlacitko(list, 'Ukrajinština')).toHaveAttribute('aria-pressed', 'true');
+  await obrazovka(page, 'iris');
+  await tlacitko(list, 'Změnit dítě').click();
+  await expect(list.getByLabel('Křestní jméno')).toHaveValue('');
+  await list.getByRole('button', { name: /Tobiáš/ }).click();
+  await odeslat.click();
+  await expect(list).toHaveCount(0);
+  assert.equal(api.vydani[0].fhir_patient, navsteva.fhir_patient);
+});
+
+test('Detail používá poslední větu ze snapshotu. Předání ani odebrání neotevře další přepis', async t => {
+  const { page, api, snapshot } = await oddeleni(t);
+  api.prepis = [{ typ: 'replika', kdo: 'dite', text: 'Zkušební přepis', cas: new Date().toISOString() }];
+  await snapshot({ ...vydano, navstevy: { b1: {
+    ...vydano.navstevy.b1, faze_aktualni: 'priprava', posledni_hugo: { text: 'Zkušební věta' },
+  } } });
+  await page.getByRole('link', { name: /Tobiáš/ }).click();
+  await expect(page.getByText(/Zkušební věta/)).toBeVisible();
+  assert.equal(api.cteni, 0);
+  await page.getByRole('link', { name: /Přepis rozhovoru/ }).click();
+  await expect(page.getByText('Zkušební přepis')).toBeVisible();
+  await obrazovka(page, 'prepis');
+  await snapshot({ ...vydano, navstevy: { b1: { ...vydano.navstevy.b1, id: 'dalsi' } } });
+  await expect(page.getByText('Přepis už není dostupný.')).toBeVisible();
+  await expect(page.locator('body')).not.toContainText('Zkušební přepis');
+  await snapshot({ ...zive, zarizeni: [] });
+  await expect(page.getByText('Přepis už není dostupný.')).toBeVisible();
+  assert.equal(api.cteni, 1);
+});
+
+test('Stav připojení, upozornění a nastavení Androidu používají české popisky', async t => {
+  const { page, snapshot } = await oddeleni(t);
+  const adresa = 'https://centrum.detska.nemocnice.test:8443';
+  await page.evaluate(url => {
+    window.HugoAndroid = { notificationState: () => 'povoleno', serverAddress: () => url };
+  }, adresa);
+  await snapshot({ ...zive, spojeni: {}, zarizeni: [{ ...zvire, mac: 'test' }] });
+  await expect(page.getByRole('link', { name: /Bruno.*Odpojený/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Vydat/ })).toHaveCount(0);
+  await page.getByRole('link', { name: 'Upozornění' }).click();
+  await expect(page.getByText('Žádná upozornění')).toBeVisible();
+  await page.getByRole('link', { name: 'Já' }).click();
+  await expect(page.getByRole('button', { name: /Oznámení Androidu.*Povolená/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Změnit centrum/ })).toContainText(adresa);
+  await expect(page.locator('body')).not.toContainText(/\b(online|offline|demo|npm)\b/i);
+  await obrazovka(page, 'nastaveni');
+});
+
+test('Po zamčení během prvního přihlášení je možné nejdřív odemknout', async t => {
+  const { page } = await oddeleni(t);
+  await page.route('**/api/ucet/stav', route => route.fulfill({ json: {
+    prvniSpusteni: false, zamceno: true,
+    uzivatel: { id: 'nova', role: 'sestra', oddeleni: ['Odběry'], jmeno: 'Eva Testová', musi_zmenit_heslo: true },
+  } }));
+  await page.reload();
+  await expect(tlacitko(page, 'Odemknout')).toBeVisible();
+  await expect(page.getByLabel('Nové heslo')).toHaveCount(0);
+});

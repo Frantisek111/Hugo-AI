@@ -1,7 +1,7 @@
 # HUGO Centrum pro Android (verze 2.1)
 
 Kopie aplikace z `app/mobile` předělaná pro telefon. Sestra má v kapse pager a ovladač medvídků: přivolání přes celou
-obrazovku, medvídky oddělení, vyšetření krok za krokem, předání a přepis. Původní `app/mobile` zůstává beze změny.
+obrazovku, medvídky oddělení, vyšetření krok za krokem, předání a přepis. První verze v `app/mobile` dál otevírá webové rozhraní Centra pro počítač.
 
 Verze 2 má dvě části:
 
@@ -18,6 +18,20 @@ Centrum (`npm run dev` ve složce `app`) mobilní rozhraní servíruje samo, nic
 
 V prohlížeči přepněte na zobrazení telefonu (F12 a ikona telefonu). Funguje vše kromě nativních věcí (vibrace, displej, oznámení Androidu).
 Kontrola typů: `npx tsc -p mobile-v2/web/tsconfig.json` ve složce `app`.
+
+## Vydání k návštěvě
+
+1. Na obrazovce **Oddělení** zvolte **Vydat k návštěvě** nebo **Vydat** u volného medvídka. Při výběru z více oddělení zkontrolujte oddělení i místnost.
+2. Vyhledejte dítě podle jména, klidně bez diakritiky. Čekající návštěvy patří vždy oddělení vybraného medvídka. U dítěte, které už má návštěvu, použijte řádek **Čekající návštěva**, i když ho vidíte také v nemocničním systému. Zachováte tím pozvánku rodiče, přípravu i vazbu na pacienta.
+3. Zkontrolujte dítě, vyšetření, jazyk a případný statečný plán. Pod **Připravené kroky** uvidíte, co už dítě zná. Upravte místnost a volbu **Začít hned**, potom stiskněte **Vydat**. Přípravu najdete také v detailu medvídka.
+
+Pokud se seznam nenačte, použijte **Obnovit**. Pro dítě bez návštěvy zůstává k dispozici ruční zadání. Při výpadku spojení formulář počká na návrat živých dat. Při změně oddělení vybíráte dítě znovu. Zamčení obrazovky rozpracovaný výběr odstraní.
+
+## Ověření připojení
+
+V provozu zadejte adresu HTTPS od správce bez cesty a přihlašovacích údajů. Hledání v místní síti a uložené adresy HTTP jsou pod volbou **Testovací síť**. Samotné místní IP adrese aplikace doplní nešifrované HTTP a port 5173. Tyto možnosti používejte jen se smyšlenými údaji. U plné adresy aplikace zachová protokol a port i při dalším pokusu. Změny v `www/` vyžadují nové sestavení APK, změny ve `web/` se nasazují na počítač s Centrem.
+
+Ve složce `app` po instalaci závislostí Centra a prohlížeče Chromium pro Playwright spusťte `node --test mobile-v2/tests/android.mjs`. Proměnná `CHROMIUM` může obsahovat cestu k místnímu Chromiu. Testy spustí Vite na `127.0.0.1:5293`, napodobí nativní most obou aplikací a použijí smyšlené údaje ve webovém rozhraní v2. Volitelná proměnná `SNIMKY` určuje složku pro snímky obrazovky. Hledání přes Wi-Fi a oznámení je potřeba ověřit na zařízení.
 
 ## Co je nové oproti verzi 1
 
@@ -51,19 +65,11 @@ akce byly useknuté a texty radily klávesové zkratky. Teď:
 3. **Zvuk přivolání v popředí** čekal na první klepnutí do stránky. Teď WebView přehrávání bez gesta dovolí.
 4. Otočení telefonu načítalo stránku znovu (ztráta rozepsaného textu).
 
-## Když telefon centrum nevidí
+## Když telefon Centrum nevidí
 
-Nejčastější příčina: centrum poslouchá jen na tomto počítači. Na počítači s HUGO Centrem:
+Zkontrolujte Wi-Fi oddělení a adresu včetně protokolu a portu. Adresu změníte na přihlašovací obrazovce v řádku **Centrum**, při chybě spojení nebo v záložce **Já**. Pokud spojení dál selhává, požádejte správce o ověření dostupnosti Centra a certifikátu pro danou adresu.
 
-1. Do `app/.env` přidejte řádek `HUGO_MOBIL=1` a centrum restartujte (zavřít okno `npm run dev` / `start.bat` a spustit znovu).
-   Poznáte to v `netstat -ano | findstr :5173`: musí tam být `0.0.0.0:5173`, ne `127.0.0.1:5173`.
-2. Ve firewallu povolte port pro telefony (příkazový řádek jako správce):
-   `netsh advfirewall firewall add rule name="HUGO Centrum telefony" dir=in action=allow protocol=TCP localport=5173`
-   (hledání v síti používá UDP 47800, stejně jako medvídci, viz hlavní README).
-3. Telefon musí být ve stejné Wi-Fi jako počítač, ne na mobilních datech.
-
-Aplikace to rozliší: když centrum v síti najde, ale nepustí ho dovnitř, napíše jeho IP adresu a co přesně zapnout.
-Adresu centra jde kdykoli změnit na přihlašovací obrazovce (řádek **Centrum**, *Změnit*), na obrazovce chyby spojení a v záložce **Já**.
+Pouze při vývoji v oddělené síti se smyšlenými údaji lze nastavit `HUGO_MOBIL=1` v `app/.env` a restartovat Centrum. Vývojový server pak poslouchá na síťových rozhraních na portu 5173. Tento přepínač nezajišťuje HTTPS. Vyhledání Centra pod volbou **Testovací síť** používá UDP 47800.
 
 ## Sestavení APK
 
@@ -75,14 +81,12 @@ npm ci
 npm run apk
 ```
 
-APK se zkopíruje do `release/HUGO-Centrum-2.1.apk` (verze 2.1, kód 5, tedy novější než dřívější verze 2.0). Je podepsané ladicím klíčem tohoto počítače, takže
-verzi 1 nepřepíše: verzi 1 nejdřív odinstalujte. Do provozu patří podepsané vydání (release) s klíčem nemocnice.
+Příkaz vytvoří testovací APK podepsané ladicím klíčem a přepíše `release/HUGO-Centrum-2.1.apk`. Pro kontrolu souborů bez sestavení APK použijte `npm run android:sync`. Dříve vydaný soubor APK neobsahuje aktuální změny v `www/`.
 
 ## Nasazení
 
-1. Na počítač s HUGO Centrem zkopírujte složku `app/mobile-v2` (stačí `web/`). Centrum ji servíruje samo, restart není nutný.
-2. `HUGO_MOBIL=1` v `app/.env` jako ve verzi 1 (centrum je pak dostupné v síti oddělení), restart centra.
-3. Na telefonu: nainstalovat APK, **Najít centrum v síti**, přihlásit se, povolit oznámení.
-   Na Androidu 14+ v nastavení aplikace povolte **Celoobrazovková oznámení**, ať naléhavé přivolání rozsvítí displej.
+1. Správce zpřístupní Centrum v síti oddělení přes HTTPS. Na stejné adrese ověří přihlášení, mobilní rozhraní `/mobile-v2/web/` i živé spojení.
+2. Na telefonu použijte vydání podepsané a distribuované správcem nemocnice. Zadejte adresu HTTPS od správce, přihlaste se a povolte oznámení.
+3. Na skutečném zařízení se smyšlenými údaji vyzkoušejte běžné i naléhavé přivolání při otevřené aplikaci, na pozadí a při zamčení. Zkontrolujte zvuk, vibrace, zobrazení bez údajů dítěte a návrat po ztrátě Wi-Fi. Ověřte nastavení celoobrazovkových oznámení, režimu Nerušit a úspory baterie.
 
 Správa (uživatelé, párování, firmware, IRIS, Profil pro Huga) zůstává záměrně jen na počítači.
