@@ -32,7 +32,7 @@ function sestava(t) {
     ...zaklad, kniha, upozorneni: () => [], spojeni: () => undefined, posliConfig: () => true,
   });
   const zapujcky = vytvoritDomov({
-    ...zaklad, cost: 4, getDevice: jadro.getDevice, spojeni: () => ({ pripojeno: true, v_rozhovoru: false }),
+    ...zaklad, cost: 4, getDevice: jadro.getDevice, spojeni: () => ({ pripojeno: true, stav: 'klid', v_rozhovoru: false }),
     hlasy: () => [], oddeleni: () => ['Odběry'], vydany: (id) => !!kniha.aktivni(id), zmena: jadro.notifyChange,
     nalehave: () => {}, vycistit: async () => true, najit: async () => ({ ok: true }),
   });

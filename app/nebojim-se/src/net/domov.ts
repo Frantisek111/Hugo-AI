@@ -176,11 +176,13 @@ async function pozadavek<T>(r: Relace, cesta: string, method = 'GET', telo?: unk
 }
 
 /** Odpověď na příkaz patří pouze zápůjčce, pro kterou byl vydán. */
-async function proMedvidka<T>(r: Relace, cesta: string, method: 'GET' | 'PUT' | 'POST', telo?: unknown) {
+async function proMedvidka<T>(r: Relace, cesta: string, method: 'GET' | 'PUT' | 'POST', zmeny?: Partial<ZmenaNastaveni>) {
   const od = stav.medvidek?.zapujcka.od;
   if (!od) throw new ApiChyba(409, 'Bez zápůjčky.');
   if (method !== 'GET' && stav.spojeni !== 'ano') throw new ApiChyba(0, 'Bez spojení.');
   try {
+    // Stejný účet může později dostat další zápůjčku. Centrum ověří začátek i při zpoždění příkazu.
+    const telo = method === 'GET' ? undefined : { ...zmeny, od };
     const data = await pozadavek<T>(r, '/medvidek/' + cesta, method, telo);
     if (stav.medvidek?.zapujcka.od !== od) throw new ApiChyba(409, 'Zápůjčka se změnila.');
     return data;
@@ -188,6 +190,7 @@ async function proMedvidka<T>(r: Relace, cesta: string, method: 'GET' | 'PUT' | 
     // Termín může uplynout dřív, než Centrum pošle další živý stav. Účet i schránka zůstávají.
     if (relace === r && stav.medvidek?.zapujcka.od === od && e instanceof ApiChyba && e.status === 409) {
       nastavit({ medvidek: null, nastaveni: null, chyba: null, aktualni: new Date().toISOString() });
+      if (method !== 'GET') void obnovit();
     }
     throw e;
   }
@@ -259,7 +262,7 @@ export async function ulozitNastaveni(z: Partial<ZmenaNastaveni>) {
 }
 
 export async function najit() {
-  return proMedvidka<{ ok: boolean; online: boolean }>(odemcenaRelace(), 'najit', 'POST', {});
+  return proMedvidka<{ ok: boolean; online: boolean }>(odemcenaRelace(), 'najit', 'POST');
 }
 
 export async function precteno(id?: string) {

@@ -114,11 +114,11 @@ test('Relay obnoví návštěvu i domácí účet a oddělí obě rodiny při p�
   await assert.rejects(pozadavek(domaA, 'navsteva'), { status: 401 });
   await assert.rejects(pozadavek(domaA, 'priprava', { plan: 'Můj plán' }), { status: 401 });
   await assert.rejects(pozadavek(navstevaA, 'medvidek'), { status: 401 });
-  await assert.rejects(pozadavek(navstevaA, 'medvidek/nastaveni', { jas: 20 }, 'PUT'), { status: 401 });
   await assert.rejects(pozadavek(domaA, 'prihlasit', { ucet: b.u.id, pin: '556699' }), { status: 401 });
 
   const pujceno = await sluzba.pujcit('hugo-01', a.u.id, denZ(hodiny.ted));
   await overit(() => stav().nastaveni, 'První zápůjčka');
+  await assert.rejects(pozadavek(navstevaA, 'medvidek/nastaveni', { od: pujceno.od, jas: 20 }, 'PUT'), { status: 401 });
   await doma.ulozitNastaveni({ jas: 35, jazyk: 'sk' });
   assert.equal((await pozadavek(domaA, 'medvidek/nastaveni')).jas, 35);
   assert.deepEqual(await pozadavek(domaB, 'medvidek'), { zapujcka: null });
@@ -193,7 +193,7 @@ test('Relay obnoví návštěvu i domácí účet a oddělí obě rodiny při p�
   const nove = await sluzba.pujcit('hugo-01', b.u.id, denZ(hodiny.ted));
   await overit(() => druhyDomov.zpravy.some((z) => z.medvidek?.zapujcka.od === nove.od), 'Druhá zápůjčka');
   assert.equal((await pozadavek(domaB, 'medvidek/nastaveni')).jazyk, 'cs');
-  await assert.rejects(pozadavek(domaA, 'medvidek/nastaveni', { jas: 5 }, 'PUT'), { status: 409 });
+  await assert.rejects(pozadavek(domaA, 'medvidek/nastaveni', { od: pujceno.od, jas: 5 }, 'PUT'), { status: 409 });
   assert.deepEqual(await pozadavek(domaA, 'medvidek'), { zapujcka: null });
   sluzba.zprava('hugo-01', { typ: 'upozorneni', id: 'b', uroven: 'nalehave', prosba: true }, hodiny.ted);
   await overit(() => druhyDomov.zpravy.some((z) => z.polozka?.nalehave), 'Zpráva druhé rodiny');
@@ -211,6 +211,17 @@ test('Relay obnoví návštěvu i domácí účet a oddělí obě rodiny při p�
   assert.deepEqual(stary.zpravy, []);
   await sluzba.ukoncit('hugo-01', nove);
   await overit(() => druhyDomov.zpravy.at(-1)?.medvidek === null, 'Vrácení druhou rodinou');
+
+  // Stejný účet i medvídek, ale jiná zápůjčka. Opožděné příkazy z původní musí selhat.
+  hodiny.ted += 1000;
+  const dalsi = await sluzba.pujcit('hugo-01', b.u.id, denZ(hodiny.ted));
+  await overit(() => druhyDomov.zpravy.some((z) => z.medvidek?.zapujcka.od === dalsi.od), 'Nová zápůjčka stejné rodiny');
+  await assert.rejects(pozadavek(domaB, 'medvidek/najit', { od: nove.od }), { status: 409 });
+  await assert.rejects(pozadavek(domaB, 'medvidek/nastaveni', { od: nove.od, jazyk: 'sk' }, 'PUT'), { status: 409 });
+  assert.equal((await pozadavek(domaB, 'medvidek/nastaveni')).jazyk, 'cs');
+  assert.ok((await pozadavek(domaB, 'medvidek/najit', { od: dalsi.od })).ok);
+  assert.equal((await pozadavek(domaB, 'medvidek/nastaveni', { od: dalsi.od, jazyk: 'sk' }, 'PUT')).jazyk, 'sk');
+  await sluzba.ukoncit('hugo-01', dalsi);
   ucty.odhlasit(b.u.id);
   assert.equal((await druhyDomov.konec)[0], 4001);
   rodice.sluzba.zneplatnit(b.v.id);

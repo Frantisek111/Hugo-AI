@@ -89,6 +89,7 @@ Vydané sestavení vyžaduje HTTPS a WSS. Výchozí adresa je `https://centrum.h
 | `GET /api/rodic/navsteva` | Snímek obsahuje objekt plánu, připravené kroky, stav medvídka a události. Aplikace načte i starší textové hodnoty. |
 | `POST /api/rodic/priprava` | Po souhlasu se odešlou identifikátory kroků a text uloženého plánu. Centrum vrací aktuální snímek, testovací server potvrzení `{ "ok": true }`. |
 | `POST /api/rodic/aktivovat`, `POST /api/rodic/prihlasit` | Aktivace použije vlastní kód a PIN. Odemčení pošle PIN s přístupem vázaným na původní účet a adresu. |
+| `PUT /api/rodic/medvidek/nastaveni`, `POST /api/rodic/medvidek/najit` | Oba příkazy posílají pole `od` z aktuální zápůjčky. Například při změně jasu se odesílá `{ "od": "2026-11-27T10:00:00.000Z", "jas": 35 }`. Centrum odmítne opožděný příkaz i při další zápůjčce stejné rodině. Aplikace načte aktuální stav a příkaz nezopakuje. |
 | `WSS /ws/rodic` | Návštěva a domácí účet používají oddělená spojení a tokeny. |
 
 Po výpadku návštěvy se další pokusy opakují po 1, 2, 5 a pak 10 sekundách. Před obnovením přenosu aplikace načte platný snímek. Zrušení přístupu k návštěvě neukončí domácí účet a naopak.
