@@ -4,6 +4,7 @@
  */
 import type { Upozorneni } from '../../shared/udalosti.js';
 import type { Jadro } from '../events/jadro.js';
+import { produkce } from '../podminky.js';
 
 const MAX_POKUSU = 60; // při kontrole po 5 s zhruba 5 minut
 
@@ -40,10 +41,15 @@ export class FrontaNtfy {
     this.posila.add(id);
     let chyba = '';
     try {
+      const cil = new URL(ntfy_server);
+      if ((produkce() && cil.protocol !== 'https:') || cil.username || cil.password || cil.search || cil.hash) {
+        throw new Error('Neplatná adresa oznámení.');
+      }
       const odpoved = await this.fetchImpl(`${ntfy_server.replace(/\/+$/, '')}/${encodeURIComponent(tema)}`, {
         method: 'POST',
+        redirect: 'error',
         headers: { Priority: '5', 'Content-Type': 'text/plain; charset=utf-8' },
-        body: textPush(u),
+        body: produkce() ? 'Naléhavé upozornění v Centru. Otevřete aplikaci Hugo.' : textPush(u),
         signal: AbortSignal.timeout(5000),
       });
       if (!odpoved.ok) chyba = `HTTP ${odpoved.status}`;

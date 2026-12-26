@@ -28,24 +28,27 @@ export interface VolbyIris {
   /** FÁZE 10: „Naplnit demo data“ přidá i demo hodnocení rozhovorů (učení Huga) */
   demoUceni?: () => unknown;
   /** FÁZE 10: co u dítěte minule nefungovalo (pro profil) */
-  coNefungovalo?: (patient: string) => string[];
+  coNefungovalo?: (patient: string, oddeleni?: string) => string[];
 }
 
 const kodHugo = (k: unknown) => (k as { coding?: { system?: string; code?: string }[] } | undefined)?.coding?.find((c) => c.system === HUGO_CS)?.code;
-const IdPacienta = z.string().regex(/^[A-Za-z0-9\-.]{1,64}$/);
+const IdPacienta = z.string().regex(/^(?!\.{1,2}$)[A-Za-z0-9\-.]{1,64}$/, 'Neplatný identifikátor pacienta.');
 
 export function vytvoritIris(v: VolbyIris) {
-  const cfg = nactiIrisConfig;
-  const zapnuto = () => cfg().zapnuto;
-  const klient = new FhirKlient(cfg);
-  const sql = new IrisSql(cfg);
+  const cfg = nactiIrisConfig();
+  const zapnuto = () => cfg.zapnuto;
+  const proOddeleni = (oddeleni?: string) => !cfg.oddeleni || cfg.oddeleni === oddeleni;
+  const upozorneni = () => v.upozorneni().filter((u) => proOddeleni(u.oddeleni));
+  const klient = new FhirKlient(() => cfg);
+  const sql = new IrisSql(() => cfg);
   const pamet = new VektorovaPamet(sql);
   const sync = new FhirSync({
     klient, zapnuto, dataDir: v.dataDir, vektory: pamet,
-    navstevy: () => v.kniha.vse(), upozorneni: v.upozorneni, zarizeni: v.zarizeni,
+    cil: cfg.oddeleni ? [cfg.oddeleni, cfg.fhirUrl, cfg.namespace] : undefined,
+    navstevy: () => v.kniha.vse().filter((n) => proOddeleni(n.oddeleni)), upozorneni, zarizeni: v.zarizeni,
   });
-  v.kniha.nastavStavFhir((id) => (zapnuto() ? sync.stavNavstevy(id) : undefined));
-  v.onChange(() => { if (zapnuto()) sync.zmeneno(); });
+  v.kniha.nastavStavFhir((id, oddeleni) => (zapnuto() && proOddeleni(oddeleni) ? sync.stavNavstevy(id) : undefined));
+  const odhlasit = v.onChange(() => { if (zapnuto()) sync.zmeneno(); });
 
   const stav: { fhir: IrisStav['fhir']; sql: IrisStav['sql']; vektory: IrisStav['vektory'] } = {
     fhir: { ok: false }, sql: { ok: false }, vektory: { ok: false, model: MODEL, dimenze: DIMENZE },
@@ -55,12 +58,12 @@ export function vytvoritIris(v: VolbyIris) {
     const t0 = Date.now();
     let fhir: IrisTest['fhir'];
     try {
-      const m = await klient.metadata();
-      fhir = { ok: true, zprava: `FHIR ${String(m.fhirVersion ?? 'R4')} odpovídá.`, ms: Date.now() - t0 };
+      await klient.metadata();
+      fhir = { ok: true, zprava: 'Server FHIR odpovídá.', ms: Date.now() - t0 };
       stav.fhir = { ok: true, overeno: new Date().toISOString() };
-    } catch (e) {
-      fhir = { ok: false, zprava: (e as Error).message };
-      stav.fhir = { ok: false, chyba: (e as Error).message, overeno: new Date().toISOString() };
+    } catch {
+      fhir = { ok: false, zprava: 'Server FHIR neodpovídá. Zkontrolujte adresu a přístupové údaje.' };
+      stav.fhir = { ok: false, chyba: fhir.zprava, overeno: new Date().toISOString() };
     }
     const t1 = Date.now();
     let sqlTest: IrisTest['sql'];
@@ -70,31 +73,36 @@ export function vytvoritIris(v: VolbyIris) {
       stav.sql = { ok: true };
       try {
         stav.vektory = { ok: true, model: MODEL, dimenze: DIMENZE, zaznamu: await pamet.pocet() };
-      } catch (e) {
-        stav.vektory = { ok: false, model: MODEL, dimenze: DIMENZE, chyba: (e as Error).message };
+      } catch {
+        stav.vektory = { ok: false, model: MODEL, dimenze: DIMENZE, chyba: 'Vektorová paměť není dostupná.' };
       }
-    } catch (e) {
-      sqlTest = { ok: false, zprava: (e as Error).message };
-      stav.sql = { ok: false, chyba: (e as Error).message };
+    } catch {
+      sqlTest = { ok: false, zprava: 'Spojení SQL se nezdařilo. Zkontrolujte službu IRIS a ovladač Pythonu.' };
+      stav.sql = { ok: false, chyba: sqlTest.zprava };
+      stav.vektory = { ok: false, model: MODEL, dimenze: DIMENZE };
     }
     return { fhir, sql: sqlTest };
   }
 
   // když je IRIS zapnutý: po startu a pak každou minutu ověřit spojení a dohnat frontu
   const kontrola = setInterval(() => { if (zapnuto()) { void otestovat().then(() => sync.soulad()).catch(() => undefined); } }, 60_000);
-  setTimeout(() => { if (zapnuto()) void otestovat().then(() => sync.soulad()).catch(() => undefined); }, 3000);
+  const prvni = setTimeout(() => { if (zapnuto()) void otestovat().then(() => sync.soulad()).catch(() => undefined); }, 3000);
 
   const routes: FastifyPluginAsync = async (app) => {
     app.setErrorHandler((error, _request, reply) => sendApiError(error, reply));
     app.addHook('onRequest', async (request, reply) => {
       reply.header('Cache-Control', 'no-store');
-      if (request.url.startsWith('/api/iris/')) return requireUzivatel(request, reply);
+      const odmitnuto = await requireUzivatel(request, reply);
+      if (odmitnuto || reply.sent) return odmitnuto;
+      if (cfg.oddeleni && !vidiOddeleni(request.uzivatel!, cfg.oddeleni)) {
+        return reply.code(403).send({ chyba: BEZ_OPRAVNENI });
+      }
     });
 
     const vypnuto = () => { if (!zapnuto()) throw new StorageError(409, 'Integrace s IRIS je vypnutá (IRIS_ENABLED v .env).'); };
 
     app.get('/api/iris/stav', { onRequest: requireSpravce }, async (): Promise<IrisStav> => ({
-      zapnuto: zapnuto(), fhir_url: bezpecnaUrl(cfg().fhirUrl), fhir: stav.fhir, sql: stav.sql, vektory: stav.vektory,
+      zapnuto: zapnuto(), demo: cfg.demo, fhir_url: bezpecnaUrl(cfg.fhirUrl), fhir: stav.fhir, sql: stav.sql, vektory: stav.vektory,
       fronta: sync.fronty(), operace: sync.operace(),
     }));
 
@@ -106,6 +114,7 @@ export function vytvoritIris(v: VolbyIris) {
     });
 
     app.post('/api/iris/seed', { onRequest: requireSpravce }, async (request) => {
+      if (!cfg.demo) throw new StorageError(403, 'Ukázková data lze přidat jen do místní zkušební databáze.');
       vypnuto();
       const r = await naplnitDemoData(klient, stav.sql.ok ? pamet : await sql.sql('SELECT 1').then(() => pamet, () => null));
       try { await v.demoUceni?.(); } catch { /* lekce jsou bonus, FHIR data už jsou zapsaná */ }
@@ -144,7 +153,7 @@ export function vytvoritIris(v: VolbyIris) {
 
     app.get<{ Params: { id: string } }>('/api/iris/pacienti/:id/historie', async (request) => {
       vypnuto();
-      return historieZFhir(klient, IdPacienta.parse(request.params.id));
+      return historieZFhir(klient, validBody(IdPacienta, request.params.id));
     });
 
     const ProfilReq = z.object({ patient: IdPacienta, zarizeni: z.string().max(40).optional(), vysetreni: z.string().max(10).optional() }).strict();
@@ -152,10 +161,12 @@ export function vytvoritIris(v: VolbyIris) {
       vypnuto();
       const { patient, zarizeni, vysetreni } = validBody(ProfilReq, request.body);
       const dev = zarizeni ? v.zarizeni(zarizeni) : undefined;
-      if (dev && !vidiOddeleni(request.uzivatel!, dev.oddeleni)) return reply.code(403).send({ chyba: BEZ_OPRAVNENI });
+      if (zarizeni && (!dev || !proOddeleni(dev.oddeleni) || !vidiOddeleni(request.uzivatel!, dev.oddeleni))) {
+        return reply.code(403).send({ chyba: BEZ_OPRAVNENI });
+      }
       const podklady = await nactiPodklady(klient, stav.sql.ok ? pamet : null, patient, vysetreni ?? dev?.PROCEDURE);
       // FÁZE 10: co u něj minule nefungovalo (z hodnocení rozhovorů)
-      Object.assign(podklady, { nefungovalo: v.coNefungovalo?.(patient) ?? [] });
+      Object.assign(podklady, { nefungovalo: v.coNefungovalo?.(patient, cfg.oddeleni) ?? [] });
       return sestavitProfil(podklady);
     });
 
@@ -185,15 +196,15 @@ export function vytvoritIris(v: VolbyIris) {
       return {
         zdroj: 'fhir',
         deti: [...pary.values()].filter((p) => p.pred !== undefined && p.po !== undefined).length,
-        vyresene_prosby: v.upozorneni().filter((u) => u.prosba && u.stav === 'vyreseno').length,
+        vyresene_prosby: upozorneni().filter((u) => u.prosba && u.stav === 'vyreseno').length,
         podle_vysetreni: [...skupiny.entries()].map(([vys, s]) => ({ vysetreni: vys, pocet: s.pocet, prumer_pred: prumer(s.pred), prumer_po: prumer(s.po) })),
       };
     });
   };
 
   /** FÁZE 10: hodnocení rozhovoru do HUGO.Pamet (jen když IRIS běží) */
-  async function doPameti(z: { patient: string; vysetreni: string; text: string }): Promise<void> {
-    if (!zapnuto()) return;
+  async function doPameti(z: { patient: string; vysetreni: string; text: string; oddeleni?: string }): Promise<void> {
+    if (!zapnuto() || !proOddeleni(z.oddeleni)) return;
     await pamet.vlozit({ patient: z.patient, vysetreni: z.vysetreni, druh: 'hodnoceni', text: z.text });
   }
 
@@ -201,6 +212,12 @@ export function vytvoritIris(v: VolbyIris) {
     routes,
     sync,
     doPameti,
-    zastavit: () => { clearInterval(kontrola); sync.zastavit(); sql.zastavit(); },
+    zastavit: () => {
+      clearTimeout(prvni);
+      clearInterval(kontrola);
+      if (typeof odhlasit === 'function') odhlasit();
+      sync.zastavit();
+      sql.zastavit();
+    },
   };
 }

@@ -58,9 +58,9 @@ export class KnihaNavstev {
   /** id zařízení → id jeho probíhající návštěvy */
   private readonly probihajici = new Map<string, string>();
   /** FÁZE 7: stav zápisu do FHIR podle id návštěvy (doplní modul IRIS; bez něj nic) */
-  private stavFhir: (id: string) => Navsteva['fhir_stav'] | undefined = () => undefined;
+  private stavFhir: (id: string, oddeleni: string) => Navsteva['fhir_stav'] | undefined = () => undefined;
 
-  nastavStavFhir(f: (id: string) => Navsteva['fhir_stav'] | undefined): void {
+  nastavStavFhir(f: (id: string, oddeleni: string) => Navsteva['fhir_stav'] | undefined): void {
     this.stavFhir = f;
   }
 
@@ -75,7 +75,7 @@ export class KnihaNavstev {
   private vystup(z: Zaznam): Navsteva {
     const n = structuredClone(z.navsteva);
     n.stav = stavNavstevy(n);
-    const fhir = this.stavFhir(n.id);
+    const fhir = n.zarizeni ? this.stavFhir(n.id, n.oddeleni) : undefined;
     if (fhir) n.fhir_stav = fhir;
     const rodic = this.infoRodic(n.id);
     if (rodic) n.rodic = rodic;

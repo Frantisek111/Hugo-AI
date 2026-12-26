@@ -70,12 +70,14 @@ export class SluzbaRodicu {
   pozvat(id: string): PozvankaRodice {
     const n = this.d.kniha.podleId(id);
     if (!n || n.stav === 'uzavreno') throw new ChybaRodice(409, 'Návštěva je uzavřená.');
+    const url = this.d.verejnaUrl();
+    if (!url) throw new ChybaRodice(503, 'Přístup pro rodiče není nastavený. Požádejte správce Centra.');
     let kod = '';
     for (let i = 0; i < KOD_DELKA; i++) kod += ABECEDA_KODU[randomInt(ABECEDA_KODU.length)];
     const vyprsi = new Date(this.now + KOD_PLATNOST_DNI * 86_400_000).toISOString();
     this.data[id] = { kodHash: hash(kod), vyprsi, tokeny: this.data[id]?.tokeny ?? [] };
     this.ulozit();
-    return { kod, vyprsi, qr: { url: this.d.verejnaUrl(), kod } };
+    return { kod, vyprsi, qr: { url, kod } };
   }
 
   /** „Zneplatnit“: kód i všechny tokeny rodiče */

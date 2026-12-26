@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Upozorneni } from '../../shared/udalosti.js';
 import type { Navsteva } from '../../shared/vysetreni.js';
 import { HUGO_CS, PROFIL_MAX } from '../../shared/iris.js';
@@ -51,6 +51,12 @@ const navsteva = (z: Partial<Navsteva> = {}): Navsteva => ({
   strach: { pred: null, po: null, behem: [] }, souhrn: null, anonymizovano: false, fhir_patient: 'P1', ...z,
 });
 
+const uklid: (() => void)[] = [];
+afterEach(() => {
+  for (const f of uklid.splice(0).reverse()) f();
+  vi.restoreAllMocks();
+});
+
 function sestava(nav: Navsteva[], upo: Upozorneni[] = []) {
   const f = falesnyFhir();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hugo-fhir-'));
@@ -59,12 +65,65 @@ function sestava(nav: Navsteva[], upo: Upozorneni[] = []) {
     klient: f.klient, zapnuto: () => true, dataDir: dir,
     navstevy: () => data.nav, upozorneni: () => data.upo, zarizeni: () => ({ nazev: 'Medvídek Bruno' }) as never,
   });
+  uklid.push(() => { sync.zastavit(); fs.rmSync(dir, { recursive: true, force: true }); });
   return { ...f, sync, data, dir };
 }
 
 const zdroje = (db: Map<string, Zdroj>, typ: string) => [...db.values()].filter((z) => z.resourceType === typ);
 
 describe('FÁZE 7: zápis do FHIR', () => {
+  it('neodesílá čekárnu ani dříve zařazený záznam po anonymizaci', async () => {
+    const t = sestava([navsteva({ zarizeni: '' })]);
+    t.sync.soulad();
+    expect(t.sync.fronty().cekajici).toBe(0);
+    t.data.nav = [navsteva()];
+    t.sync.soulad();
+    expect(t.sync.fronty().cekajici).toBeGreaterThan(0);
+    t.data.nav = [navsteva({ anonymizovano: true })];
+    await t.sync.zpracovat();
+    expect(t.sync.fronty().cekajici).toBe(0);
+    expect(t.log).toEqual([]);
+  });
+
+  it('nepřipojí starou frontu k jinému oddělení a při poškození souboru nezačne od nuly', () => {
+    const t = sestava([navsteva()]);
+    t.sync.soulad();
+    const spustit = () => new FhirSync({
+      klient: t.klient, zapnuto: () => true, dataDir: t.dir, cil: ['Jiné oddělení', 'https://jiny.example'],
+      navstevy: () => [], upozorneni: () => [], zarizeni: () => undefined,
+    });
+    expect(spustit).toThrow('připojení');
+    fs.writeFileSync(path.join(t.dir, 'fhir-mapa.json'), '{"chybí":');
+    expect(spustit).toThrow('zálohy');
+  });
+
+  it('při vrácení během odesílání doručí i novější stav, bez druhého vytvoření návštěvy', async () => {
+    const t = sestava([navsteva()]);
+    const vytvorit = t.klient.vytvorit.bind(t.klient);
+    vi.spyOn(t.klient, 'vytvorit').mockImplementation(async (zdroj) => {
+      if (zdroj.resourceType === 'Encounter') {
+        t.data.nav = [navsteva({ konec: new Date().toISOString() })];
+        t.sync.soulad();
+      }
+      return vytvorit(zdroj);
+    });
+    t.sync.soulad();
+    await t.sync.zpracovat();
+    expect(t.sync.fronty().cekajici).toBe(1);
+    expect(zdroje(t.db, 'Encounter')[0].status).toBe('in-progress');
+    await t.sync.zpracovat();
+    expect(t.sync.fronty().cekajici).toBe(0);
+    expect(zdroje(t.db, 'Encounter')).toMatchObject([{ status: 'finished' }]);
+  });
+
+  it('nedovolí přesměrování a nezobrazuje diagnostický text nemocničního serveru', async () => {
+    const klient = new FhirKlient(() => CFG, async (_url, init) => {
+      expect(init?.redirect).toBe('error');
+      return new Response(JSON.stringify({ issue: [{ diagnostics: 'Soukromá diagnóza' }] }), { status: 422 });
+    });
+    await expect(klient.metadata()).rejects.toMatchObject({ status: 422, message: 'Server FHIR odmítl požadavek (HTTP 422).' });
+  });
+
   it('vydání → Device + Encounter s pacientem; strach a souhrn odkazují na Encounter; vrácení = PUT finished, bez duplikátů', async () => {
     const t = sestava([navsteva()]);
     t.sync.soulad();
@@ -112,6 +171,7 @@ describe('FÁZE 7: zápis do FHIR', () => {
       klient: t.klient, zapnuto: () => true, dataDir: t.dir,
       navstevy: () => t.data.nav, upozorneni: () => [], zarizeni: () => undefined,
     });
+    uklid.push(() => po.zastavit());
     expect(po.fronty().cekajici).toBe(t.sync.fronty().cekajici);
     t.stav.dostupny = true;
     for (const op of po.operace()) po.znovu(op.id);

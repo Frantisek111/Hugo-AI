@@ -12,6 +12,8 @@ import type { SpojeniZarizeni, UlozenaUdalost, Upozorneni } from '../../shared/u
 import type { Navsteva } from '../../shared/vysetreni.js';
 import { nactiRadky, nactiText, pridejRadek, zapisAtomicky } from '../events/soubory.js';
 import { sendApiError } from '../routes/stav.js';
+import { demoPovoleno } from '../podminky.js';
+import { readSecrets } from '../secrets.js';
 import { StorageError, validBody } from '../storage/index.js';
 import { requireSpravce, requireUzivatel, zaznamenatCinnost } from '../ucty/pristup.js';
 import { vyhodnotit, type Podklad } from './hodnoceni.js';
@@ -28,7 +30,7 @@ export interface ZavislostiUceni {
   posliConfig: (zarizeni: string, zmeny: { lekce: string }) => boolean;
   apiKey: () => string;
   /** IRIS HUGO.Pamet (Druh 'hodnoceni'); chyba se ignoruje */
-  doPameti?: (z: { patient: string; vysetreni: string; text: string }) => Promise<void>;
+  doPameti?: (z: { patient: string; vysetreni: string; text: string; oddeleni?: string }) => Promise<void>;
 }
 
 interface StavSouboru { lekce: Record<string, Pick<Lekce, 'zapnuto' | 'upraveno' | 'text'>>; navrh: string; verze: VerzeLekci[] }
@@ -82,7 +84,7 @@ export class Uceni {
     const h = await vyhodnotit(p, this.d.apiKey());
     if (!h) { this.vyhodnocene.delete(p.navsteva.id); return; }
     const zaznam: UlozeneHodnoceni = {
-      ...h, id: randomUUID(), cas: new Date().toISOString(), navsteva: p.navsteva.id,
+      ...h, id: randomUUID(), cas: new Date().toISOString(), navsteva: p.navsteva.id, oddeleni: p.navsteva.oddeleni,
       ...(p.navsteva.fhir_patient ? { patient: p.navsteva.fhir_patient } : {}),
     };
     this.pridat(zaznam);
@@ -95,13 +97,14 @@ export class Uceni {
     if (!h.dulezite && this.d.doPameti) {
       const text = [h.fungovalo.length ? `Fungovalo: ${h.fungovalo.join(', ')}.` : '', h.nefungovalo.length ? `Nefungovalo: ${h.nefungovalo.join(', ')}.` : '',
         h.chyby_huga.length ? `Chyby: ${h.chyby_huga.join(', ')}.` : ''].filter(Boolean).join(' ');
-      if (text) void this.d.doPameti({ patient: h.patient ?? `navsteva:${h.navsteva}`, vysetreni: h.vysetreni, text: `${h.vek} let, strach ${h.strach_pred ?? '?'}→${h.strach_po ?? '?'}. ${text}` }).catch(() => undefined);
+      if (text) void this.d.doPameti({ oddeleni: h.oddeleni, patient: h.patient ?? `navsteva:${h.navsteva}`, vysetreni: h.vysetreni, text: `${h.vek} let, strach ${h.strach_pred ?? '?'}→${h.strach_po ?? '?'}. ${text}` }).catch(() => undefined);
     }
   }
 
   /** profil dítěte: co u něj minule nefungovalo (bez důležitých) */
-  coNefungovalo(patient: string): string[] {
-    return [...new Set(this.hodnoceni.filter((h) => h.patient === patient && !h.dulezite).flatMap((h) => [...h.nefungovalo, ...h.chyby_huga]))].slice(0, 5);
+  coNefungovalo(patient: string, oddeleni?: string): string[] {
+    return [...new Set(this.hodnoceni.filter((h) => h.patient === patient && !h.dulezite && (!oddeleni || h.oddeleni === oddeleni))
+      .flatMap((h) => [...h.nefungovalo, ...h.chyby_huga]))].slice(0, 5);
   }
 
   /** onChange: souhrn po hotovo → zachytit; medvídek se právě připojil → poslat schválené lekce */
@@ -123,6 +126,7 @@ export class Uceni {
     const posledni = this.hodnoceni.at(-1)?.cas ?? null;
     const schvaleno = this.stav.verze.at(-1) ?? null;
     return {
+      demo: demoPovoleno(readSecrets()),
       hodnoceni: { celkem: this.hodnoceni.length, dulezite: this.hodnoceni.filter((h) => h.dulezite).length, posledni },
       lekce: this.lekce, navrh: this.stav.navrh, schvaleno,
       historie: this.stav.verze.map(({ text: _t, ...v }) => v).reverse(),
@@ -215,6 +219,7 @@ export class Uceni {
         return v;
       });
       app.post('/api/uceni/demo', { onRequest: requireSpravce }, async () => {
+        if (!demoPovoleno(readSecrets())) throw new StorageError(403, 'Ukázková data lze přidat jen ve zkušebním režimu.');
         const pridano = this.naplnitDemo();
         await this.pregenerovat();
         return { pridano };

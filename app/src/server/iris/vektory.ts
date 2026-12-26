@@ -4,6 +4,7 @@
  */
 import path from 'node:path';
 import { DATA_DIR } from '../paths.js';
+import { produkce } from '../podminky.js';
 import type { IrisSql } from './sidecar.js';
 
 export const MODEL = 'Xenova/paraphrase-multilingual-MiniLM-L12-v2';
@@ -31,6 +32,10 @@ export async function embedding(text: string): Promise<number[]> {
   extraktor ??= (async () => {
     const { pipeline, env } = await import('@huggingface/transformers');
     env.cacheDir = path.join(DATA_DIR, 'modely');
+    if (produkce()) {
+      env.allowRemoteModels = false;
+      env.localModelPath = env.cacheDir;
+    }
     return (await pipeline('feature-extraction', MODEL, { dtype: 'q8' })) as unknown as Extrakce;
   })();
   extraktor.catch(() => { extraktor = null; });

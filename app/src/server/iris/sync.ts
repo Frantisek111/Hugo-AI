@@ -9,6 +9,7 @@
  */
 import { createHash, randomBytes } from 'node:crypto';
 import path from 'node:path';
+import { ChybaProvozu } from '../podminky.js';
 import type { Device } from '../../shared/schema.js';
 import { HUGO_CS, type FhirOperace, type FhirStav } from '../../shared/iris.js';
 import type { Upozorneni } from '../../shared/udalosti.js';
@@ -23,9 +24,11 @@ export const VYSETRENI_POPIS: Record<string, string> = { odber: 'Odběr krve', e
 interface Cil { klic: string; typ: string; zdroj: Zdroj; navsteva?: string }
 interface Op extends FhirOperace { zdroj: Zdroj; otisk: string; dalsi: number; navsteva?: string }
 interface Mapovani { typ: string; fhir_id: string; otisk: string; cas: string }
-interface Mapa { od: string; mapa: Record<string, Mapovani>; pamet: Record<string, string> }
+interface Mapa { od: string; mapa: Record<string, Mapovani>; pamet: Record<string, string>; cil?: string }
 
 export interface ZdrojeSync {
+  /** Oddělení, koncový bod FHIR a prostor SQL. Ukládá se jen otisk. */
+  cil?: string[];
   navstevy: () => Navsteva[];
   upozorneni: () => Upozorneni[];
   zarizeni: (id: string) => Device | undefined;
@@ -40,6 +43,7 @@ export class FhirSync {
   private mapa: Mapa;
   private log: FhirOperace[] = [];
   private bezi = false;
+  private zastaveno = false;
   private casovac: NodeJS.Timeout | null = null;
   private souladCasovac: NodeJS.Timeout | null = null;
   private readonly souborFronty: string;
@@ -52,17 +56,31 @@ export class FhirSync {
     this.souborMapy = path.join(d.dataDir, 'fhir-mapa.json');
     this.fronta = this.nacti<Op[]>(this.souborFronty, []);
     this.mapa = this.nacti<Mapa>(this.souborMapy, { od: '', mapa: {}, pamet: {} });
+    if (!Array.isArray(this.fronta) || !this.mapa?.mapa || !this.mapa.pamet || typeof this.mapa.od !== 'string') {
+      throw new ChybaProvozu('Zkontrolujte soubory fronty FHIR a obnovte je ze zálohy.');
+    }
+    if (d.zapnuto()) {
+      const cil = d.cil && otisk(d.cil);
+      if (this.mapa.cil !== cil && (this.mapa.od || this.fronta.length || Object.keys(this.mapa.mapa).length)) {
+        throw new ChybaProvozu('Fronta FHIR patří jinému nebo neověřenému připojení. Před spuštěním zkontrolujte oddělení a datovou složku.');
+      }
+      this.mapa.cil = cil;
+    }
+    // Starý formát mohl nést celé chybové hlášení z nemocničního systému.
+    for (const op of this.fronta) if (op.chyba) op.chyba = 'Dřívější odeslání se nezdařilo.';
   }
 
   private get now() { return this.d.now?.() ?? Date.now(); }
 
   private nacti<T>(soubor: string, vychozi: T): T {
-    try { const t = nactiText(soubor); return t ? (JSON.parse(t) as T) : vychozi; } catch { return vychozi; }
+    try { const t = nactiText(soubor); return t ? (JSON.parse(t) as T) : vychozi; }
+    catch { throw new ChybaProvozu('Soubor fronty FHIR se nepodařilo načíst. Obnovte ho ze zálohy.'); }
   }
 
   private ulozit(): void {
-    zapisAtomicky(this.souborFronty, JSON.stringify(this.fronta));
+    // Po pádu mezi zápisy známe identifikátor vytvořeného zdroje, takže nevytvoříme druhý.
     zapisAtomicky(this.souborMapy, JSON.stringify(this.mapa));
+    zapisAtomicky(this.souborFronty, JSON.stringify(this.fronta));
   }
 
   /* ------------------------------------------------------------ co má ve FHIR být */
@@ -71,7 +89,7 @@ export class FhirSync {
     // první zapnutí: odesílat od posledních 24 h (i návštěvy, které už běží), starší historie zůstává jen v aplikaci
     if (!this.mapa.od) { this.mapa.od = new Date(this.now - 24 * 3_600_000).toISOString(); this.ulozit(); }
     const od = Date.parse(this.mapa.od);
-    const navstevy = this.d.navstevy().filter((n) => Date.parse(n.zacatek) >= od && !n.anonymizovano);
+    const navstevy = this.d.navstevy().filter((n) => n.zarizeni && Date.parse(n.zacatek) >= od && !n.anonymizovano);
     const cile: Cil[] = [];
     const zarizeni = new Set<string>();
     const subjekt = (n: Navsteva) => (n.fhir_patient ? { subject: { reference: `Patient/${n.fhir_patient}` } } : {});
@@ -119,6 +137,7 @@ export class FhirSync {
     for (const u of this.d.upozorneni()) {
       if (Date.parse(u.cas) < od) continue;
       const n = navstevaPro(u);
+      if (!n) continue; // doma, před vydáním, jiné oddělení nebo už anonymizováno
       const spolecne = { ...(n ? subjekt(n) : {}), ...(n ? { encounter: ref(`encounter:${n.id}`) } : {}) };
       if (u.prosba) {
         cile.push({ klic: `prosba:${u.id}`, typ: 'Communication', navsteva: n?.id, zdroj: {
@@ -157,9 +176,14 @@ export class FhirSync {
 
   /** porovná stav s mapou a frontou; změny zařadí (nejnovější obsah vyhrává) */
   soulad(): void {
-    if (!this.d.zapnuto()) return;
-    let zmena = false;
-    for (const c of this.cile()) {
+    if (this.zastaveno || !this.d.zapnuto()) return;
+    const cile = this.cile();
+    const platne = new Set(cile.map((c) => c.klic));
+    // Po restartu nebo anonymizaci nikdy nedoručit odstraněnou návštěvu ze staré fronty.
+    const pred = this.fronta.length;
+    this.fronta = this.fronta.filter((op) => platne.has(op.klic));
+    let zmena = pred !== this.fronta.length;
+    for (const c of cile) {
       const o = otisk(c.zdroj);
       const ceka = this.fronta.find((op) => op.klic === c.klic);
       if (ceka) {
@@ -173,20 +197,25 @@ export class FhirSync {
       });
       zmena = true;
     }
-    if (zmena) { this.ulozit(); this.naplanovat(0); }
+    if (zmena) this.ulozit();
+    if (!this.bezi && this.fronta.length && (zmena || !this.casovac)) this.naplanovat(0);
   }
 
   /** zavolat po každé změně stavu; sloučí rychlé změny do jedné */
   zmeneno(): void {
-    if (this.souladCasovac) return;
+    if (this.zastaveno || this.souladCasovac) return;
     this.souladCasovac = setTimeout(() => { this.souladCasovac = null; try { this.soulad(); } catch { /* další změna to zkusí znovu */ } }, 1000);
   }
 
   /* ------------------------------------------------------------ odesílání */
 
   private naplanovat(ms: number): void {
+    if (this.zastaveno) return;
     if (this.casovac) clearTimeout(this.casovac);
-    this.casovac = setTimeout(() => { this.casovac = null; void this.zpracovat(); }, ms);
+    this.casovac = setTimeout(() => {
+      this.casovac = null;
+      void this.zpracovat().catch(() => console.error('Frontu FHIR se nepodařilo zpracovat. Zkontrolujte datovou složku.'));
+    }, ms);
   }
 
   /** nahradí { reference: '@klic' } skutečným Typ/fhir_id; vrátí null, když cíl ještě FHIR id nemá */
@@ -210,15 +239,18 @@ export class FhirSync {
   }
 
   async zpracovat(): Promise<void> {
-    if (this.bezi || !this.d.zapnuto()) return;
+    if (this.bezi || this.zastaveno || !this.d.zapnuto()) return;
     this.bezi = true;
     try {
+      this.soulad();
       const ted = this.now;
       for (const op of [...this.fronta]) {
-        if (op.dalsi > ted) continue;
+        if (this.zastaveno || !this.d.zapnuto()) break;
+        if (op.dalsi > ted || !this.fronta.includes(op)) continue;
         const zdroj = this.doplnOdkazy(op.zdroj) as Zdroj | null;
         if (!zdroj) continue; // čeká na Encounter/Device
         const m = this.mapa.mapa[op.klic];
+        const odeslanyOtisk = op.otisk;
         op.metoda = m ? 'PUT' : 'POST';
         try {
           const ulozeny = m
@@ -226,18 +258,23 @@ export class FhirSync {
             : await this.d.klient.vytvorit(zdroj);
           const fhirId = m?.fhir_id ?? ulozeny.id;
           if (!fhirId) throw new Error('Server nevrátil id.');
-          this.mapa.mapa[op.klic] = { typ: op.typ, fhir_id: fhirId, otisk: op.otisk, cas: new Date(this.now).toISOString() };
-          this.fronta = this.fronta.filter((x) => x !== op);
-          this.zaznam({ ...op, stav: 'ok', fhir_id: fhirId, cas: new Date(this.now).toISOString() });
-          if (op.typ === 'DocumentReference' && op.klic.startsWith('souhrn:')) void this.doPameti(op.klic.slice(7));
+          this.mapa.mapa[op.klic] = { typ: op.typ, fhir_id: fhirId, otisk: odeslanyOtisk, cas: new Date(this.now).toISOString() };
+          if (op.otisk === odeslanyOtisk) {
+            this.fronta = this.fronta.filter((x) => x !== op);
+            this.zaznam({ ...op, stav: 'ok', chyba: undefined, http: undefined, fhir_id: fhirId, cas: new Date(this.now).toISOString() });
+            if (op.typ === 'DocumentReference' && op.klic.startsWith('souhrn:')) void this.doPameti(op.klic.slice(7));
+          } else {
+            // Návštěva se změnila během síťového požadavku. Další PUT musí přenést novější stav.
+            Object.assign(op, { stav: 'ceka', metoda: 'PUT', pokusy: 0, dalsi: 0, chyba: undefined, http: undefined });
+          }
         } catch (e) {
           op.pokusy += 1;
           op.stav = 'chyba';
-          op.chyba = (e as Error).message.slice(0, 200);
+          op.chyba = 'Záznam se nepodařilo odeslat do nemocničního systému.';
           op.http = (e as { status?: number }).status;
           op.dalsi = this.now + Math.min(300_000, 2000 * 2 ** Math.min(op.pokusy, 8));
           this.zaznam({ ...op, cas: new Date(this.now).toISOString() });
-          if ((e as { status?: number }).status === 0) break; // server nedostupný: zbytek fronty počká
+          if (op.http === 0) { this.ulozit(); break; } // server nedostupný: zbytek fronty počká
         }
         this.ulozit();
       }
@@ -251,7 +288,7 @@ export class FhirSync {
   /** souhrn a „co pomohlo“ do vektorové paměti (jednou na obsah) */
   private async doPameti(navstevaId: string): Promise<void> {
     const n = this.d.navstevy().find((x) => x.id === navstevaId);
-    if (!n?.souhrn?.text || !this.d.vektory) return;
+    if (this.zastaveno || !n?.souhrn?.text || n.anonymizovano || !this.d.vektory) return;
     const o = otisk(n.souhrn.text);
     if (this.mapa.pamet[navstevaId] === o) return;
     const patient = n.fhir_patient ?? `navsteva:${n.id}`;
@@ -309,6 +346,7 @@ export class FhirSync {
   }
 
   zastavit(): void {
+    this.zastaveno = true;
     if (this.casovac) clearTimeout(this.casovac);
     if (this.souladCasovac) clearTimeout(this.souladCasovac);
   }

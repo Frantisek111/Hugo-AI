@@ -14,7 +14,7 @@ const TYPY = new Map([
 // Cesty prohlížeče v client/App.tsx včetně starých odkazů na detail. Android v2 používá HashRouter.
 function souborPro(cesta: string): string | undefined {
   if (cesta === '/' || cesta === '/index.html' ||
-      /^\/(?:prehled|navstevy|historie|vysledky|dnes|upozorneni|prezentace)\/?$/.test(cesta) ||
+      /^\/(?:prehled|navstevy|rodice|historie|vysledky|dnes|upozorneni|prezentace)\/?$/.test(cesta) ||
       /^\/zarizeni(?:\/[a-z0-9-]+(?:\/[a-z0-9-]+)?)?\/?$/.test(cesta) ||
       /^\/nastaveni(?:\/(?:uzivatele|zaznam|integrace|uceni|hlas))?\/?$/.test(cesta)) return 'index.html';
   if (/^\/mobile-v2\/web(?:\/(?:index\.html)?)?$/.test(cesta)) return 'mobile-v2/web/index.html';

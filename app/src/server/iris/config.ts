@@ -1,5 +1,6 @@
-/** FÁZE 7: nastavení IRIS z .env (nikdy do prohlížeče ani do logu). Čte se pokaždé znovu: změna .env platí hned. */
-import { getSecret } from '../secrets.js';
+/** Přístup do IRIS se načte při spuštění. Rozpracovaná fronta nesmí za běhu změnit cíl. */
+import { ChybaProvozu, demoPovoleno, mistniHost, produkce, type Prostredi } from '../podminky.js';
+import { readSecrets } from '../secrets.js';
 
 export interface IrisConfig {
   zapnuto: boolean;
@@ -9,19 +10,37 @@ export interface IrisConfig {
   sqlHost: string;
   sqlPort: number;
   namespace: string;
+  oddeleni?: string;
+  demo?: boolean;
 }
 
-export function nactiIrisConfig(): IrisConfig {
-  const zap = getSecret('IRIS_ENABLED').trim().toLowerCase();
-  return {
-    zapnuto: zap === '1' || zap === 'true' || zap === 'ano',
-    fhirUrl: getSecret('IRIS_FHIR_URL').trim().replace(/\/+$/, '') || 'http://localhost:52773/fhir/r4',
-    user: getSecret('IRIS_USER').trim() || '_SYSTEM',
-    pass: getSecret('IRIS_PASS') || 'SYS',
-    sqlHost: getSecret('IRIS_SQL_HOST').trim() || 'localhost',
-    sqlPort: Number(getSecret('IRIS_SQL_PORT')) || 1972,
-    namespace: getSecret('IRIS_NAMESPACE').trim() || 'USER',
+export function nactiIrisConfig(env: Prostredi = readSecrets()): IrisConfig {
+  const zapnuto = ['1', 'true', 'ano'].includes(env.IRIS_ENABLED?.trim().toLowerCase() ?? '');
+  const fhirUrl = env.IRIS_FHIR_URL?.trim().replace(/\/+$/, '') || 'http://localhost:52773/fhir/r4';
+  const sqlHost = env.IRIS_SQL_HOST?.trim() || 'localhost';
+  let url: URL | undefined;
+  try { url = new URL(fhirUrl); } catch { /* neplatné nastavení ohlásíme bez adresy */ }
+  const demo = demoPovoleno(env) && !!url && mistniHost(url.hostname) && mistniHost(sqlHost);
+  const cfg: IrisConfig = {
+    zapnuto, fhirUrl, sqlHost, demo, oddeleni: env.IRIS_ODDELENI?.trim(),
+    user: env.IRIS_USER?.trim() || (demo ? '_SYSTEM' : ''),
+    pass: env.IRIS_PASS || (demo ? 'SYS' : ''),
+    sqlPort: Number(env.IRIS_SQL_PORT || 1972),
+    namespace: env.IRIS_NAMESPACE?.trim() || 'USER',
   };
+  if (!zapnuto) return cfg;
+  if (!url || url.username || url.password || url.search || url.hash
+    || (url.protocol !== 'https:' && !(url.protocol === 'http:' && mistniHost(url.hostname)))) {
+    throw new ChybaProvozu('IRIS_FHIR_URL musí být adresa HTTPS bez hesla nebo parametrů. HTTP je možné jen na tomto počítači.');
+  }
+  if (!Number.isInteger(cfg.sqlPort) || cfg.sqlPort < 1 || cfg.sqlPort > 65535) throw new ChybaProvozu('Zkontrolujte IRIS_SQL_PORT.');
+  if (!cfg.user || !cfg.pass.trim() || (!demo && (cfg.user.toUpperCase() === '_SYSTEM' || cfg.pass === 'SYS'))) {
+    throw new ChybaProvozu('Nastavte samostatný účet IRIS_USER s heslem IRIS_PASS a přístupem jen k potřebným datům.');
+  }
+  if (produkce() && (!cfg.oddeleni || !mistniHost(sqlHost))) {
+    throw new ChybaProvozu('Pro IRIS vyberte jedno IRIS_ODDELENI a místní adresu IRIS_SQL_HOST. Vzdálené SQL vyžaduje chráněný místní tunel.');
+  }
+  return cfg;
 }
 
 /** adresa FHIR serveru bez případných přihlašovacích údajů v URL (pro zobrazení) */
@@ -30,6 +49,8 @@ export function bezpecnaUrl(url: string): string {
     const u = new URL(url);
     u.username = '';
     u.password = '';
+    u.search = '';
+    u.hash = '';
     return u.toString().replace(/\/+$/, '');
   } catch {
     return '';

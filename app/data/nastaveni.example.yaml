@@ -12,9 +12,9 @@ oddeleni:
 # Wi-Fi profily: heslo je v .env jako WIFI_PASS_<NÁZEV>, např. WIFI_PASS_DOMOV
 wifi_profily:
   - nazev: Domov
-    ssid: North Korea spying base
+    ssid: Ukázková domácí síť
   - nazev: Nemocnice
-    ssid: FN-Pacienti
+    ssid: Ukázková síť pro medvídky
 
 # Hlasy ElevenLabs (název pro lidi + voice ID)
 hlasy:
