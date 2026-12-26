@@ -1,8 +1,7 @@
 /**
- * Obsah všech lekcí. Jediné místo, kde se mění texty o vyšetřeních.
- * Texty pro dítě odpovídají tomu, co říká medvídek HUGO (PROTOCOL.md, oddíl 7 a 8).
- * Pravidla: pravdivě, nikdy neslibovat, že to nebude bolet, žádné časy v minutách, žádné jehly ani krev v obrázcích.
- * ZDRAVOTNICKÉ FORMULACE PŘED POUŽITÍM ZKONTROLUJÍ SESTRY FN BRNO (viz README.md).
+ * České lekce pro děti a jejich doprovod. Hry ukazují příklady.
+ * Texty čekají na odbornou kontrolu pracoviště, viz docs/LEKCE.md.
+ * V obrázcích nepoužíváme jehly ani krev.
  */
 import type { SpriteId } from '../components/sprites';
 
@@ -33,7 +32,7 @@ export interface Krok {
   nazev: string;
   ikona: SpriteId;
   dite: {
-    /** „Co se stane“: přesné znění Huga */
+    /** Příklad průběhu, který Hugo čte dítěti. */
     co: string;
     vidis: string;
     slysis: string;
@@ -45,7 +44,8 @@ export interface Krok {
   otazka: { text: string; odpovedi: Odpoved[] };
   rodic: {
     co: string;
-    jakDlouho: 'chvilku' | 'pár minut';
+    /** Zachováno pro původní zobrazení bez odhadu délky. */
+    jakDlouho: 'podle průběhu';
     tipy: string[];
   };
   /** nálepka do sbírky za dokončený krok */
@@ -69,124 +69,112 @@ export const postupy: Record<Vysetreni, Postup> = {
     nazev: 'Odběr krve',
     kratce: 'odběr krve',
     ikona: 'gumicka',
-    popisDite: 'Sestřička si vezme trošku krve z ruky. Krev pak řekne doktorům, jak se máš.',
-    popisRodic: 'Odběr krve ze žíly na paži. Dítě sedí na židli nebo u vás na klíně.',
+    popisDite: 'V žilách teče krev. Při odběru jí sestra trochu vezme do zkumavky.',
+    popisRodic: 'Ukázka odběru krve ze žíly. Místo odběru a postup u vašeho dítěte upřesní personál.',
     kroky: [
       {
         id: 'priprava',
         nazev: 'Příprava',
         ikona: 'zidle',
         dite: {
-          co: 'Sedneš si na židli nebo mamince na klín. Sestřička si prohlédne ruku.',
-          vidis: 'Sestřičku a židli',
-          slysis: 'Jak ti sestřička řekne ahoj',
-          citis: 'Jak si prohlíží tvoji ruku',
+          co: 'Sestra si prohlédne ruku a hledá žílu. Můžeš se zeptat, co bude dál.',
+          vidis: 'židli a stolek s pomůckami',
+          slysis: 'pozdrav sestry',
+          citis: 'dotek na ruce',
           hra: 'kdoSedi',
-          hraUvod: 'Kdo bude sedět s tebou? Vyber si.',
+          hraUvod: 'Koho si přeješ mít u sebe? Vyber si ve hře.',
         },
         otazka: {
-          text: 'Kam si sedneš?',
+          text: 'Co hledá sestra na ruce?',
           odpovedi: [
-            { text: 'Na židli nebo na klín', ikona: 'zidle', spravne: true },
-            { text: 'Na balónek', ikona: 'balonek' },
+            { text: 'Žílu', ikona: 'ruka', spravne: true },
+            { text: 'Hvězdičku', ikona: 'hvezda' },
           ],
         },
         rodic: {
-          co: 'Dítě si sedne na židli nebo k vám na klín. Sestra si prohlédne paži a vybere místo.',
-          jakDlouho: 'chvilku',
-          tipy: [
-            'Mluvte klidně a normálně, dítě čte váš hlas víc než slova.',
-            'Nabídněte klín: pevné objetí zezadu dává jistotu.',
-            'Řekněte pravdu, kdy to bude: „Teď se jen dívá, píchne to až za chvilku.“',
-          ],
+          co: 'Sestra vybírá vhodné místo pro odběr. Zeptejte se, kdo může být s dítětem a jak mu můžete pomoci.',
+          jakDlouho: 'podle průběhu',
+          tipy: ['Zkuste se dítěte zeptat, jestli se chce dívat, nebo raději koukat jinam.'],
         },
         nalepka: { nazev: 'Židlička', ikona: 'zidle' },
       },
       {
         id: 'gumicka',
-        nazev: 'Gumička',
+        nazev: 'Pásek',
         ikona: 'gumicka',
         dite: {
-          co: 'Na ruku dostaneš gumičku. Pevně ruku obejme, jako silák. Zatneš pěst.',
-          vidis: 'Barevnou gumičku',
-          slysis: '„Zatni pěst“',
-          citis: 'Ruka je pevně obejmutá',
+          co: 'Někdy dá sestra kolem paže pružný pásek. Pomáhá jí najít žílu. Když tě pásek tlačí, můžeš jí to říct.',
+          vidis: 'pásek kolem paže',
+          slysis: 'hlas sestry',
+          citis: 'tlak pásku',
           hra: 'pest',
-          hraUvod: 'Zkus zatnout pěst jako silák. Drž tlačítko, dokud se svaly nenaplní.',
+          hraUvod: 'Ve hře podrž prst na tlačítku. Sleduj, jak se plní proužek.',
         },
         otazka: {
-          text: 'Co uděláš, když dostaneš gumičku?',
+          text: 'Co pomáhá sestře najít žílu?',
           odpovedi: [
-            { text: 'Zatnu pěst', ikona: 'pest', spravne: true },
-            { text: 'Zamávám', ikona: 'ruka' },
+            { text: 'Knížka', ikona: 'kniha' },
+            { text: 'Pásek', ikona: 'gumicka', spravne: true },
           ],
         },
         rodic: {
-          co: 'Sestra stáhne paži nad loktem gumovým škrtidlem a dítě zatne pěst. Tlak je nepříjemný, ale nebolí.',
-          jakDlouho: 'chvilku',
-          tipy: [
-            'Pochvalte sílu: „Jakou máš pevnou pěst!“',
-            'Mluvte o něčem hezkém: co bude k svačině, kam půjdete potom.',
-          ],
+          co: 'Pružný pásek zvýrazní žílu. Sestra může dítě požádat o sevření ruky v pěst.',
+          jakDlouho: 'podle průběhu',
+          tipy: ['Ve hře dítě drží tlačítko. Při odběru se řiďte tím, co řekne sestra.'],
         },
         nalepka: { nazev: 'Silák', ikona: 'pest' },
       },
       {
         id: 'dezinfekce',
-        nazev: 'Potření',
-        ikona: 'vlocka',
+        nazev: 'Očištění',
+        ikona: 'tampon',
         dite: {
-          co: 'Sestřička ruku potře. Je to studené a mokré, trochu to voní jako nemocnice.',
-          vidis: 'Tampónek',
-          slysis: 'Skoro nic, je to potichu',
-          citis: 'Studené a mokré, voní to jako nemocnice',
+          co: 'Před odběrem sestra očistí kůži tam, kde bude odebírat krev.',
+          vidis: 'malý tampon',
+          slysis: 'šustění obalu',
+          citis: 'vlhký dotek na kůži',
           hra: 'kapky',
-          hraUvod: 'Chytej studené kapičky a vločky! Ťukni na ně.',
+          hraUvod: 'Ve hře chytej kapky a vločky. Ťukni na ně prstem.',
         },
         otazka: {
-          text: 'Jaké je potření ruky?',
+          text: 'Co sestra před odběrem očistí?',
           odpovedi: [
-            { text: 'Horké', ikona: 'slunce' },
-            { text: 'Studené a mokré', ikona: 'vlocka', spravne: true },
+            { text: 'Kůži', ikona: 'ruka', spravne: true },
+            { text: 'Balónek', ikona: 'balonek' },
           ],
         },
         rodic: {
-          co: 'Sestra místo dezinfikuje. Dezinfekce je studená a výrazně voní.',
-          jakDlouho: 'chvilku',
-          tipy: [
-            'Pojmenujte pocit předem: „Teď to bude studené.“ Překvapení straší víc než chlad.',
-            'Držte dítě nebo ho mějte na klíně, ať cítí, že jste u něj.',
-          ],
+          co: 'Sestra očistí místo vpichu dezinfekcí. Dítě může překvapit její vůně nebo chlad na kůži.',
+          jakDlouho: 'podle průběhu',
+          tipy: ['Zeptejte se dítěte, čeho si všimlo. Nechte ho popsat vlastní pocit.'],
         },
         nalepka: { nazev: 'Vločka', ikona: 'vlocka' },
       },
       {
         id: 'vpich',
         nazev: 'Píchnutí',
-        ikona: 'komar',
+        ikona: 'balonek',
         dite: {
-          co: 'Krátce to píchne, jako komár. Chvilku teče krev do malé zkumavky. Vydržíš bez hnutí a dýcháš s Hugem.',
-          vidis: 'Můžeš koukat jinam, třeba na Huga',
-          slysis: 'Hugo s tebou dýchá',
-          citis: 'Krátké píchnutí, jako komár',
+          co: 'Sestra zavede jehlu do žíly a odebere trochu krve do zkumavky. Může to bolet. Můžeš jí říct, jak ti je.',
+          vidis: 'zkumavku v ruce sestry',
+          slysis: 'hlas sestry',
+          citis: 'píchnutí',
           hra: 'balonek',
-          hraUvod: 'Budeme dýchat spolu. Drž prst a nadechuj, balónek roste. Pusť a foukej fůůů.',
+          hraUvod: 'Podrž prst na obrazovce a balónek poroste. Pak ho pusť. Když chceš, dýchej se mnou.',
         },
         otazka: {
-          text: 'Co ti pomůže, když to píchne?',
+          text: 'Co ve hře nafukuješ?',
           odpovedi: [
-            { text: 'Dýchat s Hugem', ikona: 'srdce', spravne: true },
-            { text: 'Mávat rukou', ikona: 'ruka' },
+            { text: 'Náplast', ikona: 'naplast' },
+            { text: 'Balónek', ikona: 'balonek', spravne: true },
           ],
         },
         rodic: {
-          co: 'Krátký vpich do žíly a odběr do zkumavek. Je důležité, aby dítě drželo ruku v klidu.',
-          jakDlouho: 'chvilku',
+          co: 'Vpich může bolet. Někdy je potřeba další pokus.',
+          jakDlouho: 'podle průběhu',
           tipy: [
-            'Neříkejte „nebude to bolet“. Řekněte: „Píchne to jako komár a hned je to pryč.“',
-            'Dýchejte s dítětem pomalu nahlas: nádech, výdech „fůůů“.',
-            'Pomozte dítěti koukat jinam, pokud si to tak vybralo v plánu.',
-            'Nevyhrožujte injekcí ani doktorem, ani teď, ani doma.',
+            'Pokud se dítě bojí, můžete říct „Vidím, že máš strach. Co by ti teď pomohlo?“',
+            'Pláč je v pořádku. Řekněte sestře, co dítěti obvykle pomáhá.',
           ],
         },
         nalepka: { nazev: 'Dýchač', ikona: 'balonek' },
@@ -196,27 +184,24 @@ export const postupy: Record<Vysetreni, Postup> = {
         nazev: 'Hotovo',
         ikona: 'medaile',
         dite: {
-          co: 'Náplast a je hotovo! Zasloužíš si medaili.',
-          vidis: 'Náplast a medaili',
-          slysis: 'Pochvalu od sestřičky',
-          citis: 'Náplast na ruce',
+          co: 'Po vytažení jehly může sestra přitlačit na místo vpichu tampon. Někdy přidá i náplast.',
+          vidis: 'tampon nebo náplast',
+          slysis: 'šustění papíru',
+          citis: 'tlak tamponu',
           hra: 'naplast',
-          hraUvod: 'Nalep náplast na ruku. Chyť ji prstem a přetáhni.',
+          hraUvod: 'Přetáhni náplast na ruku na obrázku.',
         },
         otazka: {
-          text: 'Co dostaneš na konci?',
+          text: 'Co ve hře lepíš na ruku?',
           odpovedi: [
-            { text: 'Sněhovou kouli', ikona: 'vlocka' },
             { text: 'Náplast', ikona: 'naplast', spravne: true },
+            { text: 'Vločku', ikona: 'vlocka' },
           ],
         },
         rodic: {
-          co: 'Sestra přitlačí tampon a nalepí náplast. Hotovo.',
-          jakDlouho: 'chvilku',
-          tipy: [
-            'Pochvalte konkrétně: „Moc hezky jsi dýchal/a a držel/a ruku v klidu.“',
-            'Připomeňte si, co dítěti pomohlo, a použijte to příště.',
-          ],
+          co: 'Po vytažení jehly sestra ošetří místo vpichu. Zeptejte se, co bude potřeba po odběru.',
+          jakDlouho: 'podle průběhu',
+          tipy: ['Zkuste pojmenovat, co dítě zvládlo. Třeba „Líbilo se mi, jak jsme spolu dýchali.“'],
         },
         nalepka: { nazev: 'Medaile', ikona: 'medaile' },
       },
@@ -228,35 +213,32 @@ export const postupy: Record<Vysetreni, Postup> = {
     nazev: 'EKG',
     kratce: 'EKG',
     ikona: 'vlnka',
-    popisDite: 'Přístroj si poslechne tvoje srdíčko a nakreslí jeho vlnky. Nepíchá to.',
-    popisRodic: 'Záznam elektrické činnosti srdce. Nebolí, je potřeba hlavně klidně ležet.',
+    popisDite: 'Když srdce bije, vysílá malé elektrické signály. Přístroj je umí nakreslit jako vlnky.',
+    popisRodic: 'Klidové EKG zaznamenává elektrickou činnost srdce. Tady ukazujeme vyšetření s nalepovacími elektrodami.',
     kroky: [
       {
         id: 'priprava',
         nazev: 'Příprava',
         ikona: 'tricko',
         dite: {
-          co: 'Sundáš tričko a lehneš si na lehátko.',
-          vidis: 'Lehátko a přístroj',
-          slysis: 'Sestřička ti řekne, co bude',
-          citis: 'Lehátko pod zády',
+          co: 'Při EKG se lékař dívá, jak ti bije srdce. Sestra ti může ukázat přístroj a nálepky.',
+          vidis: 'lehátko a přístroj s kabely',
+          slysis: 'vysvětlení sestry',
+          citis: 'povrch lehátka',
           hra: 'kdoSedi',
-          hraUvod: 'Kdo bude u tebe, až budeš ležet? Vyber si.',
+          hraUvod: 'Koho si přeješ mít u sebe? Vyber si ve hře.',
         },
         otazka: {
-          text: 'Kam si lehneš?',
+          text: 'Co při EKG sledujeme?',
           odpovedi: [
-            { text: 'Do rakety', ikona: 'raketa' },
-            { text: 'Na lehátko', ikona: 'lehatko', spravne: true },
+            { text: 'Oči', ikona: 'oko' },
+            { text: 'Srdce', ikona: 'srdce', spravne: true },
           ],
         },
         rodic: {
-          co: 'Dítě se svlékne do půl těla a lehne si na lehátko.',
-          jakDlouho: 'chvilku',
-          tipy: [
-            'Oblečte dítě do trička, které se snadno sundává.',
-            'Zůstaňte u hlavy dítěte, ať vás vidí.',
-          ],
+          co: 'Pro přiložení elektrod je potřeba odkrýt některá místa na těle. Personál vysvětlí, která to budou.',
+          jakDlouho: 'podle průběhu',
+          tipy: ['Zeptejte se, jak zajistit dítěti soukromí a kdo ho může doprovodit.'],
         },
         nalepka: { nazev: 'Tričko', ikona: 'tricko' },
       },
@@ -265,27 +247,24 @@ export const postupy: Record<Vysetreni, Postup> = {
         nazev: 'Nálepky',
         ikona: 'nalepka',
         dite: {
-          co: 'Sestřička ti nalepí studené nálepky s kabílky. Na hrudník, ruce a nohy. Nebolí to.',
-          vidis: 'Nálepky s kabílky',
-          slysis: 'Cvakání kabílků',
-          citis: 'Studené nálepky na kůži',
+          co: 'Sestra přilepí na kůži malé nálepky. Říká se jim elektrody. Kabely je spojí s přístrojem.',
+          vidis: 'nálepky a kabely',
+          slysis: 'šustění nálepek',
+          citis: 'jak nálepka přilne ke kůži',
           hra: 'nalepkyEkg',
-          hraUvod: 'Pomoz sestřičce. Přetáhni nálepky na kroužky.',
+          hraUvod: 'Přetáhni nálepky na kroužky na obrázku.',
         },
         otazka: {
-          text: 'Bolí nálepky?',
+          text: 'Co ve hře představuje elektrodu?',
           odpovedi: [
-            { text: 'Nebolí, jen studí', ikona: 'vlocka', spravne: true },
-            { text: 'Pálí', ikona: 'slunce' },
+            { text: 'Nálepka', ikona: 'nalepka', spravne: true },
+            { text: 'Vločka', ikona: 'vlocka' },
           ],
         },
         rodic: {
-          co: 'Sestra nalepí elektrody na hrudník, zápěstí a kotníky a připojí kabely. Nebolí to.',
-          jakDlouho: 'chvilku',
-          tipy: [
-            'Řekněte dopředu, že nálepky studí. Pak dítě nepřekvapí.',
-            'Nechte dítě kabílky spočítat, odvede to pozornost.',
-          ],
+          co: 'Elektrody snímají signály srdce. Při klidovém EKG se obvykle dávají na hrudník, ruce a nohy.',
+          jakDlouho: 'podle průběhu',
+          tipy: ['Pokud si chce dítě nálepku nejdřív prohlédnout, zeptejte se, zda to půjde.'],
         },
         nalepka: { nazev: 'Nálepkář', ikona: 'nalepka' },
       },
@@ -294,27 +273,24 @@ export const postupy: Record<Vysetreni, Postup> = {
         nazev: 'Socha',
         ikona: 'vlnka',
         dite: {
-          co: 'Chvilku ležíš úplně bez hnutí jako socha. Přístroj kreslí vlnky srdíčka.',
-          vidis: 'Vlnky srdíčka na obrazovce',
-          slysis: 'Ticho a tichý přístroj',
-          citis: 'Ležíš v klidu jako socha',
+          co: 'Přístroj kreslí vlnky. Když se hýbeš, hůř se čtou. Sestra tě může poprosit o klid.',
+          vidis: 'čáry na obrazovce',
+          slysis: 'hlas sestry',
+          citis: 'nálepky na kůži',
           hra: 'socha',
-          hraUvod: 'Polož telefon na stůl a nehýbej s ním. Když jsi socha, kreslí se vlnky.',
+          hraUvod: 'Teď si telefon zahraje na sochu. Polož ho na stůl a sleduj vlnky.',
         },
         otazka: {
-          text: 'Jak ležíš, když přístroj kreslí?',
+          text: 'Co přístroj kreslí?',
           odpovedi: [
-            { text: 'Skáču jako raketa', ikona: 'raketa' },
-            { text: 'Bez hnutí jako socha', ikona: 'lehatko', spravne: true },
+            { text: 'Hvězdičky', ikona: 'hvezda' },
+            { text: 'Vlnky', ikona: 'vlnka', spravne: true },
           ],
         },
         rodic: {
-          co: 'Přístroj zaznamenává. Dítě má ležet v klidu a nemluvit, jinak se záznam opakuje.',
-          jakDlouho: 'chvilku',
-          tipy: [
-            'Hrajte si na sochu: kdo vydrží déle bez hnutí.',
-            'Držte dítě za ruku nebo za nohu, ať se cítí v bezpečí.',
-          ],
+          co: 'Pohyb může záznam rušit. Personál dítěti ukáže, jakou polohu zaujmout.',
+          jakDlouho: 'podle průběhu',
+          tipy: ['Pokud je pro dítě těžké zůstat v klidu, řekněte to personálu. Zeptejte se, co by mohlo pomoci.'],
         },
         nalepka: { nazev: 'Socha', ikona: 'vlnka' },
       },
@@ -323,24 +299,24 @@ export const postupy: Record<Vysetreni, Postup> = {
         nazev: 'Hotovo',
         ikona: 'medaile',
         dite: {
-          co: 'Nálepky dolů a je hotovo!',
-          vidis: 'Jak nálepky jdou dolů',
-          slysis: '„Hotovo!“',
-          citis: 'Trošku to zatahá, jako náplast',
+          co: 'Po měření sestra odpojí kabely a sundá nálepky. Jestli tě to tahá nebo bolí, řekni jí to.',
+          vidis: 'odlepenou nálepku',
+          slysis: 'šustění nálepek',
+          citis: 'zatažení za kůži',
           hra: 'sundatNalepky',
-          hraUvod: 'Sundej nálepky. Ťukni na každou.',
+          hraUvod: 'Ve hře sundej nálepky. Ťukni na každou z nich.',
         },
         otazka: {
-          text: 'Co se stane s nálepkami?',
+          text: 'Co ve hře sundáváš?',
           odpovedi: [
-            { text: 'Půjdou dolů', ikona: 'nalepka', spravne: true },
-            { text: 'Zůstanou navždy', ikona: 'hvezda' },
+            { text: 'Nálepky', ikona: 'nalepka', spravne: true },
+            { text: 'Tričko', ikona: 'tricko' },
           ],
         },
         rodic: {
-          co: 'Sestra sundá elektrody, dítě se obleče. Hotovo.',
-          jakDlouho: 'chvilku',
-          tipy: ['Pochvalte konkrétně: „Ležel/a jsi úplně jako socha, to bylo skvělé.“'],
+          co: 'Odlepování elektrod může být nepříjemné. Dejte dítěti prostor říct, co cítí.',
+          jakDlouho: 'podle průběhu',
+          tipy: ['Zeptejte se, co dítě překvapilo a co mu pomohlo.'],
         },
         nalepka: { nazev: 'Medaile', ikona: 'medaile' },
       },
@@ -352,32 +328,32 @@ export const postupy: Record<Vysetreni, Postup> = {
     nazev: 'Ultrazvuk',
     kratce: 'ultrazvuk',
     ikona: 'obrazovka',
-    popisDite: 'Doktor se podívá do bříška kouzelnou myškou. Na obrazovce uvidí obrázky zevnitř.',
-    popisRodic: 'Ultrazvukové vyšetření břicha. Nebolí, gel je studený.',
+    popisDite: 'Ultrazvuk umí pomocí zvuku ukázat, jak to vypadá uvnitř těla. Obrázky se objeví na obrazovce.',
+    popisRodic: 'Ukázka ultrazvuku přes kůži. Kterou část těla bude tým vyšetřovat a jak se připravit, zjistíte na pracovišti.',
     kroky: [
       {
         id: 'priprava',
         nazev: 'Příprava',
         ikona: 'lehatko',
         dite: {
-          co: 'Lehneš si a ukážeš bříško.',
-          vidis: 'Lehátko a obrazovku',
-          slysis: 'Doktor ti řekne, co bude',
-          citis: 'Měkké lehátko',
+          co: 'Lékař má v ruce sondu. Sonda vysílá zvuk, který neslyšíme. Můžeš se zeptat, kam ti ji přiloží.',
+          vidis: 'sondu a obrazovku',
+          slysis: 'hlas lékaře',
+          citis: 'povrch lehátka',
           hra: 'kdoSedi',
-          hraUvod: 'Kdo bude u tebe? Vyber si.',
+          hraUvod: 'Koho si přeješ mít u sebe? Vyber si ve hře.',
         },
         otazka: {
-          text: 'Co ukážeš doktorovi?',
+          text: 'Co má lékař v ruce?',
           odpovedi: [
-            { text: 'Ucho', ikona: 'ucho' },
-            { text: 'Bříško', ikona: 'bricho', spravne: true },
+            { text: 'Sondu', ikona: 'mys', spravne: true },
+            { text: 'Balónek', ikona: 'balonek' },
           ],
         },
         rodic: {
-          co: 'Dítě si lehne na lehátko a odhalí břicho.',
-          jakDlouho: 'chvilku',
-          tipy: ['Posaďte se k hlavě dítěte, ať vás vidí.', 'Mluvte klidně a normálně.'],
+          co: 'Ve hře vyšetřujeme Hugovo bříško. U vašeho dítěte může jít o jiné místo.',
+          jakDlouho: 'podle průběhu',
+          tipy: ['Zeptejte se, kdo může dítě doprovodit. Personál vám ukáže, co je třeba odkrýt.'],
         },
         nalepka: { nazev: 'Lehátko', ikona: 'lehatko' },
       },
@@ -386,79 +362,76 @@ export const postupy: Record<Vysetreni, Postup> = {
         nazev: 'Gel',
         ikona: 'gel',
         dite: {
-          co: 'Na bříško dají studený gel. Je jako studený puding.',
-          vidis: 'Průhledný gel',
-          slysis: 'Žbluňk z lahvičky',
-          citis: 'Studený jako puding z lednice',
+          co: 'Mezi sondu a kůži patří gel. Pomáhá, aby byl obrázek dobře vidět. Může být teplý nebo chladit.',
+          vidis: 'kapku gelu',
+          slysis: 'zvuk při zmáčknutí lahvičky',
+          citis: 'kluzký gel na kůži',
           hra: 'gel',
-          hraUvod: 'Ťukej na bříško a mačkej gel. Žbluňk!',
+          hraUvod: 'Ve hře ťukej na Hugovo bříško. Přidáš tak kapky gelu.',
         },
         otazka: {
-          text: 'Jaký je gel?',
+          text: 'Co patří mezi sondu a kůži?',
           odpovedi: [
-            { text: 'Studený jako puding', ikona: 'vlocka', spravne: true },
-            { text: 'Horký jako čaj', ikona: 'slunce' },
+            { text: 'Nálepka', ikona: 'nalepka' },
+            { text: 'Gel', ikona: 'gel', spravne: true },
           ],
         },
         rodic: {
-          co: 'Na břicho se nanese gel. Je studený, ale neškodný a snadno se utře.',
-          jakDlouho: 'chvilku',
-          tipy: ['Řekněte předem, že gel studí. Můžete se spolu zasmát, že je to jako puding.'],
+          co: 'Gel pomáhá přenášet zvuk mezi sondou a kůží. Některá pracoviště ho ohřívají.',
+          jakDlouho: 'podle průběhu',
+          tipy: ['Nechte dítě popsat, jaký je gel na dotek.'],
         },
-        nalepka: { nazev: 'Puding', ikona: 'gel' },
+        nalepka: { nazev: 'Kapka gelu', ikona: 'gel' },
       },
       {
         id: 'vysetreni',
-        nazev: 'Myška',
+        nazev: 'Sonda',
         ikona: 'mys',
         dite: {
-          co: 'Doktor jezdí po bříšku hladkou myškou. Na obrazovce jsou obrázky zevnitř. Nebolí to, může to lechtat.',
-          vidis: 'Obrázky zevnitř na obrazovce',
-          slysis: 'Doktor popisuje, co vidí',
-          citis: 'Hladká myška jezdí, může to lechtat',
+          co: 'Lékař posouvá sondu po kůži a na obrazovce sleduje obrázky. Jestli tě sonda tlačí nebo něco bolí, řekni mu to.',
+          vidis: 'obrázky na obrazovce',
+          slysis: 'cvakání tlačítek',
+          citis: 'tlak sondy',
           hra: 'ultrazvuk',
-          hraUvod: 'Jezdi prstem po bříšku a najdi, co je uvnitř!',
+          hraUvod: 'Ve hře přejeď prstem po Hugově bříšku a odkryj schované srdíčko.',
         },
         otazka: {
-          text: 'Bolí ultrazvuk?',
+          text: 'Kde lékař vidí obrázky ze sondy?',
           odpovedi: [
-            { text: 'Pálí', ikona: 'slunce' },
-            { text: 'Nebolí, může lechtat', ikona: 'mys', spravne: true },
+            { text: 'Na obrazovce', ikona: 'obrazovka', spravne: true },
+            { text: 'V knížce', ikona: 'kniha' },
           ],
         },
         rodic: {
-          co: 'Lékař přejíždí sondou po břiše a někdy mírně zatlačí. Dítě může být požádáno, aby se otočilo nebo zadrželo dech.',
-          jakDlouho: 'pár minut',
-          tipy: [
-            'Ukazujte dítěti obrazovku a ptejte se, co tam vidí.',
-            'Když to lechtá, smát se je v pořádku.',
-          ],
+          co: 'Lékař může požádat dítě o změnu polohy. Srdíčko ve hře je vymyšlený obrázek.',
+          jakDlouho: 'podle průběhu',
+          tipy: ['Pokud vás zajímá, co je na obrazovce, zeptejte se lékaře.'],
         },
-        nalepka: { nazev: 'Myška', ikona: 'mys' },
+        nalepka: { nazev: 'Sonda', ikona: 'mys' },
       },
       {
         id: 'hotovo',
         nazev: 'Hotovo',
         ikona: 'medaile',
         dite: {
-          co: 'Utřeme gel a je hotovo!',
-          vidis: 'Papírový ručník',
-          slysis: '„Hotovo!“',
-          citis: 'Bříško je zase suché',
+          co: 'Po vyšetření může na kůži zůstat gel. Dá se otřít třeba papírovým ručníkem.',
+          vidis: 'papírový ručník',
+          slysis: 'šustění papíru',
+          citis: 'jak ručník klouže po kůži',
           hra: 'utritGel',
-          hraUvod: 'Utři gel z bříška. Jezdi prstem sem a tam.',
+          hraUvod: 'Ve hře setři gel z Hugova bříška. Přejeď po něm prstem.',
         },
         otazka: {
-          text: 'Co uděláme s gelem?',
+          text: 'Co ve hře utíráš z Hugova bříška?',
           odpovedi: [
-            { text: 'Utřeme ho', ikona: 'rucnik', spravne: true },
-            { text: 'Necháme ho tam', ikona: 'gel' },
+            { text: 'Hvězdičky', ikona: 'hvezda' },
+            { text: 'Gel', ikona: 'gel', spravne: true },
           ],
         },
         rodic: {
-          co: 'Gel se utře papírovým ručníkem, dítě se obleče. Hotovo.',
-          jakDlouho: 'chvilku',
-          tipy: ['Pochvalte konkrétně: „Krásně jsi ležel/a a ukázal/a bříško.“'],
+          co: 'Po vyšetření se zbytky gelu z kůže otřou.',
+          jakDlouho: 'podle průběhu',
+          tipy: ['Zeptejte se, kdo vám vysvětlí výsledek vyšetření.'],
         },
         nalepka: { nazev: 'Medaile', ikona: 'medaile' },
       },
@@ -472,14 +445,14 @@ export const poradiVysetreni: Vysetreni[] = ['odber', 'ekg', 'uzv'];
 
 export const planOtazky = {
   divat: {
-    text: 'Budeš se dívat, nebo koukat jinam?',
+    text: 'Kam se chceš dívat?',
     moznosti: [
-      { id: 'divat', text: 'Budu se dívat', ikona: 'divat', fraze: 'dívá se' },
-      { id: 'jinam', text: 'Budu koukat jinam', ikona: 'jinam', fraze: 'kouká jinam' },
+      { id: 'divat', text: 'Chci se dívat', ikona: 'divat', fraze: 'dívá se' },
+      { id: 'jinam', text: 'Raději jinam', ikona: 'jinam', fraze: 'kouká jinam' },
     ],
   },
   pomoc: {
-    text: 'Co ti pomůže? Vyber jednu nebo dvě věci.',
+    text: 'Co chceš zkusit? Vyber jednu nebo dvě věci.',
     moznosti: [
       { id: 'dychat', text: 'Dýchat s Hugem', ikona: 'srdce', fraze: 'dýchá s Hugem' },
       { id: 'pocitat', text: 'Počítat do deseti', ikona: 'deset', fraze: 'počítá do deseti' },
@@ -488,7 +461,7 @@ export const planOtazky = {
     ],
   },
   ruka: {
-    text: 'Kdo tě bude držet za ruku?',
+    text: 'Čí ruku si přeješ držet, když to půjde?',
     moznosti: [
       { id: 'maminka', text: 'Maminka', ikona: 'maminka', fraze: 'maminka drží ruku' },
       { id: 'tatinek', text: 'Tatínek', ikona: 'tatinek', fraze: 'tatínek drží ruku' },
@@ -516,25 +489,24 @@ export function textPlanu(p: Plan): string {
 
 /* ------------------------------------------------------------------ pro rodiče: před návštěvou */
 
+// Zaškrtnuté položky se ukládají podle pozice. Při změnách zachováme pořadí i význam.
 export const predNavstevou = [
   'Oblíbená hračka nebo plyšák',
-  'Pití a svačina na potom',
-  'Pohodlné triko s krátkým rukávem',
-  'Kartička pojišťovny a doporučení od lékaře',
-  'Něco na zabavení při čekání (knížka, omalovánky)',
-  'Promluvte si doma o tom, co se bude dít, ne až v čekárně',
+  'Pití a svačina podle pokynů pracoviště',
+  'Pohodlné oblečení',
+  'Kartička pojišťovny a případné doporučení od lékaře',
+  'Knížka nebo omalovánky na čekání',
+  'Společný rozhovor o tom, co dítě při návštěvě čeká',
 ];
 
 export const obecneTipy = [
-  'Zůstaňte v klidu a mluvte normálně.',
-  'Držte dítě nebo ho mějte na klíně.',
-  'Neříkejte „nebude to bolet“. Řekněte „píchne to jako komár a hned je to pryč“.',
-  'Mluvte o něčem hezkém.',
-  'Potom chvalte konkrétně, co dítě zvládlo.',
-  'Nevyhrožujte injekcí ani doktorem.',
-  'Řekněte pravdu, kdy to bude, ne „až potom“, když to je teď.',
+  'Zeptejte se dítěte, co už o vyšetření ví a co by chtělo vědět.',
+  'Popište, co se může dít. Když něco nevíte, můžete říct „Na to se společně zeptáme.“',
+  'Pokud má dítě strach, dejte mu čas o něm mluvit.',
+  'Nabídněte dítěti volbu, kterou můžete splnit. Třeba kterou hračku si vezme s sebou.',
+  'S personálem se domluvte, jak můžete dítě během vyšetření podpořit.',
+  'Po návštěvě si povězte, co dítěti pomohlo a co by příště chtělo jinak.',
 ];
 
-/** Lačnění, léky, znecitlivující masti: nic nevymýšlíme, jen odkaz na pokyny. */
 export const lekarskyPokyn =
-  'Lačnění, léky a znecitlivující mast: řiďte se pokyny od lékaře / FN Brno. Když si nejste jistí, zavolejte na pracoviště, kam jdete.';
+  'Pokyny pracoviště mají přednost před hrou. Na jídlo, pití, léky a případné znecitlivění se před návštěvou zeptejte týmu, který dítě vyšetří.';
