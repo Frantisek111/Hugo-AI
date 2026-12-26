@@ -146,10 +146,11 @@ export const api = {
   vysledky: (f: FiltrVysledku) => call<Vysledky>('GET', `/api/vysledky${dotazVysledku(f)}`),
   /** URL pro <a href download>; prohlížeč pošle cookie relace sám */
   vysledkyCsvUrl: (f: FiltrVysledku) => `/api/vysledky${dotazVysledku(f, 'csv')}`,
-  firmwareSeznam: () => call<FirmwareSoubor[]>('GET', '/api/firmware'),
+  firmwarePrehled: () => call<{ povoleno: boolean; soubory: FirmwareSoubor[] }>('GET', '/api/firmware/prehled'),
   firmwareNahrat: (soubor: File) => nahratBinarku(soubor),
-  firmwareSmazat: (soubor: string) => call<{ ok: true }>('DELETE', `/api/firmware/${e(soubor)}`),
-  aktualizovat: (id: string, soubor: string) => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/ota`, { soubor }),
+  firmwareSmazat: (soubor: string, sha256: string) => call<{ ok: true }>('DELETE', `/api/firmware/${e(soubor)}`, { sha256 }),
+  aktualizovat: (id: string, data: { soubor: string; sha256: string; mac: string; ota_revize: string }) =>
+    call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/ota`, data),
 
   /* FÁZE 7 – InterSystems IRIS for Health (viz src/shared/iris.ts) */
   iris: {

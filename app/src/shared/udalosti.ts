@@ -295,7 +295,9 @@ export interface Relace {
 export interface SpojeniZarizeni {
   pripojeno: boolean;
   /** Do potvrzení změny nesmí medvídek dostat další dítě ani zprávu určenou jiné návštěvě. */
-  nepotvrzeno?: 'vydat' | 'vratit' | 'odparovat';
+  nepotvrzeno?: 'vydat' | 'vratit' | 'odparovat' | 'ota';
+  /** Revize pro aktualizaci právě připojeného medvídka. */
+  ota_revize?: string;
   /** ISO čas poslední zprávy od medvídka; null = od startu serveru se neozval */
   posledni_kontakt: string | null;
   /** stav z firmwaru: klid | poslouchá | přemýšlí | mluví | chyba | wifi | start */
@@ -384,6 +386,8 @@ export interface PrikazVysledek {
 export interface FirmwareSoubor {
   soubor: string;
   velikost: number;
+  /** Bez otisku konkrétní verze nelze obraz smazat ani odeslat. */
+  sha256?: string;
   md5: string;
   nahrano: string;
 }

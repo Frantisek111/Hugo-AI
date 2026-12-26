@@ -29,6 +29,7 @@ export const CEKA_NA_POTVRZENI = {
   vydat: 'Čeká na potvrzení vydání',
   vratit: 'Čeká na potvrzení smazání',
   odparovat: 'Čeká na odpárování',
+  ota: 'Čeká na nové připojení po příkazu k aktualizaci',
 } satisfies Record<NonNullable<SpojeniZarizeni['nepotvrzeno']>, string>;
 
 /** Při změně návštěvy se nesmí formuláře ani rozepsané zprávy přenést na jiné dítě. */
