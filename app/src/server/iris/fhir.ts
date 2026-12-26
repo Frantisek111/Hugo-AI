@@ -93,22 +93,33 @@ async function obsah(r: Response, d: Dotaz): Promise<unknown> {
   }
 }
 
-/** Parametry další stránky určuje server. Přístupové údaje smějí jen na tutéž cestu vyhledávání. */
-function dalsiStrana(link: unknown, aktualni: URL): URL | undefined {
+/** Odkaz může obsahovat citlivé údaje. Soukromé hledání využije pouze informaci o jeho přítomnosti. */
+function odkazDalsi(link: unknown): string | undefined {
   if (link === undefined) return;
   over(Array.isArray(link));
-  let dalsi: URL | undefined;
+  let dalsi: string | undefined;
   for (const l of link) {
     over(objekt(l) && typeof l.relation === 'string' && typeof l.url === 'string' && l.url.length > 0);
     if (l.relation !== 'next') continue;
     over(!dalsi && l.url.length <= 8192 && !/[\s\\#]/.test(l.url) && !l.url.startsWith('//'), NEUPLNE);
-    over(!/(?:^|\/)(?:\.|%2e){1,2}(?:\/|$)/i.test(l.url.split('?')[0]), NEUPLNE);
-    try { dalsi = new URL(l.url, aktualni); } catch { throw new FhirChyba(NEUPLNE, 502); }
-    over(dalsi.origin === aktualni.origin && dalsi.pathname === aktualni.pathname
-      && !dalsi.username && !dalsi.password && dalsi.search, NEUPLNE);
+    dalsi = l.url;
   }
   return dalsi;
 }
+
+/** Parametry další stránky určuje server. Přístupové údaje smějí jen na tutéž cestu vyhledávání. */
+function dalsiStrana(link: unknown, aktualni: URL): URL | undefined {
+  const odkaz = odkazDalsi(link);
+  if (!odkaz) return;
+  over(!/(?:^|\/)(?:\.|%2e){1,2}(?:\/|$)/i.test(odkaz.split('?')[0]), NEUPLNE);
+  let dalsi: URL;
+  try { dalsi = new URL(odkaz, aktualni); } catch { throw new FhirChyba(NEUPLNE, 502); }
+  over(dalsi.origin === aktualni.origin && dalsi.pathname === aktualni.pathname
+    && !dalsi.username && !dalsi.password && dalsi.search, NEUPLNE);
+  return dalsi;
+}
+
+interface Strana { zaznamy: Zdroj[]; dalsi: boolean }
 
 export class FhirKlient {
   constructor(private readonly cfg: () => IrisConfig, private readonly fetchFn: typeof fetch = fetch) {}
@@ -144,16 +155,19 @@ export class FhirKlient {
   private async pozadavek(d: Dotaz, url: URL, metoda = 'GET', telo?: unknown): Promise<unknown> {
     d.signal.throwIfAborted();
     const hlavicky: Record<string, string> = { Accept: 'application/fhir+json', Authorization: d.autorizace };
-    if (telo !== undefined) hlavicky['Content-Type'] = 'application/fhir+json';
+    const formular = telo instanceof URLSearchParams;
+    const cteni = metoda === 'GET' || formular;
+    if (telo !== undefined) hlavicky['Content-Type'] = formular ? 'application/x-www-form-urlencoded' : 'application/fhir+json';
     const r = await this.fetchFn(url.href, {
-      method: metoda, redirect: 'error', headers: hlavicky, body: telo === undefined ? undefined : JSON.stringify(telo),
+      method: metoda, redirect: 'error', headers: hlavicky, body: formular ? telo.toString() : JSON.stringify(telo),
       signal: d.signal,
     });
     d.signal.throwIfAborted();
     if (!r.ok) throw new FhirChyba('Server FHIR odmítl požadavek (HTTP ' + r.status + ').', r.status);
-    over(!r.redirected && (metoda === 'GET' ? r.status === 200 : [200, 201, 204].includes(r.status)));
+    over(!r.redirected && (cteni ? r.status === 200 : [200, 201, 204].includes(r.status)));
+    if (formular) over(/^application\/(?:fhir\+)?json(?:\s*;|$)/i.test(r.headers.get('content-type') ?? ''));
     const data = await obsah(r, d);
-    if (metoda !== 'GET' && (data === undefined || (objekt(data) && data.id === undefined))) {
+    if (!cteni && (data === undefined || (objekt(data) && data.id === undefined))) {
       const lokace = r.headers.get('location') ?? r.headers.get('content-location') ?? '';
       const id = /\/([^/]+)\/_history\//.exec(lokace)?.[1] ?? lokace.split('/').filter(Boolean).at(-1);
       if (idFhir(id)) return { ...(objekt(data) ? data : {}), id };
@@ -199,23 +213,30 @@ export class FhirKlient {
     });
   }
 
-  hledat(typ: string, parametry: Record<string, string>): Promise<Zdroj[]> {
-    return this.vyhledat(typ, parametry, false);
+  async hledat(typ: string, parametry: Record<string, string>): Promise<Zdroj[]> {
+    return (await this.vyhledat(typ, parametry, 'strana')).zaznamy;
   }
 
-  hledatVse(typ: string, parametry: Record<string, string>): Promise<Zdroj[]> {
-    return this.vyhledat(typ, parametry, true);
+  async hledatVse(typ: string, parametry: Record<string, string>): Promise<Zdroj[]> {
+    return (await this.vyhledat(typ, parametry, 'vse')).zaznamy;
   }
 
-  private vyhledat(typ: string, parametry: Record<string, string>, vse: boolean): Promise<Zdroj[]> {
+  /** Jedna stránka přes FHIR POST _search. Žádné parametry v URL ani následování odkazů serveru. */
+  hledatSoukrome(typ: string, parametry: Record<string, string>): Promise<Strana> {
+    return this.vyhledat(typ, parametry, 'soukrome');
+  }
+
+  private vyhledat(typ: string, parametry: Record<string, string>, rezim: 'strana' | 'vse' | 'soukrome'): Promise<Strana> {
     return this.dotaz(async (d) => {
       over(typZdroje(typ));
-      const prvni = new URL(typ, d.zaklad);
+      const soukrome = rezim === 'soukrome';
+      const vse = rezim === 'vse';
+      const prvni = new URL(soukrome ? typ + '/_search' : typ, d.zaklad);
       const q = new URLSearchParams(parametry);
       if (vse) q.set('_total', 'accurate');
       // I zúžená odpověď musí umožnit kontrolu značek ukázkových dat.
       if (q.has('_elements')) q.set('_elements', [...new Set([...q.get('_elements')!.split(','), 'id', 'meta'])].join(','));
-      prvni.search = q.toString();
+      if (!soukrome) prvni.search = q.toString();
       const navstivene = new Set<string>();
       const shody = new Set<string>();
       const prilohy = new Map<string, { zdroj: Zdroj; strana: number }>();
@@ -227,7 +248,7 @@ export class FhirKlient {
         over(!navstivene.has(url.href), NEUPLNE);
         over(navstivene.size < MAX_STRAN, PRILIS);
         navstivene.add(url.href);
-        const b = await this.pozadavek(d, url);
+        const b: unknown = soukrome ? await this.pozadavek(d, url, 'POST', q) : await this.pozadavek(d, url);
         over(objekt(b) && b.resourceType === 'Bundle' && b.type === 'searchset');
         if (b.total !== undefined) {
           over(typeof b.total === 'number' && Number.isSafeInteger(b.total) && b.total >= 0);
@@ -248,6 +269,7 @@ export class FhirKlient {
           }
           over(idFhir(z.id));
           const klic = z.resourceType + '/' + z.id;
+          if (soukrome) over(!shody.has(klic) && !prilohy.has(klic), NEUPLNE);
           if (rezim === 'include' || (rezim === undefined && z.resourceType !== typ)) {
             over(q.has('_include') || q.has('_revinclude'));
             if (q.get('_include') === 'Observation:encounter') over(z.resourceType === 'Encounter');
@@ -268,10 +290,14 @@ export class FhirKlient {
         }
         // Bundle.total zahrnuje i ukázky, ale pouze mezi vlastními výsledky dotazu.
         over(celkem === undefined || shody.size <= celkem, NEUPLNE);
+        if (soukrome) {
+          const dalsi = odkazDalsi(b.link) !== undefined || (celkem !== undefined && celkem > shody.size);
+          return { zaznamy: vysledek, dalsi };
+        }
         url = vse ? dalsiStrana(b.link, url) : undefined;
       }
       over(!vse || celkem === undefined || shody.size === celkem, NEUPLNE);
-      return vysledek;
+      return { zaznamy: vysledek, dalsi: false };
     });
   }
 

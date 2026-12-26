@@ -205,3 +205,98 @@ describe('Čtení a ověření serveru', () => {
     await expect(sestava([null]).klient.aktualizovat(pacient)).rejects.toBeInstanceOf(FhirChyba);
   });
 });
+
+describe('Soukromé hledání přes formulář FHIR', () => {
+  const jmeno = 'Žofie + Anna & Márie? #1';
+  const citlivyOdkaz = 'https://jinde.invalid/fhir/r4/Patient?name=SoukromeJmeno';
+
+  it('předá parametry jen v těle formuláře, odkaz nevrátí ani nenásleduje', async () => {
+    const { klient, volani } = sestava([strana([zaznam(pacient)], undefined, citlivyOdkaz)]);
+    const parametry = Object.freeze({ name: jmeno, birthdate: 'gt2007-04-22', _count: '30', _elements: 'name,birthDate' });
+    const data = await klient.hledatSoukrome('Patient', parametry);
+    expect(data).toEqual({ zaznamy: [pacient], dalsi: true });
+    expect(volani).toHaveLength(1);
+    const { url, init } = volani[0];
+    expect(url.href).toBe(cfg.fhirUrl + '/Patient/_search');
+    expect(init).toMatchObject({ method: 'POST', redirect: 'error' });
+    expect(new Headers(init?.headers).get('Content-Type')).toBe('application/x-www-form-urlencoded');
+    expect(new Headers(init?.headers).get('Accept')).toBe('application/fhir+json');
+    expect(Object.fromEntries(new URLSearchParams(String(init?.body)))).toEqual({
+      ...parametry, _elements: 'name,birthDate,id,meta',
+    });
+  });
+
+  it('bez odkazů a celkového počtu vrátí první stránku, prázdný dotaz nemá parametry v URL', async () => {
+    const odpoved = new Response(JSON.stringify({ resourceType: 'Bundle', type: 'searchset' }), {
+      headers: { 'Content-Type': 'application/json; charset=utf-8' },
+    });
+    const { klient, volani } = sestava([odpoved, strana([zaznam(pacient)])]);
+    await expect(klient.hledatSoukrome('Patient', {})).resolves.toEqual({ zaznamy: [], dalsi: false });
+    expect(volani[0].url.search).toBe('');
+    expect(volani[0].init?.body).toBe('');
+    await expect(klient.hledatSoukrome('Patient', { _count: '1' })).resolves.toEqual({ zaznamy: [pacient], dalsi: false });
+  });
+
+  it('zjistí další výsledky podle počtu shod před skrytím ukázkových dat a bez příloh', async () => {
+    const ukazka = { ...pacient, id: 'P2', meta: demo };
+    const prilozena = { resourceType: 'Encounter', id: 'E1' };
+    const pomucka = { resourceType: 'OperationOutcome', issue: [{ severity: 'information', code: 'informational' }] };
+    const radky = [zaznam(pacient), zaznam(ukazka), zaznam(prilozena, 'include'), zaznam(pomucka, 'outcome')];
+    const parametry = { name: jmeno, _revinclude: 'Encounter:patient' };
+    for (const povoleno of [false, true]) {
+      const { klient } = sestava([strana(radky, 2), strana(radky, 3)], povoleno);
+      const zaznamy = povoleno ? [pacient, ukazka, prilozena] : [pacient, prilozena];
+      await expect(klient.hledatSoukrome('Patient', parametry)).resolves.toEqual({ zaznamy, dalsi: false });
+      await expect(klient.hledatSoukrome('Patient', parametry)).resolves.toEqual({ zaznamy, dalsi: true });
+    }
+  });
+
+  it('odmítne konflikty, přesměrování, neúplné a neplatné odpovědi bez prozrazení údajů', async () => {
+    const next = { relation: 'next', url: citlivyOdkaz };
+    const telo = JSON.stringify(strana([zaznam(pacient)], 1));
+    const kopie = zaznam({ ...pacient, active: false }, 'include');
+    for (const r of [
+      strana([zaznam(pacient)], 0), strana([zaznam(pacient), zaznam(pacient)], 2),
+      strana([zaznam(pacient), kopie], 1), strana([kopie, zaznam(pacient)], 1),
+      { ...strana([]), link: [next, next] }, { ...strana([]), link: [{ relation: 'next' }] },
+      Response.redirect(citlivyOdkaz), new Response(jmeno, { status: 403 }), new Error(citlivyOdkaz),
+      new Response(telo, { headers: { 'Content-Type': 'text/html' } }),
+      new Response(telo, { status: 201, headers: { 'Content-Type': 'application/fhir+json' } }),
+      new Response(null, { status: 204, headers: { Location: citlivyOdkaz } }),
+      new Response(jmeno, { headers: { 'Content-Type': 'application/json' } }),
+    ]) {
+      const { klient, volani } = sestava([r]);
+      const vysledek = klient.hledatSoukrome('Patient', { name: jmeno, _include: 'Patient:link' });
+      await expect(vysledek).rejects.toBeInstanceOf(FhirChyba);
+      await expect(vysledek).rejects.toMatchObject({ message: expect.not.stringMatching(/Žofie|SoukromeJmeno|invalid/) });
+      expect(volani).toHaveLength(1);
+      expect(volani[0].url.href).toBe(cfg.fhirUrl + '/Patient/_search');
+    }
+    const { klient, volani } = sestava([]);
+    await expect(klient.hledatSoukrome('Patient?name=Eva', {})).rejects.toBeInstanceOf(FhirChyba);
+    expect(volani).toHaveLength(0);
+  });
+
+  it('použije společný časový limit i při čekání na odpověď formuláře', async () => {
+    vi.useFakeTimers();
+    const { klient, volani } = sestava([new Response(new ReadableStream(), { headers: { 'Content-Type': 'application/json' } })]);
+    const vysledek = expect(klient.hledatSoukrome('Patient', { name: jmeno })).rejects.toMatchObject({
+      status: 0, message: 'FHIR server neodpověděl včas.',
+    });
+    await vi.advanceTimersByTimeAsync(10_001);
+    await vysledek;
+    expect(volani[0].init?.signal?.aborted).toBe(true);
+  });
+
+  it('po soukromém dotazu ponechá běžnému GET a zápisu jejich přenosový formát', async () => {
+    const { klient, volani } = sestava([strana([]), strana([]), pacient]);
+    await klient.hledatSoukrome('Patient', { name: jmeno });
+    await klient.hledat('Patient', { _count: '5' });
+    await klient.vytvorit({ resourceType: 'Patient', active: true });
+    expect(volani[1].url.href).toBe(cfg.fhirUrl + '/Patient?_count=5');
+    expect(volani[1].init?.method).toBe('GET');
+    expect(volani[1].init?.body).toBeUndefined();
+    expect(new Headers(volani[2].init?.headers).get('Content-Type')).toBe('application/fhir+json');
+    expect(JSON.parse(String(volani[2].init?.body))).toEqual({ resourceType: 'Patient', active: true });
+  });
+});
