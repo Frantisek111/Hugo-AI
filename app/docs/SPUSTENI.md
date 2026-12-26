@@ -1,6 +1,6 @@
 # Spuštění HUGO Centra na počítači oddělení
 
-Web pro personál i jeho API obsluhuje jeden proces na počítači Centra. Ve výchozím nastavení se k němu připojíte jen na tomto počítači. Přístup z telefonů vyžaduje samostatné nastavení níže. Zprovoznění medvídků a rodičovské služby popisuje [hlavní příručka](../README.md).
+Web pro personál i jeho API obsluhuje jeden proces na počítači Centra. Ve výchozím nastavení se k němu připojíte jen na tomto počítači. Přístup z telefonů vyžaduje samostatné nastavení níže. Zprovoznění medvídků a rodičovské služby popisuje [hlavní příručka](../README.md). Před první návštěvou s pacientem projděte s pracovištěm [kontrolní seznam pro pilotní provoz](NEMOCNICE.md).
 
 ## Příprava a aktualizace
 
@@ -13,7 +13,7 @@ npm ci --include=dev
 npm run build
 ```
 
-Zkontrolujte, že oba příkazy uspěly. Na počítači ponechte celou aplikaci včetně `src`, `node_modules`, `relay/cesty.json`, `firmware-ref/config.h.reference` a `dist`. Do `dist` neukládejte data, klíče, zálohy ani odkazy do jiných složek.
+Zkontrolujte, že oba příkazy uspěly. Pod účtem služby a se stejnými proměnnými prostředí proveďte `npm run kontrola`. Při chybě nepokračujte. Každé upozornění posuďte podle [výkladu výsledků kontroly](KONTROLA.md). Na počítači ponechte celou aplikaci včetně `src`, `node_modules`, `relay/cesty.json`, `firmware-ref/config.h.reference` a `dist`. Do `dist` neukládejte data, klíče, zálohy ani odkazy do jiných složek.
 
 ## Běžné spuštění
 
@@ -32,6 +32,10 @@ Bez propojení ponechte `IRIS_ENABLED=0`. Personál může zadat návštěvu ru�
 1. Vyžádejte si vyhrazený účet a službu FHIR R4 s přístupem omezeným na jedno oddělení. Omezení musí platit i při vyhledávání a načítání souvisejících záznamů na straně nemocničního systému. Účet potřebuje čtení a vyhledávání. Oprávnění k vytváření a změnám záznamů mu nepřidělujte.
 2. V souboru `.env` zadejte přesný název oddělení ze seznamu Centra do `IRIS_ODDELENI`, adresu služby HTTPS bez přihlašovacích údajů a parametrů do `IRIS_FHIR_URL`, účet do `IRIS_USER` a jeho heslo do `IRIS_PASS`. Nastavte `IRIS_ENABLED=1` a `HUGO_DEMO=0`. Po změně restartujte Centrum. Nemocniční připojení nespouští SQL ani vektorové vyhledávání.
 3. V **Nastavení → Integrace** zkontrolujte označení **Pouze čtení**, název oddělení a adresu. **Otestovat spojení** ověří odpověď služby na dotaz `GET metadata`. Samostatně vyzkoušejte hledání podle křestního jména a data narození, předchozí návštěvy i odmítnutí přístupu uživatele jiného oddělení. Hledání používá `POST Patient/_search`. Jméno a datum se odesílají v těle požadavku. Zkontrolujte také nastavení protokolů a přístup k nim na nemocniční straně.
+
+Při zkoušce otevřete ve dvou kartách stejný zkušební záznam. Nový výběr stejného pacienta nahradí předchozí nabídku. Starší karta musí při pokusu o založení návštěvy nabídnout nový výběr. Výběr platí nejvýše 15 minut v dané odemčené relaci a po úspěšném založení návštěvy ho nelze použít podruhé.
+
+Po restartu ověřte předchozí návštěvy u stejného zkušebního záznamu. Centrum před načtením historie nebo profilu porovnává původní zdroj a následně i totožnost včetně data narození. Do knihy návštěv ukládá vedle identifikátoru otisk pro kontrolu shody. Plné datum narození z výběru do ní nepřenáší. Změnu zdroje, neshodu údajů nebo starší návštěvu bez ověřitelné vazby řešte se správcem. Neupravujte uložené identifikátory ručně.
 
 Při každém spuštění musí `IRIS_ODDELENI` odpovídat oddělení v nastavení. Chcete-li oddělení přejmenovat nebo odebrat, nejdřív vypněte propojení pomocí `IRIS_ENABLED=0` a restartujte Centrum. Po změně ověřte, ke kterým záznamům má účet přístup. Pro případné obnovení propojení použijte nový název a zopakujte zkoušku.
 

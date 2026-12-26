@@ -1,0 +1,45 @@
+# Před první návštěvou s Hugem
+
+Začněte na jednom oddělení s jedním medvídkem. Celou zkoušku proveďte v oddělené instalaci s účty pro nácvik a smyšlenými údaji. Připravte si zavedený způsob přivolání pomoci i záznamu práce bez Centra. Na funkci medvídka, rozpoznání řeči ani síťová upozornění se při zajištění péče nespoléhejte.
+
+**Pilot s pacienty odložte**, pokud některá potřebná zkouška chybí, nelze určit dítě nebo přístroj, chybí potvrzení smazání, nejsou jasné přenosy údajů nebo personál nemá ověřený náhradní postup. O rozsahu a zahájení rozhoduje pracoviště.
+
+## Co ověřit společně
+
+| Kdo | Zkouška a doklad pro rozhodnutí |
+| --- | --- |
+| Vedoucí oddělení | S personálem vymezte účel, rozsah, délku zkoušky a odpovědnost za každou směnu. Projděte české texty [přípravy dítěte](../nebojim-se/docs/LEKCE.md) i odpovědi konkrétního medvídka. Dohodněte, kdy použití přerušit a jak může rodina účast odmítnout nebo ukončit. |
+| Správce Centra | Zaznamenejte verzi programu, operačního systému a zařízení. Proveďte [instalaci](SPUSTENI.md), [kontrolu](KONTROLA.md) a restart. Prověřte dvě osobní přihlášení, zamčení, přepnutí uživatele a odmítnutí přístupu k cizímu oddělení. |
+| Správce sítě a technik zařízení | Zaznamenejte povolená spojení, oddělení sítí, verzi a zdroj [firmwaru](FIRMWARE.md). [Přenos k medvídkovi](PROTOKOL.md) je nešifrovaný. Pokud jej pracoviště nepřijme, bránu do sítě nezapínejte. Zkontrolujte také samostatná spojení medvídka mimo Centrum. |
+| Dva pracovníci směny a technik | Projděte [zkoušku s reálným přístrojem](TEST-SE-SKUTECNYM-MEDVIDKEM.md). Ověřte převzetí prosby i přivolání přes zámek, výpadek při vracení, čistou paměť po restartu a předání dalšímu dítěti. Domluvte čištění, kontrolu stavu a vyřazení vadného kusu. |
+| Pověřená osoba pracoviště a IT | Posuďte zamýšlené použití, informace pro rodinu a podmínky zpracování. Zmapujte příjemce hlasu, přepisů, plánů, výsledků a hlášení. Určete přístup a dobu uložení včetně záznamů, kopií v telefonech, exportů a záloh. Zapište kontakt a postup pro hlášení incidentu. |
+| Správce záloh | Při vypnutém zkušebním Centru proveďte [zálohu, ověření a obnovu do nové složky](ZALOHY.md). Na izolované kopii ověřte přihlášení, návštěvy i párování. Zaznamenejte trvání obnovy a způsob návratu k ověřenému vydání. |
+
+## Připojte jen to, co pracoviště schválilo
+
+Při prvním spuštění ponechte výchozí místní nastavení. Každou další funkci prověřte samostatně. V provozu se nepoužívá `npm run dev`, ukázková databáze ani ladicí APK.
+
+- **Telefony personálu.** Použijte jednu schválenou adresu [HTTPS](SPUSTENI.md#volitelný-přístup-z-telefonů-po-https) a podepsané vydání [služební aplikace](../mobile/README.md). Ověřte certifikát, zámek, uspání, návrat do sítě a nové přivolání. Obě verze využívají stejný identifikátor aplikace pro Android. Zvolte pro telefon jedinou verzi.
+- **Rodina.** Prověřte [rodičovský tunel](../relay/README.md) a schválené vydání [Nebojím se](../nebojim-se/README.md). Zkontrolujte adresu zobrazenou v telefonu. Vyzkoušejte výměnu pozvánky, odpojení původního telefonu a oddělenou aktivaci účtu pro zápůjčku. Při výpadku tunelu nacvičte převzetí zapůjčeného medvídka zpět na oddělení.
+- **Nemocniční systém.** S vyhrazeným účtem pouze ke čtení proveďte [zkoušku FHIR](SPUSTENI.md#nemocniční-systém). Zkuste i dva jmenovce a změnu záznamu. Ověření dostupnosti služby samo přístup k pacientovi nepotvrzuje.
+- **Hlasové služby, AI a oznámení.** Ponechte `HUGO_AI_ALLOWED=0` a `HUGO_NTFY=0`, dokud pracoviště neověří rozsah přenosu a příjemce. Dříve nahraný firmware zkontrolujte zvlášť. Bezdrátovou aktualizaci `HUGO_OTA` ponechte mimo servisní zásah vypnutou.
+
+## Při výpadku nebo nesrovnalosti
+
+1. Přerušte vydávání a přijímání přístrojů přes Centrum. Použijte dohodnutý postup pracoviště. Zajistěte, aby nezůstalo bez odezvy žádné přivolání. Neověřený přístroj vyřaďte z oběhu.
+2. Zaznamenejte čas, verzi, postiženou funkci a poslední potvrzený krok. Do běžného hlášení nekopírujte jména, přepisy, kódy, přístupové údaje ani snímky obrazovky. Podezření na záměnu nebo únik údajů ohlaste podle pravidel nemocnice.
+3. Po obnově ověřte aktuální přihlášení, stav každého přístroje, čekající příkazy a otevřená přivolání. Příkaz bez potvrzení neposílejte naslepo znovu. Při návratu ke staršímu vydání chraňte původní data a se správcem vypořádejte změny od poslední zálohy.
+4. Zopakujte neúspěšnou zkoušku. Pokračujte až po rozhodnutí odpovědné osoby.
+
+## Záznam rozhodnutí
+
+Vyplňte v chráněné evidenci pracoviště. Pro nepoužitou volbu uveďte „vypnuto“. Nedokončenou zkoušku označte „neověřeno“.
+
+| Položka | Záznam |
+| --- | --- |
+| Oddělení, datum, odpovědná osoba a kontakt při výpadku | |
+| Verze Centra, zvolených aplikací a firmwaru | |
+| Povolené funkce, sítě a příjemci údajů | |
+| Výsledky nácviku, obnovy a odkazy na doklady | |
+| Otevřené závady, odpovědnost a termín opakování | |
+| Rozhodnutí, rozsah, možnost zastavení a datum další kontroly | |
