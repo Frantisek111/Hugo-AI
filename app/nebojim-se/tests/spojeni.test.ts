@@ -109,6 +109,60 @@ test('výpadek zachová frontu až do obnovení aplikace, nové změny počkají
   assert.equal(ziskat().fronta, null);
 });
 
+test('pozdní zápis s 409 ukončí sdílení, načte výsledek a zachová přístup ke čtení', async () => {
+  const zapis = zpozdeni();
+  const snimek = zpozdeni();
+  let cteni = 0;
+  sit((url) => {
+    if (url.endsWith('/pripojit')) return par();
+    if (url.endsWith('/priprava')) return zapis.ceka;
+    return ++cteni === 1 ? stav() : snimek.ceka;
+  });
+  dokoncitKrok('odber', 'priprava');
+  await pripojit();
+  const vazba = ziskat().vazba!;
+  const spojeni = posledni();
+  sdiletPripravu(vazba);
+  dokoncitKrok('odber', 'gumicka');
+  zapis.vyresit(Response.json({ chyba: 'Hotovo' }, { status: 409 }));
+  await krok();
+  assert.equal(cteni, 2);
+  assert.equal(stavNavstevy().stav, 'hotovo');
+  assert.equal(stavNavstevy().odesilam, false);
+  assert.equal(ziskat().sdileni, false);
+  assert.equal(ziskat().fronta, null);
+  assert.equal(ziskat().vazba, vazba);
+  assert.equal(spojeni.zavreny, false);
+  assert.equal(klicenka.size, 1);
+  sdiletPripravu(vazba);
+  assert.equal(odeslane().length, 1);
+  snimek.vyresit(Response.json({ ...navsteva, stav: 'hotovo', strach_po: 0, krok: 'hotovo', plan: { text: 'hotový plán' } }));
+  await krok();
+  assert.equal(stavNavstevy().strachPo, 0);
+  assert.equal(stavNavstevy().plan, 'hotový plán');
+  assert.equal(stavNavstevy().pozdniZmena, true);
+  assert.deepEqual(ziskat().hotovo.odber, ['priprava', 'gumicka']);
+  spojeni.close(4001);
+  await krok();
+  assert.equal(stavNavstevy().pozdniZmena, false);
+  assert.equal(klicenka.size, 0);
+  assert.equal(ziskat().navsteva, null);
+});
+
+test('zneplatněný přístup při zápisu s 401 smaže token návštěvy i frontu', async () => {
+  sit((url) => url.endsWith('/pripojit') ? par()
+    : url.endsWith('/priprava') ? Response.json({}, { status: 401 }) : stav());
+  dokoncitKrok('odber', 'priprava');
+  await pripojit();
+  sdiletPripravu(ziskat().vazba!);
+  await krok();
+  assert.equal(stavNavstevy().chyba, 'vyprselo');
+  assert.equal(ziskat().navsteva, null);
+  assert.equal(ziskat().fronta, null);
+  assert.equal(klicenka.size, 0);
+  assert.equal(pozadi.size, 0);
+});
+
 test('po výměně návštěvy se ignoruje starý WebSocket, 401 i potvrzení a nový token se zachová', async () => {
   const pozde = zpozdeni();
   sit((url) => {

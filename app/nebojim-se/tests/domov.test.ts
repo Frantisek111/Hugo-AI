@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
-import { appState, disk, dotazy, klic, klicenka, krok, oznameni, pozadi, secureStore, sit, TestSocket, uloziste, zpozdeni } from './nativni';
+import { appState, disk, dotazy, klic, klicenka, krok, oznameni, pozadi, pristupKOznameni, secureStore, sit, TestSocket, uloziste, zpozdeni } from './nativni';
 import { aktivovat, najit, neprectene, obnovit, odemknout, popisChyby, precteno, stavDomova, ulozitNastaveni, zamknout } from '../src/net/domov';
 import { smazatTelefon } from '../src/net/soukromi';
 import { pripojitKodem, sdiletPripravu, stavNavstevy, zrusitParovani } from '../src/net/zive';
@@ -115,11 +115,9 @@ test('opětovný PIN po odpovědi 401 obnoví spojení, staré události neotev�
   sit((url) => vyprselo && url.endsWith('/medvidek') ? Response.json({}, { status: 401 }) : odpoved(url));
   await prihlasit();
   const prvni = posledni();
-  appState.currentState = 'background';
   prvni.prijmout({ typ: 'upozorneni', polozka });
   assert.equal(stavDomova().nalehave?.id, '1');
-  assert.equal(oznameni.length, 1);
-  assert.doesNotMatch(JSON.stringify(oznameni), /Soukromá|Prosba|Ema/);
+  assert.equal(oznameni.length, 0);
   vyprselo = true;
   await obnovit();
   assert.equal(stavDomova().odemceno, false);
@@ -134,6 +132,80 @@ test('opětovný PIN po odpovědi 401 obnoví spojení, staré události neotev�
   assert.notEqual(posledni(), prvni);
   posledni().close(4001);
   assert.equal(stavDomova().odemceno, false);
+});
+
+test('přepnutí do pozadí zavře soukromou schránku i při pozdním načtení, postup a účet zůstanou', async () => {
+  const pozde = zpozdeni();
+  let cekat = false;
+  sit((url) => cekat && url.endsWith('/upozorneni') ? pozde.ceka : odpoved(url));
+  dokoncitKrok('odber', 'priprava');
+  await prihlasit();
+  const puvodni = posledni();
+  puvodni.prijmout({ typ: 'upozorneni', polozka });
+  assert.equal(stavDomova().nalehave?.id, '1');
+  cekat = true;
+  const nacitani = obnovit();
+  appState.zmenit('background');
+  assert.equal(puvodni.zavreny, true);
+  assert.equal(pozadi.size, 0);
+  assert.equal(stavDomova().odemceno, false);
+  assert.equal(stavDomova().nalehave, null);
+  assert.equal(stavDomova().medvidek, undefined);
+  assert.equal(stavDomova().nastaveni, null);
+  assert.deepEqual(stavDomova().schranka, []);
+  const pocet = dotazy.length;
+  appState.zmenit('active');
+  puvodni.prijmout({ typ: 'upozorneni', polozka: { ...polozka, id: '2' } });
+  pozde.vyresit(Response.json([polozka]));
+  await nacitani;
+  assert.equal(dotazy.length, pocet);
+  assert.equal(stavDomova().odemceno, false);
+  assert.deepEqual(stavDomova().schranka, []);
+  assert.equal(stavDomova().nalehave, null);
+  assert.equal(oznameni.length, 0);
+  assert.deepEqual(ziskat().hotovo.odber, ['priprava']);
+  assert.equal(ziskat().hugoDoma?.ucet, '1');
+  assert.equal(klicenka.size, 1);
+  cekat = false;
+  await odemknout('123456');
+  await krok();
+  assert.equal(stavDomova().odemceno, true);
+  assert.notEqual(posledni(), puvodni);
+});
+
+test('opožděné ověření PINu po návratu z pozadí schránku neodemkne', async () => {
+  const pozde = zpozdeni();
+  sit((url) => url.endsWith('/prihlasit') ? pozde.ceka : odpoved(url));
+  await prihlasit();
+  zamknout();
+  const pokus = odemknout('123456');
+  await krok();
+  assert.match(dotazy.at(-1)!.url, /prihlasit$/);
+  appState.zmenit('background');
+  appState.zmenit('active');
+  pozde.vyresit(prihlaseni('pozdni'));
+  await pokus;
+  await krok();
+  assert.equal(stavDomova().odemceno, false);
+  assert.equal(pozadi.size, 0);
+  assert.doesNotMatch(klicenka.get('hugo_domov_token')!, /pozdni/);
+});
+
+test('Hugo domů nežádá oznámení, systémový dialog návštěvy neobnoví odemčenou schránku', async (t) => {
+  t.mock.method(pristupKOznameni, 'getPermissionsAsync', async () => ({ granted: false, canAskAgain: true }));
+  const zadost = t.mock.method(pristupKOznameni, 'requestPermissionsAsync', async () => {
+    appState.zmenit('background');
+    appState.zmenit('active');
+  });
+  await prihlasit();
+  assert.equal(zadost.mock.callCount(), 0);
+  await pripojitKodem(server, 'ABC234');
+  await krok();
+  assert.equal(zadost.mock.callCount(), 1);
+  assert.equal(stavDomova().odemceno, false);
+  assert.equal(ziskat().navsteva?.jmeno, 'Ema');
+  assert.equal(ziskat().hugoDoma?.ucet, '1');
+  assert.equal(pozadi.size, 1);
 });
 
 test('nová zpráva má přednost před starší schránkou a přečtení se potvrdí až po úspěchu', async () => {
@@ -167,8 +239,8 @@ test('Smazat vše zruší oba odběry, obě pověření, oznámení, rozpracovan
   sit((url, init) => init.method === 'PUT' || url.endsWith('/priprava') ? pozde.ceka : odpoved(url));
   await prihlasit();
   const domov = posledni();
-  appState.currentState = 'background';
   domov.prijmout({ typ: 'upozorneni', polozka });
+  oznameni.push({ title: 'HUGO pro rodiče' });
   await pripojitKodem(server, 'ABC234');
   await krok();
   const navsteva = posledni();

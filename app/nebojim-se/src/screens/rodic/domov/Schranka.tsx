@@ -66,6 +66,7 @@ export function Schranka() {
   return (
     <ScrollView contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 40 }} refreshControl={<RefreshControl refreshing={nacita} onRefresh={() => void obnovit()} />}>
       <HlavickaDomova nadpis={cs.domov.tabUpozorneni} />
+      <Telo velikost={15} barva={barvy.fg2}>{cs.domov.schrankaPristup}</Telo>
       {pocet > 0 ? (
         <Pressable accessibilityRole="button" onPress={() => void precteno()} style={{ minHeight: 46, justifyContent: 'center' }}>
           <Text style={{ fontFamily: pismo.teloTucne, fontSize: 16, color: barvy.lavText }}>{cs.domov.precistVse}</Text>

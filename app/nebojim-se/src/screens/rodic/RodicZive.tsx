@@ -178,6 +178,11 @@ export function RodicZive({ kPripojeni }: { kPripojeni: () => void }) {
           {v ? <Stepper vysetreni={v} hotovo={[]} ted={z.stav === 'hotovo' ? 'hotovo' : z.krok} /> : null}
           {pripraveno ? <Telo velikost={15}>{'Připravené kroky – ' + pripraveno}</Telo> : null}
           {z.plan ? <Telo velikost={16} tucne>{'Plán v nemocnici – ' + z.plan}</Telo> : null}
+          {z.pozdniZmena ? (
+            <View accessibilityLiveRegion="polite">
+              <Telo velikost={15} barva={barvy.fg2}>{c.pozdniZmena}</Telo>
+            </View>
+          ) : null}
         </Karta>
       ) : null}
       {z.prosby.length ? (

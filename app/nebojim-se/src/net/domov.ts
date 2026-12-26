@@ -1,12 +1,10 @@
 /** Hugo domů je dobrovolná, samostatně zamykaná část rodičovské aplikace. */
 import { AppState } from 'react-native';
-import * as Notifications from 'expo-notifications';
 import { useSyncExternalStore } from 'react';
 import { jeObjekt } from '../store/obnova';
 import { ziskat, zmenit } from '../store/store';
 import { adresaCentra, ApiChyba, wsAdresa, zavolat } from './api';
 import { ulozisteTokenu } from './ulozisteTokenu';
-import { povolitOznameni } from './zive';
 import type { NastaveniDomov, PolozkaDomov, PrihlaseniDomov, StavMedvidkaDomov, ZmenaNastaveni } from './domovTypy';
 
 const pristup = ulozisteTokenu('hugo_domov_token');
@@ -64,7 +62,6 @@ interface Relace {
   nacteni: number;
   dalsi?: ReturnType<typeof setTimeout>;
   kontrola?: ReturnType<typeof setTimeout>;
-  odber?: { remove: () => void };
 }
 let relace: Relace | null = null;
 let prihlaseni: AbortController | null = null;
@@ -88,7 +85,6 @@ export function zamknout(vyprselo = false) {
   relace = null;
   if (r) {
     r.ctrl.abort();
-    r.odber?.remove();
     clearTimeout(r.dalsi);
     zavritSocket(r);
   }
@@ -110,8 +106,14 @@ async function prihlasit(adresa: string, pin: string, udaje: { kod: string } | {
   const server = adresaCentra(adresa);
   if (!server) throw new ApiChyba(-1, 'Neplatná adresa.');
   zamknout();
+  if (AppState.currentState !== 'active') return;
   const pokus = new AbortController();
   prihlaseni = pokus;
+  // Hlídáme už ověřování PINu. Odpověď doručená po návratu nesmí schránku otevřít.
+  const odber = AppState.addEventListener('change', (s) => {
+    if (s !== 'active' && (prihlaseni === pokus || relace?.ctrl === pokus)) zamknout();
+  });
+  pokus.signal.addEventListener('abort', () => odber.remove(), { once: true });
   try {
     // Aktivace z QR nesmí předat předchozí token ani při shodě adresy.
     let token: string | undefined;
@@ -138,14 +140,12 @@ async function prihlasit(adresa: string, pin: string, udaje: { kod: string } | {
     zmenit(() => ({ hugoDoma: { ucet: data.ucet.id, server } }));
     const r: Relace = { server, token: data.token, ctrl: pokus, ws: null, pokus: 0, nacteni: 0 };
     relace = r;
-    r.odber = AppState.addEventListener('change', (s) => {
-      if (relace === r && s === 'active') void obnovit();
-    });
     nastavit({ odemceno: true, spojeni: 'pripojuji' });
-    if ('kod' in udaje) void povolitOznameni();
     void obnovit();
+  } catch (e) {
+    if (!pokus.signal.aborted) throw e;
   } finally {
-    if (prihlaseni === pokus) prihlaseni = null;
+    if (prihlaseni === pokus) zrusitPrihlaseni();
   }
 }
 
@@ -267,11 +267,6 @@ function prijato(data: unknown) {
   const p = data.polozka;
   if (!jePolozka(p) || stav.schranka.some((x) => x.id === p.id)) return;
   nastavit({ schranka: [p, ...stav.schranka].slice(0, 100), ...(p.nalehave ? { nalehave: p } : {}) });
-  if (AppState.currentState === 'active') return;
-  void Notifications.scheduleNotificationAsync({
-    content: { title: 'HUGO pro rodiče', body: p.nalehave ? 'V aplikaci je důležité upozornění.' : 'V aplikaci je nová zpráva.' },
-    trigger: null,
-  }).catch(() => {});
 }
 
 function naplanovat(r: Relace) {

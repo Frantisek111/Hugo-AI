@@ -28,6 +28,10 @@ nahradit('expo-secure-store', secureStore);
 export const pozadi = new Set<(stav: string) => void>();
 export const appState = {
   currentState: 'active',
+  zmenit(stav: string) {
+    appState.currentState = stav;
+    for (const fn of [...pozadi]) fn(stav);
+  },
   addEventListener(_nazev: string, fn: (s: string) => void) {
     pozadi.add(fn);
     return { remove() { pozadi.delete(fn); } };
@@ -36,13 +40,15 @@ export const appState = {
 nahradit('react-native', { AppState: appState });
 
 export const oznameni: unknown[] = [];
-nahradit('expo-notifications', {
+export const pristupKOznameni = {
   setNotificationHandler() {},
   async getPermissionsAsync() { return { granted: true }; },
+  async requestPermissionsAsync() {},
   async scheduleNotificationAsync(z: unknown) { oznameni.push(z); },
   async dismissAllNotificationsAsync() { oznameni.length = 0; },
   async cancelAllScheduledNotificationsAsync() {},
-});
+};
+nahradit('expo-notifications', pristupKOznameni);
 
 export class TestSocket {
   static vsechny: TestSocket[] = [];

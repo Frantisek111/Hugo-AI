@@ -16,10 +16,13 @@ export interface Zive extends Pohled {
   spojeni: 'ne' | 'pripojuji' | 'ano' | 'obnovuji';
   aktualni: number | null;
   odesilam: boolean;
+  pozdniZmena: boolean;
   chyba: 'vyprselo' | 'uloziste' | null;
 }
 
-const zacatek = (): Zive => ({ ...prazdnyPohled(), spojeni: 'ne', aktualni: null, odesilam: false, chyba: null });
+const zacatek = (): Zive => ({
+  ...prazdnyPohled(), spojeni: 'ne', aktualni: null, odesilam: false, pozdniZmena: false, chyba: null,
+});
 let zive = zacatek();
 const posluchaci = new Set<() => void>();
 function nastavit(z: Partial<Zive>) {
@@ -42,7 +45,7 @@ Notifications.setNotificationHandler({
   handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: false, shouldSetBadge: false }),
 });
 
-export async function povolitOznameni() {
+async function povolitOznameni() {
   try {
     const s = await Notifications.getPermissionsAsync();
     if (!s.granted && s.canAskAgain) await Notifications.requestPermissionsAsync();
@@ -168,7 +171,7 @@ function pouzit(r: Relace, pohled: Pohled, snimek?: unknown) {
   if (n && n.vysetreni === r.vysetreni && (n.jmeno !== ulozena?.jmeno || n.cas !== ulozena?.cas)) {
     zmenit(() => ({ navsteva: n }));
   }
-  nastavit({ ...pohled, aktualni: Date.now(), chyba: null });
+  nastavit({ ...pohled, ...(zive.pozdniZmena ? { stav: 'hotovo', krok: 'hotovo' } : {}), aktualni: Date.now(), chyba: null });
   const v = r.vysetreni;
   if (jeVysetreni(v)) {
     for (const k of pohled.pripraveno) oznacitZNemocnice(v, k);
@@ -360,7 +363,13 @@ export async function odeslatPripravu(): Promise<boolean> {
     }
     return true;
   } catch (e) {
-    if (relace === r && !pokus.signal.aborted && konec(e)) void odpojit(true);
+    if (relace !== r || pokus.signal.aborted) return false;
+    if (e instanceof api.ApiChyba && e.status === 409) {
+      // Centrum po dokončení odmítne pozdní zápis, výsledek je ale dál dostupný.
+      zastavitSdileni();
+      nastavit({ stav: 'hotovo', krok: 'hotovo', pozdniZmena: true });
+      void obnovitSnimek(r);
+    } else if (konec(e)) void odpojit(true);
     return false;
   } finally {
     if (relace === r && r.odesilani === pokus) {

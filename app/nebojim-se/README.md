@@ -4,6 +4,8 @@ Androidová aplikace pro děti ve věku 4–10 let a jejich rodiče. Doma si moh
 
 Projekt vznikl pro výzvu 05 Hack jak Brno „Nebojím se výkonu“ (FN Brno, Dětská nemocnice). **Před skutečným použitím musí sestry FN Brno zkontrolovat [texty vyšetření](src/content/procedures.ts).** Postup kontroly je v [pokynech pro obsah](src/content/README.md).
 
+Tento návod popisuje sestavení z aktuálního zdrojového kódu. Starší APK v adresáři `release` změny neobsahuje.
+
 ## Dítě s rodičem
 
 Na společném telefonu zvolte **Dítě s rodičem** a vyberte vyšetření. K přípravě nepotřebujete účet, síť ani medvídka.
@@ -19,21 +21,21 @@ V záložce **Příprava** najdete postup vyšetření, tipy pro rodiče, seznam
 1. V **Návštěvě** naskenujte pozvánku od sestřičky nebo zadejte šest znaků ručně. Pomlčku můžete ponechat. Zkontrolujte adresu centra a klepněte na **Připojit**. Kamera je volitelná.
 2. Průběh můžete sledovat bez sdílení. Chcete-li poslat přípravu, zvolte **Sdílet přípravu**. Před potvrzením zkontrolujte jméno, vyšetření, dokončené kroky a uložený plán. Souhlas platí i pro další dokončené kroky tohoto vyšetření a uložené změny plánu pro tuto návštěvu. Rozpracované volby v telefonu zůstanou.
 3. Při výpadku aplikace označí poslední známé údaje a neodeslané změny ponechá ve frontě. Po obnovení spojení přenos zopakuje. Můžete také zvolit **Zkusit znovu** nebo **Zkusit odeslat znovu**.
-4. **Zastavit sdílení** zruší čekající změny. Už přijaté údaje v nemocnici zůstanou. V **Nastavení** lze návštěvu odpojit. Další návštěva vyžaduje nový souhlas.
+4. **Zastavit sdílení** zruší čekající změny. Už přijaté údaje v nemocnici zůstanou. Po dokončení vyšetření se sdílení zastaví, výsledek si můžete přečíst až do uzavření návštěvy. V **Nastavení** lze návštěvu odpojit. Další návštěva vyžaduje nový souhlas.
 
 ## Můj Hugo a Zprávy
 
 Pokud nemocnice nabízí zápůjčku domů, vyžádejte si samostatný aktivační kód. V **Můj Hugo** naskenujte aktivační QR kód nebo jej zadejte ručně. Ověřte adresu centra a dvakrát zadejte šestimístný PIN. Pro další odemčení potřebujete PIN i spojení s centrem. Při ztrátě přístupu vyžádejte nový kód a zvolte **Aktivovat znovu**.
 
 - Po zapůjčení uvidíte termín vrácení a stav medvídka. Připojeného Huga můžete vyhledat tlačítkem **Najít medvídka**. Změny hlasitosti, jasu srdíčka, hlasu a jazyka potvrďte společně tlačítkem **Uložit nastavení**.
-- **Zprávy** se objeví po aktivaci. Při výpadku zůstávají poslední údaje dostupné v odemčené rodičovské části. **Zamknout** i **K dítěti** ukončí domácí spojení a odstraní zprávy a naléhavou kartu z paměti. Při příštím odemčení se údaje načtou z centra.
+- **Zprávy** se aktualizují jen při odemčeném přístupu k Hugovi doma. Při výpadku zůstávají poslední údaje dostupné v odemčené rodičovské části. Přepnutí do jiné aplikace, **Zamknout** i **K dítěti** ukončí domácí spojení a odstraní zprávy a naléhavou kartu z paměti. Po návratu zadejte znovu PIN. Aplikace načte aktuální údaje z centra.
 - Pokud centrum tuto službu neposkytuje, příprava a návštěva dál fungují samostatně.
 
 ## Co zůstává v telefonu
 
 Telefon ukládá postup, plán, nálepky, volby aplikace, údaje potřebné k obnovení spojení a případné neodeslané změny. Každý ze dvou přístupů má vlastní token v `SecureStore`. PIN se neukládá. Běžné úložiště neobsahuje jména, čas návštěvy, schránku ani přístupové tokeny. Při přechodu ze starší verze aplikace zachová postup a odstraní staré kopie zpráv a jmen. Původní frontu bez souhlasu neodešle.
 
-Systémová oznámení neobsahují jména ani texty zpráv. Doručení závisí na uděleném oprávnění a na tom, zda Android nechá spojení běžet na pozadí. Po návratu aplikace stav obnoví.
+Systémová oznámení se týkají jen návštěvy v nemocnici. Neobsahují jména ani texty zpráv. Doručení závisí na uděleném oprávnění a na tom, zda Android nechá spojení běžet na pozadí. Po návratu aplikace stav návštěvy obnoví.
 
 **Návštěva → Nastavení → Smazat vše** odstraní z telefonu postup, plán, frontu, zprávy, oznámení i oba přístupy. Potvrzené smazání je nevratné. Data v nemocnici zůstanou. K novému připojení si vyžádejte nové kódy. Při chybě úložiště použijte **Zkusit znovu**.
 
@@ -59,6 +61,8 @@ npx expo export --platform android --output-dir dist
 ```
 
 Testy v [tests](tests) používají místní náhrady sítě a nativních služeb. Ověřují obnovu postupu, oba formáty snímků, výpadky, souhlas, pozdní odpovědi, PIN a smazání. Na počítači bez spustitelného kompilátoru Hermes lze pro kontrolu balíčku JavaScriptu přidat k exportu `--no-bytecode`.
+
+Volitelný `npm run test:centrum` vyžaduje také nainstalované závislosti v nadřazeném adresáři `app` a zdroje Centra s podporou zápůjček. Spustí skutečné obsluhy HTTP a WebSocketu přímo v testovacím procesu. Používá smyšlenou rodinu, dočasný adresář a žádné síťové porty. Ověří i opožděné uložení po vyšetření, výměnu pozvánky, zamknutí při odchodu z aplikace a nezávislé odpojení obou přístupů.
 
 Před vydáním ověřte na fyzickém telefonu přechod ze starší verze, ukončení procesu během lekce, režim letadlo, obnovení po návratu z pozadí, odebrání přístupu a smazání obou přihlášení. Vyzkoušejte TalkBack, velké písmo, omezení pohybu, kameru i její zamítnutí, senzory, český hlas bez sítě, ztlumení, oznámení na zamčené obrazovce a skutečného zapůjčeného medvídka.
 
