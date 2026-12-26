@@ -4,7 +4,7 @@
  *   const { snapshot, spojeni } = useLive();
  *   const device = useDevice(id);
  *
- * snapshot je null jen do prvního načtení. Po výpadku se EventSource sám připojí znovu.
+ * snapshot je null do prvního načtení i po změně přístupu. Po výpadku se EventSource sám připojí znovu.
  * Po uložení přes api.* není nutné nic obnovovat – server pošle nový snapshot sám.
  */
 import { useEffect, useRef, useSyncExternalStore } from 'react';
@@ -17,6 +17,10 @@ interface LiveState { snapshot: Snapshot | null; spojeni: Spojeni }
 let state: LiveState = { snapshot: null, spojeni: 'pripojuji' };
 const listeners = new Set<() => void>();
 let source: EventSource | null = null;
+type Pristup = 'plny' | 'zamceno' | 'odhlasen';
+let pristup: Pristup = 'plny';
+// Server posílá jako první snapshot. Při odemčení může plný snapshot předběhnout odpověď na POST.
+let prijimatUdalosti = false;
 
 /** FÁZE 2: další SSE události ("upozorneni", "rozhovor") – viz src/shared/udalosti.ts */
 const eventHandlers = new Map<string, Set<(data: unknown) => void>>();
@@ -24,11 +28,13 @@ const attached = new Set<string>();
 function attach(name: string) {
   if (!source || attached.has(name)) return;
   attached.add(name);
-  source.addEventListener(name, (ev) => {
+  const spojeni = source;
+  spojeni.addEventListener(name, (ev) => {
+    if (source !== spojeni || !prijimatUdalosti || (pristup === 'zamceno' && name !== 'upozorneni')) return;
     let data: unknown;
     try { data = JSON.parse((ev as MessageEvent).data); } catch { return; }
-    jePripojeno();
-    eventHandlers.get(name)?.forEach((h) => h(data));
+    jePripojeno(spojeni);
+    eventHandlers.get(name)?.forEach((h) => { if (source === spojeni) h(data); });
   });
 }
 
@@ -40,6 +46,7 @@ function set(next: Partial<LiveState>) {
 /** Krátký výpadek (EventSource se sám připojí znovu) se hned neukazuje jako „připojuji“, jinak stav bliká. */
 const PRODLEVA_VYPADKU_MS = 2500;
 let casovacVypadku: number | null = null;
+let dalsiPokus: number | null = null;
 
 /**
  * Server posílá událost „ping“ každých 15 s. Spojení, které umře potichu (tablet vypadne z Wi-Fi),
@@ -49,41 +56,58 @@ let casovacVypadku: number | null = null;
 const TICHO_MS = 35_000;
 let hlidac: number | null = null;
 
-function zastavitHlidace() {
+function zastavitCasovace() {
   if (hlidac != null) window.clearTimeout(hlidac);
-  hlidac = null;
+  if (casovacVypadku != null) window.clearTimeout(casovacVypadku);
+  if (dalsiPokus != null) window.clearTimeout(dalsiPokus);
+  hlidac = casovacVypadku = dalsiPokus = null;
 }
 
 /** Od serveru něco přišlo (nebo začíná nové spojení): ticho se měří od teď. */
-function ziva() {
-  zastavitHlidace();
-  hlidac = window.setTimeout(() => {
-    hlidac = null;
-    source?.close();
+function ziva(spojeni: EventSource) {
+  if (hlidac != null) window.clearTimeout(hlidac);
+  const casovac = window.setTimeout(() => {
+    if (source !== spojeni || hlidac !== casovac) return;
     source = null;
-    if (casovacVypadku != null) window.clearTimeout(casovacVypadku);
-    casovacVypadku = null;
+    spojeni.close();
+    zastavitCasovace();
     set({ spojeni: 'odpojeno' });
-    connect();
+    naKonecSpojeni?.();
+    if (jeOdberatel()) connect();
   }, TICHO_MS);
+  hlidac = casovac;
 }
 
-function jePripojeno() {
-  ziva();
+function jePripojeno(spojeni: EventSource) {
+  if (source !== spojeni) return;
+  ziva(spojeni);
   if (casovacVypadku != null) window.clearTimeout(casovacVypadku);
   casovacVypadku = null;
   if (state.spojeni !== 'pripojeno') set({ spojeni: 'pripojeno' });
 }
 
 function connect() {
-  if (source) return;
-  source = new EventSource('/api/udalosti');
-  ziva();
-  source.addEventListener('ping', jePripojeno);
-  source.addEventListener('snapshot', (ev) => {
-    ziva();
+  if (source || dalsiPokus != null || pristup === 'odhlasen') return;
+  const spojeni = new EventSource('/api/udalosti');
+  source = spojeni;
+  prijimatUdalosti = false;
+  let overitZamek = true;
+  ziva(spojeni);
+  spojeni.addEventListener('ping', () => jePripojeno(spojeni));
+  spojeni.addEventListener('snapshot', (ev) => {
+    if (source !== spojeni) return;
     try {
       const snapshot = JSON.parse((ev as MessageEvent).data) as Snapshot;
+      if (snapshot.zamceno) pristup = 'zamceno';
+      prijimatUdalosti = pristup === 'plny' || snapshot.zamceno === true;
+      if (!prijimatUdalosti) {
+        // Po návratu sítě se server o místním zámku ještě nemusel dozvědět.
+        if (overitZamek) naKonecSpojeni?.();
+        overitZamek = false;
+        return;
+      }
+      overitZamek = true;
+      ziva(spojeni);
       if (casovacVypadku != null) window.clearTimeout(casovacVypadku);
       casovacVypadku = null;
       set({ snapshot, spojeni: 'pripojeno' });
@@ -93,29 +117,39 @@ function connect() {
   });
   attached.clear();
   for (const name of eventHandlers.keys()) attach(name);
-  source.onopen = jePripojeno;
-  source.onerror = () => {
-    if (source?.readyState === EventSource.CLOSED) {
+  spojeni.onopen = () => jePripojeno(spojeni);
+  spojeni.onerror = () => {
+    if (source !== spojeni) return;
+    prijimatUdalosti = false;
+    overitZamek = true;
+    if (spojeni.readyState === EventSource.CLOSED) {
       // prohlížeč se už nepokusí znovu: zahodíme spojení a zkusíme to sami za 3 s
       source = null;
-      zastavitHlidace();
+      zastavitCasovace();
+      const pokus = window.setTimeout(() => {
+        if (dalsiPokus !== pokus) return;
+        dalsiPokus = null;
+        if (jeOdberatel()) connect();
+      }, 3000);
+      dalsiPokus = pokus;
       set({ spojeni: 'odpojeno' });
       // Server spojení odmítl (401: odhlášen nebo deaktivován) nebo spadl: zeptáme se na stav účtu a zkusíme to znovu
       naKonecSpojeni?.();
-      window.setTimeout(() => { if (jeOdberatel()) connect(); }, 3000);
       return;
     }
     // spojení se zrovna rozpadlo: ověříme, jestli je uživatel pořád přihlášený (deaktivace končí relaci hned)
     naKonecSpojeni?.();
-    if (casovacVypadku != null || state.spojeni === 'odpojeno') return;
-    casovacVypadku = window.setTimeout(() => {
+    if (source !== spojeni || casovacVypadku != null || state.spojeni === 'odpojeno') return;
+    const prodleva = window.setTimeout(() => {
+      if (source !== spojeni || casovacVypadku !== prodleva) return;
       casovacVypadku = null;
       set({ spojeni: 'pripojuji' });
     }, PRODLEVA_VYPADKU_MS);
+    casovacVypadku = prodleva;
   };
 }
 
-/** Volá se, když prohlížeč spojení vzdal; účet pak ověří, jestli je uživatel pořád přihlášený (ucty/ucet.ts). */
+/** Při výpadku nebo nesouladu zámku ověří účet přístup u serveru (ucty/ucet.ts). */
 let naKonecSpojeni: (() => void) | null = null;
 export function nastavitNaKonecSpojeni(fn: (() => void) | null): void {
   naKonecSpojeni = fn;
@@ -127,12 +161,12 @@ const jeOdberatel = () => listeners.size > 0 || [...eventHandlers.values()].some
  * Zahodí spojení i snapshot. Po přihlášení, odhlášení, odemčení nebo přepnutí uživatele: každý uživatel dostává
  * jiná data (oddělení, zamčený snapshot bez údajů o dětech), takže nové spojení musí začít od nuly.
  */
-export function resetLive(): void {
-  source?.close();
+export function resetLive(novyPristup: Pristup = 'plny'): void {
+  pristup = novyPristup;
+  const stare = source;
   source = null;
-  zastavitHlidace();
-  if (casovacVypadku != null) window.clearTimeout(casovacVypadku);
-  casovacVypadku = null;
+  stare?.close();
+  zastavitCasovace();
   attached.clear();
   set({ snapshot: null, spojeni: 'pripojuji' });
   if (jeOdberatel()) connect();

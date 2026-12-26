@@ -196,7 +196,8 @@ export class SluzbaUctu {
   }
 
   async odemknout(p: Prihlaseny, udaje: { pin?: string; heslo?: string }): Promise<UcetStav> {
-    if (!p.relace.zamceno) return this.stav(p.token);
+    // Po uspání nebo výpadku sítě může být zamčená zatím jen obrazovka klienta.
+    // I tehdy musí každé odemčení prokázat znalost PINu nebo hesla.
     let overeny: Prihlaseny;
     if (udaje.pin !== undefined) {
       if (!p.uzivatel.pin_hash) throw new ChybaUctu(400, 'PIN nemáte nastavený. Zadejte heslo.');

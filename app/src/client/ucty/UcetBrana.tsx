@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { LogIn, ServerOff, ShieldCheck } from 'lucide-react';
 import { OsobniCislo, PrvniSpravce } from '@shared/ucty';
 import { useLive } from '../hooks/useLive';
@@ -161,12 +161,13 @@ export function UcetBrana({ children }: { children: ReactNode }) {
   if (!u.nacteno || u.nedostupny) return <Nacitani nedostupny={u.nedostupny} />;
   if (u.prvniSpusteni) return <PrvniSpravceObrazovka />;
   if (!u.uzivatel) return <PrihlaseniObrazovka />;
-  if (u.uzivatel.musi_zmenit_heslo) return <PovinnaZmenaHesla />;
+  if (u.uzivatel.musi_zmenit_heslo) return u.zamceno ? <ZamekObrazovky /> : <PovinnaZmenaHesla key={u.uzivatel.id} />;
+  // Přepnutí uživatele neprojde přes přihlašovací stránku. Zahoďme i rozpracované formuláře a přepisy.
   return (
-    <>
+    <Fragment key={JSON.stringify([u.uzivatel.id, u.uzivatel.role, u.uzivatel.oddeleni])}>
       <HlidacZamku />
       {children}
       {u.zamceno ? <ZamekObrazovky /> : null}
-    </>
+    </Fragment>
   );
 }
