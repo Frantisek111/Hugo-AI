@@ -1,10 +1,6 @@
 /** Volitelná kontrola rodinné aplikace s místním Centrem. Nepoužívá síť ani data nemocnice. */
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const { createRequire } = require('node:module');
-const path = require('node:path');
 const { test } = require('node:test');
-const { setTimeout: pockat } = require('node:timers/promises');
 const telefon = require('./nativni.ts');
 const postup = require('../src/store/store.ts');
 const navsteva = require('../src/net/zive.ts');
@@ -12,22 +8,8 @@ const doma = require('../src/net/domov.ts');
 const { precistQr } = require('../src/net/api.ts');
 const { smazatTelefon } = require('../src/net/soukromi.ts');
 
-// Centrum má vlastní závislosti a vlastní konfiguraci TypeScriptu.
-const centrum = createRequire(require.resolve('../../package.json'));
+const { centrum, adresa, overit, sestava } = require('./rodiny.cjs');
 const Fastify = centrum('fastify');
-const { testovaciFaze2 } = centrum('./src/server/events/testovaci-jadro.ts');
-const { vytvoritDomov } = centrum('./src/server/domov/index.ts');
-const { vytvoritRodice } = centrum('./src/server/rodic/index.ts');
-const { KnihaNavstev } = centrum('./src/server/vysetreni/kniha.ts');
-const adresa = 'https://rodice.test';
-
-async function overit(podminka, popis) {
-  for (let i = 0; i < 300; i++) {
-    if (podminka()) return;
-    await pockat(10);
-  }
-  assert.fail(popis);
-}
 
 function propojit(brana, rodice, zapujcky) {
   telefon.sit(async (url, init) => {
@@ -47,7 +29,7 @@ function propojit(brana, rodice, zapujcky) {
       const token = cil.searchParams.get('token');
       setImmediate(() => {
         if (this.zavreny) return;
-        this.onopen();
+        this.onopen?.();
         const poslat = (data) => this.prijmout(data);
         const odebrat = () => this.close(4001);
         this.odber = zapujcky.wsOtevrit(token, poslat, odebrat)
@@ -65,24 +47,8 @@ function propojit(brana, rodice, zapujcky) {
 
 test('Centrum a Nebojím se sdílejí přípravu jen do dokončení a oddělují zápůjčku', async (t) => {
   const brana = Fastify();
-  const { dir, hodiny, jadro } = testovaciFaze2();
-  jadro.upravZarizeni('hugo-01', { CHILD_NAME: '', CHILD_AGE: '' });
-  const zaklad = { dataDir: dir, now: () => hodiny.ted, verejnaUrl: () => adresa };
-  const kniha = new KnihaNavstev(path.join(dir, 'navstevy.jsonl'), zaklad.now);
-  const rodice = vytvoritRodice({
-    ...zaklad, kniha, upozorneni: () => [], spojeni: () => undefined, posliConfig: () => true,
-  });
-  const zapujcky = vytvoritDomov({
-    ...zaklad, cost: 4, getDevice: jadro.getDevice, spojeni: () => ({ pripojeno: true, v_rozhovoru: false }),
-    hlasy: () => [], oddeleni: () => ['Odběry'], vydany: () => false, zmena: jadro.notifyChange,
-    nalehave: () => {}, vycistit: async () => true, najit: async () => ({ ok: true }),
-  });
-  t.after(async () => {
-    await smazatTelefon();
-    rodice.zastavit();
-    await brana.close();
-    fs.rmSync(dir, { recursive: true, force: true });
-  });
+  const { hodiny, kniha, rodice, zapujcky } = sestava(t);
+  t.after(() => brana.close());
   await brana.register(rodice.branaRoutes);
   await brana.register(zapujcky.branaRoutes);
   await brana.ready();

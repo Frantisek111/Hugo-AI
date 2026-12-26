@@ -5,7 +5,7 @@ import { Karta, Mono, Nadpis, Telo, Tlacitko } from '../../../components/prvky';
 import { Maskot } from '../../../components/Maskot';
 import { cs } from '../../../i18n/cs';
 import { najit, obnovit, popisChyby, ulozitNastaveni, useDomov } from '../../../net/domov';
-import type { NastaveniDomov, ZmenaNastaveni } from '../../../net/domovTypy';
+import type { NastaveniDomov, StavMedvidkaDomov, ZmenaNastaveni } from '../../../net/domovTypy';
 import { barvy, pismo } from '../../../theme';
 import { hmat } from '../../../audio/zvuk';
 import { HlavickaDomova, Kostra, Posuvnik } from './prvky';
@@ -29,6 +29,7 @@ function Volby<T extends string>({ moznosti, hodnota, onVyber }: { moznosti: { i
 }
 
 function Nastaveni({ n, onZpet }: { n: NastaveniDomov; onZpet: () => void }) {
+  const spojeno = useDomov((d) => d.spojeni === 'ano');
   const [zmeny, setZmeny] = useState<Partial<ZmenaNastaveni>>({});
   const [stav, setStav] = useState<{ text: string; ok: boolean } | null>(null);
   const [ukladam, setUkladam] = useState(false);
@@ -89,7 +90,7 @@ function Nastaveni({ n, onZpet }: { n: NastaveniDomov; onZpet: () => void }) {
           onVyber={(jazyk) => zmenit({ jazyk })}
         />
       </Karta>
-      <Tlacitko text={ukladam ? cs.domov.ukladam : 'Uložit nastavení'} disabled={ukladam || !Object.keys(zmeny).length} onPress={ulozit} />
+      <Tlacitko text={ukladam ? cs.domov.ukladam : 'Uložit nastavení'} disabled={!spojeno || ukladam || !Object.keys(zmeny).length} onPress={ulozit} />
       {stav && (!stav.ok || !Object.keys(zmeny).length) ? (
         <View accessibilityLiveRegion="polite">
           <Telo center barva={stav.ok ? barvy.potvrzeni : barvy.chyba}>{stav.text}</Telo>
@@ -101,12 +102,6 @@ function Nastaveni({ n, onZpet }: { n: NastaveniDomov; onZpet: () => void }) {
 
 export function MujHugo() {
   const m = useDomov((d) => d.medvidek);
-  const n = useDomov((d) => d.nastaveni);
-  const nacita = useDomov((d) => d.nacita);
-  const chyba = useDomov((d) => d.chyba);
-  const [nastaveni, setNastaveni] = useState(false);
-  const [hlaska, setHlaska] = useState<string | null>(null);
-  const [hleda, setHleda] = useState(false);
   const bylDoma = useRef(false);
   const [skoncila, setSkoncila] = useState(false);
 
@@ -114,6 +109,18 @@ export function MujHugo() {
     if (m) bylDoma.current = true;
     else if (m === null && bylDoma.current) setSkoncila(true);
   }, [m]);
+
+  // Nová zápůjčka začíná na přehledu, bez rozpracovaných voleb předchozího medvídka.
+  return <Prehled key={m?.zapujcka.od} m={m} skoncila={skoncila} />;
+}
+
+function Prehled({ m, skoncila }: { m: StavMedvidkaDomov | null | undefined; skoncila: boolean }) {
+  const n = useDomov((d) => d.nastaveni);
+  const nacita = useDomov((d) => d.nacita);
+  const chyba = useDomov((d) => d.chyba);
+  const spojeno = useDomov((d) => d.spojeni === 'ano');
+  const online = spojeno && m?.online;
+  const [nastaveni, setNastaveni] = useState(false);
 
   if (nastaveni && m && n) return <Nastaveni n={n} onZpet={() => setNastaveni(false)} />;
 
@@ -127,19 +134,19 @@ export function MujHugo() {
           <Kostra vyska={64} />
         </>
       ) : m === null ? (
-        <View style={{ alignItems: 'center', gap: 14, paddingTop: 30 }}>
+        <View accessibilityLiveRegion="polite" style={{ alignItems: 'center', gap: 14, paddingTop: 30 }}>
           <Maskot nalada={skoncila ? 'hrdy' : 'spi'} velikost={120} />
           <Nadpis velikost={24} center>{skoncila ? cs.domov.skoncila : cs.domov.zadnaZapujcka}</Nadpis>
-          {!skoncila ? <Telo center barva={barvy.fg2}>{cs.domov.zadnaZapujckaPopis}</Telo> : null}
+          <Telo center barva={barvy.fg2}>{skoncila ? cs.domov.vraceni : cs.domov.zadnaZapujckaPopis}</Telo>
         </View>
       ) : (
         <>
-          <Karta barva={m.online ? barvy.lavPale : barvy.white} style={{ borderColor: m.online ? barvy.lavLight : barvy.line, alignItems: 'center', gap: 10, paddingVertical: 24 }}>
-            <Maskot nalada={!m.online ? 'spi' : m.mluvi ? 'mluvi' : 'klid'} velikost={120} />
+          <Karta barva={online ? barvy.lavPale : barvy.white} style={{ borderColor: online ? barvy.lavLight : barvy.line, alignItems: 'center', gap: 10, paddingVertical: 24 }}>
+            <Maskot nalada={!online ? 'spi' : m.mluvi ? 'mluvi' : 'klid'} velikost={120} />
             <Nadpis velikost={28} center>{m.nazev}</Nadpis>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: m.online ? barvy.mint : barvy.greyLip }} />
-              <Telo tucne velikost={16}>{m.online ? (m.mluvi ? cs.domov.mluvi : cs.domov.online) : cs.domov.offline}</Telo>
+              <View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: online ? barvy.mint : barvy.greyLip }} />
+              <Telo tucne velikost={16}>{!spojeno ? cs.domov.neznamyStav : m.online ? (m.mluvi ? cs.domov.mluvi : cs.domov.online) : cs.domov.offline}</Telo>
             </View>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center' }}>
               <Stitek text={cs.domov.doma(den(m.zapujcka.do))} />
@@ -147,28 +154,34 @@ export function MujHugo() {
               {m.baterie !== null ? <Stitek text={cs.domov.baterie(m.baterie)} /> : null}
             </View>
           </Karta>
-          <Tlacitko
-            text={hleda ? 'Hledám medvídka…' : cs.domov.najit}
-            varianta="pink"
-            vyska={60}
-            disabled={hleda}
-            onPress={async () => {
-              setHleda(true);
-              try {
-                const r = await najit();
-                setHlaska(r.ok && r.online ? cs.domov.najitOk : cs.domov.najitOffline);
-              } catch (e) {
-                setHlaska(popisChyby(e));
-              } finally {
-                setHleda(false);
-              }
-            }}
-          />
-          {hlaska ? <Telo center velikost={15} barva={barvy.fg2}>{hlaska}</Telo> : null}
-          <Tlacitko text={cs.domov.nastaveni} varianta="bila" vyska={56} disabled={!n} onPress={() => setNastaveni(true)} />
+          <Hledani key={String(spojeno)} spojeno={spojeno} />
+          <Tlacitko text={cs.domov.nastaveni} varianta="bila" vyska={56} disabled={!spojeno || !n} onPress={() => setNastaveni(true)} />
         </>
       )}
     </ScrollView>
+  );
+}
+
+function Hledani({ spojeno }: { spojeno: boolean }) {
+  const [hlaska, setHlaska] = useState<string | null>(null);
+  const [hleda, setHleda] = useState(false);
+  const hledat = async () => {
+    setHleda(true);
+    setHlaska(null);
+    try {
+      const r = await najit();
+      setHlaska(!r.online ? cs.domov.najitOffline : r.ok ? cs.domov.najitOk : cs.domov.najitBezOdpovedi);
+    } catch (e) {
+      setHlaska(popisChyby(e));
+    } finally {
+      setHleda(false);
+    }
+  };
+  return (
+    <>
+      <Tlacitko text={hleda ? 'Hledám medvídka…' : cs.domov.najit} varianta="pink" vyska={60} disabled={!spojeno || hleda} onPress={hledat} />
+      {hlaska ? <Telo center velikost={15} barva={barvy.fg2}>{hlaska}</Telo> : null}
+    </>
   );
 }
 
