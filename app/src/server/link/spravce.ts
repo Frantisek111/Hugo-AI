@@ -104,7 +104,7 @@ export class SpravceSpojeni implements Link {
   private readonly odhlasit: () => void;
 
   constructor(private readonly d: {
-    jadro: Jadro; f2: Pick<Faze2Sluzby, 'prijmout' | 'navstevy'>; soubor: string; now?: () => number; casy?: Partial<CasyLinky>;
+    jadro: Jadro; f2: Pick<Faze2Sluzby, 'prijmout' | 'navstevy' | 'upozorneni'>; soubor: string; now?: () => number; casy?: Partial<CasyLinky>;
     domov?: Pick<SluzbaDomova, 'zprava' | 'konfigurace' | 'rezervovano'>;
   }) {
     this.now = d.now ?? Date.now;
@@ -280,6 +280,14 @@ export class SpravceSpojeni implements Link {
     const ted = new Date(this.now()).toISOString();
     stav.posledni_kontakt = ted;
     this.ulozitKontakt(spoj);
+    // Po vydání domů už může původní přepis chybět. Staré přivolání z oddělení nepatří nové rodině.
+    if (z.typ === 'upozorneni' && this.d.domov?.rezervovano(spoj.id)) {
+      const { boot, seq } = klicUpozorneni(spoj.mac, z.id);
+      if (this.d.f2.upozorneni.uzPrijato(spoj.id, `${boot}-${seq}`)) {
+        this.poslat(spoj, { typ: 'upozorneni_ack', id: z.id });
+        return;
+      }
+    }
     if (z.typ !== 'stav' && this.d.domov) {
       const cas = this.casZpravy(spoj, 'ts' in z && typeof z.ts === 'number' ? z.ts : undefined);
       if (this.d.domov.zprava(spoj.id, z, cas)) {

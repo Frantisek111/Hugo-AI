@@ -147,6 +147,8 @@ export const Upozorneni = z.object({
   domov: z.boolean().optional(),
   /** Ponechané nebo opožděné hlášení z doby před posledním předáním medvídka. */
   predchozi: z.boolean().optional(),
+  /** Přivolání nelze spolehlivě přiřadit k návštěvě. Nikdy nedoplňovat dítě ani pokoj. */
+  neurcene: z.boolean().optional(),
   nazev_zarizeni: z.string(),
   umisteni: z.string(),
   cas: z.string(),
@@ -206,8 +208,8 @@ export type Upozorneni = z.infer<typeof Upozorneni>;
 
 /** data/upozorneni.jsonl – jen append; stav se skládá přehráním řádků. */
 export type UpozorneniZaznam =
-  | { typ: 'nove'; upozorneni: Upozorneni; predani?: number }
-  | { typ: 'zmena'; id: string; cas: string; zmena: Partial<Upozorneni> }
+  | { typ: 'nove'; upozorneni: Upozorneni; predani?: number; prijate?: string[] }
+  | { typ: 'zmena'; id: string; cas: string; zmena: Partial<Upozorneni>; prijata?: string }
   | { typ: 'smazano'; id: string; cas: string };
 
 /** Výsledek klasifikátoru (Claude Haiku, deterministicky: effort low + JSON schema; Haiku 5.5 nepřijímá temperature). 'zadne' = nic. */

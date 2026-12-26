@@ -123,7 +123,7 @@ export function Volani() {
             {!u.predchozi && <p className="volani-misto">{u.domov ? popisMedvidka(u) : u.umisteni || 'Místnost neznámá'}</p>}
           </div>
         </div>
-        {u.predchozi ? <p>Ověřte původní místo. Medvídek už může být jinde.</p> : null}
+        {u.predchozi && !u.neurcene ? <p>Ověřte původní místo. Medvídek už může být jinde.</p> : null}
         {!mimoNavstevu(u) && <p className="volani-misto">{kdoDite ? `${kdoDite} volá sestru` : 'Volá sestru'}</p>}
         <p className="volani-cas" aria-hidden>čeká {jakDlouho(u.cas, ted)}</p>
         {u.domov ? (
@@ -339,7 +339,7 @@ export function Pruhy() {
         const d = mimoNavstevu(u) ? undefined : zarizeni(u.zarizeni);
         const Ikona = mimoNavstevu(u) ? Hand : DoorOpen;
         return (
-          <section key={u.id} className="pruh jde" aria-label={u.domov ? 'Převzaté upozornění z domova' : u.predchozi ? 'Převzaté přivolání z dřívější návštěvy' : 'Přivolání, na které se jde'}>
+          <section key={u.id} className="pruh jde" aria-label={u.domov ? 'Převzaté upozornění z domova' : u.neurcene ? 'Převzaté přivolání bez ověřené návštěvy' : u.predchozi ? 'Převzaté přivolání z dřívější návštěvy' : 'Přivolání, na které se jde'}>
             <div className="pruh-radek">
               <Ikona aria-hidden />
               <div>

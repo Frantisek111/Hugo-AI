@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { davka, START, testovaciFaze2, udalost } from '../events/testovaci-jadro.js';
@@ -6,8 +8,8 @@ import { testovaciUcty } from '../ucty/testovaci.js';
 const apps: FastifyInstance[] = [];
 afterEach(async () => { await Promise.all(apps.splice(0).map((a) => a.close())); });
 
-async function server() {
-  const t = testovaciFaze2();
+async function server(dir?: string) {
+  const t = testovaciFaze2({ dir });
   t.zarizeni.set('hugo-02', { ...t.zarizeni.get('hugo-02')!, oddeleni: 'EKG' });
   const app = Fastify();
   await app.register(t.f2.routes);
@@ -26,6 +28,42 @@ describe('upozornění přes API', () => {
     return { svoje: vse.find((u) => u.citace === 'au')!.id, cizi: vse.find((u) => u.citace === 'cizi')!.id };
   };
   const AKCE = ['prevzit', 'jdu', 'vyreseno', 'ponechat'] as const;
+
+  it('staré naléhavé upozornění bez volat eskaluje a lze je převzít, výslovné false platí dál', async () => {
+    const t = testovaciFaze2();
+    const stary = {
+      id: 'puvodni', zarizeni: 'hugo-01', nazev_zarizeni: 'Bruno', oddeleni: 'Odběry', umisteni: 'Pokoj 1',
+      cas: new Date(START).toISOString(), uroven: 'nalehave', popis: 'Volá', citace: '', zdroj: 'medvidek',
+      stav: 'nove', eskalovano: false, ponechat: false,
+    };
+    const zaznamy = [stary, { ...stary, id: 'tiche', volat: false }];
+    fs.writeFileSync(path.join(t.dir, 'upozorneni.jsonl'),
+      zaznamy.map((upozorneni) => JSON.stringify({ typ: 'nove', upozorneni })).join('\n') + '\n');
+    const po = await server(t.dir);
+    po.hodiny.ted += 20_000;
+    expect(po.f2.upozorneni.eskalovatVolani()).toMatchObject([{ id: 'puvodni', volat: true }]);
+    const headers = po.hlavicky();
+    const jdu = (id: string) => po.app.inject({ method: 'POST', url: `/api/upozorneni/${id}/jdu`, headers });
+    expect((await jdu('puvodni')).json()).toMatchObject({ stav: 'jde', jde_kdo: 'Sestra Jana' });
+    expect((await jdu('tiche')).statusCode).toBe(409);
+  });
+
+  it('nepřiřazené volání nepřevezme nové oddělení, po eskalaci jde převzít bez slov dítěte', async () => {
+    const t = await server();
+    await t.f2.hooks.noveDite('hugo-01');
+    const u = udalost({ typ: 'upozorneni', uroven: 'nalehave', popis: 'Soukromý popis', citace: 'Citace' }, START);
+    t.f2.prijmout('hugo-01', davka(u));
+    const [vyzva] = t.f2.upozorneni.vse();
+    expect(vyzva).toMatchObject({ volat: true, oddeleni: '', neurcene: true, predchozi: true });
+    const headers = t.hlavicky();
+    const jdu = () => t.app.inject({ method: 'POST', url: `/api/upozorneni/${vyzva.id}/jdu`, headers });
+    expect((await jdu()).statusCode).toBe(403);
+    t.hodiny.ted += 20_000;
+    await t.f2.eskalovat();
+    const prijato = await jdu();
+    expect(prijato.json()).toMatchObject({ stav: 'jde', eskalovano: true, predchozi: true });
+    expect(prijato.body).not.toMatch(/Soukromý|Citace|Bruno|Odběry|prijate/);
+  });
 
   it('všechny cesty chrání přihlášení', async () => {
     const t = await server();

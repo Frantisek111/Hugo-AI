@@ -6,7 +6,8 @@ import { z } from 'zod';
 import type { Device } from '../../shared/schema.js';
 import { FirmwareUdalost, type UlozenaUdalost, type Upozorneni } from '../../shared/udalosti.js';
 import { heuristika, type Klasifikator } from '../ai/klasifikator.js';
-import { klicVety, OKNO_SPOJENI_MS, type Hlaseni, type KnihaUpozorneni } from '../alerts/engine.js';
+import { klicVety, OKNO_SPOJENI_MS, vychoziVolat, type Hlaseni, type KnihaUpozorneni } from '../alerts/engine.js';
+import type { KnihaNavstev } from '../vysetreni/kniha.js';
 import type { Jadro } from './jadro.js';
 import type { Prepisy } from './prepisy.js';
 import type { Zive } from './zive.js';
@@ -51,6 +52,7 @@ export class Prijem {
 
   constructor(private readonly d: {
     jadro: Jadro; prepisy: Prepisy; zive: Zive; kniha: KnihaUpozorneni; klasifikator: Klasifikator; now: () => number;
+    navstevy?: Pick<KnihaNavstev, 'mistoVolani'>;
   }) {}
 
   /** Smazaný medvídek může později dostat stejné id i stejné číslo startu. */
@@ -81,23 +83,25 @@ export class Prijem {
 
     for (const ev of platne) {
       const klic = `${ev.boot}-${ev.seq}`;
-      if (videne.has(klic)) continue;
+      if (videne.has(klic) || (ev.typ === 'upozorneni' && this.d.kniha.uzPrijato(id, klic))) continue;
       // heartbeat se do přepisu neukládá; živý stav řeší link/spravce.ts
       if (ev.typ !== 'stav') {
         const kdy = casUdalosti(ev, obalka.data.odeslano_uptime_ms, prijato);
         const u: UlozenaUdalost = { ...ev, id: klic, zarizeni: id, cas: new Date(kdy).toISOString(), prijato: new Date(prijato).toISOString() };
-        // Patří předchozímu dítěti: vzniklo před „Nové dítě", nebo z rozhovoru, který tehdy běžel.
-        // Neukládá se, projdou jen naléhavé věci.
-        const predchozi = kdy < odPrevzeti || this.dozvuk(id, u.typ, kdy - odPrevzeti);
+        // Medvídek opakuje přivolání až do potvrzení. Při chybějícím či neplatném čase
+        // nebo ve stejné sekundě jako předání nelze podle přijetí určit dítě.
+        const nejasne = u.typ === 'upozorneni' && odPrevzeti > 0
+          && (!u.ts || u.ts !== kdy || kdy === odPrevzeti);
+        const predchozi = nejasne || kdy < odPrevzeti || this.dozvuk(id, u.typ, kdy - odPrevzeti);
 
-        if (u.typ === 'upozorneni' && (!predchozi || u.uroven === 'nalehave')) {
+        if (u.typ === 'upozorneni' && (!predchozi || u.uroven === 'nalehave' || vychoziVolat(u))) {
           this.nahlasit(zarizeni, {
-            ...(predchozi ? { predchozi: true } : {}),
+            ...(predchozi ? { predchozi: true, neurcene: nejasne } : {}),
             cas: u.cas, uroven: u.uroven, popis: u.popis, citace: u.citace, zdroj: 'medvidek', volat: u.volat,
             ...(u.prosba ? { prosba: true, vzkaz: u.vzkaz ?? '' } : {}),
             replika_id: predchozi ? undefined : this.d.prepisy.najdiRepliku(id, u.citace, kdy, OKNO_SPOJENI_MS),
             konverzaceOd: predchozi ? undefined : this.konverzaceOd(id, kdy),
-          });
+          }, klic);
         }
         if (!predchozi) {
           this.d.prepisy.pridat(u);
@@ -163,11 +167,15 @@ export class Prijem {
     this.d.jadro.publishSse('rozhovor', { zarizeni: zarizeni.id });
   }
 
-  private nahlasit(zarizeni: Device, h: Omit<Hlaseni, 'zarizeni' | 'nazev_zarizeni' | 'umisteni'>): void {
+  private nahlasit(zarizeni: Device, h: Omit<Hlaseni, 'zarizeni' | 'nazev_zarizeni' | 'umisteni'>, klic?: string): void {
+    const misto = h.predchozi
+      ? !h.neurcene && this.d.navstevy?.mistoVolani(zarizeni.id, Date.parse(h.cas))
+      : { nazev_zarizeni: zarizeni.nazev, umisteni: zarizeni.umisteni, oddeleni: zarizeni.oddeleni };
     const u = this.d.kniha.nahlasit({
-      ...h, zarizeni: zarizeni.id, nazev_zarizeni: zarizeni.nazev, umisteni: zarizeni.umisteni, oddeleni: zarizeni.oddeleni,
-      jmeno_ditete: zarizeni.CHILD_NAME, // jen aby se jméno nedostalo do krátkého textu; neukládá se
-    });
+      ...h, zarizeni: zarizeni.id,
+      ...(misto || { neurcene: true, nazev_zarizeni: zarizeni.id, umisteni: '', oddeleni: '' }),
+      jmeno_ditete: h.predchozi ? undefined : zarizeni.CHILD_NAME, // jen pro odstranění jména z krátkého textu
+    }, klic);
     if (u.predchozi) return;
     // každá replika dostane úroveň své věty; replika z upozornění jeho úroveň, jen když jde o tutéž větu
     const oznaceni = new Map<string, Hlaseni['uroven']>();

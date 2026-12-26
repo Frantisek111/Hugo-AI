@@ -156,7 +156,13 @@ for (const mobil of [false, true]) {
             const obsah = JSON.parse(data);
             const d = obsah.zarizeni.find((z: { id: string }) => z.id === u.zarizeni);
             if (d) Object.assign(d, { CHILD_NAME: zmena ? 'Anežka' : 'Anička', CHILD_AGE: '7', umisteni: zmena ? 'pokoj 9' : 'pokoj 8' });
-            obsah.upozorneni = [{ ...u, predchozi: zmena > 0, stav: zmena === 2 ? 'nove' : 'jde' }];
+            obsah.upozorneni = [{
+              ...u, predchozi: zmena > 0, stav: zmena >= 2 ? 'nove' : 'jde',
+              ...(zmena === 3 ? {
+                id: 'zkouska-neurcene', neurcene: true, eskalovano: true, nazev_zarizeni: u.zarizeni,
+                umisteni: '', popis: 'Ověřte, odkud upozornění přišlo. Medvídek už může být jinde.',
+              } : {}),
+            }];
             Object.defineProperty(e, 'data', { value: JSON.stringify(obsah) });
           });
           window.addEventListener('zkusebni-predani', () => {
@@ -187,6 +193,13 @@ for (const mobil of [false, true]) {
     await expect(volani).toContainText('Dřívější návštěva');
     await expect(volani).toContainText('Přijďte na kontrolu');
     await expect(volani).not.toContainText(/Anežka|Anička|7 let|pokoj 9/);
+    await expect(volani.getByRole('button', { name: 'Přebírám' })).toBeVisible();
+    expect(await volani.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+
+    await page.evaluate(() => window.dispatchEvent(new Event('zkusebni-predani')));
+    await expect(volani).toContainText('Návštěva neověřena');
+    await expect(volani).toContainText('Ověřte, odkud upozornění přišlo.');
+    await expect(volani).not.toContainText(/Anežka|Anička|Bruno|Dřívější návštěva|pokoj 8|pokoj 9/);
     await expect(volani.getByRole('button', { name: 'Přebírám' })).toBeVisible();
     expect(await volani.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
   });

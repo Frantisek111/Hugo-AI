@@ -23,6 +23,8 @@ export type ZarizeniNavstevy = Pick<Navsteva, 'zarizeni' | 'nazev_zarizeni' | 'o
 export type VydaniNavstevy = ZarizeniNavstevy & Pick<Navsteva, 'dite_jmeno' | 'dite_vek'> & { fhir_patient?: string };
 export type UpravaNavstevy = Partial<Pick<Navsteva, 'nazev_zarizeni' | 'umisteni' | 'vysetreni' | 'dite_jmeno' | 'dite_vek'> & { jazyk: Jazyk }>;
 
+type MistoVolani = Pick<Navsteva, 'nazev_zarizeni' | 'oddeleni' | 'umisteni'>;
+
 interface Zaznam {
   navsteva: Navsteva;
   bezVydani: boolean;
@@ -355,6 +357,22 @@ export class KnihaNavstev {
 
   aktivniVsechny(): Record<string, Navsteva> {
     return Object.fromEntries([...this.probihajici.keys()].map((id) => [id, this.aktivni(id)!]));
+  }
+
+  /** Opožděné přivolání smíme směrovat jen podle jediného ověřeného vydání pokrývajícího celou sekundu. */
+  mistoVolani(id: string, kdy: number): MistoVolani | undefined {
+    let misto: MistoVolani | undefined;
+    const od = Math.floor(kdy / 1000) * 1000;
+    for (const z of this.zaznamy.values()) {
+      const n = z.navsteva;
+      if (n.zarizeni !== id) continue;
+      const konec = n.konec ? Date.parse(n.konec) : Infinity;
+      if (zacatek(z) >= od + 1000 || konec <= od) continue;
+      if (misto || z.bezVydani || n.anonymizovano || !n.konec || !n.oddeleni
+        || !(zacatek(z) <= od && konec >= od + 1000)) return undefined;
+      misto = { nazev_zarizeni: n.nazev_zarizeni, oddeleni: n.oddeleni, umisteni: n.umisteni };
+    }
+    return misto;
   }
 
   /** Na pravidelný dotaz čekárny nekopírujeme ani neřadíme uzavřenou historii. */

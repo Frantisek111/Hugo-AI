@@ -102,7 +102,7 @@ function KartaPrivolani({ u, prvni }: { u: Upozorneni; prvni: boolean }) {
         {mimoNavstevu(u) ? <>{u.domov ? text : 'Přivolání sestry'}<span className="mt-1 block break-words text-xl">{popisMedvidka(u)}</span></> : `${popisMedvidka(u, zarizeni)} volá sestru`}
       </h2>
 
-      {u.predchozi ? <p className="mt-2 text-base font-medium">Ověřte původní místo. Medvídek už může být jinde.</p> : null}
+      {u.predchozi && !u.neurcene ? <p className="mt-2 text-base font-medium">Ověřte původní místo. Medvídek už může být jinde.</p> : null}
       {u.domov ? (
         <p className="mt-3 text-lg text-text-muted">Po převzetí ostatní uvidí, kdo upozornění řeší.</p>
       ) : zamceno ? (

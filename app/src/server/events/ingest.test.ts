@@ -206,10 +206,9 @@ describe('„Nové dítě" a opožděné události', () => {
     expect(t.fakta).toEqual([]);
     expect(t.f2.prepisy.nacti('hugo-01').map((u) => (u.typ === 'replika' ? u.text : u.typ))).toEqual(['po konci už patří novému']);
     const vyzvy = t.f2.upozorneni.vse();
-    expect(vyzvy.map((u) => u.citace)).toEqual(['táta mě bije']);
-    expect(vyzvy[0]).toMatchObject({ predchozi: true, umisteni: '', volat: true });
+    expect(vyzvy).toMatchObject([{ predchozi: true, neurcene: true, umisteni: '', citace: '', volat: true }]);
     expect(vyzvy[0].replika_id).toBeUndefined();
-    expect(obsahDisku(t.dir)).not.toContain('starý tajný');
+    expect(obsahDisku(t.dir)).not.toMatch(/starý tajný|táta mě bije/);
   });
 
   it('nový rozhovor dobíhání ukončí hned (i když konec starého nepřišel), a to i po restartu serveru', async () => {

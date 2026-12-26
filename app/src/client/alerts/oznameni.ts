@@ -22,6 +22,7 @@ export function ukazOznameni(u: Upozorneni): void {
   if (povoleniOznameni() !== 'granted') return;
   try {
     const co = u.domov ? 'Naléhavé upozornění z domova'
+      : u.neurcene ? 'Upozornění bez ověřené návštěvy'
       : u.predchozi ? 'Upozornění z dřívější návštěvy'
       : u.prosba ? 'Prosba dítěte' : jePrivolani(u) ? 'Přivolání sestry' : 'Upozornění';
     const nadpis = u.id === 'zkouska' ? 'Zkouška oznámení' : `${co} · ${UROVEN_POPIS[u.uroven]}`;

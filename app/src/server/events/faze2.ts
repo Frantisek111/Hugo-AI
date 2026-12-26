@@ -50,7 +50,7 @@ export function vytvorFazi2(volby: {
   }, kratceNaPozadi, (id) => zive.seq(id));
   const navstevy = new KnihaNavstev(path.join(dataDir, 'navstevy.jsonl'), now, () => jadro.notifyChange());
   const ntfy = new FrontaNtfy(jadro, (id) => kniha.ziskej(id), volby.fetch);
-  const prijem = new Prijem({ jadro, prepisy, zive, kniha, klasifikator, now });
+  const prijem = new Prijem({ jadro, prepisy, zive, kniha, klasifikator, now, navstevy });
   const retence = new Retence({ souhrny: path.join(dataDir, 'souhrny'), prepisy, kniha, jadro, now });
 
   async function eskalovat(): Promise<void> {

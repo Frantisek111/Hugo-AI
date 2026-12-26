@@ -357,6 +357,62 @@ describe('události', () => {
     expect(po.f2.prepisy.nacti('hugo-01').filter((x) => x.typ === 'upozorneni')).toHaveLength(1);
   });
 
+  it('potvrdí původní volání i připojenou značku po smazání přepisu, příjem nového dítěte zůstane volný', async () => {
+    const t = await testovaciSpojeni();
+    const { m, token } = await t.sparovany();
+    const u = { typ: 'upozorneni', id: 'puvodni', uroven: 'nalehave', popis: 'Volá sestru', citace: 'Pomoc', ts: TS };
+    for (const id of ['puvodni', 'dalsi']) {
+      m.posli({ ...u, id });
+      expect(await m.cekej('upozorneni_ack')).toMatchObject({ id });
+    }
+    const [puvodni] = t.f2.upozorneni.vse();
+    expect(puvodni.opakovani).toBe(2);
+    t.f2.upozorneni.jdu(puvodni.id, 'Jana');
+    t.hodiny.ted += 100;
+    await t.f2.hooks.noveDite('hugo-01');
+    t.hodiny.ted += 700;
+    await t.f2.hooks.noveDite('hugo-01');
+
+    const po = await testovaciSpojeni({ dir: t.dir });
+    po.hodiny.ted += 4_000;
+    const opet = await po.pripoj();
+    opet.hello({ token });
+    await opet.cekej('vitej');
+    for (const id of ['puvodni', 'dalsi']) {
+      opet.posli({ ...u, id });
+      expect(await opet.cekej('upozorneni_ack')).toMatchObject({ id });
+    }
+    expect(po.f2.prepisy.nacti('hugo-01')).toEqual([]);
+    expect(po.f2.upozorneni.vse()).toMatchObject([{ id: puvodni.id, predchozi: true, stav: 'jde', opakovani: 2 }]);
+    opet.posli({ ...u, id: 'nove', ts: TS + 4 });
+    await opet.cekej('upozorneni_ack');
+    expect(po.f2.upozorneni.vse()).toMatchObject([
+      { stav: 'nove', volat: true, citace: 'Pomoc' }, { id: puvodni.id, predchozi: true, stav: 'jde' },
+    ]);
+    expect(JSON.stringify(po.f2.hooks.snapshot())).not.toContain('prijate');
+    expect(po.f2.prepisy.nacti('hugo-01')).toHaveLength(1);
+    po.hodiny.ted += 20_000;
+    expect(po.f2.upozorneni.eskalovatVolani()).toMatchObject([{ stav: 'nove', volat: true }]);
+  });
+
+  it.each([undefined, TS, TS - 999_999, TS + 999_999])('nejasná návštěva kvůli ts %s neprozradí obsah nové sestře', async (ts) => {
+    const t = await testovaciSpojeni();
+    const { m } = await t.sparovany();
+    t.hodiny.ted += 250;
+    await t.f2.hooks.noveDite('hugo-01');
+    t.hodiny.ted += 4_000;
+    const u = { typ: 'upozorneni', id: 'spatny-cas', uroven: 'nalehave', popis: 'Tajný popis', citace: 'Tajná věta', ts };
+    for (let i = 0; i < 2; i++) {
+      m.posli(u);
+      expect(await m.cekej('upozorneni_ack')).toMatchObject({ id: u.id });
+    }
+    expect(t.f2.prepisy.nacti('hugo-01')).toEqual([]);
+    expect(t.f2.upozorneni.vse()).toMatchObject([{
+      stav: 'nove', predchozi: true, neurcene: true, volat: true, citace: '', oddeleni: '', umisteni: '', nazev_zarizeni: 'hugo-01',
+    }]);
+    expect(fs.readFileSync(path.join(t.dir, 'upozorneni.jsonl'), 'utf8')).not.toMatch(/Tajn|Bruno/);
+  });
+
   it('neznámá úroveň se bere jako důležité, chybějící ts jako teď', async () => {
     const t = await testovaciSpojeni();
     const { m } = await t.sparovany();

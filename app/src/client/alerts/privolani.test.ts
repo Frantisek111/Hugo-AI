@@ -17,6 +17,7 @@ describe('přivolání po vrácení medvídka', () => {
     const dite = { CHILD_NAME: 'Anička', CHILD_AGE: '7' };
     expect(popisMedvidka(puvodni, dite)).toBe('Dřívější návštěva – Medvídek Bruno (původně pokoj 12)');
     expect(popisMedvidka({ ...puvodni, umisteni: '' }, dite)).toBe('Dřívější návštěva – Medvídek Bruno');
+    expect(popisMedvidka({ ...puvodni, neurcene: true }, dite)).toBe('Návštěva neověřena – Medvídek Bruno');
     expect(popisMedvidka(aktualni, dite)).toBe('Medvídek Bruno (pokoj 25, Anička, 7 let)');
   });
 

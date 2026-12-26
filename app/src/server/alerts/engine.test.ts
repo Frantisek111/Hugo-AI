@@ -192,13 +192,27 @@ describe('jeden rozhovor = jedno nevyřízené upozornění', () => {
 
   it('po „Nové dítě" se nic nepřidá k chráněnému upozornění předchozího dítěte', async () => {
     const t = pravidla();
+    t.hodiny.ted = START - 40 * S;
+    t.f2.navstevy.vydat({
+      zarizeni: 'hugo-01', nazev_zarizeni: 'Původní Hugo', oddeleni: 'Odběry', umisteni: 'Pokoj 3',
+      dite_jmeno: 'Ema', dite_vek: '6', jazyk: 'cs', vysetreni: 'odber',
+    });
+    t.hodiny.ted = START;
     t.f2.prijmout('hugo-01', davka(start(START - 30 * S), znacka('nalehave', 'věta prvního dítěte', START - 20 * S)));
     t.hodiny.ted += S;
+    t.f2.navstevy.ukoncit('hugo-01');
     await t.f2.hooks.noveDite('hugo-01');
+    t.jadro.upravZarizeni('hugo-01', { oddeleni: 'EKG', umisteni: 'Pokoj 27', nazev: 'Jiný Hugo' });
     t.hodiny.ted += 10 * S;
     t.f2.prijmout('hugo-01', davka(start(START + 5 * S), znacka('nalehave', 'věta druhého dítěte', START + 6 * S),
       znacka('nalehave', 'opožděná z prvního', START - 5 * S)));
     expect(t.f2.upozorneni.vse().map((u) => u.citace).sort()).toEqual(['opožděná z prvního', 'věta druhého dítěte', 'věta prvního dítěte']);
+    expect(t.f2.upozorneni.vse().find((u) => u.citace === 'opožděná z prvního')).toMatchObject({
+      predchozi: true, nazev_zarizeni: 'Původní Hugo', oddeleni: 'Odběry', umisteni: 'Pokoj 3',
+    });
+    expect(t.f2.upozorneni.vse().find((u) => u.citace === 'věta druhého dítěte')).toMatchObject({
+      nazev_zarizeni: 'Jiný Hugo', oddeleni: 'EKG', umisteni: 'Pokoj 27',
+    });
   });
 });
 
