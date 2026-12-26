@@ -61,18 +61,18 @@ function Kostra() {
   );
 }
 
-function BezKlice() {
+function Nedostupne() {
   const { spravce } = useRole();
   return (
     <div className={cn('flex flex-col items-start gap-3 rounded border p-4', TONE_SOFT.warn)}>
       <p className="flex items-center gap-2 font-semibold">
         <KeyRound className="h-5 w-5 shrink-0" aria-hidden />
-        Chybí klíč pro vytváření souhrnů
+        Automatické souhrny nejsou dostupné
       </p>
       <p className="text-[0.95rem] text-text">
         {spravce
-          ? 'V obecném nastavení v části „Klíče a hesla“ doplňte klíč Anthropic. Poté zkuste souhrn vytvořit znovu.'
-          : 'Požádejte správce o nastavení klíče Anthropic.'} Přepis rozhovoru a upozornění zůstávají dostupné.
+          ? 'Zkontrolujte, zda je služba povolená a má nastavený klíč.'
+          : 'Požádejte správce o kontrolu nastavení.'} Přepis rozhovoru a upozornění zůstávají dostupné.
       </p>
       {spravce ? <Link to="/nastaveni" className={cn(odkazTlacitko, BUTTON_VARIANT.secondary)}>
         Otevřít nastavení
@@ -83,7 +83,6 @@ function BezKlice() {
 
 export interface DiteKartaProps {
   karta: DnesKarta;
-  bezKlice: boolean;
   /** právě běží přegenerování spuštěné z této obrazovky */
   generujiTady: boolean;
   /** chyba posledního pokusu z této obrazovky; chyba ze serveru je v karta.chyba */
@@ -91,13 +90,14 @@ export interface DiteKartaProps {
   onPregenerovat: () => void;
 }
 
-export function DiteKarta({ karta, bezKlice: klicChybiVNastaveni, generujiTady, chyba: chybaTady, onPregenerovat }: DiteKartaProps) {
+export function DiteKarta({ karta, generujiTady, chyba: chybaTady, onPregenerovat }: DiteKartaProps) {
   const nadpisId = useId();
   const { souhrn } = karta;
-  const generuje = generujiTady || karta.generuje_se;
+  const nedostupne = karta.generovani_dostupne === false
+    || (karta.generovani_dostupne === undefined && jeChybaKlice(chybaTady ?? karta.chyba ?? ''));
+  const generuje = !nedostupne && (generujiTady || karta.generuje_se);
   // dokud se generuje, stará chyba už neplatí
-  const chyba = generuje ? undefined : (chybaTady ?? karta.chyba);
-  const bezKlice = !generuje && (chyba ? jeChybaKlice(chyba) : klicChybiVNastaveni);
+  const chyba = generuje || nedostupne ? undefined : (chybaTady ?? karta.chyba);
   const momenty = slozMomenty(souhrn, karta.upozorneni);
   const horiPocet = neprevzateNalehave(karta).length;
   const jmeno = karta.dite.jmeno.trim() || 'Dítě beze jména';
@@ -126,13 +126,13 @@ export function DiteKarta({ karta, bezKlice: klicChybiVNastaveni, generujiTady, 
 
       <div className="grid grid-cols-1 gap-x-8 gap-y-6 px-5 py-5 sm:px-6 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
         <div className="flex min-w-0 flex-col gap-5">
-          {chyba && !bezKlice ? (
+          {chyba ? (
             <div role="alert" className="rounded border border-danger/35 bg-danger/10 px-4 py-3 text-[0.95rem] text-danger-ink">
               <p className="font-semibold">{souhrn ? 'Nový souhrn se nepovedlo vytvořit.' : 'Souhrn se nepovedlo vytvořit.'}</p>
               <p className="text-text">{souhrn ? 'Zobrazuje se předchozí souhrn. ' : ''}Ověřte údaje v přepisu a zkuste to znovu.</p>
             </div>
           ) : null}
-          {bezKlice && (!souhrn || chyba) ? <BezKlice /> : null}
+          {nedostupne ? <Nedostupne /> : null}
 
           {souhrn ? (
             <>
@@ -153,7 +153,7 @@ export function DiteKarta({ karta, bezKlice: klicChybiVNastaveni, generujiTady, 
             </>
           ) : generuje ? (
             <Kostra />
-          ) : bezKlice || chyba ? null : (
+          ) : nedostupne || chyba ? null : (
             <div>
               <p className="font-semibold">Souhrn zatím není.</p>
               <p className="mt-1 max-w-[60ch] text-text-muted">
@@ -193,7 +193,7 @@ export function DiteKarta({ karta, bezKlice: klicChybiVNastaveni, generujiTady, 
             icon={<RefreshCw className="h-4 w-4" aria-hidden />}
             loading={generuje}
             // bez jediné repliky není z čeho psát
-            disabled={!souhrn && karta.repliky === 0}
+            disabled={nedostupne || karta.repliky === 0}
             onClick={onPregenerovat}
           >
             {souhrn ? 'Vytvořit souhrn znovu' : 'Vytvořit souhrn'}

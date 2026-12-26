@@ -2,12 +2,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Lock, MessagesSquare, RefreshCw, ServerOff } from 'lucide-react';
-import { Banner, Button, cn, EmptyState, PageHeader, PinGate, usePinGate } from '../../ui';
+import type { Snapshot } from '@shared/schema';
+import { useLive } from '../../hooks/useLive';
+import { useUcet } from '../../ucty/ucet';
+import { Button, cn, EmptyState, PageHeader, PinGate, usePinGate } from '../../ui';
 import { BUTTON_SIZE, BUTTON_VARIANT } from '../../ui/Button';
 import { DiteKarta } from './DiteKarta';
-import { kratkyCas, nadpisDne, seradKarty } from './model';
+import { nadpisDne, seradKarty } from './model';
 import { Pas } from './Pas';
-import { useDnes } from './useDnes';
+import { klicKarty, useDnes } from './useDnes';
 
 function Hlavicka({ den }: { den?: string }) {
   return (
@@ -21,10 +24,10 @@ function Hlavicka({ den }: { den?: string }) {
   );
 }
 
-function Obsah({ onDen }: { onDen: (den: string | undefined) => void }) {
+function Obsah({ snapshot, onDen }: { snapshot: Snapshot; onDen: (den: string | undefined) => void }) {
   // zamčením se obsah odpojí, takže data dětí nezůstanou ani v paměti obrazovky
   const { vyprsela } = usePinGate();
-  const { data, chyba, nacteno, bezKlice, generovane, chybyKaret, nacist, pregenerovat } = useDnes(vyprsela);
+  const { data, chyba, generovane, chybyKaret, nacist, pregenerovat } = useDnes(snapshot, vyprsela);
   const karty = useMemo(() => seradKarty(data?.karty ?? []), [data]);
 
   const den = data?.den;
@@ -49,13 +52,6 @@ function Obsah({ onDen }: { onDen: (den: string | undefined) => void }) {
 
   return (
     <>
-      {chyba ? (
-        <Banner tone="warn" title="Údaje nemusí být aktuální" action={znovu}>
-          {chyba}
-          {nacteno ? ` Naposledy načteno v ${kratkyCas(nacteno.toISOString())}.` : ''}
-        </Banner>
-      ) : null}
-
       {karty.length > 0 || data.pas.deti > 0 ? <Pas pas={data.pas} /> : null}
 
       {karty.length === 0 ? (
@@ -74,17 +70,20 @@ function Obsah({ onDen }: { onDen: (den: string | undefined) => void }) {
         />
       ) : (
         <ul className="flex flex-col gap-6">
-          {karty.map((k) => (
-            <li key={k.zarizeni}>
-              <DiteKarta
-                karta={k}
-                bezKlice={bezKlice}
-                generujiTady={generovane.has(k.zarizeni)}
-                chyba={chybyKaret[k.zarizeni]?.souhrnZ === k.souhrn?.vygenerovano ? chybyKaret[k.zarizeni]?.text : undefined}
-                onPregenerovat={() => void pregenerovat(k.zarizeni, k.dite.jmeno.trim() || k.nazev, k.souhrn?.vygenerovano)}
-              />
-            </li>
-          ))}
+          {karty.map((k) => {
+            const id = klicKarty(data.den, k);
+            const pokus = chybyKaret[id];
+            return (
+              <li key={id}>
+                <DiteKarta
+                  karta={k}
+                  generujiTady={generovane.has(id)}
+                  chyba={pokus?.souhrnZ === k.souhrn?.vygenerovano ? pokus?.text : undefined}
+                  onPregenerovat={() => void pregenerovat(k)}
+                />
+              </li>
+            );
+          })}
         </ul>
       )}
     </>
@@ -93,11 +92,22 @@ function Obsah({ onDen }: { onDen: (den: string | undefined) => void }) {
 
 export default function DnesScreen() {
   const [den, setDen] = useState<string>();
+  const { snapshot, spojeni } = useLive();
+  const { uzivatel, zamceno } = useUcet();
+  // Při předání zrušíme celý obsah včetně probíhajících dotazů ještě před vykreslením.
+  const klic = JSON.stringify([uzivatel?.id, uzivatel?.role, uzivatel?.oddeleni, snapshot?.zarizeni.map((d) =>
+    [d.id, snapshot.navstevy?.[d.id]?.id ?? null, d.oddeleni, d.CHILD_NAME, d.CHILD_AGE, d.PROCEDURE])]);
   return (
     <div className="flex flex-col gap-6">
       <Hlavicka den={den} />
       <PinGate titulek="Souhrn dne je jen pro zdravotnický personál">
-        <Obsah onDen={setDen} />
+        {snapshot && !snapshot.zamceno && uzivatel && !zamceno && spojeni === 'pripojeno' ? (
+          <Obsah key={klic} snapshot={snapshot} onDen={setDen} />
+        ) : (
+          <p role="status" className="py-20 text-center text-text-muted">
+            {spojeni === 'odpojeno' ? 'Spojení se přerušilo. Po připojení načteme aktuální návštěvy.' : 'Ověřuji aktuální návštěvy…'}
+          </p>
+        )}
       </PinGate>
     </div>
   );
