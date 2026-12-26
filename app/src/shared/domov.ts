@@ -2,13 +2,14 @@
  * HUGO DOMŮ – KONTRAKT: medvídek zapůjčený domů, rodič ho ovládá v aplikaci „HUGO – Nebojím se“.
  *
  * SESTRA / SPRÁVCE (místní API, cookie relace, vše do Záznamu činností):
+ *   GET    /api/domov                              -> PrehledDomova (oddělení relace, bez kódů)
  *   GET    /api/domov/ucty                         -> UcetRodiceSestra[]
  *   POST   /api/domov/ucty           NovyUcetRodice -> UcetRodiceSestra
- *   POST   /api/domov/ucty/:id/aktivace            -> AktivaceRodice (nový jednorázový kód, 72 h; starý tím neplatí)
- *   POST   /api/domov/ucty/:id/odhlasit            -> { ok } (telefon musí znovu aktivovat)
- *   DELETE /api/domov/ucty/:id                     -> { ok } (až po vrácení medvídka)
+ *   POST   /api/domov/ucty/:id/aktivace { revize } -> AktivaceRodice (nový jednorázový kód na 72 h)
+ *   POST   /api/domov/ucty/:id/odhlasit { revize } -> { ok } (telefon musí znovu aktivovat)
+ *   DELETE /api/domov/ucty/:id          { revize } -> { ok } (až po vrácení medvídka)
  *   GET    /api/domov/zapujcky                     -> Record<idZarizeni, Zapujcka>
- *   POST   /api/zarizeni/:id/domov   { ucet, do }  -> Zapujcka   (rezim: domov)
+ *   POST   /api/zarizeni/:id/domov   { ucet, revize, do } -> Zapujcka
  *   POST   /api/zarizeni/:id/domov/konec { ucet, od } -> { ok } (až po potvrzení smazání paměti medvídkem)
  *
  * RODIČ (veřejně jen přes bránu 3001 / relay, Authorization: Bearer <token>):
@@ -47,6 +48,11 @@ export interface Zapujcka {
   nazev: string;
   oddeleni: string;
   online: boolean;
+  /** Připojení a výslovný klid. Při samotném vrácení server stav znovu ověří. */
+  pripraven: boolean;
+  vyprsela: boolean;
+  /** Datum vrácení podle místního času Centra (YYYY-MM-DD). */
+  den: string;
   ucet: string;
   jmeno: string;
   dite: string;
@@ -58,6 +64,8 @@ export interface Zapujcka {
 
 export interface UcetRodiceSestra extends NovyUcetRodice {
   id: string;
+  /** Změní se při nové aktivaci, odhlášení nebo předání medvídka. */
+  revize: string;
   vytvoreno: string;
   /** telefon aktivovaný (má PIN a token) */
   pripojen: boolean;
@@ -67,7 +75,16 @@ export interface UcetRodiceSestra extends NovyUcetRodice {
   zarizeni: string | null;
 }
 
+export interface PrehledDomova {
+  pristup: 'vypnuto' | 'odpojeno' | 'pripojeno' | 'zkouska';
+  dnes: string;
+  vychoziDo: string;
+  ucty: UcetRodiceSestra[];
+  zapujcky: Record<string, Zapujcka>;
+}
+
 export interface AktivaceRodice {
+  revize: string;
   kod: string;
   vyprsi: string;
   /** obsah QR: adresa centra, kód a typ (aplikace pozná aktivaci od pozvánky k návštěvě) */

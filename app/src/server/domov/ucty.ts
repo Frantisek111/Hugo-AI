@@ -24,6 +24,7 @@ export const Nastaveni = z.object({
 
 const Ucet = z.object({
   id: z.string().uuid(), jmeno: z.string(), dite: z.string(), oddeleni: z.string().default(''), vytvoreno: iso,
+  revize: z.string().uuid().default(() => randomUUID()),
   kodHash: volitelnyHash, kodVyprsi: iso.nullable(), pinHash: z.string().nullable(), tokenHash: volitelnyHash,
   chybyPin: z.number().int().nonnegative(), zamekDo: z.number().nonnegative(),
 });
@@ -106,13 +107,17 @@ export class UctyDomova {
 
   private zmenUcet(id: string, zmena: Partial<Ucet>): void {
     this.ucet(id);
-    this.zmen((data) => Object.assign(data.ucty.find((u) => u.id === id)!, zmena));
+    this.zmen((data) => {
+      const u = data.ucty.find((u) => u.id === id)!;
+      Object.assign(u, zmena);
+      if ('tokenHash' in zmena) u.revize = randomUUID();
+    });
   }
 
   seznam(): UcetRodiceSestra[] {
     const zarizeni = new Map(Object.entries(this.stav.zapujcky).map(([zar, z]) => [z.ucet, zar]));
     return this.stav.ucty.map((u) => ({
-      id: u.id, jmeno: u.jmeno, dite: u.dite, oddeleni: u.oddeleni, vytvoreno: u.vytvoreno,
+      id: u.id, revize: u.revize, jmeno: u.jmeno, dite: u.dite, oddeleni: u.oddeleni, vytvoreno: u.vytvoreno,
       pripojen: Boolean(u.pinHash && u.tokenHash), zarizeni: zarizeni.get(u.id) ?? null,
       aktivace_do: u.kodHash && u.kodVyprsi && Date.parse(u.kodVyprsi) > this.now ? u.kodVyprsi : null,
     }));
@@ -120,7 +125,7 @@ export class UctyDomova {
 
   vytvorit(n: NovyUcetRodice): UcetRodiceSestra {
     const id = randomUUID();
-    const u = { ...n, id, vytvoreno: new Date(this.now).toISOString() };
+    const u = { ...n, id, revize: randomUUID(), vytvoreno: new Date(this.now).toISOString() };
     this.zmen((data) => data.ucty.push({ ...u, ...odpojeno }));
     return { ...u, pripojen: false, zarizeni: null, aktivace_do: null };
   }
@@ -135,7 +140,7 @@ export class UctyDomova {
     const vyprsi = new Date(this.now + AKTIVACE_PLATNOST_H * 3_600_000).toISOString();
     this.zmenUcet(id, { ...odpojeno, kodHash: hash(kod), kodVyprsi: vyprsi });
     this.zavrit(id);
-    return { kod, vyprsi, qr: { url, kod, typ: 'domov' } };
+    return { kod, vyprsi, revize: this.ucet(id).revize, qr: { url, kod, typ: 'domov' } };
   }
 
   odhlasit(id: string): void {

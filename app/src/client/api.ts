@@ -9,6 +9,7 @@ import type { Navsteva, Vysledky } from '@shared/vysetreni';
 import type { Device, DevicePatch, HistoryEntry, Settings, SettingsPatch, Snapshot, TajnaHodnota } from '@shared/schema';
 import type { StavUceni, VerzeLekci } from '@shared/uceni';
 import type { HlasOddeleni, SeznamHlasu } from '@shared/hlas';
+import type { AktivaceRodice, NovyUcetRodice, PrehledDomova, UcetRodiceSestra, Zapujcka } from '@shared/domov';
 
 export class ApiChyba extends Error {
   constructor(public status: number, public data: ApiError) {
@@ -125,6 +126,20 @@ export const api = {
     pozvat: (id: string, revize: string | null, signal?: AbortSignal) => call<PozvankaRodice>('POST', `/api/navstevy/${e(id)}/rodic`, { revize }, signal),
     zneplatnit: (id: string, revize: string, signal?: AbortSignal) => call<{ ok: boolean }>('DELETE', `/api/navstevy/${e(id)}/rodic`, { revize }, signal),
     uzavrit: (id: string) => call<Navsteva>('POST', `/api/navstevy/${e(id)}/uzavrit`),
+  },
+  domov: {
+    prehled: (signal: AbortSignal) => call<PrehledDomova>('GET', '/api/domov', undefined, signal),
+    vytvorit: (udaje: NovyUcetRodice, signal: AbortSignal) => call<UcetRodiceSestra>('POST', '/api/domov/ucty', udaje, signal),
+    aktivace: ({ id, revize }: UcetRodiceSestra, signal: AbortSignal) =>
+      call<AktivaceRodice>('POST', `/api/domov/ucty/${e(id)}/aktivace`, { revize }, signal),
+    odhlasit: ({ id, revize }: UcetRodiceSestra, signal: AbortSignal) =>
+      call<{ ok: true }>('POST', `/api/domov/ucty/${e(id)}/odhlasit`, { revize }, signal),
+    smazat: ({ id, revize }: UcetRodiceSestra, signal: AbortSignal) =>
+      call<{ ok: true }>('DELETE', `/api/domov/ucty/${e(id)}`, { revize }, signal),
+    pujcit: (id: string, ucet: UcetRodiceSestra, den: string, signal: AbortSignal) =>
+      call<Zapujcka>('POST', `/api/zarizeni/${e(id)}/domov`, { ucet: ucet.id, revize: ucet.revize, do: den }, signal),
+    vratit: (id: string, { ucet, od }: Zapujcka, signal: AbortSignal) =>
+      call<{ ok: true }>('POST', `/api/zarizeni/${e(id)}/domov/konec`, { ucet, od }, signal),
   },
   /* FÁZE 5 – Výsledky */
   vysledky: (f: FiltrVysledku) => call<Vysledky>('GET', `/api/vysledky${dotazVysledku(f)}`),

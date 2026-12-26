@@ -36,7 +36,7 @@ export function Logo({ className, jednobarevne }: { className?: string; jednobar
  * Název aplikace: logo „hugo“ (pixelové srdce + slovo, soubor z hugo/logo, světlá a tmavá varianta) a „Centrum“.
  * bezTextu = třída, která na úzké liště skryje slovo; místo něj zůstane jen srdce.
  */
-export function Znacka({ className, bezTextu }: { className?: string; bezTextu?: string }) {
+export function Znacka({ className, bezTextu, mobilni }: { className?: string; bezTextu?: string; mobilni?: boolean }) {
   return (
     <span className={cn('inline-flex items-center gap-2', className)}>
       {/* úzká lišta (< 900 px) skrývá slovo třídou bezTextu, zůstane srdce */}
@@ -44,7 +44,7 @@ export function Znacka({ className, bezTextu }: { className?: string; bezTextu?:
       <span className={cn('inline-flex items-center gap-1.5 leading-none', bezTextu)}>
         <img src="/hugo-logo.svg" alt="HUGO" className="h-6 w-auto dark:hidden" />
         <img src="/hugo-logo-dark.svg" alt="HUGO" className="hidden h-6 w-auto dark:block" />
-        <span className="text-base font-medium text-text-muted">Centrum</span>
+        <span className={cn('text-base font-medium text-text-muted', mobilni && 'max-[399px]:hidden')}>Centrum</span>
       </span>
     </span>
   );

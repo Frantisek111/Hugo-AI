@@ -13,7 +13,7 @@ import { inzerovatMdns } from '../link/mdns.js';
 import { SpravceSpojeni } from '../link/spravce.js';
 import { lokalniIpPro, spustitHledani } from '../link/udp.js';
 import { DATA_DIR, FIRMWARE_SKLAD } from '../paths.js';
-import { requireSpravce } from '../ucty/pristup.js';
+import { requireSpravce, sluzbaUctu } from '../ucty/pristup.js';
 import { diagnostikaRoutes } from '../routes/diagnostika.js';
 import { dnesRoutes } from '../routes/dnes.js';
 import { firmwareRoutes, otaBrana } from '../routes/firmware.js';
@@ -46,6 +46,7 @@ const jadro: Jadro = {
 export async function spustitFazi2(app: FastifyInstance): Promise<void> {
   const env = readSecrets();
   const rodicUrl = adresaRodicu(env);
+  let tunelPripojen = false;
   const primo = !produkce();
   const jenMistne = jenMistniBrana(env);
   const f2 = vytvorFazi2({ dataDir: DATA_DIR, jadro });
@@ -56,6 +57,7 @@ export async function spustitFazi2(app: FastifyInstance): Promise<void> {
     ? `http://${jenMistne ? '127.0.0.1' : [...adresyTohotoPocitace()][0] ?? 'localhost'}:${getSettings().brana.port}` : '');
   const domov = vytvoritDomov({
     dataDir: DATA_DIR, getDevice, verejnaUrl,
+    tunelPripojen: primo ? undefined : () => tunelPripojen,
     oddeleni: () => getSettings().oddeleni,
     hlasy: () => getSettings().hlasy.filter(({ id }) => VOICE_ID_VZOR.test(id)).map(({ id, nazev }) => ({ id, nazev })),
     spojeni: (id) => spravce.spojeni(id),
@@ -76,6 +78,14 @@ export async function spustitFazi2(app: FastifyInstance): Promise<void> {
   chranitZarizeni(app, (id) => domov.sluzba.rezervovano(id));
   const spravce: SpravceSpojeni = new SpravceSpojeni({ jadro, f2, soubor: path.join(DATA_DIR, 'parovani.json'), domov: domov.sluzba });
   const odhlasitDomov = onChange(() => domov.sluzba.zmeneno());
+  const odhlasitOddeleni = storage.hlidatOddeleni({
+    personal: () => {
+      const ucty = sluzbaUctu();
+      return ucty && !ucty.uloziste.poskozeno ? ucty.seznam() : undefined;
+    },
+    domov: () => domov.sluzba.ucty.seznam(),
+    navstevy: () => [...f2.navstevy.vse('ceka'), ...Object.values(f2.navstevy.aktivniVsechny())],
+  });
   registerLink(spravce);
   registerFaze2(spravce.hacky(f2.hooks));
   registrovatNavstevy(f2.navstevy);
@@ -122,6 +132,7 @@ export async function spustitFazi2(app: FastifyInstance): Promise<void> {
   // relay pro rodiče z internetu: odchozí tunel na VPS, žádné otevřené porty v nemocnici (RELAY_URL + RELAY_TOKEN v .env)
   for (const klic of ['RELAY_URL', 'RELAY_TOKEN'] as const) process.env[klic] = env[klic] ?? '';
   const zastavitRelay = spustitRelayKlient({
+    spojeni: (pripojen) => { tunelPripojen = pripojen; },
     http: (r) => jeCestaDomov(r.metoda, r.cesta) ? domov.http(r) : rodice.handler.http(r),
     wsOtevrit: (_id, token, ip, posli, zavri) => ({
       ...(domov.wsOtevrit(token, posli, zavri) ?? rodice.handler.wsOtevrit(token, ip, posli, zavri)),
@@ -150,7 +161,7 @@ export async function spustitFazi2(app: FastifyInstance): Promise<void> {
 
   const zavirani: (() => unknown)[] = [
     () => spravce.zastavit(), () => iris.zastavit(), () => rodice.zastavit(), () => domov.sluzba.zastavit(),
-    odhlasitUceni, odhlasitRodice, odhlasitDomov, zastavitRelay,
+    odhlasitUceni, odhlasitRodice, odhlasitDomov, odhlasitOddeleni, zastavitRelay,
   ];
   const brana = vytvorBranu({
     naSpojeni: (ws, ip, mistni) => spravce.prijmout(ws, ip, mistni),

@@ -5,7 +5,7 @@
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import type { WebSocket } from 'ws';
 import { z } from 'zod';
-import { ZAPUJCKA_VYCHOZI_DNI } from '../../shared/domov.js';
+import { ZAPUJCKA_VYCHOZI_DNI, type PrehledDomova } from '../../shared/domov.js';
 import { denZ } from '../events/soubory.js';
 import { requireLocalRequest, sendApiError } from '../routes/stav.js';
 import { StorageError, validBody } from '../storage/index.js';
@@ -21,7 +21,8 @@ const NovyUcet = z.object({
   jmeno: z.string().trim().min(1, 'Zadejte jméno rodiče.').max(60),
   dite: z.string().trim().min(1, 'Zadejte jméno dítěte.').max(40),
 }).strict();
-const Pujcit = z.object({ ucet: z.string().uuid(), do: z.string().date().optional() }).strict();
+const Revize = z.object({ revize: z.string().uuid() }).strict();
+const Pujcit = Revize.extend({ ucet: z.string().uuid(), do: z.string().date().optional() });
 const Vratit = z.object({ ucet: z.string().uuid(), od: z.string().datetime() }).strict();
 const Prikaz = Vratit.pick({ od: true });
 const Zmena = Nastaveni.extend(Prikaz.shape);
@@ -126,49 +127,81 @@ export function vytvoritDomov(d: ZavislostiDomova) {
       if (!vidiOddeleni(request.uzivatel!, oddeleni)) throw new ChybaDomova(403, BEZ_OPRAVNENI);
     }
     function overUcet(request: FastifyRequest, id: string) {
-      overOddeleni(request, ucty.ucet(id).oddeleni);
+      const u = ucty.ucet(id);
+      overOddeleni(request, u.oddeleni);
+      return u.revize;
+    }
+    function overZmenu(request: FastifyRequest, id: string, ocekavana?: string) {
+      const revize = overUcet(request, id);
+      if (revize !== (ocekavana ?? validBody(Revize, request.body).revize)) {
+        throw new ChybaDomova(409, 'Přístup nebo zápůjčka se mezitím změnily. Zkontrolujte aktuální údaje.');
+      }
+    }
+    function pristup(): PrehledDomova['pristup'] {
+      if (!d.verejnaUrl()) return 'vypnuto';
+      if (!d.tunelPripojen) return 'zkouska';
+      return d.tunelPripojen() ? 'pripojeno' : 'odpojeno';
+    }
+    function overDostupnost() {
+      const stav = pristup();
+      if (stav === 'vypnuto') throw new ChybaDomova(503, 'Přístup pro rodiče není nastavený. Požádejte správce Centra.');
+      if (stav === 'odpojeno') throw new ChybaDomova(503, 'Spojení s aplikací rodičů se přerušilo. Zkuste to po obnovení spojení.');
+    }
+    function datum() {
+      const ted = new Date(d.now?.() ?? Date.now());
+      const dnes = denZ(ted);
+      ted.setDate(ted.getDate() + ZAPUJCKA_VYCHOZI_DNI);
+      return { dnes, vychoziDo: denZ(ted) };
     }
     function overZarizeni(request: FastifyRequest, id: string) {
       const zar = d.getDevice(id);
       if (!zar) throw new ChybaDomova(404, 'Medvídek neexistuje.');
       overOddeleni(request, zar.oddeleni);
     }
-    app.get('/api/domov/ucty', async (request) => ucty.seznam().filter((u) => vidiOddeleni(request.uzivatel!, u.oddeleni)));
+    const uctyPro = (r: FastifyRequest) => ucty.seznam().filter((u) => vidiOddeleni(r.uzivatel!, u.oddeleni));
+    const zapujckyPro = (r: FastifyRequest) => Object.fromEntries(
+      Object.entries(sluzba.zapujcky()).filter(([id, z]) =>
+        vidiOddeleni(r.uzivatel!, z.oddeleni) && vidiOddeleni(r.uzivatel!, d.getDevice(id)?.oddeleni)),
+    );
+    app.get('/api/domov', async (request): Promise<PrehledDomova> => ({
+      pristup: pristup(), ...datum(), ucty: uctyPro(request), zapujcky: zapujckyPro(request),
+    }));
+    app.get('/api/domov/ucty', async (request) => uctyPro(request));
+    app.get('/api/domov/zapujcky', async (request) => zapujckyPro(request));
     app.post('/api/domov/ucty', async (request) => {
       const nove = validBody(NovyUcet, request.body);
       overOddeleni(request, nove.oddeleni);
       if (!d.oddeleni().includes(nove.oddeleni)) throw new ChybaDomova(400, 'Vyberte existující oddělení.');
+      overDostupnost();
       const u = ucty.vytvorit(nove);
       zaznamenatCinnost(request, { akce: 'rodic_ucet', popis: 'Účet rodiče vytvořen' });
       return u;
     });
     app.post<{ Params: { id: string } }>('/api/domov/ucty/:id/aktivace', async (request) => {
-      overUcet(request, request.params.id);
+      overZmenu(request, request.params.id);
+      overDostupnost();
       const a = ucty.aktivace(request.params.id);
       zaznamenatCinnost(request, { akce: 'rodic_ucet', popis: 'Aktivační kód pro telefon rodiče (72 h)' });
       return a;
     });
     app.post<{ Params: { id: string } }>('/api/domov/ucty/:id/odhlasit', async (request) => {
-      overUcet(request, request.params.id);
+      overZmenu(request, request.params.id);
       ucty.odhlasit(request.params.id);
       zaznamenatCinnost(request, { akce: 'rodic_ucet', popis: 'Telefon rodiče odhlášen' });
       return { ok: true };
     });
     app.delete<{ Params: { id: string } }>('/api/domov/ucty/:id', async (request) => {
-      overUcet(request, request.params.id);
+      overZmenu(request, request.params.id);
       ucty.smazat(request.params.id);
       zaznamenatCinnost(request, { akce: 'rodic_ucet', popis: 'Účet rodiče smazán' });
       return { ok: true };
     });
-    app.get('/api/domov/zapujcky', async (request) => Object.fromEntries(
-      Object.entries(sluzba.zapujcky()).filter(([id, z]) =>
-        vidiOddeleni(request.uzivatel!, z.oddeleni) && vidiOddeleni(request.uzivatel!, d.getDevice(id)?.oddeleni)),
-    ));
     app.post<{ Params: { id: string } }>('/api/zarizeni/:id/domov', async (request) => {
       const b = validBody(Pujcit, request.body);
-      overUcet(request, b.ucet);
+      overZmenu(request, b.ucet, b.revize);
       overZarizeni(request, request.params.id);
-      const doKdy = b.do ?? denZ((d.now?.() ?? Date.now()) + ZAPUJCKA_VYCHOZI_DNI * 86_400_000);
+      overDostupnost();
+      const doKdy = b.do ?? datum().vychoziDo;
       const z = await sluzba.pujcit(request.params.id, b.ucet, doKdy);
       zaznamenatCinnost(request, { akce: 'zapujcka', zarizeni: request.params.id, popis: `Půjčen domů do ${doKdy}` });
       return z;

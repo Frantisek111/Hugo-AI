@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
-import { ArrowRight, CalendarPlus, Link2, WifiOff } from 'lucide-react';
+import { ArrowRight, CalendarPlus, House, Link2, WifiOff } from 'lucide-react';
 import type { Navsteva } from '@shared/vysetreni';
 import type { Upozorneni } from '@shared/udalosti';
 import { useAlerts } from '../../alerts/AlertsProvider';
@@ -126,6 +126,10 @@ function MedvidciOddeleni() {
         </div>
         <div className="flex w-full min-w-0 flex-wrap items-center gap-3 sm:w-auto">
           <Hledat hodnota={dotaz} zmenit={setDotaz} popis="Dítě, medvídek nebo místnost" />
+          <Link to={{ pathname: '/rodice', search: odkaz.search }} aria-label="Zápůjčky domů"
+            className="inline-flex min-h-9 items-center gap-2 rounded px-2 font-medium text-text-muted hover:bg-surface-2 hover:text-text coarse:min-h-11 max-[379px]:px-0">
+            <House aria-hidden className="h-4 w-4" /><span>Zápůjčky<span className="max-[379px]:sr-only"> domů</span></span>
+          </Link>
           <Button
             variant="primary"
             icon={<CalendarPlus className="h-4 w-4" aria-hidden />}

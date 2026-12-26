@@ -12,7 +12,7 @@ export function chranitZarizeni(app: FastifyInstance, doma: (id: string) => bool
     if (!cesta?.startsWith('/api/zarizeni/:id')) return;
     const { id } = request.params as { id: string };
     if (doma(id) && cesta !== '/api/zarizeni/:id/domov/konec') {
-      return reply.code(409).send({ chyba: 'Medvídek je zapůjčený domů. Nejdřív ho vraťte v části Rodiče.' });
+      return reply.code(409).send({ chyba: 'Medvídek je zapůjčený domů. Nejdřív ho vraťte v části Zápůjčky domů.' });
     }
     if (['GET', 'HEAD', 'OPTIONS'].includes(request.method)) return;
     if (probiha.has(id)) return reply.code(409).send({ chyba: 'Medvídek ještě vyřizuje předchozí požadavek. Zkuste to za chvíli.' });

@@ -51,6 +51,7 @@ export function hledani(dotaz: string) {
   }
   return {
     aktivni: slova.length > 0,
+    obsahuje,
     navsteva: (n: Navsteva) => obsahuje(n.dite_jmeno, n.nazev_zarizeni, n.umisteni, n.oddeleni, vysetreniText(n)),
     medvidek: ({ device: d }: PohledZarizeni) => obsahuje(d.CHILD_NAME, d.nazev, d.umisteni, d.oddeleni, PROCEDURA_POPIS[d.PROCEDURE]),
   };

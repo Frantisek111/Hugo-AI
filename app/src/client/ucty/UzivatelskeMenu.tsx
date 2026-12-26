@@ -160,17 +160,18 @@ export function UzivatelskeMenu() {
       <Button
         ref={tlacitko}
         variant="ghost"
+        className="max-md:min-w-11 max-md:px-0"
         icon={<UserRound className="h-4 w-4" />}
         onClick={() => setOtevrene((v) => !v)}
         aria-haspopup="menu"
         aria-expanded={otevrene}
         title={`Přihlášen(a): ${uzivatel.jmeno}`}
       >
-        <span className="max-w-[10rem] truncate max-md:sr-only">{uzivatel.jmeno}</span>
-        <ChevronDown className="h-4 w-4 text-text-muted max-md:hidden" aria-hidden />
+        <span className="max-w-[10rem] truncate max-md:sr-only md:max-[1099px]:max-w-[7rem]">{uzivatel.jmeno}</span>
+        <ChevronDown className="h-4 w-4 text-text-muted max-[1099px]:hidden" aria-hidden />
       </Button>
       {otevrene ? (
-        <div role="menu" aria-label="Uživatel" className="anim-pop absolute right-0 top-full z-50 mt-1 w-64 rounded-lg border border-border bg-surface-1 p-1.5 shadow-float">
+        <div role="menu" aria-label="Uživatel" className="anim-pop absolute right-0 top-full z-50 mt-1 max-h-[calc(100dvh-6rem)] w-64 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-lg border border-border bg-surface-1 p-1.5 shadow-float [overflow-wrap:anywhere]">
           <div className="border-b border-border px-3 pb-2 pt-1.5">
             <p className="font-medium">{uzivatel.jmeno}</p>
             <p className="text-sm text-text-muted">

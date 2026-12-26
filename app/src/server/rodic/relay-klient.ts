@@ -10,6 +10,7 @@ interface RodicSpojeni {
 }
 
 export interface RelayHandler {
+  spojeni?: (pripojen: boolean) => void;
   http(req: HttpPozadavek): Promise<{ status: number; telo: unknown }>;
   wsOtevrit(id: string, token: string, ip: string, posli: (data: unknown) => void, zavri: (duvod?: string) => void): RodicSpojeni;
 }
@@ -99,7 +100,11 @@ export function spustitRelayKlient(handler: RelayHandler): () => void {
       }
     }
 
-    kanal.on('open', obnovCasovac);
+    kanal.on('open', () => {
+      if (zastaveno || aktivni !== kanal) return;
+      obnovCasovac();
+      handler.spojeni?.(true);
+    });
     kanal.on('ping', () => {
       prodleva = START_MS;
       obnovCasovac();
@@ -161,6 +166,7 @@ export function spustitRelayKlient(handler: RelayHandler): () => void {
       for (const id of rodice.keys()) zavriRodice(id);
       if (aktivni !== kanal) return;
       aktivni = undefined;
+      handler.spojeni?.(false);
       if (zastaveno) return;
       znovu = setTimeout(pripoj, prodleva);
       prodleva = Math.min(prodleva * 2, MAX_PRODLEVA_MS);
