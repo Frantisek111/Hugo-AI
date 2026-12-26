@@ -127,7 +127,7 @@ function Vydani({ zarizeniId, oddeleni, onZavrit }: Omit<Props, 'otevreno'>) {
   const nemocnice = usePacienti(pripojeno ? vybrany?.oddeleni : undefined);
   const detiOddeleni = nemocnice.pacienti;
   const hledaSe = nemocnice.otevreno && zdroj.typ === 'nove';
-  const plati = zdroj.typ !== 'iris' || detiOddeleni.some((p) => p.id === zdroj.id && p.jmeno === f.jmeno
+  const plati = zdroj.typ !== 'iris' || detiOddeleni.some((p) => p.id === zdroj.id && p.fhir_vyber === zdroj.fhir_vyber && p.jmeno === f.jmeno
     && String(p.vek ?? '') === f.vek && (p.narozeni || undefined) === zdroj.narozeni);
   const polozky = zdroj.typ === 'nove' ? polozkyDeti(hledaSe ? [] : cekajici, detiOddeleni) : [];
   const viditelne = hledaSe ? polozky : filtrovatDeti(polozky, hledat);
@@ -179,7 +179,7 @@ function Vydani({ zarizeniId, oddeleni, onZavrit }: Omit<Props, 'otevreno'>) {
       const n = cekajici.find((n) => n.id === z.id);
       if (n) zmenit(zNavstevy(zaklad, n));
     } else if (z.typ === 'iris') {
-      const p = detiOddeleni.find((p) => p.id === z.id);
+      const p = detiOddeleni.find((p) => p.id === z.id && p.fhir_vyber === z.fhir_vyber);
       if (p) zmenit(zPacienta(zaklad, p));
     } else {
       nemocnice.zavrit();

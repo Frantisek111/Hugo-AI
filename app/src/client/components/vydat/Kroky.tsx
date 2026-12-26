@@ -297,6 +297,8 @@ export function KrokProfil({ f, chyby, medvidek, zarizeniId, onProfil, onSchvale
       {pacient ? (
         <>
           <ProfilEditor key={JSON.stringify([klicZdroje(f.zdroj), pacient, zarizeniId, f.vysetreni])}
+            fhir_vyber={f.zdroj.typ === 'iris' ? f.zdroj.fhir_vyber : undefined}
+            navsteva={f.zdroj.typ === 'navsteva' ? f.zdroj.id : undefined}
             patient={pacient} zarizeni={zarizeniId} vysetreni={f.vysetreni} text={f.profil} onText={onProfil} skrytyNadpis />
           {f.profil.trim() && <label className="flex min-h-11 cursor-pointer items-center gap-3 font-medium">
             <input type="checkbox" checked={f.profilSchvalen} onChange={(e) => onSchvaleni(e.target.checked)}

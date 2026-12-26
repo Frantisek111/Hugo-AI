@@ -161,7 +161,8 @@ export const api = {
     seed: () => call<{ pacientu: number; souhrnu: number; uz_bylo?: boolean }>('POST', '/api/iris/seed'),
     znovu: (id: string) => call<FhirOperace>('POST', `/api/iris/operace/${e(id)}/znovu`),
     pacienti: (req: HledaniPacientu, signal: AbortSignal) => call<NabidkaPacientu>('POST', '/api/iris/pacienti', req, signal),
-    historie: (patient: string, signal: AbortSignal) => call<NavstevaFhir[]>('POST', '/api/iris/historie', { patient }, signal),
+    historie: (patient: string, navsteva: string, signal: AbortSignal) =>
+      call<NavstevaFhir[]>('POST', '/api/iris/historie', { patient, navsteva }, signal),
     profil: (req: ProfilRequest, signal?: AbortSignal) => call<ProfilHugo>('POST', '/api/iris/profil', req, signal),
     ucinek: (signal?: AbortSignal) => call<UcinekHuga>('GET', '/api/iris/ucinek', undefined, signal),
   },

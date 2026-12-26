@@ -73,7 +73,7 @@ export function NovaNavstevaDialog({ oddeleni, vychoziOddeleni, onClose, onHotov
       onHotovo(await api.navstevy.nova({
         jmeno: jmeno.trim(), vek: vek.trim(), vysetreni: typ, oddeleni: odd,
         ...(datum ? { cas: datum.toISOString() } : {}),
-        ...(pacient ? { fhir_patient: pacient.id } : {}),
+        ...(pacient ? { fhir_patient: pacient.id, fhir_vyber: pacient.fhir_vyber } : {}),
       }));
     } catch (error) {
       if (error instanceof ApiChyba) {

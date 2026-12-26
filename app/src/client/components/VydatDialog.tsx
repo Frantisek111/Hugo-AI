@@ -79,7 +79,7 @@ function Vydani({ onClose, zarizeni: predvolba, volni, navsteva, onHotovo }: Vyd
   const polozky = vychozi ? [] : polozkyDeti(nemocnice.otevreno ? [] : cekajici, detiOddeleni);
   const zdroj = f.zdroj;
   const hledaSe = nemocnice.otevreno && zdroj.typ !== 'iris';
-  const jineOddeleni = zdroj.typ === 'iris' && !detiOddeleni.some((p) => p.id === zdroj.id
+  const jineOddeleni = zdroj.typ === 'iris' && !detiOddeleni.some((p) => p.id === zdroj.id && p.fhir_vyber === zdroj.fhir_vyber
     && p.jmeno === f.jmeno && String(p.vek ?? '') === f.vek && (p.narozeni || undefined) === zdroj.narozeni);
   const zmena = Boolean(idNavstevy && seznam && !vybrana);
   const nepristupne = !spojeno || hledaSe || zmena || jineOddeleni || Boolean(idNavstevy && (!seznam || chyba)) || Boolean(f.medvidek && !vybrany);
@@ -123,7 +123,7 @@ function Vydani({ onClose, zarizeni: predvolba, volni, navsteva, onHotovo }: Vyd
     }
     const zdroj = p.zdroj;
     if (zdroj.typ === 'iris') {
-      const pac = detiOddeleni.find((x) => x.id === zdroj.id);
+      const pac = detiOddeleni.find((x) => x.id === zdroj.id && x.fhir_vyber === zdroj.fhir_vyber);
       if (pac) setF((s) => zPacienta(zNoveho(s, vybrany?.PROCEDURE), pac));
     } else if (zdroj.typ === 'navsteva') {
       const n = cekajici.find((x) => x.id === zdroj.id);

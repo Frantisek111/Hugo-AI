@@ -2,7 +2,7 @@
 import path from 'node:path';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { HUGO_CS, type IrisStav, type IrisTest, type PacientFhir, type UcinekHuga } from '../../shared/iris.js';
+import { HUGO_CS, type IrisStav, type IrisTest, type PacientFhir, type ProfilRequest, type UcinekHuga } from '../../shared/iris.js';
 import { Procedura, type Device } from '../../shared/schema.js';
 import type { Upozorneni } from '../../shared/udalosti.js';
 import { sendApiError } from '../routes/stav.js';
@@ -50,15 +50,18 @@ export function vytvoritIris(v: VolbyIris, cfg: IrisConfig = nactiIrisConfig()) 
     return p;
   }
 
-  // Podklady smí číst stejná relace, případně kolegyně z oddělení téže čekající nebo probíhající návštěvy.
-  // Při pomalé odpovědi se nesmí změnit oprávnění, dítě ani návštěva u vybraného medvídka.
-  function pristupKDiteti(request: FastifyRequest, id: string, zarizeni?: string) {
+  // Novou volbu lze použít jen ve stejném odemčení. Otevřenou návštěvu smí převzít i kolega.
+  // Nabídka ze sousední karty nesmí nahradit ověření pacienta původní návštěvy.
+  function pristupKDiteti(request: FastifyRequest, { patient: id, zarizeni, navsteva, fhir_vyber }: ProfilRequest) {
+    const jineDite = () => new StorageError(409, navsteva
+      ? 'Dítě u této návštěvy nelze ověřit. Zkontrolujte návštěvu a údaje v nemocničním systému.'
+      : 'Vyberte dítě znovu v nemocničním systému.');
+    if (Boolean(navsteva) === Boolean(fhir_vyber)) throw jineDite();
     const puvodni = zarizeni ? v.kniha.aktivni(zarizeni)?.id : undefined;
-    const nabidka = vyberPacienta.nabidnut(request.relaceId, id);
-    const jineDite = () => new StorageError(409, 'Vyberte dítě znovu v nemocničním systému.');
+    const umisteni = navsteva ? v.kniha.podleId(navsteva)?.zarizeni : undefined;
     const overit = (dite?: PacientFhir | null) => {
       if (dite === null) {
-        vyberPacienta.zapomenout(request.relaceId, id);
+        if (vyberPacienta.platnyVyber(request.relaceId, id, fhir_vyber)) vyberPacienta.zapomenout(request.relaceId, id);
         return;
       }
       const { uzivatel } = overitRelaci(request);
@@ -68,18 +71,19 @@ export function vytvoritIris(v: VolbyIris, cfg: IrisConfig = nactiIrisConfig()) 
           throw new StorageError(403, BEZ_OPRAVNENI);
         }
         const ted = v.kniha.aktivni(zarizeni);
-        if (ted?.id !== puvodni || (ted && ted.fhir_patient !== id)) throw jineDite();
+        if (ted?.id !== puvodni || (ted && (ted.id !== navsteva || ted.fhir_patient !== id))) throw jineDite();
       }
-      if (nabidka) {
-        if (!vyberPacienta.nabidnut(request.relaceId, id)) throw jineDite();
+      if (!navsteva) {
+        if (!vyberPacienta.platnyVyber(request.relaceId, id, fhir_vyber)) throw jineDite();
         if (dite) vyberPacienta.overitCteni(request.relaceId, dite);
         return;
       }
-      const navstevy = [...Object.values(v.kniha.aktivniVsechny()), ...v.kniha.vse('ceka')];
-      const souhlasi = navstevy.some((n) => proOddeleni(n.oddeleni) && vidiOddeleni(uzivatel, n.oddeleni)
-        && n.fhir_patient === id && !n.anonymizovano
-        && (!dite || (n.dite_jmeno.trim() === dite.jmeno.trim() && n.dite_vek.trim() === String(dite.vek ?? ''))));
-      if (!souhlasi) throw jineDite();
+      const n = v.kniha.podleId(navsteva);
+      if (!n || n.konec !== null || n.anonymizovano || n.fhir_patient !== id || n.zarizeni !== umisteni
+        || !proOddeleni(n.oddeleni) || !vidiOddeleni(uzivatel, n.oddeleni)
+        || (n.zarizeni && ((zarizeni && n.zarizeni !== zarizeni) || v.kniha.aktivni(n.zarizeni)?.id !== n.id))
+        || !vyberPacienta.souhlasi(v.kniha.vazba(n.id), id, dite)
+        || (dite && (n.dite_jmeno.trim() !== dite.jmeno.trim() || n.dite_vek.trim() !== String(dite.vek ?? '')))) throw jineDite();
     };
     overit();
     return overit;
@@ -205,22 +209,25 @@ export function vytvoritIris(v: VolbyIris, cfg: IrisConfig = nactiIrisConfig()) 
       return { ...vysledek, pacienti: vyberPacienta.nabidnout(request.relaceId, vysledek.pacienti) };
     });
 
-    const HistorieReq = z.object({ patient: IdPacienta }).strict();
+    const HistorieReq = z.object({
+      patient: IdPacienta, navsteva: z.string().uuid().optional(), fhir_vyber: z.string().uuid().optional(),
+    }).strict();
     app.post('/api/iris/historie', async (request) => {
       vypnuto();
-      const { patient } = validBody(HistorieReq, request.body);
-      const overit = pristupKDiteti(request, patient);
+      const dotaz = validBody(HistorieReq, request.body);
+      const overit = pristupKDiteti(request, dotaz);
       zaznamenatPovinne(request, { akce: 'iris_historie', popis: 'Předchozí návštěvy z nemocničního systému' });
-      const navstevy = await historieZFhir(klient, patient, overit);
+      const navstevy = await historieZFhir(klient, dotaz.patient, overit);
       overit();
       return navstevy;
     });
 
-    const ProfilReq = z.object({ patient: IdPacienta, zarizeni: z.string().min(1).max(40).optional(), vysetreni: Procedura.optional() }).strict();
+    const ProfilReq = HistorieReq.extend({ zarizeni: z.string().min(1).max(40).optional(), vysetreni: Procedura.optional() });
     app.post('/api/iris/profil', async (request) => {
       vypnuto();
-      const { patient, zarizeni, vysetreni } = validBody(ProfilReq, request.body);
-      const overit = pristupKDiteti(request, patient, zarizeni);
+      const dotaz = validBody(ProfilReq, request.body);
+      const { patient, zarizeni, vysetreni } = dotaz;
+      const overit = pristupKDiteti(request, dotaz);
       const dev = zarizeni ? v.zarizeni(zarizeni) : undefined;
       zaznamenatPovinne(request, { akce: 'iris_profil', popis: 'Návrh profilu z nemocničního systému' });
       const volba = vysetreni ?? dev?.PROCEDURE ?? (cfg.demo ? undefined : '');

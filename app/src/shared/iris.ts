@@ -8,7 +8,7 @@
  *   POST /api/iris/seed                         -> { pacientu, souhrnu } (správce, audit 'iris_seed')
  *   POST /api/iris/operace/:id/znovu            -> FhirOperace         (správce, audit 'fhir_znovu')
  *   POST /api/iris/pacienti                     -> NabidkaPacientu     (prázdný dotaz ověřuje dostupnost bez seznamu jmen)
- *   POST /api/iris/historie                     -> NavstevaFhir[]      (předchozí návštěvy z FHIR)
+ *   POST /api/iris/historie body { patient, navsteva } nebo { patient, fhir_vyber } -> NavstevaFhir[]
  *   POST /api/iris/profil  body ProfilRequest   -> ProfilHugo          (návrh; nic se medvídkovi neposílá)
  *   POST /api/zarizeni/:id/kontext body { text ≤ 2500 } -> PrikazVysledek (config kontext; audit 'profil_odeslan', BEZ textu)
  *   POST /api/zarizeni/:id/vydat  + fhir_patient?, kontext? (≤ 2500; sestra ho schválila v UI)
@@ -60,6 +60,8 @@ export interface IrisTest {
 
 export interface PacientFhir {
   id: string;
+  /** Jednorázová volba v nabídce pro aktuální odemčení. Samotný záznam FHIR ji nemá. */
+  fhir_vyber?: string;
   /** Oddělení napojené na tento nemocniční systém. V místní ukázce nemusí být omezené. */
   oddeleni?: string;
   jmeno: string;
@@ -102,6 +104,9 @@ export interface NavstevaFhir {
 
 export interface ProfilRequest {
   patient: string;
+  /** Právě jedna možnost. Nový výběr dítěte nebo konkrétní otevřená návštěva. */
+  fhir_vyber?: string;
+  navsteva?: string;
   /** medvídek, kterému se profil chystá (kvůli vyšetření v jeho nastavení) */
   zarizeni?: string;
   vysetreni?: string;

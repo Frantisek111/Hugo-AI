@@ -56,6 +56,8 @@ export interface NovaNavsteva {
   cas?: string;
   /** dítě vybrané z nemocničního systému (IRIS FHIR Patient.id); vydání k této návštěvě ho převezme */
   fhir_patient?: string;
+  /** Revize nabídky je povinná při výběru dítěte z nemocnice. S návštěvou se neukládá. */
+  fhir_vyber?: string;
 }
 
 export interface PozvankaRodice {

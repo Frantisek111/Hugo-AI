@@ -30,6 +30,8 @@ function Zdroje({ zdroje }: { zdroje: ZdrojProfilu[] }) {
 
 export interface ProfilEditorProps {
   patient: string;
+  fhir_vyber?: string;
+  navsteva?: string;
   zarizeni?: string;
   vysetreni?: string;
   text: string;
@@ -42,7 +44,7 @@ export interface ProfilEditorProps {
  * „Profil pro HUGO“: návrh z ověřených údajů nemocničního systému, který sestra vždy vidí, může upravit
  * a teprve pak odešle. Změna zdroje, ruční úprava i zavření zneplatní rozpracovaný požadavek.
  */
-export function ProfilEditor({ patient, zarizeni, vysetreni, text, onText, skrytyNadpis }: ProfilEditorProps) {
+export function ProfilEditor({ patient, navsteva, fhir_vyber, zarizeni, vysetreni, text, onText, skrytyNadpis }: ProfilEditorProps) {
   const id = useId();
   const [profil, setProfil] = useState<ProfilHugo | null>(null);
   const [nacitam, setNacitam] = useState(false);
@@ -58,7 +60,7 @@ export function ProfilEditor({ patient, zarizeni, vysetreni, text, onText, skryt
     setNacitam(true);
     setChyba('');
     try {
-      const p = await api.iris.profil({ patient, zarizeni, vysetreni }, ted.signal);
+      const p = await api.iris.profil({ patient, navsteva, fhir_vyber, zarizeni, vysetreni }, ted.signal);
       if (ted.signal.aborted) return;
       setProfil(p);
       zapsat.current(p.text);
@@ -71,7 +73,7 @@ export function ProfilEditor({ patient, zarizeni, vysetreni, text, onText, skryt
         setNacitam(false);
       }
     }
-  }, [patient, zarizeni, vysetreni]);
+  }, [patient, navsteva, fhir_vyber, zarizeni, vysetreni]);
 
   useLayoutEffect(() => {
     let aktivni = true;

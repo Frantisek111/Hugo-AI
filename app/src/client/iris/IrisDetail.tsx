@@ -23,7 +23,7 @@ export function FhirStitek({ stav }: { stav: FhirStav | undefined }) {
   return <Badge tone={STAV[stav].tone}>{STAV[stav].text}</Badge>;
 }
 
-function PredchoziNavstevy({ patient }: { patient: string }) {
+function PredchoziNavstevy({ patient, navsteva }: { patient: string; navsteva: string }) {
   const [navstevy, setNavstevy] = useState<NavstevaFhir[] | null>(null);
   const [chyba, setChyba] = useState('');
   const [pokus, setPokus] = useState(0);
@@ -36,7 +36,7 @@ function PredchoziNavstevy({ patient }: { patient: string }) {
       setChyba('Nemocniční systém neodpověděl včas.');
     }, 22_000);
     // Zrušený první efekt (StrictMode / rychlé zavření) nesmí vyvolat druhé čtení v nemocnici.
-    void Promise.resolve().then(() => p.signal.aborted ? null : api.iris.historie(patient, p.signal)).then((seznam) => {
+    void Promise.resolve().then(() => p.signal.aborted ? null : api.iris.historie(patient, navsteva, p.signal)).then((seznam) => {
       if (p.signal.aborted) return;
       if (!Array.isArray(seznam) || seznam.some((n) => !n?.encounter
           || (n.datum && !Number.isFinite(Date.parse(n.datum))))) throw new Error();
@@ -45,7 +45,7 @@ function PredchoziNavstevy({ patient }: { patient: string }) {
       if (!p.signal.aborted) setChyba(e instanceof ApiChyba ? e.message : 'Předchozí návštěvy se nepodařilo načíst.');
     }).finally(() => window.clearTimeout(limit));
     return () => { p.abort(); window.clearTimeout(limit); };
-  }, [patient, pokus]);
+  }, [patient, navsteva, pokus]);
   if (chyba) return (
     <div role="alert" className="flex flex-wrap items-center gap-2 text-warn-ink">
       {chyba}
@@ -119,7 +119,7 @@ function Detail({ zarizeni, navsteva, patient, vysetreni, dostupny }: IrisDetail
         </Button>
       </div>
       {profil && <>
-        <ProfilEditor patient={patient} zarizeni={zarizeni} vysetreni={vysetreni} text={text} onText={setText} />
+        <ProfilEditor patient={patient} navsteva={navsteva} zarizeni={zarizeni} vysetreni={vysetreni} text={text} onText={setText} />
         <div className="flex flex-wrap items-center gap-3">
           <Button variant="primary" icon={<Send className="h-4 w-4" />} loading={busy} disabled={!dostupny || !text.trim()} onClick={() => void odeslat()}>
             Odeslat medvídkovi
@@ -130,7 +130,7 @@ function Detail({ zarizeni, navsteva, patient, vysetreni, dostupny }: IrisDetail
       {historie && (
         <div className="flex flex-col gap-2">
           <h4 className="font-semibold">Předchozí návštěvy</h4>
-          <PredchoziNavstevy patient={patient} />
+          <PredchoziNavstevy patient={patient} navsteva={navsteva} />
         </div>
       )}
     </Card>
