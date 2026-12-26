@@ -54,6 +54,6 @@ export async function pripravit(): Promise<{ medvidek: string }> {
 export async function prihlasitUI(page: Page, kdo: { osobni_cislo: string; heslo: string }) {
   await page.goto('/');
   await page.getByLabel(/osobní číslo/i).fill(kdo.osobni_cislo);
-  await page.getByLabel(/heslo/i).first().fill(kdo.heslo);
+  await page.getByLabel('Heslo', { exact: true }).fill(kdo.heslo);
   await page.getByRole('button', { name: /přihlásit/i }).click();
 }

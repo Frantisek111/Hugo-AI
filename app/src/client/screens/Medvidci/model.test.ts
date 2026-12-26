@@ -15,6 +15,17 @@ const u = (z: Partial<Upozorneni>): Upozorneni => ({
 const ODBER: readonly Krok[] = ['priprava', 'gumicka', 'dezinfekce', 'vpich', 'hotovo'];
 
 describe('Medvídci: upozornění na kartě', () => {
+  it('nikdy nespojí domácí hlášení a návštěvu na oddělení', () => {
+    expect(upozorneniKarty([u({ domov: true, prosba: true })], 'hugo-01')).toEqual({ prosby: [], dulezite: [], info: [] });
+  });
+
+  it('medvídek v rozhovoru se nenabízí k vydání', () => {
+    const p = { device: { nazev: 'Hugo' }, stav: 'online', vydan: false, vRozhovoru: true } as PohledZarizeni;
+    const s = rozdelit([p]);
+    expect(s.volni).toEqual([]);
+    expect(souhrnOstatnich(s.ostatni)).toBe('1 v rozhovoru');
+  });
+
   it('prosba = žlutá, důležité = oranžová, informace = tečka, naléhavé a cizí ne', () => {
     const l = [
       u({ id: 'prosba', prosba: true, vzkaz: 'Chce deku' }),

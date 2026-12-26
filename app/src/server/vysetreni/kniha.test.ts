@@ -84,6 +84,27 @@ describe('návštěva', () => {
     expect(t.znovu().vse()).toEqual(t.kniha.vse());
   });
 
+  it('neplatná čekající návštěva nezruší aktuální a nezaloží novou', () => {
+    const t = nova();
+    const puvodni = t.kniha.vydat(EMA);
+    const dalsi = t.kniha.naplanovat({ jmeno: 'Ola', vek: '6', vysetreni: 'odber', oddeleni: EMA.oddeleni });
+    expect(() => t.kniha.vydat(EMA, dalsi.id)).toThrow(/neshodují/);
+    expect(() => t.kniha.vydat(EMA, puvodni.id)).toThrow(/volná/);
+    expect(() => t.kniha.vydat(EMA, 'neexistuje')).toThrow(/volná/);
+    expect(t.znovu().aktivni(EMA.zarizeni)?.id).toBe(puvodni.id);
+    expect(t.kniha.vse()).toHaveLength(2);
+  });
+
+  it('čas dokončení nezmění další zprávy ani restart', () => {
+    const t = nova();
+    const { id } = t.kniha.vydat(EMA);
+    const konec = za(t, HODINA);
+    t.kniha.strach(BRUNO, { hodnota: 2, kdy: 'po' }, konec);
+    t.kniha.souhrn(BRUNO, { text: SOUHRN }, za(t, MIN));
+    t.kniha.faze(BRUNO, 'hotovo', za(t, MIN));
+    expect(t.znovu().podleId(id)).toMatchObject({ stav: 'hotovo', dokonceno: new Date(konec).toISOString() });
+  });
+
   it('poškozený řádek (useknutý zápis) ostatní návštěvy nezahodí', () => {
     const t = nova();
     t.kniha.vydat(EMA);
@@ -154,6 +175,18 @@ describe('zprávy bez vydání a opožděné zprávy', () => {
     expect(t.kniha.vse()[1]).toMatchObject({ dite_jmeno: 'Ema', souhrn: { text: SOUHRN }, strach: { po: 2 } });
   });
 
+  it('opožděná věta a souhrn sekundu před předáním nepatří už dalšímu dítěti', () => {
+    const t = nova();
+    const { id } = t.kniha.vydat(EMA);
+    za(t, MIN);
+    t.kniha.vydat({ ...EMA, dite_jmeno: 'Dora' });
+    t.kniha.hugo(BRUNO.zarizeni, { text: 'Emo' }, t.hodiny.ted - 1000);
+    t.kniha.souhrn(BRUNO, { text: SOUHRN }, t.hodiny.ted - 1000);
+    expect(t.kniha.aktivni(BRUNO.zarizeni)?.posledni_hugo).toBeUndefined();
+    expect(t.kniha.aktivni(BRUNO.zarizeni)?.souhrn).toBeNull();
+    expect(t.kniha.podleId(id)?.souhrn?.text).toBe(SOUHRN);
+  });
+
   it('zpráva starší než všechny návštěvy zařízení se zahodí', () => {
     const t = nova();
     t.kniha.vydat(EMA);
@@ -190,7 +223,7 @@ describe('zprávy bez vydání a opožděné zprávy', () => {
 describe('anonymizace', () => {
   const sMerenim = () => {
     const t = nova();
-    t.kniha.vydat(EMA);
+    t.kniha.vydat({ ...EMA, fhir_patient: 'pacient-392' });
     t.kniha.faze(BRUNO, 'vpich', za(t, MIN));
     t.kniha.strach(BRUNO, { hodnota: 4, kdy: 'pred' }, t.hodiny.ted);
     t.kniha.strach(BRUNO, { hodnota: 1, kdy: 'po' }, t.hodiny.ted);
@@ -213,8 +246,22 @@ describe('anonymizace', () => {
       strach: { pred: 4, po: 1 }, faze_aktualni: 'vpich', oddeleni: 'Odběry', vysetreni: 'odber',
     });
     expect(n.casova_osa).toHaveLength(1);
-    for (const tajne of ['Ema', 'Emička', 'jehel', '"6"']) expect(t.disk()).not.toContain(tajne);
+    for (const tajne of ['Ema', 'Emička', 'jehel', '"6"', 'pacient-392', 'pokoj 12']) expect(t.disk()).not.toContain(tajne);
     expect(t.znovu().vse()).toEqual(t.kniha.vse());
+  });
+
+  it('dočistí i dříve anonymizovaný záznam s ponechaným číslem pacienta', () => {
+    const t = sMerenim();
+    t.kniha.ukoncit(EMA.zarizeni);
+    const n = t.kniha.vse()[0];
+    fs.writeFileSync(t.soubor, JSON.stringify({
+      typ: 'nova', navsteva: { ...n, anonymizovano: true, dite_jmeno: '', dite_vek: '', souhrn: null, umisteni: '' },
+    }));
+    expect(t.disk()).toContain('pacient-392');
+    za(t, 25 * HODINA);
+    t.znovu().udrzba(24);
+    expect(t.disk()).not.toContain('pacient-392');
+    expect(t.znovu().vse()[0].strach.pred).toBe(4);
   });
 
   it('probíhající vydání neanonymizuje, ani po dlouhé době', () => {

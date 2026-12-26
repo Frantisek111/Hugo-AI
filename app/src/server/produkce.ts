@@ -1,4 +1,5 @@
 import { access } from 'node:fs/promises';
+import { ChybaProvozu } from './podminky.js';
 
 // Nastavit před načtením serveru a jeho modulů, stejně na Windows i Linuxu.
 process.env.NODE_ENV = 'production';
@@ -17,4 +18,12 @@ try {
   process.exit(1);
 }
 
-await import('./index.js');
+try {
+  const port = Number(process.env.HUGO_API_PORT ?? 8787);
+  if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new ChybaProvozu('Zadejte HUGO_API_PORT v rozsahu 1024 až 65535.');
+  await import('./index.js');
+} catch (e) {
+  // Surová chyba může obsahovat část záznamu, hesla, adresu nebo cestu k souboru.
+  console.error(e instanceof ChybaProvozu ? e.message : 'Centrum se nepodařilo spustit. Zkontrolujte nastavení, přístup ke složce dat a zálohu.');
+  process.exit(1);
+}

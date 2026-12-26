@@ -54,7 +54,7 @@ it('na chybějící sestavení upozorní česky a chybějící soubor nenahradí
 
 it('vrátí správný vstup i po obnovení odkazu, s CSP pro téma a vlastní zdroje', async () => {
   await sestavit();
-  for (const url of ['/', '/index.html', '/prehled', '/navstevy', '/prezentace', '/dnes', '/upozorneni',
+  for (const url of ['/', '/index.html', '/prehled', '/navstevy', '/rodice', '/prezentace', '/dnes', '/upozorneni',
     '/vysledky', '/historie', '/zarizeni?zarizeni=hugo-05', '/zarizeni/hugo-05/prepis', '/nastaveni/uzivatele/']) {
     const r = await app.inject(url);
     expect(r.statusCode, url).toBe(200);

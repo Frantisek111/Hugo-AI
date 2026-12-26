@@ -176,8 +176,8 @@ export type SettingsPatch = z.infer<typeof SettingsPatch>;
 
 /* ------------------------------------------------------ tajné hodnoty */
 
-export const PEVNE_TAJNE = ['ANTHROPIC_API_KEY', 'SONIOX_API_KEY', 'ELEVENLABS_API_KEY', 'STAFF_PIN', 'TECH_PIN', 'NTFY_TOPIC'] as const;
-export const TajnyKlic = z.string().regex(/^(ANTHROPIC_API_KEY|SONIOX_API_KEY|ELEVENLABS_API_KEY|DEVICE_TOKEN|STAFF_PIN|TECH_PIN|NTFY_TOPIC|WIFI_PASS_[A-Z0-9_]+)$/, 'Neznámý klíč');
+export const PEVNE_TAJNE = ['ANTHROPIC_API_KEY', 'SONIOX_API_KEY', 'ELEVENLABS_API_KEY', 'NTFY_TOPIC'] as const;
+export const TajnyKlic = z.string().regex(/^(ANTHROPIC_API_KEY|SONIOX_API_KEY|ELEVENLABS_API_KEY|DEVICE_TOKEN|NTFY_TOPIC|WIFI_PASS_[A-Z0-9_]+)$/, 'Neznámý klíč');
 
 /** Co server o tajemství prozradí prohlížeči – nikdy celou hodnotu. */
 export const TajnaHodnota = z.object({

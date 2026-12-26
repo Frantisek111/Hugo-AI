@@ -31,25 +31,39 @@ const oznamitRelaci = (status: 401 | 423) => naRelaci.forEach((f) => f(status));
 /** Cesty, u kterých 401/423 nic neznamená (přihlášení samo, odemčení, dotaz na stav). */
 const BEZ_OZNAMENI = /^\/api\/ucet\/(stav|prihlasit|prvni-spravce|odemknout)$/;
 
-async function call<T>(method: string, url: string, body?: unknown): Promise<T> {
+const NEDOSTUPNE = 'HUGO Centrum neodpovídá. Zkontrolujte připojení a zkuste to znovu.';
+const NEPLATNA_ODPOVED = 'Odpověď HUGO Centra se nepodařilo načíst. Obnovte stránku a zkontrolujte stav.';
+
+async function pozadavek<T>(url: string, init: RequestInit): Promise<T> {
   let res: Response;
-  const headers: Record<string, string> = {};
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
   try {
-    res = await fetch(url, {
-      method,
-      headers,
-      credentials: 'same-origin',
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
+    res = await fetch(url, { ...init, credentials: 'same-origin', cache: 'no-store' });
   } catch {
-    throw new ApiChyba(0, { chyba: 'Server neodpovídá. Běží HUGO Centrum (npm run dev)?' });
+    throw new ApiChyba(0, { chyba: NEDOSTUPNE });
   }
   if (res.status === 204) return undefined as T;
-  const data = await res.json().catch(() => null);
   if ((res.status === 401 || res.status === 423) && !BEZ_OZNAMENI.test(url)) oznamitRelaci(res.status);
-  if (!res.ok) throw new ApiChyba(res.status, data ?? { chyba: `Neočekávaná chyba serveru (${res.status}).` });
+  const data = await res.json().catch(() => undefined);
+  if (!res.ok) {
+    // Chybové stránky prostředníka ani interní texty Fastify do rozhraní nepatří.
+    const chyba = typeof data?.chyba === 'string' ? data.chyba.trim() : '';
+    const nahradni = res.status === 401 ? 'Přihlaste se znovu.'
+      : res.status === 423 ? 'Obrazovka je zamčená.'
+      : res.status === 403 ? 'Na tuto akci nemáte oprávnění.'
+      : res.status === 429 ? 'Příliš mnoho pokusů. Zkuste to za chvíli.'
+      : 'Požadavek se nepodařilo dokončit. Zkontrolujte stav a zkuste to znovu.';
+    throw new ApiChyba(res.status, chyba && chyba !== res.statusText ? { ...data, chyba } : { chyba: nahradni });
+  }
+  if (data === undefined) throw new ApiChyba(res.status, { chyba: NEPLATNA_ODPOVED });
   return data as T;
+}
+
+async function call<T>(method: string, url: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  return pozadavek<T>(url, {
+    method, signal,
+    headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
 }
 
 const e = encodeURIComponent;
@@ -90,7 +104,9 @@ export const api = {
   odparovat: (id: string) => call<{ ok: true }>('POST', `/api/zarizeni/${e(id)}/odparovat`),
   /** FÁZE 5: jazyk dítěte jde ve „vydat“ (výchozí cs) */
   vydat: (id: string, req: VydatRequest & { jazyk?: Jazyk; navsteva?: string }) => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/vydat`, req),
-  vratit: (id: string) => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/vratit`),
+  /** null znamená, že při otevření potvrzení neměl medvídek přiřazenou návštěvu. */
+  vratit: (id: string, navsteva?: string | null) =>
+    call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/vratit`, navsteva === undefined ? undefined : { navsteva }),
   prikaz: (id: string, req: PrikazRequest) => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/prikaz`, req),
   /* FÁZE 5 – vyšetření (viz src/shared/vysetreni.ts) */
   faze: (id: string, faze: Krok) => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/faze`, { faze }),
@@ -104,7 +120,7 @@ export const api = {
   zkusitHlas: (id: string) => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/zkusit-hlas`),
   jazyk: (id: string, jazyk: Jazyk) => call<Device>('POST', `/api/zarizeni/${e(id)}/jazyk`, { jazyk }),
   navstevy: {
-    seznam: (stav: StavNavstevy) => call<Navsteva[]>('GET', `/api/navstevy?stav=${e(stav)}`),
+    seznam: (stav: StavNavstevy, signal?: AbortSignal) => call<Navsteva[]>('GET', `/api/navstevy?stav=${e(stav)}`, undefined, signal),
     nova: (req: NovaNavsteva) => call<Navsteva>('POST', '/api/navstevy', req),
     pozvat: (id: string) => call<PozvankaRodice>('POST', `/api/navstevy/${e(id)}/rodic`),
     zneplatnit: (id: string) => call<{ ok: boolean }>('DELETE', `/api/navstevy/${e(id)}/rodic`),
@@ -189,14 +205,5 @@ function dotazZaznamu(f: FiltrZaznamu): string {
 /** Nahraje .bin jako surová data (ne JSON). Hugo 3 MB, hlídá server. */
 async function nahratBinarku(soubor: File): Promise<FirmwareSoubor> {
   const headers: Record<string, string> = { 'Content-Type': 'application/octet-stream', 'X-Nazev-Souboru': encodeURIComponent(soubor.name) };
-  let res: Response;
-  try {
-    res = await fetch('/api/firmware', { method: 'POST', headers, credentials: 'same-origin', body: soubor });
-  } catch {
-    throw new ApiChyba(0, { chyba: 'Server neodpovídá. Běží HUGO Centrum (npm run dev)?' });
-  }
-  const data = await res.json().catch(() => null);
-  if (res.status === 401 || res.status === 423) oznamitRelaci(res.status);
-  if (!res.ok) throw new ApiChyba(res.status, data ?? { chyba: `Soubor se nepodařilo nahrát (${res.status}).` });
-  return data as FirmwareSoubor;
+  return pozadavek('/api/firmware', { method: 'POST', headers, body: soubor });
 }

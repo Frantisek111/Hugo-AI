@@ -48,6 +48,7 @@ export interface UlozeneHodnoceni extends Hodnoceni {
   id: string;
   cas: string;
   navsteva: string;
+  oddeleni?: string;
   /** FHIR Patient id, když bylo dítě z nemocnice (pro „co u něj nefungovalo“) */
   patient?: string;
   /** demo data (Naplnit demo data) */
@@ -82,6 +83,8 @@ export interface VerzeLekci {
 }
 
 export interface StavUceni {
+  /** Zkušební režim se v nemocničním provozu nikdy nenabízí. */
+  demo?: boolean;
   hodnoceni: { celkem: number; dulezite: number; posledni: string | null };
   lekce: Lekce[];
   /** návrh textu pro medvídky z aktuálních zapnutých lekcí (Claude, nebo šablona bez klíče) */

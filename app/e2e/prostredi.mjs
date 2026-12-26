@@ -12,10 +12,7 @@ import { fileURLToPath } from 'node:url';
 const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const PORTY = { api: 8797, web: 5193, brana: 3021 };
 
-// Playwright prostředí ukončí natvrdo (bez úklidu): staré testovací složky smaže až další běh. Jsou v nich jen data z testu.
-for (const d of fs.readdirSync(os.tmpdir())) {
-  if (d.startsWith('hugo-e2e-')) try { fs.rmSync(path.join(os.tmpdir(), d), { recursive: true, force: true }); } catch { /* drží ji jiný běh */ }
-}
+// V jednom počítači může běžet víc testů najednou. Uklidíme jen vlastní složku.
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'hugo-e2e-'));
 const vzor = fs.readFileSync(path.join(APP, 'data', 'nastaveni.example.yaml'), 'utf8');
 // port brány pro medvídky: jen první „port: 3001“ (sekce brana)
@@ -23,7 +20,11 @@ fs.writeFileSync(path.join(data, 'nastaveni.yaml'), vzor.replace(/(\n\s+port:\s*
 fs.writeFileSync(path.join(data, '.env'), '# E2E: bez klíčů\n');
 
 const env = {
-  ...process.env,
+  ...Object.fromEntries(Object.entries(process.env).filter(([k]) =>
+    /^(path|home|userprofile|systemroot|windir|comspec|pathext|temp|tmp|tmpdir|lang|tz|ci|localappdata|appdata)$/i.test(k))),
+  DOTENV_CONFIG_PATH: path.join(data, '.env'),
+  HUGO_LOCAL_ONLY: '1',
+  RODIC_URL: `http://127.0.0.1:${PORTY.brana}`,
   HUGO_DATA_DIR: data,
   HUGO_ENV_FILE: path.join(data, '.env'),
   HUGO_API_PORT: String(PORTY.api),

@@ -19,12 +19,16 @@ import { dnesRoutes } from '../routes/dnes.js';
 import { firmwareRoutes, otaBrana } from '../routes/firmware.js';
 import { parovaniRoutes } from '../routes/parovani.js';
 import { publishSse, requireLocalRequest, sendApiError } from '../routes/stav.js';
-import { getSecret } from '../secrets.js';
+import { getSecret, readSecrets } from '../secrets.js';
+import { adresaRodicu, ChybaProvozu, jenMistniBrana, produkce } from '../podminky.js';
 import { zaznamenej, zaznamenejUpozorneni } from '../statistiky.js';
 import { registrovatNavstevy } from '../vysetreni/hooks.js';
 import { navstevyRoutes } from '../vysetreni/routes.js';
 import { vytvoritIris } from '../iris/index.js';
 import { vytvoritRodice } from '../rodic/index.js';
+import { VOICE_ID_VZOR } from '../../shared/hlas.js';
+import { jeCestaDomov, vytvoritDomov } from '../domov/index.js';
+import { chranitZarizeni } from '../domov/pristup.js';
 import { getDevice, getSettings, notifyChange, onChange, pridatFakt, storage } from '../storage/index.js';
 import { vytvorFazi2 } from './faze2.js';
 import { registerFaze2 } from './hooks.js';
@@ -40,9 +44,38 @@ const jadro: Jadro = {
 
 /** volat před app.listen() */
 export async function spustitFazi2(app: FastifyInstance): Promise<void> {
+  const env = readSecrets();
+  const rodicUrl = adresaRodicu(env);
+  const primo = !produkce();
+  const jenMistne = jenMistniBrana(env);
   const f2 = vytvorFazi2({ dataDir: DATA_DIR, jadro });
+  // Stejný medvídek může postupně sloužit doma i na oddělení. Události rodiny nepatří k nové návštěvě.
+  const nemocnicniUpozorneni = () => f2.getUpozorneni().filter((u) => !u.domov);
   f2.registrujDalsi({ zaznamenej, zaznamenejUpozorneni, onRozhovorKonec, zrusSouhrn });
-  const spravce = new SpravceSpojeni({ jadro, f2, soubor: path.join(DATA_DIR, 'parovani.json') });
+  const verejnaUrl = () => rodicUrl || (primo
+    ? `http://${jenMistne ? '127.0.0.1' : [...adresyTohotoPocitace()][0] ?? 'localhost'}:${getSettings().brana.port}` : '');
+  const domov = vytvoritDomov({
+    dataDir: DATA_DIR, getDevice, verejnaUrl,
+    oddeleni: () => getSettings().oddeleni,
+    hlasy: () => getSettings().hlasy.filter(({ id }) => VOICE_ID_VZOR.test(id)).map(({ id, nazev }) => ({ id, nazev })),
+    spojeni: (id) => spravce.spojeni(id),
+    najit: (id) => spravce.prikaz(id, { prikaz: 'najit' }),
+    vydany: (id) => Boolean(f2.navstevy.aktivni(id)),
+    vycistit: async (id) => {
+      if (!(await spravce.prikaz(id, { prikaz: 'vratit' })).ok) return false;
+      spravce.zapomenoutRozhovor(id);
+      await f2.hooks.noveDite(id);
+      return true;
+    },
+    zmena: notifyChange,
+    nalehave: (d, cas) => f2.upozorneni.nahlasit({
+      domov: true, zarizeni: d.id, nazev_zarizeni: d.nazev, oddeleni: d.oddeleni, umisteni: 'Doma', cas,
+      uroven: 'nalehave', popis: 'Naléhavé upozornění ze zápůjčky domů', citace: '', zdroj: 'medvidek', volat: true,
+    }),
+  });
+  chranitZarizeni(app, (id) => domov.sluzba.rezervovano(id));
+  const spravce: SpravceSpojeni = new SpravceSpojeni({ jadro, f2, soubor: path.join(DATA_DIR, 'parovani.json'), domov: domov.sluzba });
+  const odhlasitDomov = onChange(() => domov.sluzba.zmeneno());
   registerLink(spravce);
   registerFaze2(spravce.hacky(f2.hooks));
   registrovatNavstevy(f2.navstevy);
@@ -57,42 +90,48 @@ export async function spustitFazi2(app: FastifyInstance): Promise<void> {
     });
   });
   await app.register(navstevyRoutes, { kniha: f2.navstevy, oddeleniZarizeni: (id) => getDevice(id)?.oddeleni });
-  await app.register(dnesRoutes, { getUpozorneni: f2.getUpozorneni, nactiPrepis: (id) => f2.prepisy.nacti(id) });
+  await app.register(dnesRoutes, { getUpozorneni: nemocnicniUpozorneni, nactiPrepis: (id) => f2.prepisy.nacti(id) });
   // FÁZE 7: InterSystems IRIS for Health (FHIR + vektory); bez IRIS jen nepersonalizuje
   // FÁZE 10: Hugo se učí z minulých rozhovorů (hodnocení → lekce → schválení → config lekce)
   const uceni = new Uceni({
     dataDir: DATA_DIR, aktivni: (id) => f2.navstevy.aktivni(id), aktivniVsechny: () => f2.navstevy.aktivniVsechny(),
-    prepis: (id) => f2.prepisy.nacti(id), upozorneni: f2.getUpozorneni, idZarizeni: () => storage.getSnapshot().zarizeni.map((d) => d.id),
+    prepis: (id) => f2.prepisy.nacti(id), upozorneni: nemocnicniUpozorneni, idZarizeni: () => storage.getSnapshot().zarizeni.map((d) => d.id),
     spojeni: (id) => spravce.spojeni(id), posliConfig: (id, z) => spravce.posliConfig(id, z), apiKey: () => getSecret('ANTHROPIC_API_KEY'),
     doPameti: (z) => iris.doPameti(z),
   });
   registrovatUceni((id) => uceni.zachytit(id));
   const iris = vytvoritIris({
-    dataDir: DATA_DIR, kniha: f2.navstevy, upozorneni: f2.getUpozorneni, zarizeni: getDevice, onChange,
-    demoUceni: async () => { uceni.naplnitDemo(); await uceni.pregenerovat(); }, coNefungovalo: (p) => uceni.coNefungovalo(p),
+    dataDir: DATA_DIR, kniha: f2.navstevy, upozorneni: nemocnicniUpozorneni, zarizeni: getDevice, onChange,
+    demoUceni: async () => { uceni.naplnitDemo(); await uceni.pregenerovat(); },
+    coNefungovalo: (p, oddeleni) => uceni.coNefungovalo(p, oddeleni),
   });
-  onChange(() => { try { uceni.zmeneno(); } catch { /* další změna */ } });
+  const odhlasitUceni = onChange(() => { try { uceni.zmeneno(); } catch { /* další změna */ } });
   await app.register(async (mistni) => {
     mistni.addHook('onRequest', async (request) => requireLocalRequest(request));
     await mistni.register(uceni.routes());
   });
   // FÁZE 9: rodiče (příprava doma, živé sledování); veřejně jen přes bránu / relay
   const rodice = vytvoritRodice({
-    kniha: f2.navstevy, dataDir: DATA_DIR, upozorneni: f2.getUpozorneni, spojeni: (id) => spravce.spojeni(id),
+    oddeleni: () => getSettings().oddeleni, zmena: notifyChange,
+    kniha: f2.navstevy, dataDir: DATA_DIR, upozorneni: nemocnicniUpozorneni, spojeni: (id) => spravce.spojeni(id),
     posliConfig: (id, zmeny) => spravce.posliConfig(id, zmeny),
-    // RODIC_URL = veřejná adresa (Caddy / relay); bez ní adresa tohoto počítače v síti (rodič na stejné Wi-Fi)
-    verejnaUrl: () => getSecret('RODIC_URL').trim() || `http://${[...adresyTohotoPocitace()][0] ?? 'localhost'}:${getSettings().brana.port}`,
+    // V produkci je bez veřejné adresy vydávání pozvánek vypnuté.
+    verejnaUrl,
   });
-  onChange(() => rodice.sluzba.zmeneno());
+  const odhlasitRodice = onChange(() => rodice.sluzba.zmeneno());
   // relay pro rodiče z internetu: odchozí tunel na VPS, žádné otevřené porty v nemocnici (RELAY_URL + RELAY_TOKEN v .env)
-  for (const klic of ['RELAY_URL', 'RELAY_TOKEN'] as const) if (!process.env[klic] && getSecret(klic)) process.env[klic] = getSecret(klic);
+  for (const klic of ['RELAY_URL', 'RELAY_TOKEN'] as const) process.env[klic] = env[klic] ?? '';
   const zastavitRelay = spustitRelayKlient({
-    http: (r) => rodice.handler.http(r),
-    wsOtevrit: (_id, token, ip, posli, zavri) => ({ ...rodice.handler.wsOtevrit(token, ip, posli, zavri), zprava: () => { /* rodič nic neposílá */ } }),
+    http: (r) => jeCestaDomov(r.metoda, r.cesta) ? domov.http(r) : rodice.handler.http(r),
+    wsOtevrit: (_id, token, ip, posli, zavri) => ({
+      ...(domov.wsOtevrit(token, posli, zavri) ?? rodice.handler.wsOtevrit(token, ip, posli, zavri)),
+      zprava: () => { /* rodič nic neposílá */ },
+    }),
   });
   await app.register(async (mistni) => {
     mistni.addHook('onRequest', async (request) => requireLocalRequest(request));
     await mistni.register(rodice.sestraRoutes);
+    await mistni.register(domov.sestraRoutes);
   });
   await app.register(async (mistni) => {
     mistni.addHook('onRequest', async (request) => requireLocalRequest(request));
@@ -109,22 +148,31 @@ export async function spustitFazi2(app: FastifyInstance): Promise<void> {
     adresaProMedvidka: async (id) => spravce.adresaServeru(id) ?? lokalniIpPro(spravce.spojeni(id)?.ip ?? ''),
   });
 
-  const zavirani: (() => unknown)[] = [() => spravce.zastavit(), () => iris.zastavit(), () => rodice.zastavit(), zastavitRelay];
+  const zavirani: (() => unknown)[] = [
+    () => spravce.zastavit(), () => iris.zastavit(), () => rodice.zastavit(), () => domov.sluzba.zastavit(),
+    odhlasitUceni, odhlasitRodice, odhlasitDomov, zastavitRelay,
+  ];
   const brana = vytvorBranu({
     naSpojeni: (ws, ip, mistni) => spravce.prijmout(ws, ip, mistni),
-    naRodice: (ws, token, ip) => rodice.naWebSocket(ws, token, ip),
-    pluginy: [otaBrana({ slozka: FIRMWARE_SKLAD, overToken: (token) => spravce.overToken(token) }), rodice.branaRoutes],
+    naRodice: primo ? (ws, token, ip) => { if (!domov.naWebSocket(ws, token)) rodice.naWebSocket(ws, token, ip); } : undefined,
+    pluginy: [
+      otaBrana({ slozka: FIRMWARE_SKLAD, overToken: (token) => spravce.overToken(token) }),
+      ...(primo ? [rodice.branaRoutes, domov.branaRoutes] : []),
+    ],
   });
   try {
-    await brana.listen({ port, host: '0.0.0.0' });
-    console.log(`Brána pro medvídky běží na portu ${port}`);
-    zavirani.push(inzerovatMdns(port));
-    try {
-      zavirani.push((await spustitHledani({ portBrany: port })).zavrit);
-    } catch (e) {
-      console.error(`Hledání medvídků (UDP 47800) se nepodařilo spustit (${(e as NodeJS.ErrnoException).code ?? 'chyba'}).`);
+    await brana.listen({ port, host: jenMistne ? '127.0.0.1' : '0.0.0.0' });
+    console.log(`Brána pro medvídky běží na portu ${port} ${jenMistne ? 'jen na tomto počítači' : 'v místní síti'}.`);
+    if (!jenMistne) {
+      zavirani.push(inzerovatMdns(port));
+      try {
+        zavirani.push((await spustitHledani({ portBrany: port })).zavrit);
+      } catch (e) {
+        console.error(`Hledání medvídků (UDP 47800) se nepodařilo spustit (${(e as NodeJS.ErrnoException).code ?? 'chyba'}).`);
+      }
     }
   } catch (e) {
+    if (produkce()) throw new ChybaProvozu(`Bránu pro medvídky se nepodařilo spustit na portu ${port}. Zkontrolujte port a restartujte Centrum.`);
     console.error(`Bránu pro medvídky se nepodařilo spustit na portu ${port} (${(e as NodeJS.ErrnoException).code ?? 'chyba'}). Aplikace běží dál bez ní.`);
   }
 

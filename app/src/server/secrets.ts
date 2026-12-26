@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { parse } from 'dotenv';
 import { maskSecret, PEVNE_TAJNE, wifiPassEnvKey, type Settings, type TajnaHodnota } from '../shared/schema.js';
 import { ENV_FILE } from './paths.js';
+import { proSluzby } from './podminky.js';
 import { writeAtomic } from './storage/atomic.js';
 
 function readEnv(file: string): string {
@@ -18,7 +19,7 @@ export function readSecrets(file = ENV_FILE): Record<string, string | undefined>
 }
 
 export function getSecret(key: string): string {
-  return readSecrets()[key] ?? '';
+  return proSluzby(readSecrets())[key] ?? '';
 }
 
 export function secretKeys(settings: Settings): string[] {

@@ -5,6 +5,7 @@ import { ToastProvider } from './ui';
 import { AlertsProvider } from './alerts/AlertsProvider';
 import { PrivolaniOverlay, PrubehPrivolani } from './alerts/PrivolaniOverlay';
 import { UcetBrana } from './ucty/UcetBrana';
+import { useUcet } from './ucty/ucet';
 import { OddeleniProvider } from './hooks/useOddeleni';
 import PrehledScreen from './screens/Prehled/PrehledScreen';
 import MedvidciScreen from './screens/Medvidci/MedvidciScreen';
@@ -25,26 +26,40 @@ import VysledkyScreen from './screens/Vysledky/VysledkyScreen';
 import { PresmerovatDetail } from './screens/Zarizeni/PresmerovatDetail';
 import NavstevyScreen from './screens/Navstevy/NavstevyScreen';
 
+/** Zámek zruší i formuláře, dialogy v portálech a oznámení ze staré relace. */
+function useRozsahPristupu() {
+  const { uzivatel: u, zamceno, nedostupny } = useUcet();
+  return {
+    zamceno,
+    pristup: JSON.stringify([u?.id, u?.role, u?.oddeleni, u?.musi_zmenit_heslo, zamceno, nedostupny]),
+  };
+}
+
 /** Rám všech stránek: přihlášení, pruh „Jde: …“, levé menu, horní lišta a obsah; nad vším přivolání sestry. */
 function Shell() {
+  const { zamceno, pristup } = useRozsahPristupu();
   return (
-    <ToastProvider>
+    <ToastProvider pristup={pristup}>
       <UcetBrana>
         <AlertsProvider>
           <OddeleniProvider>
             {/* Přivolání sestry a „Jde: …“ leží mimo #aplikace: zůstanou stisknutelné nad okny i nad zámkem obrazovky. */}
             <PrubehPrivolani />
             <div id="aplikace">
-              <a
-                href="#obsah"
-                className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded focus:bg-surface-1 focus:px-4 focus:py-3 focus:font-medium focus:shadow-float"
-              >
-                Přeskočit na obsah
-              </a>
-              <AppShell>
-                <FileErrorBanner />
-                <Outlet />
-              </AppShell>
+              {!zamceno && (
+                <>
+                  <a
+                    href="#obsah"
+                    className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded focus:bg-surface-1 focus:px-4 focus:py-3 focus:font-medium focus:shadow-float"
+                  >
+                    Přeskočit na obsah
+                  </a>
+                  <AppShell>
+                    <FileErrorBanner />
+                    <Outlet />
+                  </AppShell>
+                </>
+              )}
             </div>
             <PrivolaniOverlay />
             <ScrollRestoration />
@@ -60,8 +75,9 @@ function Shell() {
  * Přivolání kreslí prezentace sama (a na zamčené obrazovce přivolání vrací).
  */
 function ShellPrezentace() {
+  const { pristup } = useRozsahPristupu();
   return (
-    <ToastProvider>
+    <ToastProvider pristup={pristup}>
       <UcetBrana>
         <AlertsProvider>
           <OddeleniProvider>

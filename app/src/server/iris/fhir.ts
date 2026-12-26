@@ -25,7 +25,7 @@ export class FhirKlient {
     let odpoved: Response;
     try {
       odpoved = await this.fetchFn(`${c.fhirUrl}/${cesta.replace(/^\//, '')}`, {
-        method: metoda, headers: hlavicky, body: telo === undefined ? undefined : JSON.stringify(telo),
+        method: metoda, redirect: 'error', headers: hlavicky, body: telo === undefined ? undefined : JSON.stringify(telo),
         signal: AbortSignal.timeout(LIMIT_MS),
       });
     } catch (e) {
@@ -36,10 +36,8 @@ export class FhirKlient {
     let data: unknown = null;
     try { data = text ? JSON.parse(text) : null; } catch { /* není JSON */ }
     if (!odpoved.ok) {
-      // OperationOutcome: první diagnostika, zkrácená (bez dat o dítěti v logu, jen ve frontě)
-      const diag = (data as { issue?: { diagnostics?: string; details?: { text?: string } }[] } | null)?.issue?.[0];
-      const zprava = (diag?.diagnostics ?? diag?.details?.text ?? `HTTP ${odpoved.status}`).slice(0, 200);
-      throw new FhirChyba(zprava, odpoved.status);
+      // Diagnostika serveru může obsahovat celé záznamy pacientů i v chybě.
+      throw new FhirChyba('Server FHIR odmítl požadavek (HTTP ' + odpoved.status + ').', odpoved.status);
     }
     const location = odpoved.headers.get('location') ?? odpoved.headers.get('content-location') ?? '';
     if (data && typeof data === 'object' && !(data as Zdroj).id && location) {

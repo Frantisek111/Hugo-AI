@@ -1,12 +1,12 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ABECEDA_KODU, type RodicUdalost } from '../../shared/rodic.js';
 import type { SpojeniZarizeni, Upozorneni } from '../../shared/udalosti.js';
 import { KnihaNavstev, type ZarizeniNavstevy } from '../vysetreni/kniha.js';
-import { NovaNav } from './index.js';
-import { SluzbaRodicu } from './sluzba.js';
+import { NovaNav, vytvoritRodice } from './index.js';
+import { SluzbaRodicu, type ZavislostiRodicu } from './sluzba.js';
 
 const START = Date.parse('2026-11-28T10:00:00Z');
 const BRUNO: ZarizeniNavstevy = { zarizeni: 'hugo-01', nazev_zarizeni: 'Bruno', oddeleni: 'Odběry', umisteni: 'pokoj 12', vysetreni: 'odber', jazyk: 'cs' };
@@ -16,12 +16,13 @@ function sestava() {
   const hodiny = { ted: START };
   const kniha = new KnihaNavstev(path.join(dir, 'navstevy.jsonl'), () => hodiny.ted);
   const stav = { upozorneni: [] as Upozorneni[], spojeni: undefined as SpojeniZarizeni | undefined, config: [] as unknown[] };
-  const sluzba = new SluzbaRodicu({
+  const zavislosti: ZavislostiRodicu = {
     kniha, dataDir: dir, upozorneni: () => stav.upozorneni, spojeni: () => stav.spojeni,
     posliConfig: (id, z) => { stav.config.push({ id, ...z }); return true; }, verejnaUrl: () => 'https://centrum.example', now: () => hodiny.ted,
-  });
+  };
+  const sluzba = new SluzbaRodicu(zavislosti);
   kniha.nastavInfoRodic((id) => sluzba.info(id));
-  return { kniha, sluzba, stav, hodiny, dir };
+  return { kniha, sluzba, stav, hodiny, dir, zavislosti };
 }
 
 describe('FÁZE 9: rodič', () => {
@@ -34,7 +35,7 @@ describe('FÁZE 9: rodič', () => {
     const n = t.kniha.naplanovat(NovaNav.parse({ jmeno: 'Ema', vek: '5', vysetreni: 'uzv', oddeleni: 'Odběry', fhir_patient: '2665' }));
     expect(t.kniha.podleId(n.id)?.fhir_patient).toBe('2665');
     expect(JSON.stringify(t.sluzba.pripojit(t.sluzba.pozvat(n.id).kod, 'a'))).not.toContain('2665');
-    t.kniha.vydat({ ...BRUNO, dite_jmeno: 'Ema', dite_vek: '5' }, n.id);
+    t.kniha.vydat({ ...BRUNO, vysetreni: 'uzv', dite_jmeno: 'Ema', dite_vek: '5' }, n.id);
     expect(t.kniha.podleId(n.id)).toMatchObject({ stav: 'probiha', fhir_patient: '2665' });
   });
 
@@ -93,8 +94,6 @@ describe('FÁZE 9: rodič', () => {
     const prislo: unknown[] = [];
     t.sluzba.odebirat(t.sluzba.overit(token), (d) => prislo.push(d));
     expect(prislo[0]).toMatchObject({ typ: 'snapshot', stav: 'probiha', jmeno: 'Ema' });
-    t.sluzba.soulad();
-
     t.hodiny.ted += 1000;
     t.kniha.pruvodce(BRUNO, { krok: 'vpich', jak: 'zkouska' }, t.hodiny.ted);
     t.kniha.plan({ zarizeni: BRUNO }, 'dýchá s Hugem', 'max', t.hodiny.ted);
@@ -116,10 +115,11 @@ describe('FÁZE 9: rodič', () => {
 
     const udalosti = prislo.slice(1) as RodicUdalost[];
     expect(udalosti.map((x) => x.typ)).toEqual(['krok', 'strach', 'pruvodce', 'plan', 'prosba', 'krok', 'strach', 'prosba', 'hotovo']);
-    expect(udalosti.find((x) => x.typ === 'prosba')).toMatchObject({ text: 'Chce deku, je mu zima', vyrizeno: false });
+    expect(udalosti.find((x) => x.typ === 'prosba')).toMatchObject({ text: 'Je mi zima na nohy', vyrizeno: false });
     expect(udalosti.filter((x) => x.typ === 'prosba').at(-1)).toMatchObject({ vyrizeno: true });
     expect(udalosti.at(-1)).toMatchObject({ typ: 'hotovo', text: expect.stringContaining('Strach před 4, teď 1') });
     const vse = JSON.stringify(prislo);
+    expect(vse).not.toContain('Chce deku');
     expect(vse).not.toMatch(/ubližuj/);
     expect(vse).not.toContain('citace jen pro personál');
     expect(vse).not.toContain('důvěrná zpráva');
@@ -143,6 +143,82 @@ describe('FÁZE 9: rodič', () => {
 });
 
 describe('FÁZE 9: bezpečnostní kontrola (#50)', () => {
+  const nova = { jmeno: 'Ema', vek: '6', vysetreni: 'odber', oddeleni: 'Odběry' } as const;
+
+  it('nová pozvánka odpojí i dříve připojené telefony, pozdní úklid nesmaže nový odběr', () => {
+    const t = sestava();
+    const { id } = t.kniha.naplanovat(nova);
+    const { kod } = t.sluzba.pozvat(id);
+    const stare = ['první', 'druhý'].map((ip) => t.sluzba.pripojit(kod, ip).token);
+    const prijem = vi.fn();
+    const odhlasit = t.sluzba.odebirat(id, prijem);
+    const novy = t.sluzba.pozvat(id);
+    expect(prijem).toHaveBeenLastCalledWith({ typ: 'konec' });
+    for (const token of stare) expect(() => t.sluzba.overit(token)).toThrow(/vypršel/);
+    expect(() => t.sluzba.pripojit(kod, 'třetí')).toThrow(/neplatí/);
+    const { token } = t.sluzba.pripojit(novy.kod, 'třetí');
+    const druhy = vi.fn();
+    t.sluzba.odebirat(t.sluzba.overit(token), druhy);
+    odhlasit();
+    t.sluzba.priprava(id, { plan: 'Držet za ruku' });
+    expect(druhy).toHaveBeenLastCalledWith(expect.objectContaining({ typ: 'plan' }));
+    expect(prijem).toHaveBeenCalledTimes(2);
+    const znovu = new SluzbaRodicu(t.zavislosti);
+    expect(znovu.overit(token)).toBe(id);
+    for (const stary of stare) expect(() => znovu.overit(stary)).toThrow(/vypršel/);
+  });
+
+  it('po vypršení kódu zanikne přístup i na nečinném otevřeném spojení', async () => {
+    vi.useFakeTimers();
+    const t = sestava();
+    const { sluzba, handler, zastavit } = vytvoritRodice(t.zavislosti);
+    try {
+      const { id } = t.kniha.naplanovat(nova);
+      const odpojit = vi.fn();
+      const posli = vi.fn();
+      const { kod, vyprsi } = sluzba.pozvat(id);
+      const { token } = sluzba.pripojit(kod, 'telefon');
+      handler.wsOtevrit(token, 'telefon', posli, odpojit);
+      t.hodiny.ted = Date.parse(vyprsi);
+      vi.advanceTimersByTime(60_000);
+      expect(odpojit).toHaveBeenCalledTimes(1);
+      expect(posli).toHaveBeenCalledTimes(1);
+      expect(sluzba.info(id)).toBeUndefined();
+      expect((await handler.http({ metoda: 'GET', cesta: '/api/rodic/navsteva', autorizace: 'Bearer ' + token, ip: 'telefon' })).status).toBe(401);
+      sluzba.udrzba();
+      expect(JSON.parse(fs.readFileSync(path.join(t.dir, 'rodice.json'), 'utf8'))).toEqual({});
+    } finally { zastavit(); vi.useRealTimers(); }
+  });
+
+  it('ohlásí konec bez měření strachu a dovolí pouze čtení do vrácení medvídka', () => {
+    const t = sestava();
+    const n = t.kniha.vydat({ ...BRUNO, dite_jmeno: nova.jmeno, dite_vek: nova.vek });
+    const { token } = t.sluzba.pripojit(t.sluzba.pozvat(n.id).kod, 'telefon');
+    const prijem = vi.fn();
+    t.sluzba.odebirat(n.id, prijem);
+    t.kniha.faze(BRUNO, 'hotovo', t.hodiny.ted);
+    t.sluzba.soulad();
+    expect(prijem).toHaveBeenLastCalledWith(expect.objectContaining({ typ: 'hotovo', text: 'Vyšetření skončilo.' }));
+    expect(t.sluzba.snapshot(t.sluzba.overit(token)).stav).toBe('hotovo');
+    expect(() => t.sluzba.priprava(n.id, { plan: 'Nový plán' })).toThrow(/Po vyšetření/);
+    expect(t.stav.config).toEqual([]);
+    t.kniha.ukoncit(BRUNO.zarizeni);
+    expect(() => t.sluzba.overit(token)).toThrow(/vypršel/);
+    t.sluzba.soulad();
+    expect(prijem).toHaveBeenLastCalledWith({ typ: 'konec' });
+  });
+
+  it('poškozený soubor pozvánek nepřepíše a při vypnutém sdílení nevydá kód', () => {
+    const t = sestava();
+    const n = t.kniha.naplanovat(nova);
+    const vypnuto = new SluzbaRodicu({ ...t.zavislosti, verejnaUrl: () => '' });
+    expect(() => vypnuto.pozvat(n.id)).toThrow(/není nastavený/);
+    const soubor = path.join(t.dir, 'rodice.json');
+    fs.writeFileSync(soubor, '{"chyba":42}');
+    expect(() => new SluzbaRodicu(t.zavislosti)).toThrow(/rodice.json/);
+    expect(fs.readFileSync(soubor, 'utf8')).toBe('{"chyba":42}');
+  });
+
   it('prosba bez vzkazu: rodič dostane obecný text, nikdy popis upozornění', () => {
     const t = sestava();
     const n = t.kniha.naplanovat({ jmeno: 'Ema', vek: '6', vysetreni: 'odber', oddeleni: 'Odběry' });

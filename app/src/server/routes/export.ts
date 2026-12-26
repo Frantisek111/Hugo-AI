@@ -6,6 +6,7 @@ import { FirmwareConfig } from '../../shared/schema.js';
 import { firmwareSecrets, generateConfigH, sketchOverrides } from '../export/configh.js';
 import { appendHistory } from '../history.js';
 import { APP_DIR } from '../paths.js';
+import { proSluzby } from '../podminky.js';
 import { readSecrets } from '../secrets.js';
 import { writeAtomic } from '../storage/atomic.js';
 import { storage, StorageError, type YamlStorage } from '../storage/index.js';
@@ -15,7 +16,7 @@ import { requireLocalRequest, sendApiError } from './stav.js';
 function configContext(store: YamlStorage, id: string) {
   const device = store.requireDevice(id);
   const settings = store.getSettings();
-  const secrets = readSecrets();
+  const secrets = proSluzby(readSecrets());
   const folder = path.resolve(APP_DIR, secrets.FIRMWARE_DIR || settings.firmware_slozka);
   const target = path.join(folder, 'config.h');
   const folderExists = statSync(folder, { throwIfNoEntry: false })?.isDirectory() ?? false;

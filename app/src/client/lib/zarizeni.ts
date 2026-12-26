@@ -17,17 +17,19 @@ export interface PohledZarizeni {
   tone: DotTone;
   /** ISO čas poslední zprávy medvídka, nebo null */
   videnoNaposled: string | null;
-  /** medvídek je vydaný dítěti (zadané jméno nebo věk) */
+  /** Aktivní návštěvu i zbylé údaje dítěte je nutné před dalším vydáním vymazat vrácením. */
   vydan: boolean;
+  /** Návštěva ze stejného snímku jako údaje dítěte pro potvrzení vrácení. */
+  navstevaId?: string | null;
   /** je právě v rozhovoru */
   vRozhovoru: boolean;
 }
 
 const AKTIVITA_TEXT: Record<string, string> = { klid: 'v klidu', 'poslouchá': 'poslouchá', 'přemýšlí': 'přemýšlí', 'mluví': 'mluví' };
 
-export function pohledZarizeni(device: Device, snapshot: Pick<Snapshot, 'spojeni'>): PohledZarizeni {
+export function pohledZarizeni(device: Device, snapshot: Pick<Snapshot, 'spojeni' | 'navstevy'>): PohledZarizeni {
   const spojeni = snapshot.spojeni?.[device.id] ?? null;
-  const vydan = device.CHILD_NAME !== '' || device.CHILD_AGE !== '';
+  const vydan = Boolean(device.CHILD_NAME || device.CHILD_AGE || device.pamet?.length || device.pas || snapshot.navstevy?.[device.id]);
 
   let stav: StavKlic;
   let stavText: string;
@@ -51,7 +53,11 @@ export function pohledZarizeni(device: Device, snapshot: Pick<Snapshot, 'spojeni
     stavText = spojeni.v_rozhovoru ? 'V rozhovoru' : akt && akt !== 'v klidu' ? `Online, ${akt}` : 'Online';
     tone = 'ok';
   }
-  return { device, spojeni, stav, stavText, tone, videnoNaposled: spojeni?.posledni_kontakt ?? null, vydan, vRozhovoru: Boolean(spojeni?.pripojeno && spojeni.v_rozhovoru) };
+  return {
+    device, spojeni, stav, stavText, tone, videnoNaposled: spojeni?.posledni_kontakt ?? null, vydan,
+    navstevaId: snapshot.navstevy?.[device.id]?.id ?? null,
+    vRozhovoru: Boolean(spojeni?.pripojeno && spojeni.v_rozhovoru),
+  };
 }
 
 const kratce = new Intl.RelativeTimeFormat('cs-CZ', { style: 'short' });

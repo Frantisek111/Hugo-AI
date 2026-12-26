@@ -57,6 +57,8 @@ export interface FhirOperace {
 }
 
 export interface IrisStav {
+  /** Naplnění ukázkových dat je povolené jen ve výslovně zapnutém zkušebním režimu. */
+  demo?: boolean;
   zapnuto: boolean;
   fhir_url: string;
   fhir: { ok: boolean; chyba?: string; overeno?: string };

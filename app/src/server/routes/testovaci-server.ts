@@ -75,13 +75,17 @@ export function falesnyLink(): FalesnyLink {
   return l;
 }
 
-export async function testovaciServer(volby: { tajne?: Record<string, string> } = {}) {
+export async function testovaciServer(volby: { tajne?: Record<string, string>; volny?: boolean } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hugo-api-'));
   const soubory = { settings: path.join(dir, 'nastaveni.yaml'), devices: path.join(dir, 'zarizeni.yaml') };
   fs.copyFileSync(NASTAVENI_VZOR, soubory.settings);
   fs.writeFileSync(soubory.devices, ZARIZENI);
   const historie: unknown[] = [];
   const store = new YamlStorage(soubory, (z) => { historie.push(...z); });
+  if (volby.volny) {
+    store.patch('hugo-01', { CHILD_NAME: '', CHILD_AGE: '', pamet: [] });
+    historie.length = 0;
+  }
   const tajne: Record<string, string> = { ...volby.tajne };
   const hodiny = { ted: START };
   const ucty = testovaciUcty({ now: () => hodiny.ted });

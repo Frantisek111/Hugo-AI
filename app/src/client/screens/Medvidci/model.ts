@@ -47,7 +47,7 @@ const cekajiciPrvni = (a: Upozorneni, b: Upozorneni) =>
 export function upozorneniKarty(vsechna: readonly Upozorneni[], zarizeni: string, zamceno = false): UpozorneniKarty {
   const out: UpozorneniKarty = { prosby: [], dulezite: [], info: [] };
   for (const u of vsechna) {
-    if (u.zarizeni !== zarizeni || u.stav === 'vyreseno') continue;
+    if (u.domov || u.zarizeni !== zarizeni || u.stav === 'vyreseno') continue;
     const aktivni = u.stav === 'nove' || jeVCesta(u);
     if (jeMekkaProsba(u, zamceno)) {
       if (aktivni) out.prosby.push(u);
@@ -157,8 +157,8 @@ const podleNazvu = (a: PohledZarizeni, b: PohledZarizeni) => a.device.nazev.loca
 
 export function rozdelit(pohledy: readonly PohledZarizeni[]): Skupiny {
   const uDiteti = pohledy.filter((p) => p.vydan).sort(podleNazvu);
-  const volni = pohledy.filter((p) => !p.vydan && p.stav === 'online').sort(podleNazvu);
-  const ostatni = pohledy.filter((p) => !p.vydan && p.stav !== 'online').sort(podleNazvu);
+  const volni = pohledy.filter((p) => !p.vydan && p.stav === 'online' && !p.vRozhovoru).sort(podleNazvu);
+  const ostatni = pohledy.filter((p) => !p.vydan && (p.stav !== 'online' || p.vRozhovoru)).sort(podleNazvu);
   return { uDiteti, volni, ostatni };
 }
 
@@ -166,6 +166,7 @@ export function rozdelit(pohledy: readonly PohledZarizeni[]): Skupiny {
 export function souhrnOstatnich(ostatni: readonly PohledZarizeni[]): string {
   const n = (s: PohledZarizeni['stav']) => ostatni.filter((p) => p.stav === s).length;
   const casti: string[] = [];
+  if (n('online')) casti.push(`${n('online')} v rozhovoru`);
   if (n('offline')) casti.push(`${n('offline')} offline`);
   if (n('neznamy')) casti.push(`${n('neznamy')} ${sklonuj(n('neznamy'), 'nespárovaný', 'nespárovaní', 'nespárovaných')}`);
   if (n('chyba')) casti.push(`${n('chyba')} s chybou`);

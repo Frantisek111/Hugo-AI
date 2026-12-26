@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Device } from '@shared/schema';
 import type { SpojeniZarizeni } from '@shared/udalosti';
+import type { Navsteva } from '@shared/vysetreni';
 import { pohledZarizeni, videnoText } from '../../lib/zarizeni';
 import {
   ODLOZENO, duvodBezAktualizace, jdeDoMedvidka, odpovidaHledani, odpovidaStavu, omezitHlasitost, vyhodnotit, zpetnyPatch,
@@ -20,6 +21,16 @@ const spojeni = (zmeny: Partial<SpojeniZarizeni> = {}): SpojeniZarizeni => ({
 
 const pohled = (s?: Partial<SpojeniZarizeni> | null, d: Partial<Device> = {}) =>
   pohledZarizeni(zarizeni(d), { spojeni: s === null ? {} : { 'hugo-01': spojeni(s) } });
+
+describe('obsazenost medvídka', () => {
+  it('neoznačí jako volnou návštěvu bez jména ani medvídka se zbylými údaji', () => {
+    expect(pohled().vydan).toBe(false);
+    expect(pohled({}, { pas: true }).vydan).toBe(true);
+    expect(pohled({}, { pamet: ['Dřívější vzpomínka'] }).vydan).toBe(true);
+    const navstevy = { 'hugo-01': { id: 'navsteva', zarizeni: 'hugo-01' } as Navsteva };
+    expect(pohledZarizeni(zarizeni(), { navstevy }).vydan).toBe(true);
+  });
+});
 
 describe('vyhodnotit', () => {
   it('odložená akce platí i bez potvrzení medvídka', () => {
