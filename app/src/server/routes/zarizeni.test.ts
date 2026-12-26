@@ -256,3 +256,99 @@ describe('jednoduché příkazy', () => {
     expect(s.link.prikazy).toEqual([]);
   });
 });
+
+describe('Ovládání v ostrém provozu patří původní návštěvě', () => {
+  const id = 'hugo-01';
+  const url = '/api/zarizeni/' + id;
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('neprovede příkaz ani změnu údajů z jiné návštěvy po novém vydání téhož medvídka', async () => {
+    const s = await server(true);
+    vi.stubEnv('NODE_ENV', 'production');
+    s.link.pripojene.add(id);
+    expect((await post(s, url + '/vydat', VYDAT)).statusCode).toBe(200);
+    const predchozi = s.navstevy.aktivni(id)!.id;
+    expect((await post(s, url + '/vratit', { navsteva: predchozi })).statusCode).toBe(200);
+    expect((await post(s, url + '/vydat', { ...VYDAT, jmeno: 'Tereza' })).statusCode).toBe(200);
+    const nova = s.navstevy.aktivni(id)!.id;
+    expect(nova).not.toBe(predchozi);
+    const pred = s.zarizeni();
+    const pocet = s.link.prikazy.length;
+    const cesty: ['POST' | 'PUT' | 'DELETE', string, object][] = [
+      ['POST', '/vratit', {}], ['POST', '/nove-dite', {}],
+      ['POST', '/prikaz', { prikaz: 'zacit' }], ['POST', '/prikaz', { prikaz: 'hlasitost', hodnota: 19 }],
+      ['POST', '/faze', { faze: 'priprava' }], ['POST', '/souhrn', {}], ['POST', '/jazyk', { jazyk: 'uk' }],
+      ['POST', '/rict', { text: 'Návrh pro první dítě', hlas: 'sestra' }], ['POST', '/kontext', { text: 'Původní profil' }],
+      ['DELETE', '/pamet', {}], ['DELETE', '/pamet/0', {}], ['PUT', '', { umisteni: 'Jiný pokoj' }],
+    ];
+    for (const [method, cesta, telo] of cesty) {
+      for (const navsteva of [undefined, null, predchozi]) {
+        const payload = { ...telo, navsteva };
+        const r = await s.app.inject({ method, url: url + cesta, payload, headers: s.sestra });
+        expect(r.statusCode, method + ' ' + cesta + ' ' + r.payload).toBe(409);
+        expect(r.json().chyba).toContain('Návštěva se mezitím změnila');
+        expect(r.payload).not.toContain('Tereza');
+      }
+    }
+    expect(s.navstevy.aktivni(id)?.id).toBe(nova);
+    expect(s.zarizeni()).toEqual(pred);
+    expect(s.link.prikazy).toHaveLength(pocet);
+    expect(s.link.configy).toEqual([]);
+
+    expect((await post(s, url + '/rict', { navsteva: nova, text: 'Ahoj', hlas: 'sestra' })).statusCode).toBe(200);
+    expect((await post(s, url + '/prikaz', { navsteva: nova, prikaz: 'hlasitost', hodnota: 44 })).statusCode).toBe(200);
+    expect(s.link.prikazy.slice(-2)).toEqual([
+      [id, { prikaz: 'rict', text: 'Ahoj', hlas: 'sestra' }], [id, { prikaz: 'hlasitost', hodnota: 44 }],
+    ]);
+    expect((await post(s, url + '/kontext', { navsteva: nova, text: 'Pohádka o lišce.' })).statusCode).toBe(200);
+    expect(s.link.configy).toEqual([[id, { kontext: 'Pohádka o lišce.' }]]);
+  });
+
+  it('nelze obejít vydání úpravou nastavení nebo odstranit přiřazeného medvídka', async () => {
+    const s = await server(true);
+    vi.stubEnv('NODE_ENV', 'production');
+    s.link.pripojene.add(id);
+    const upravit = (payload: object) => s.app.inject({ method: 'PUT', url, payload, headers: s.spravce });
+    for (const zmena of [{ CHILD_NAME: 'Petr' }, { CHILD_AGE: '5' }, { pas: true }, { pamet: ['Tajné'] }, { mac: '01:02:03:04:05:06' }]) {
+      expect((await upravit({ ...zmena, navsteva: null })).statusCode).toBe(409);
+    }
+    expect((await upravit({ umisteni: 'Jiná ordinace', navsteva: null })).statusCode).toBe(200);
+    expect(s.zarizeni()).not.toHaveProperty('navsteva');
+    expect((await post(s, url + '/vydat', VYDAT)).statusCode).toBe(200);
+    const navsteva = s.navstevy.aktivni(id)!.id;
+    expect((await upravit({ navsteva, PROCEDURE: 'ekg' })).statusCode).toBe(409);
+    expect((await s.app.inject({ method: 'DELETE', url, headers: s.spravce })).statusCode).toBe(409);
+    expect(s.zarizeni()).toMatchObject({ CHILD_NAME: 'Ola', PROCEDURE: 'uzv' });
+    expect(s.navstevy.aktivni(id)?.id).toBe(navsteva);
+  });
+
+  it('při chybě zápisu pokynu k vrácení neuvolní medvídka ani neuzavře návštěvu', async () => {
+    const s = await server(true);
+    s.link.pripojene.add(id);
+    expect((await post(s, url + '/vydat', VYDAT)).statusCode).toBe(200);
+    const navsteva = s.navstevy.aktivni(id)!.id;
+    const pred = s.zarizeni();
+    s.link.pripravitVraceni = () => { throw new Error('Zápis není možný'); };
+    for (const cesta of ['/vratit', '/nove-dite']) {
+      expect((await post(s, url + cesta, { navsteva })).statusCode).toBe(500);
+      expect(s.zarizeni()).toEqual(pred);
+      expect(s.navstevy.aktivni(id)?.id).toBe(navsteva);
+    }
+    expect(s.link.prikazy).toHaveLength(1);
+  });
+
+  it('po neověřeném smazání paměti čeká i při hlášeném klidu, nové vydání dovolí až po potvrzení', async () => {
+    const s = await server(true);
+    s.link.pripojene.add(id);
+    for (const nepotvrzeno of ['vratit', 'vydat', 'odparovat'] as const) {
+      s.link.zive.set(id, { stav: 'klid', nepotvrzeno });
+      expect((await post(s, url + '/vydat', VYDAT)).statusCode).toBe(409);
+      expect((await post(s, url + '/rict', { navsteva: null, text: 'Ahoj', hlas: 'hugo' })).statusCode).toBe(409);
+      expect((await s.app.inject({ method: 'DELETE', url, headers: s.spravce })).statusCode).toBe(409);
+      expect(s.navstevy.aktivni(id)).toBeUndefined();
+      expect(s.link.prikazy).toEqual([]);
+    }
+    s.link.zive.clear();
+    expect((await post(s, url + '/vydat', VYDAT)).statusCode).toBe(200);
+  });
+});

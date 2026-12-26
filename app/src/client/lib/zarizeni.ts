@@ -25,6 +25,17 @@ export interface PohledZarizeni {
   vRozhovoru: boolean;
 }
 
+export const CEKA_NA_POTVRZENI = {
+  vydat: 'Čeká na potvrzení vydání',
+  vratit: 'Čeká na potvrzení smazání',
+  odparovat: 'Čeká na odpárování',
+} satisfies Record<NonNullable<SpojeniZarizeni['nepotvrzeno']>, string>;
+
+/** Při změně návštěvy se nesmí formuláře ani rozepsané zprávy přenést na jiné dítě. */
+export function klicPredani({ device, navstevaId }: PohledZarizeni): string {
+  return JSON.stringify([device.id, device.oddeleni, navstevaId, device.CHILD_NAME, device.CHILD_AGE]);
+}
+
 const AKTIVITA_TEXT: Record<string, string> = { klid: 'v klidu', 'poslouchá': 'poslouchá', 'přemýšlí': 'přemýšlí', 'mluví': 'mluví' };
 
 export function pohledZarizeni(device: Device, snapshot: Pick<Snapshot, 'spojeni' | 'navstevy'>): PohledZarizeni {
@@ -53,6 +64,10 @@ export function pohledZarizeni(device: Device, snapshot: Pick<Snapshot, 'spojeni
     stavText = spojeni.v_rozhovoru ? 'V rozhovoru' : akt && akt !== 'v klidu' ? `Online, ${akt}` : 'Online';
     tone = 'ok';
   }
+  if (spojeni?.nepotvrzeno) {
+    stavText = CEKA_NA_POTVRZENI[spojeni.nepotvrzeno];
+    tone = 'warn';
+  }
   return {
     device, spojeni, stav, stavText, tone, videnoNaposled: spojeni?.posledni_kontakt ?? null, vydan,
     navstevaId: snapshot.navstevy?.[device.id]?.id ?? null,
@@ -62,7 +77,7 @@ export function pohledZarizeni(device: Device, snapshot: Pick<Snapshot, 'spojeni
 
 /** Spojení s Centrem hlídá obrazovka. Připojený medvídek musí sám potvrdit klid. */
 export function lzeVydat(p: PohledZarizeni): boolean {
-  return !p.vydan && p.stav === 'online' && p.spojeni?.stav === 'klid' && !p.vRozhovoru;
+  return !p.vydan && !p.spojeni?.nepotvrzeno && p.stav === 'online' && p.spojeni?.stav === 'klid' && !p.vRozhovoru;
 }
 
 export function probihaRozhovor(p: PohledZarizeni): boolean {
@@ -72,6 +87,7 @@ export function probihaRozhovor(p: PohledZarizeni): boolean {
 /** Proč se právě nedá použít nepřidělený medvídek. */
 export function duvodNedostupnosti(p: PohledZarizeni, pripojeno: boolean): string {
   if (!pripojeno) return 'Čekám na spojení s Centrem';
+  if (p.spojeni?.nepotvrzeno) return CEKA_NA_POTVRZENI[p.spojeni.nepotvrzeno];
   if (p.stav === 'neznamy') return 'Nespárovaný';
   if (p.stav === 'offline') return 'Odpojený';
   if (p.stav === 'chyba') return 'Chyba medvídka';
@@ -98,6 +114,7 @@ export function videnoText(p: PohledZarizeni, now: number): string {
 
 /** „Medvídek je offline 12 min“ nebo „Online“ */
 export function stavVeVete(p: PohledZarizeni, now: number): string {
+  if (p.spojeni?.nepotvrzeno) return p.stavText;
   if (p.stav === 'offline') return `Offline, naposledy viděn ${videnoText(p, now)}`;
   return p.stavText;
 }

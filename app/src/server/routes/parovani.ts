@@ -49,7 +49,12 @@ export const parovaniRoutes: FastifyPluginAsync<{ spravce: SpravceSpojeni; prist
   app.post<{ Params: { id: string } }>('/api/zarizeni/:id/odparovat', async (request, reply) => {
     const { id } = request.params;
     if (!spravce.spojeni(id)) return reply.code(404).send({ chyba: 'Zařízení nemá spárovaného medvídka.' });
-    await spravce.odparovat(id);
+    try {
+      await spravce.odparovat(id);
+    } catch (e) {
+      if (e instanceof ChybaParovani) return reply.code(e.kod).send({ chyba: e.message });
+      throw e;
+    }
     zaznamenatCinnost(request, { akce: 'odparovani', popis: 'Medvídek odpárován', zarizeni: id });
     return { ok: true };
   });

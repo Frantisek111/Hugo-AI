@@ -62,14 +62,15 @@ export function slozitVysetreni(snapshot: Pick<Snapshot, 'zarizeni' | 'spojeni' 
     pred: cislo(navsteva ? navsteva.strach.pred : spojeni?.strach_pred),
     po: cislo(navsteva ? navsteva.strach.po : spojeni?.strach_po),
     souhrn: navsteva?.souhrn ?? null,
-    dostupny: Boolean(spojeni?.pripojeno),
-    vydan: device.CHILD_NAME !== '' || device.CHILD_AGE !== '',
+    dostupny: Boolean(spojeni?.pripojeno && !spojeni.nepotvrzeno),
+    vydan: Boolean(navsteva || device.CHILD_NAME || device.CHILD_AGE || device.pamet?.length || device.pas),
   };
 }
 
 export function useVysetreni(id: string): PohledVysetreni | null {
-  const { snapshot } = useLive();
-  return slozitVysetreni(snapshot, id);
+  const { snapshot, spojeni } = useLive();
+  const pohled = slozitVysetreni(snapshot, id);
+  return pohled && spojeni !== 'pripojeno' ? { ...pohled, dostupny: false } : pohled;
 }
 
 /**

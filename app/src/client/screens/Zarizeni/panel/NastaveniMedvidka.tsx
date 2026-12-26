@@ -3,6 +3,7 @@ import { Eraser, LocateFixed, Play, RotateCcw } from 'lucide-react';
 import type { Device, DevicePatch, Settings } from '@shared/schema';
 import { JAZYK_POPIS, type Jazyk } from '@shared/protokol';
 import { api, ApiChyba } from '../../../api';
+import { useLive } from '../../../hooks/useLive';
 import type { useDeviceDraft } from '../../../hooks/useDeviceDraft';
 import { videnoText, type PohledZarizeni } from '../../../lib/zarizeni';
 import { Button, Card, ConfirmDialog, Field, Select, Slider, Switch, cn, useToast } from '../../../ui';
@@ -38,7 +39,8 @@ type ZivePole = 'DEFAULT_VOLUME' | 'LED_BRIGHTNESS' | 'jazyk' | 'BARGE_IN';
  * Hodnota, která jde do medvídka hned (PUT /api/zarizeni/:id → config). Odeslaná hodnota je vidět,
  * dokud ji nepřinese snímek; při chybě se ovládací prvek vrátí na uloženou.
  */
-function useZivePole<K extends ZivePole>(device: Device, pole: K) {
+function useZivePole<K extends ZivePole>(pohled: PohledZarizeni, pole: K) {
+  const { device } = pohled;
   const ulozena = device[pole];
   const [odeslani, setOdeslani] = useState<{ hodnota: Device[K]; pred: Device[K]; put: Odeslani['put']; chyba?: string } | null>(null);
   const poradi = useRef(0);
@@ -50,7 +52,7 @@ function useZivePole<K extends ZivePole>(device: Device, pole: K) {
     const cislo = ++poradi.current;
     setOdeslani({ hodnota: nova, pred: ulozena, put: 'probiha' });
     try {
-      await api.ulozit(device.id, { [pole]: nova } as DevicePatch);
+      await api.ulozit(device.id, { [pole]: nova } as DevicePatch, pohled.navstevaId ?? null);
       if (cislo === poradi.current) setOdeslani((o) => (o ? { ...o, put: 'ok' } : o));
     } catch (e) {
       if (cislo === poradi.current) setOdeslani({ hodnota: nova, pred: ulozena, put: 'chyba', chyba: textChyby(e, 'Změnu se nepodařilo uložit.') });
@@ -88,15 +90,16 @@ function Sekce({ id, nadpis, popis, children }: { id: string; nadpis: string; po
  * (po puštění posuvníku, přepnutí, výběru); Chování rozhovoru se ukládá spodní lištou panelu.
  */
 export function NastaveniMedvidka({ pohled, now, settings, draft, technik, onUlozit, onOdparovat }: NastaveniMedvidkaProps) {
-  const { device, spojeni } = pohled;
+  const { device, spojeni, navstevaId = null } = pohled;
+  const spojeno = useLive().spojeni === 'pripojeno';
   const toast = useToast();
   const uid = useId();
   const pripojeny = pohled.stav === 'online' || pohled.stav === 'chyba';
 
-  const hlasitost = useZivePole(device, 'DEFAULT_VOLUME');
-  const jas = useZivePole(device, 'LED_BRIGHTNESS');
-  const jazyk = useZivePole(device, 'jazyk');
-  const preruseni = useZivePole(device, 'BARGE_IN');
+  const hlasitost = useZivePole(pohled, 'DEFAULT_VOLUME');
+  const jas = useZivePole(pohled, 'LED_BRIGHTNESS');
+  const jazyk = useZivePole(pohled, 'jazyk');
+  const preruseni = useZivePole(pohled, 'BARGE_IN');
   // palec posuvníku během tažení; odešle se až po puštění
   const [tahHlasitosti, setTahHlasitosti] = useState<number | null>(null);
   const [tahJasu, setTahJasu] = useState<number | null>(null);
@@ -114,7 +117,7 @@ export function NastaveniMedvidka({ pohled, now, settings, draft, technik, onUlo
   async function zkusit() {
     setZkousim(true);
     try {
-      toast.show(vyhodnotit(await api.rict(device.id, ZKUSEBNI_VETA, 'hugo'), 'Medvídek řekl zkušební větu.'));
+      toast.show(vyhodnotit(await api.rict(device.id, ZKUSEBNI_VETA, 'hugo', navstevaId), 'Medvídek řekl zkušební větu.'));
     } catch (e) {
       toast.show({ tone: 'danger', text: textChyby(e, 'Zkušební větu se nepodařilo poslat.') });
     } finally {
@@ -125,7 +128,7 @@ export function NastaveniMedvidka({ pohled, now, settings, draft, technik, onUlo
   async function najit() {
     setHledam(true);
     try {
-      toast.show(vyhodnotit(await api.prikaz(device.id, { prikaz: 'najit' }), 'Medvídek bliká a pípá.'));
+      toast.show(vyhodnotit(await api.prikaz(device.id, { prikaz: 'najit' }, navstevaId), 'Medvídek bliká a pípá.'));
     } catch (e) {
       toast.show({ tone: 'danger', text: textChyby(e, 'Medvídka se nepodařilo vyhledat.') });
     } finally {
@@ -136,7 +139,7 @@ export function NastaveniMedvidka({ pohled, now, settings, draft, technik, onUlo
   async function restartovat() {
     setRestartuji(true);
     try {
-      const r = await api.prikaz(device.id, { prikaz: 'restart' });
+      const r = await api.prikaz(device.id, { prikaz: 'restart' }, navstevaId);
       // při restartu se spojení často přeruší dřív, než medvídek stihne odpovědět
       toast.show(r.ok
         ? { tone: 'ok', text: `${device.nazev} se restartuje.` }
@@ -156,8 +159,10 @@ export function NastaveniMedvidka({ pohled, now, settings, draft, technik, onUlo
   const duvodRestartuId = `${uid}-restart`;
 
   return (
-    <div className="flex max-w-3xl flex-col gap-8">
-      {!pripojeny ? (
+    <fieldset disabled={!spojeno || !!spojeni?.nepotvrzeno} className="flex min-w-0 max-w-3xl flex-col gap-8">
+      {!spojeno || spojeni?.nepotvrzeno ? (
+        <p role="status" className="text-text-muted">{!spojeno ? 'Čekám na spojení s Centrem.' : pohled.stavText}</p>
+      ) : !pripojeny ? (
         <p className="rounded border border-border bg-surface-2 px-3 py-2 text-text-muted">
           Medvídek je offline. Změny se uloží a použijí, až se připojí.
         </p>
@@ -229,7 +234,7 @@ export function NastaveniMedvidka({ pohled, now, settings, draft, technik, onUlo
       </Sekce>
 
       <Sekce id={`${uid}-hlas`} nadpis="Hlas a řeč">
-        <HlasZalozka device={device} settings={settings} />
+        <HlasZalozka pohled={pohled} settings={settings} />
         <Card padding="lg" className="flex flex-col gap-5">
           <div className="flex flex-col gap-1">
             <Field label="Jazyk" help="Při vydání dítěti se jazyk nastaví podle dítěte.">
@@ -289,15 +294,15 @@ export function NastaveniMedvidka({ pohled, now, settings, draft, technik, onUlo
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
             <div className="min-w-0 flex-1 basis-60">
               <p className="font-medium">Odpárovat</p>
-              <p className="text-sm text-text-muted">Medvídek se odpojí. Připojit ho bude možné až po novém spárování.</p>
+              <p className="text-sm text-text-muted">{pohled.vydan ? 'Před odpárováním medvídka nejdřív vraťte.' : 'Medvídek se odpojí. Připojit ho bude možné až po novém spárování.'}</p>
             </div>
-            <Button icon={<Eraser className="h-4 w-4" />} onClick={onOdparovat}>Odpárovat</Button>
+            <Button icon={<Eraser className="h-4 w-4" />} disabled={pohled.vydan} onClick={onOdparovat}>Odpárovat</Button>
           </div>
         ) : null}
       </section>
 
       <ConfirmDialog
-        open={restart}
+        open={restart && spojeno && !spojeni?.nepotvrzeno}
         title="Restartovat medvídka?"
         text="Medvídek se restartuje a za chvíli se znovu připojí. Běžící rozhovor skončí."
         confirmLabel="Restartovat"
@@ -306,6 +311,6 @@ export function NastaveniMedvidka({ pohled, now, settings, draft, technik, onUlo
         onCancel={() => setRestart(false)}
         onConfirm={() => void restartovat()}
       />
-    </div>
+    </fieldset>
   );
 }

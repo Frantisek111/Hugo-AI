@@ -286,6 +286,8 @@ export interface Relace {
 /** Živé spojení spárovaného medvídka (z WebSocketu, události stav). Nic z toho se nevymýšlí: neznámé = null. */
 export interface SpojeniZarizeni {
   pripojeno: boolean;
+  /** Do potvrzení změny nesmí medvídek dostat další dítě ani zprávu určenou jiné návštěvě. */
+  nepotvrzeno?: 'vydat' | 'vratit' | 'odparovat';
   /** ISO čas poslední zprávy od medvídka; null = od startu serveru se neozval */
   posledni_kontakt: string | null;
   /** stav z firmwaru: klid | poslouchá | přemýšlí | mluví | chyba | wifi | start */

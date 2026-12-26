@@ -23,13 +23,13 @@ function pripravit() {
   uklid.push(() => rmSync(t.dir, { recursive: true, force: true }));
   t.jadro.upravZarizeni(medved, { CHILD_NAME: '', CHILD_AGE: '' });
   t.jadro.upravZarizeni('hugo-02', { CHILD_NAME: '', CHILD_AGE: '', oddeleni: 'EKG' });
-  const pripojeni = { online: true, mluvi: false, vydan: false, stav: 'klid' as string | null };
+  const pripojeni = { online: true, mluvi: false, vydan: false, nepotvrzeno: undefined as 'vratit' | undefined, stav: 'klid' as string | null };
   const nalehave = vi.fn();
   const vycistit = vi.fn(async (_id: string) => true);
   const najit = vi.fn(async (_id: string) => ({ ok: true }));
   const d: ZavislostiDomova = {
     dataDir: t.dir, cost: 4, now: () => t.hodiny.ted, getDevice: t.jadro.getDevice,
-    spojeni: () => ({ pripojeno: pripojeni.online, v_rozhovoru: pripojeni.mluvi, stav: pripojeni.stav } as ReturnType<ZavislostiDomova['spojeni']>),
+    spojeni: () => ({ pripojeno: pripojeni.online, v_rozhovoru: pripojeni.mluvi, nepotvrzeno: pripojeni.nepotvrzeno, stav: pripojeni.stav } as ReturnType<ZavislostiDomova['spojeni']>),
     hlasy: () => [{ id: hlas, nazev: 'Denisa' }], oddeleni: () => ['Odběry', 'EKG'], vydany: () => pripojeni.vydan,
     zmena: t.jadro.notifyChange, nalehave, vycistit, najit, verejnaUrl: () => 'https://rodice.example',
   };
@@ -163,6 +163,9 @@ describe('předání a vrácení medvídka', () => {
       await expect(predat()).rejects.toThrow('připravený');
     }
     pripojeni.stav = 'klid';
+    pripojeni.nepotvrzeno = 'vratit';
+    await expect(predat()).rejects.toThrow('předchozí příkaz');
+    pripojeni.nepotvrzeno = undefined;
     expect(vycistit).not.toHaveBeenCalled();
     vycistit.mockResolvedValueOnce(false);
     await expect(predat()).rejects.toThrow('nepotvrdil');

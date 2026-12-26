@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Play, Save } from 'lucide-react';
-import type { Device, Settings } from '@shared/schema';
+import type { Settings } from '@shared/schema';
 import type { SeznamHlasu } from '@shared/hlas';
 import { efektivniHlas } from '@shared/protokol';
 import { api, ApiChyba } from '../../../api';
+import type { PohledZarizeni } from '../../../lib/zarizeni';
+import { useLive } from '../../../hooks/useLive';
 import { useRole } from '../../../hooks/useRole';
 import { Badge, Banner, Button, Card, Field, Select, Slider, Switch, useToast } from '../../../ui';
 
 interface HlasZalozkaProps {
-  device: Device;
+  pohled: PohledZarizeni;
   settings: Settings;
 }
 
@@ -23,7 +25,10 @@ function rychlostText(rychlost: number): string {
 }
 
 /** Hlas medvídka. Sestra může hlas vyzkoušet jen na zařízení ze svého oddělení; měnit ho smí správce. */
-export function HlasZalozka({ device, settings }: HlasZalozkaProps) {
+export function HlasZalozka({ pohled, settings }: HlasZalozkaProps) {
+  const { device, navstevaId = null, spojeni } = pohled;
+  const blokovano = useLive().spojeni !== 'pripojeno' || !!spojeni?.nepotvrzeno;
+  const lzeZkusit = !blokovano && spojeni?.pripojeno && spojeni.stav === 'klid' && !spojeni.v_rozhovoru;
   const { spravce } = useRole();
   const toast = useToast();
   const [seznam, setSeznam] = useState<SeznamHlasu | null>(null);
@@ -84,7 +89,7 @@ export function HlasZalozka({ device, settings }: HlasZalozkaProps) {
       ? { hlas_vlastni: true, VOICE_ID: formular.VOICE_ID, VOICE_SPEED: formular.VOICE_SPEED }
       : { hlas_vlastni: false };
     try {
-      await api.ulozit(device.id, zmena);
+      await api.ulozit(device.id, zmena, navstevaId);
       setDraft(null);
       toast.show({ tone: 'ok', text: `Hlas medvídka ${device.nazev} je uložený.` });
     } catch (e) {
@@ -99,7 +104,7 @@ export function HlasZalozka({ device, settings }: HlasZalozkaProps) {
     setZkousim(true);
     setChyba('');
     try {
-      const result = await api.zkusitHlas(device.id);
+      const result = await api.zkusitHlas(device.id, navstevaId);
       toast.show({ tone: result.ok ? 'ok' : 'warn', text: result.ok ? 'Medvídek přehrál zkušební větu.' : (result.zprava || 'Příkaz se nepodařilo potvrdit.') });
     } catch (e) {
       setChyba(e instanceof ApiChyba ? e.message : 'Hlas se na medvídkovi nepodařilo vyzkoušet.');
@@ -120,7 +125,7 @@ export function HlasZalozka({ device, settings }: HlasZalozkaProps) {
         </div>
 
         {spravce ? (
-          <fieldset disabled={ukladam} className="flex flex-col gap-4 border-t border-border pt-4">
+          <fieldset disabled={ukladam || blokovano} className="flex flex-col gap-4 border-t border-border pt-4">
             <Field label="Vlastní hlas pro tohoto medvídka" help="Vypnutím se použije hlas nastavený pro oddělení.">
               <Switch
                 checked={formular.hlas_vlastni}
@@ -170,9 +175,10 @@ export function HlasZalozka({ device, settings }: HlasZalozkaProps) {
         )}
 
         <div className="flex flex-wrap items-center gap-3 border-t border-border pt-4">
-          <Button variant="primary" icon={<Play className="h-4 w-4" />} loading={zkousim} onClick={() => void zkusit()}>
+          <Button variant="primary" icon={<Play className="h-4 w-4" />} loading={zkousim} disabled={!lzeZkusit} onClick={() => void zkusit()}>
             Zkusit na medvídkovi
           </Button>
+          {!lzeZkusit ? <p className="text-sm text-text-muted">Hlas vyzkoušejte, až bude medvídek připojený a v klidu.</p> : null}
           {spravce && device.hlas_vlastni ? <Badge tone="accent">Vlastní hlas</Badge> : null}
         </div>
       </Card>

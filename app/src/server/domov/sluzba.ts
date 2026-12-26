@@ -92,6 +92,7 @@ export class SluzbaDomova {
 
   private volny(id: string, ucet: string) {
     if (this.d.tunelPripojen && !this.d.tunelPripojen()) throw new ChybaDomova(503, 'Spojení s aplikací rodičů není dostupné.');
+    if (this.d.spojeni(id)?.nepotvrzeno) throw new ChybaDomova(409, 'Počkejte, až medvídek potvrdí předchozí příkaz.');
     const u = this.ucty.ucet(ucet);
     const d = this.d.getDevice(id);
     if (!d) throw new ChybaDomova(404, 'Medvídek neexistuje.');

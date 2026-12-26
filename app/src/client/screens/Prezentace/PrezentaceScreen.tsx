@@ -158,7 +158,7 @@ export default function PrezentaceScreen() {
       {/* id „aplikace“: okna, zámek i přivolání tuto vrstvu zablokují (inert), stejně jako zbytek aplikace */}
       <div id="aplikace">
         {pohled ? (
-          <Plocha pohled={pohled} celaObrazovka={cela} onCelaObrazovka={celaObrazovka} onZmenit={() => vybrat('')} onUkoncit={ukoncit} />
+          <Plocha key={pohled.navsteva?.id ?? pohled.device.id} pohled={pohled} celaObrazovka={cela} onCelaObrazovka={celaObrazovka} onZmenit={() => vybrat('')} onUkoncit={ukoncit} />
         ) : (
           <Vyber
             snapshot={snapshot}

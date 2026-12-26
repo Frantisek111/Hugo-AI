@@ -3,9 +3,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { START } from '../events/testovaci-jadro.js';
+import { Parovani } from './parovani.js';
 import { az, FalesnyMedvidek, MAC, MAC2, testovaciSpojeni, zavritVse, type TestovaciSpojeni } from './testovaci-medvidek.js';
 
-afterEach(async () => { await zavritVse(); vi.restoreAllMocks(); });
+afterEach(async () => { await zavritVse(); vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 
 const TS = Math.floor(START / 1000);
 const CONFIG_KLICE = ['hlas', 'hlasitost', 'jas', 'jazyk', 'jmeno', 'model', 'nazev', 'preruseni', 'rychlost_hlasu', 'typ', 'vek', 'vysetreni'];
@@ -536,8 +537,12 @@ describe('config a příkazy', () => {
     await m.odpoj();
     await az(() => !t.spravce.pripojeno('hugo-01'));
     expect(await t.spravce.prikaz('hugo-01', { prikaz: 'vratit' })).toEqual({ ok: false, zprava: 'Medvídek je offline.' });
+    expect(t.spravce.spojeni('hugo-01')?.nepotvrzeno).toBe('vratit');
 
     const po = await testovaciSpojeni({ dir: t.dir });
+    expect(po.spravce.spojeni('hugo-01')?.nepotvrzeno).toBe('vratit');
+    const odparovat = await po.api.inject({ method: 'POST', url: '/api/zarizeni/hugo-01/odparovat', headers: po.hlavicky });
+    expect(odparovat.statusCode).toBe(409);
     const m2 = await po.pripoj();
     m2.hello({ token });
     await m2.cekej('vitej');
@@ -549,7 +554,7 @@ describe('config a příkazy', () => {
     m3.hello({ token });
     const p2 = await m3.cekej('prikaz');
     m3.posli({ typ: 'ack', id: p2.id, ok: true });
-    await new Promise((r) => setTimeout(r, 50));
+    await az(() => !po.spravce.spojeni('hugo-01')?.nepotvrzeno);
     await m3.odpoj();
     const m4 = await po.pripoj();
     m4.hello({ token });
@@ -587,6 +592,23 @@ describe('config a příkazy', () => {
     znovu.hello({ token });
     expect(await znovu.cekej('prikaz')).toMatchObject({ prikaz: 'vydat', zacit: false, plan: 'Držet za ruku', pripraveno: 'priprava' });
     expect(fs.readFileSync(path.join(t.dir, 'parovani.json'), 'utf8')).not.toContain('Držet za ruku');
+  });
+
+  it('po přerušení před odesláním zůstane vrácení uložené až do potvrzení ze stejného zařízení', async () => {
+    const t = await testovaciSpojeni();
+    const { m, token } = await t.sparovany();
+    await m.odpoj();
+    t.spravce.pripravitVraceni('hugo-01');
+    const nacist = () => new Parovani(path.join(t.dir, 'parovani.json'), Date.now).podleMac(MAC)?.ceka_prikaz;
+    expect(nacist()?.prikaz).toBe('vratit');
+    expect(snimek(t).spojeni!['hugo-01'].nepotvrzeno).toBe('vratit');
+    const znovu = await t.pripoj();
+    znovu.hello({ token });
+    const mazani = await znovu.cekej('prikaz');
+    expect(mazani.prikaz).toBe('vratit');
+    znovu.posli({ typ: 'ack', id: mazani.id, ok: true });
+    await az(() => !nacist(), 'smazání se zaznamená po potvrzení');
+    expect(snimek(t).spojeni!['hugo-01'].nepotvrzeno).toBeUndefined();
   });
 
   it('nepotvrzené smazání paměti zkouší znovu i bez odpojení, ne ale během rozhovoru', async () => {
@@ -629,11 +651,13 @@ describe('config a příkazy', () => {
     const { m, token } = await t.sparovany();
     const a = t.spravce.prikaz('hugo-01', { prikaz: 'vydat', jmeno: 'A', vek: '', vysetreni: '', zacit: false });
     const pa = await m.cekej('prikaz');
+    expect(t.spravce.spojeni('hugo-01')?.nepotvrzeno).toBe('vydat');
     const b = t.spravce.prikaz('hugo-01', { prikaz: 'vratit' });
     await m.cekej('prikaz');
     m.posli({ typ: 'ack', id: pa.id, ok: true });
     await a;
     await b; // vrácení zůstalo bez odpovědi
+    expect(t.spravce.spojeni('hugo-01')?.nepotvrzeno).toBe('vratit');
     await m.odpoj();
     const m2 = await t.pripoj();
     m2.hello({ token });
@@ -656,4 +680,21 @@ describe('config a příkazy', () => {
     expect(t.spravce.overToken(token)).toBe('hugo-01');
     for (const spatny of ['', 'x', `${token}x`, token.slice(1)]) expect(t.spravce.overToken(spatny)).toBeNull();
   });
+});
+
+it.each(['production', 'development'])('režim %s nepřepíše poškozený záznam párování ani zapomenutý příkaz', async (rezim) => {
+  const t = await testovaciSpojeni();
+  const cesta = path.join(t.dir, 'porucha-parovani.json');
+  vi.stubEnv('NODE_ENV', rezim);
+  const zapis = {
+    id: 'hugo-01', token_sha256: '0'.repeat(64), sparovano: new Date().toISOString(),
+    ceka_prikaz: { prikaz: 'vratit', cislo: 17 },
+  };
+  for (const data of ['', '{', '[]', JSON.stringify({ [MAC]: { ...zapis, ceka_prikaz: {} } }), JSON.stringify({ [MAC]: zapis, [MAC2]: zapis })]) {
+    fs.writeFileSync(cesta, data);
+    expect(() => new Parovani(cesta, Date.now)).toThrow('Párování medvídků nelze načíst');
+    expect(fs.readFileSync(cesta, 'utf8')).toBe(data);
+  }
+  fs.writeFileSync(cesta, JSON.stringify({ [MAC]: zapis }));
+  expect(new Parovani(cesta, Date.now).podleMac(MAC)?.ceka_prikaz).toEqual(zapis.ceka_prikaz);
 });

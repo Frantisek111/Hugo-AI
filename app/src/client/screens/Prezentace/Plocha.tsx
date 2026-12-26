@@ -60,7 +60,7 @@ export function Plocha({ pohled, celaObrazovka, onCelaObrazovka, onZmenit, onUko
   const { zamceno } = useUcet();
   const { device, spojeni, navsteva, kroky, faze, dychani, osa, jazyk, pred, po, dostupny } = pohled;
   const id = device.id;
-  const prikazy = useKroky(id, faze);
+  const prikazy = useKroky(id, faze, navsteva?.id ?? null);
   const prepis = usePrepis(id, !zamceno);
   const ted = useTed(30_000);
 
@@ -112,7 +112,7 @@ export function Plocha({ pohled, celaObrazovka, onCelaObrazovka, onZmenit, onUko
                 osa={osa}
                 odesilam={prikazy.odesilam}
                 onKrok={(k) => void prikazy.poslat(k)}
-                zakazano={!dostupny}
+                zakazano={!dostupny || server !== 'pripojeno'}
                 velikost="xl"
                 mezernik={!zamceno}
               />
@@ -120,7 +120,7 @@ export function Plocha({ pohled, celaObrazovka, onCelaObrazovka, onZmenit, onUko
             {prikazy.chyba ? (
               <Hlaseni chyba>{prikazy.chyba}</Hlaseni>
             ) : !dostupny ? (
-              <Hlaseni>Medvídek je offline. Kroky půjde posílat, až se připojí.</Hlaseni>
+              <Hlaseni>Medvídek zatím není připravený. Počkejte na potvrzení spojení a vydání.</Hlaseni>
             ) : (
               <Hlaseni>{dalsi ? `Mezerník nebo klepnutí: ${KROK_POPIS[dalsi]}` : 'Vyšetření je hotové.'}</Hlaseni>
             )}

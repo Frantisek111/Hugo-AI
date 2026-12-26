@@ -129,6 +129,7 @@ export function vytvorFazi2(volby: {
       },
       smazano: async (id: string) => {
         try {
+          prijem.zrusit(id);
           uklidit(id);
         } finally {
           jadro.notifyChange();

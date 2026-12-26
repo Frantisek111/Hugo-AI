@@ -33,7 +33,7 @@ const MALE = 'min-h-11 coarse:min-h-11';
 export function MedvidekKarta({ pohled, upozorneni, onVyresit, onPrepis, onRict, onSouhrn, onVratit }: MedvidekKartaProps) {
   const { device } = pohled;
   const v = useVysetreni(device.id);
-  const { odesilam, chyba, poslat } = useKroky(device.id, v?.faze ?? null);
+  const { odesilam, chyba, poslat } = useKroky(device.id, v?.faze ?? null, pohled.navstevaId ?? null);
   const nadpisId = useId();
   const stav = stavSlovem(pohled);
   const plan = planKarty(v?.navsteva);

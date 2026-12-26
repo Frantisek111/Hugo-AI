@@ -16,6 +16,7 @@ import { casUdalosti } from '../events/ingest.js';
 import type { Jadro } from '../events/jadro.js';
 import type { Link, PrikazBezId } from './index.js';
 import { Parovani } from './parovani.js';
+import { produkce } from '../podminky.js';
 import { klicUpozorneni, naUdalost, zkratitPole, type Klic } from './prevod.js';
 
 export interface CasyLinky {
@@ -92,6 +93,7 @@ export class SpravceSpojeni implements Link {
   private readonly casy: CasyLinky;
   private readonly now: () => number;
   private spoje = new Set<Spoj>();
+  private readonly odparovani = new Set<string>();
   /** poslední známý stav spárovaných od startu serveru */
   private stavy = new Map<string, SpojeniZarizeni>();
   private odmitnute = new Map<string, number>();
@@ -434,11 +436,23 @@ export class SpravceSpojeni implements Link {
     return true;
   }
 
+  pripravitVraceni(id: string): void {
+    const mac = this.parovani.macPodleId(id);
+    if (!mac) return;
+    // Po pádu mezi uvolněním zařízení v YAML a odesláním příkazu musí při dalším spojení přijít smazání.
+    // Samotný příkaz dostane vlastní číslo, aby ani opožděné potvrzení původního vydání neodemklo zařízení.
+    this.parovani.nastavCeka(mac, { prikaz: 'vratit', cislo: randomInt(1, 2 ** 47) });
+    this.d.jadro.notifyChange();
+  }
+
   async prikaz(id: string, p: PrikazBezId): Promise<PrikazVysledek> {
     const mac = this.parovani.macPodleId(id);
     // Smazání paměti si zapamatujeme dřív, než ho pošleme: nesmí se ztratit s výpadkem.
     const cislo = mac && (p.prikaz === 'vydat' || p.prikaz === 'vratit') ? randomInt(1, 2 ** 47) : undefined;
-    if (mac && cislo) this.parovani.nastavCeka(mac, { prikaz: p.prikaz as 'vydat' | 'vratit', cislo });
+    if (mac && cislo) {
+      this.parovani.nastavCeka(mac, { prikaz: p.prikaz as 'vydat' | 'vratit', cislo });
+      this.d.jadro.notifyChange();
+    }
     const spoj = this.aktivni(id);
     if (!spoj) return OFFLINE;
     const vysledek = await this.odeslat(spoj, p);
@@ -447,7 +461,9 @@ export class SpravceSpojeni implements Link {
   }
 
   private potvrzenyCekajici(mac: string, cislo: number): void {
-    if (this.parovani.podleMac(mac)?.ceka_prikaz?.cislo === cislo) this.parovani.nastavCeka(mac, undefined);
+    if (this.parovani.podleMac(mac)?.ceka_prikaz?.cislo !== cislo) return;
+    this.parovani.nastavCeka(mac, undefined);
+    this.d.jadro.notifyChange();
   }
 
   private async poslatCekajiciPrikaz(spoj: Spoj): Promise<void> {
@@ -457,6 +473,7 @@ export class SpravceSpojeni implements Link {
     const n = this.d.f2.navstevy.aktivni(spoj.id);
     const shoda = n && n.oddeleni === zarizeni.oddeleni && n.dite_jmeno === zarizeni.CHILD_NAME
       && n.dite_vek === zarizeni.CHILD_AGE && n.vysetreni === zarizeni.PROCEDURE;
+    if (produkce() && ceka.prikaz === 'vydat' && !shoda) return;
     const pripraveno = shoda && n.priprava?.map((k) => k.krok).join(',');
     // údaje o dítěti se berou z aktuálního yaml; opožděné vydání samo rozhovor nezahajuje
     const p: PrikazBezId = ceka.prikaz === 'vratit'
@@ -497,12 +514,22 @@ export class SpravceSpojeni implements Link {
 
   /* ------------------------------------------------------------ párování */
 
+  private overitVolneZarizeni(id: string, obnova = false): void {
+    const d = this.d.jadro.getDevice(id);
+    if (this.d.domov?.rezervovano(id)) throw new ChybaParovani(409, 'Před změnou párování ukončete zápůjčku domů.');
+    if (this.d.f2.navstevy.aktivni(id) || (produkce() && d && (d.CHILD_NAME || d.CHILD_AGE || d.pamet.length || d.pas))) {
+      throw new ChybaParovani(409, 'Před změnou párování vraťte medvídka a ověřte smazání paměti.');
+    }
+    const ceka = this.spojeni(id)?.nepotvrzeno;
+    // Po ztrátě tokenu smíme obnovit spojení se stejným zařízením. Příkaz k vrácení zůstane uložený u MAC.
+    if (ceka && !(obnova && ceka === 'vratit')) throw new ChybaParovani(409, 'Medvídek ještě nepotvrdil předchozí příkaz.');
+  }
+
   parovat(zadost: ParovaniRequest): Device {
     const { mac, nazev, oddeleni, umisteni } = zadost;
     const puvodniId = this.parovani.podleMac(mac)?.id;
-    if ([puvodniId, zadost.id].some((id) => id && this.d.domov?.rezervovano(id))) {
-      throw new ChybaParovani(409, 'Před párováním ukončete zápůjčku domů.');
-    }
+    if (puvodniId) this.overitVolneZarizeni(puvodniId, puvodniId === zadost.id);
+    if (zadost.id && zadost.id !== puvodniId) this.overitVolneZarizeni(zadost.id);
     const spoj = [...this.spoje].find((s) => s.faze === 'ceka' && s.mac === mac);
     if (!spoj?.cekajici) throw new ChybaParovani(404, 'Medvídek s touto adresou nečeká na spárování.');
     if (zadost.id && !this.d.jadro.getDevice(zadost.id)) throw new ChybaParovani(404, 'Zařízení nebylo nalezeno.');
@@ -532,12 +559,19 @@ export class SpravceSpojeni implements Link {
 
   /** zruší token; připojenému medvídkovi ho nejdřív přikáže smazat */
   async odparovat(id: string): Promise<void> {
+    this.overitVolneZarizeni(id);
     const mac = this.parovani.macPodleId(id);
     const spoj = this.aktivni(id);
-    if (spoj) await this.odeslat(spoj, { prikaz: 'odparovat' });
-    this.zapomenout(id, mac, spoj);
-    if (this.d.jadro.getDevice(id)) this.d.jadro.upravZarizeni(id, { mac: '' });
+    this.odparovani.add(id);
     this.d.jadro.notifyChange();
+    try {
+      if (spoj) await this.odeslat(spoj, { prikaz: 'odparovat' });
+      this.zapomenout(id, mac, spoj);
+      if (this.d.jadro.getDevice(id)) this.d.jadro.upravZarizeni(id, { mac: '' });
+    } finally {
+      this.odparovani.delete(id);
+      this.d.jadro.notifyChange();
+    }
   }
 
   zarizeniSmazano(id: string): void {
@@ -561,8 +595,10 @@ export class SpravceSpojeni implements Link {
   }
 
   spojeni(id: string): SpojeniZarizeni | undefined {
-    if (!this.parovani.macPodleId(id)) return undefined;
-    return { ...(this.stavy.get(id) ?? bezUdaju(false)) };
+    const mac = this.parovani.macPodleId(id);
+    if (!mac) return undefined;
+    const nepotvrzeno = this.odparovani.has(id) ? 'odparovat' : this.parovani.podleMac(mac)?.ceka_prikaz?.prikaz;
+    return { ...(this.stavy.get(id) ?? bezUdaju(false)), ...(nepotvrzeno ? { nepotvrzeno } : {}) };
   }
 
   overToken(token: string): string | null {

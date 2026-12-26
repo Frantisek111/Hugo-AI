@@ -44,13 +44,13 @@ function PredchoziNavstevy({ patient }: { patient: string }) {
 }
 
 /** V detailu dítěte z nemocničního systému: Profil pro HUGO (upravit, poslat medvídkovi) a předchozí návštěvy z FHIR. */
-interface IrisDetailProps { zarizeni: string; patient: string; vysetreni: string; dostupny: boolean }
+interface IrisDetailProps { zarizeni: string; navsteva: string; patient: string; vysetreni: string; dostupny: boolean }
 
 export function IrisDetail(props: IrisDetailProps) {
-  return <Detail key={JSON.stringify([props.zarizeni, props.patient, props.vysetreni])} {...props} />;
+  return <Detail key={JSON.stringify([props.zarizeni, props.navsteva, props.patient, props.vysetreni])} {...props} />;
 }
 
-function Detail({ zarizeni, patient, vysetreni, dostupny }: IrisDetailProps) {
+function Detail({ zarizeni, navsteva, patient, vysetreni, dostupny }: IrisDetailProps) {
   const toast = useToast();
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -58,8 +58,8 @@ function Detail({ zarizeni, patient, vysetreni, dostupny }: IrisDetailProps) {
   async function odeslat() {
     setBusy(true);
     try {
-      await api.kontext(zarizeni, text.trim());
-      toast.show({ tone: 'ok', text: 'Profil pro HUGO je u medvídka.' });
+      await api.kontext(zarizeni, text.trim(), navsteva);
+      toast.show({ tone: 'ok', text: 'Profil jsme odeslali medvídkovi.' });
     } catch (e) {
       toast.show({ tone: 'danger', text: e instanceof ApiChyba ? e.message : 'Profil se nepodařilo poslat.' });
     } finally {

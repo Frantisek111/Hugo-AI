@@ -19,6 +19,14 @@ describe('Medvídci: upozornění na kartě', () => {
     expect(upozorneniKarty([u({ domov: true, prosba: true })], 'hugo-01')).toEqual({ prosby: [], dulezite: [], info: [] });
   });
 
+  it('čekající smazání odliší od potvrzení klidu i po odpojení', () => {
+    const p = { device: { nazev: 'Hugo' }, stav: 'offline', vydan: false, spojeni: { nepotvrzeno: 'vratit' } } as PohledZarizeni;
+    const s = rozdelit([p]);
+    expect(s.volni).toEqual([]);
+    expect(souhrnOstatnich(s.ostatni)).toBe('1 čeká na potvrzení příkazu');
+    expect(stavSlovem(p)).toEqual({ slovo: 'čeká na potvrzení smazání', tone: 'warn' });
+  });
+
   it('medvídek v rozhovoru se nenabízí k vydání', () => {
     const p = { device: { nazev: 'Hugo' }, stav: 'online', vydan: false, vRozhovoru: true } as PohledZarizeni;
     const s = rozdelit([p]);

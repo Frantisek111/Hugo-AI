@@ -28,8 +28,6 @@ export interface VolbyIris {
   onChange: (f: () => void) => unknown;
   /** FÁZE 10: „Naplnit demo data“ přidá i demo hodnocení rozhovorů (učení Huga) */
   demoUceni?: () => unknown;
-  /** FÁZE 10: co u dítěte minule nefungovalo (pro profil) */
-  coNefungovalo?: (patient: string, oddeleni?: string) => string[];
 }
 
 const kodHugo = (k: unknown) => (k as { coding?: { system?: string; code?: string }[] } | undefined)?.coding?.find((c) => c.system === HUGO_CS)?.code;
@@ -179,8 +177,6 @@ export function vytvoritIris(v: VolbyIris) {
       }
       overitPristup(request.relaceId, patient);
       const podklady = await nactiPodklady(klient, stav.sql.ok ? pamet : null, patient, vysetreni ?? dev?.PROCEDURE);
-      // FÁZE 10: co u něj minule nefungovalo (z hodnocení rozhovorů)
-      Object.assign(podklady, { nefungovalo: v.coNefungovalo?.(patient, cfg.oddeleni) ?? [] });
       return sestavitProfil(podklady);
     });
 
@@ -216,17 +212,10 @@ export function vytvoritIris(v: VolbyIris) {
     });
   };
 
-  /** FÁZE 10: hodnocení rozhovoru do HUGO.Pamet (jen když IRIS běží) */
-  async function doPameti(z: { patient: string; vysetreni: string; text: string; oddeleni?: string }): Promise<void> {
-    if (!zapnuto() || !proOddeleni(z.oddeleni)) return;
-    await pamet.vlozit({ patient: z.patient, vysetreni: z.vysetreni, druh: 'hodnoceni', text: z.text });
-  }
-
   return {
     routes,
     vyberPacienta,
     sync,
-    doPameti,
     zastavit: () => {
       clearTimeout(prvni);
       clearInterval(kontrola);

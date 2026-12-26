@@ -7,7 +7,7 @@ import { KROK_POPIS, krokyPro, type Krok } from '@shared/protokol';
 import type { Navsteva } from '@shared/vysetreni';
 import { jeMekkaProsba, jePrivolani, jenVSeznamu, jeVCesta } from '../../alerts/privolani';
 import { sklonuj } from '../../lib/format';
-import { lzeVydat, probihaRozhovor, type PohledZarizeni } from '../../lib/zarizeni';
+import { CEKA_NA_POTVRZENI, lzeVydat, probihaRozhovor, type PohledZarizeni } from '../../lib/zarizeni';
 import type { DotTone } from '../../ui';
 import { dalsiKrok, jeStrach, type StrachHodnota } from '../../vysetreni/model';
 
@@ -15,6 +15,7 @@ import { dalsiKrok, jeStrach, type StrachHodnota } from '../../vysetreni/model';
 
 /** Stav jedním slovem: mluví, poslouchá, přemýšlí, ticho, offline, chyba. Barva vždy se slovem. */
 export function stavSlovem(p: Pick<PohledZarizeni, 'stav' | 'spojeni'>): { slovo: string; tone: DotTone } {
+  if (p.spojeni?.nepotvrzeno) return { slovo: CEKA_NA_POTVRZENI[p.spojeni.nepotvrzeno].toLowerCase(), tone: 'warn' };
   if (p.stav === 'offline') return { slovo: 'odpojený', tone: 'offline' };
   if (p.stav === 'neznamy') return { slovo: 'nespárovaný', tone: 'offline' };
   if (p.stav === 'chyba') return { slovo: 'chyba', tone: 'danger' };
@@ -167,11 +168,14 @@ export function rozdelit(pohledy: readonly PohledZarizeni[]): Skupiny {
 
 /** „2 odpojení, 1 nespárovaný, 1 s chybou“ */
 export function souhrnOstatnich(ostatni: readonly PohledZarizeni[]): string {
-  const n = (s: PohledZarizeni['stav']) => ostatni.filter((p) => p.stav === s).length;
+  const bezPrikazu = ostatni.filter((p) => !p.spojeni?.nepotvrzeno);
+  const cekaNaPrikaz = ostatni.length - bezPrikazu.length;
+  const n = (s: PohledZarizeni['stav']) => bezPrikazu.filter((p) => p.stav === s).length;
   const casti: string[] = [];
-  const hovori = ostatni.filter(probihaRozhovor).length;
+  const hovori = bezPrikazu.filter(probihaRozhovor).length;
   const ceka = n('online') - hovori;
   const odpojeni = n('offline');
+  if (cekaNaPrikaz) casti.push(`${cekaNaPrikaz} ${sklonuj(cekaNaPrikaz, 'čeká', 'čekají', 'čeká')} na potvrzení příkazu`);
   if (hovori) casti.push(`${hovori} v rozhovoru`);
   if (ceka) casti.push(`${ceka} ${sklonuj(ceka, 'čeká', 'čekají', 'čeká')} na potvrzení stavu`);
   if (odpojeni) casti.push(`${odpojeni} ${sklonuj(odpojeni, 'odpojený', 'odpojení', 'odpojených')}`);

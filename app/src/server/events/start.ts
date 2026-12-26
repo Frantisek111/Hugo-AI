@@ -100,20 +100,21 @@ export async function spustitFazi2(app: FastifyInstance) {
     });
   });
   await app.register(navstevyRoutes, { kniha: f2.navstevy, oddeleniZarizeni: (id) => getDevice(id)?.oddeleni });
-  await app.register(dnesRoutes, { getUpozorneni: nemocnicniUpozorneni, nactiPrepis: (id) => f2.prepisy.nacti(id) });
+  await app.register(dnesRoutes, {
+    getUpozorneni: nemocnicniUpozorneni, nactiPrepis: (id) => f2.prepisy.nacti(id),
+    odPrevzeti: (id) => f2.zive.casNovehoDitete(id), rezervovano: (id) => domov.sluzba.rezervovano(id),
+  });
   // FÁZE 7: InterSystems IRIS for Health (FHIR + vektory); bez IRIS jen nepersonalizuje
   // FÁZE 10: Hugo se učí z minulých rozhovorů (hodnocení → lekce → schválení → config lekce)
   const uceni = new Uceni({
     dataDir: DATA_DIR, aktivni: (id) => f2.navstevy.aktivni(id), aktivniVsechny: () => f2.navstevy.aktivniVsechny(),
     prepis: (id) => f2.prepisy.nacti(id), upozorneni: nemocnicniUpozorneni, idZarizeni: () => storage.getSnapshot().zarizeni.map((d) => d.id),
     spojeni: (id) => spravce.spojeni(id), posliConfig: (id, z) => spravce.posliConfig(id, z), apiKey: () => getSecret('ANTHROPIC_API_KEY'),
-    doPameti: (z) => iris.doPameti(z),
   });
   registrovatUceni((id) => uceni.zachytit(id));
   const iris = vytvoritIris({
     dataDir: DATA_DIR, kniha: f2.navstevy, upozorneni: nemocnicniUpozorneni, zarizeni: getDevice, onChange,
     demoUceni: async () => { uceni.naplnitDemo(); await uceni.pregenerovat(); },
-    coNefungovalo: (p, oddeleni) => uceni.coNefungovalo(p, oddeleni),
   });
   const odhlasitUceni = onChange(() => { try { uceni.zmeneno(); } catch { /* další změna */ } });
   await app.register(async (mistni) => {

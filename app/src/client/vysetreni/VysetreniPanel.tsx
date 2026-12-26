@@ -41,7 +41,7 @@ function JazykDitete({ pohled }: { pohled: PohledVysetreni }) {
     if (!jeJazyk(hodnota) || hodnota === pohled.jazyk) return;
     setBusy(true);
     try {
-      await api.jazyk(device.id, hodnota);
+      await api.jazyk(device.id, hodnota, pohled.navsteva?.id ?? null);
       toast.show({ tone: 'ok', text: pohled.dostupny ? `Jazyk dítěte: ${JAZYK_POPIS[hodnota]}.` : `Jazyk je uložený. Medvídek ho dostane, až se připojí.` });
     } catch (e) {
       toast.show({ tone: 'danger', text: e instanceof ApiChyba ? e.message : 'Jazyk se nepodařilo změnit.' });
@@ -52,7 +52,7 @@ function JazykDitete({ pohled }: { pohled: PohledVysetreni }) {
 
   return (
     <Field label="Jazyk dítěte" help="Hugo s dítětem mluví jeho jazykem. Přepis a zprávy zůstávají česky.">
-      <Select value={pohled.jazyk} disabled={busy} onChange={(v) => void zmenit(v)} options={JAZYKY.map((j) => ({ value: j, label: JAZYK_POPIS[j] }))} />
+      <Select value={pohled.jazyk} disabled={busy || !!pohled.spojeni?.nepotvrzeno} onChange={(v) => void zmenit(v)} options={JAZYKY.map((j) => ({ value: j, label: JAZYK_POPIS[j] }))} />
     </Field>
   );
 }
@@ -69,11 +69,11 @@ export function ZpravaDiteti({ pohled, onOdeslano }: { pohled: PohledVysetreni; 
   const prazdny = text.trim() === '';
 
   async function odeslat() {
-    if (prazdny || busy) return;
+    if (prazdny || busy || !pohled.dostupny) return;
     setBusy(true);
     setChyba('');
     try {
-      const r = await api.rict(device.id, text.trim(), hlas);
+      const r = await api.rict(device.id, text.trim(), hlas, pohled.navsteva?.id ?? null);
       if (!r.ok) { setChyba(r.zprava || 'Medvídek zprávu nepřijal.'); return; }
       setText('');
       toast.show({ tone: 'ok', text: r.odlozeno ? 'Zpráva se pošle, až se medvídek připojí.' : 'Medvídek zprávu řekne dítěti.' });
@@ -108,7 +108,7 @@ export function ZpravaDiteti({ pohled, onOdeslano }: { pohled: PohledVysetreni; 
         </Field>
         <Button type="submit" variant="primary" icon={<Send className="h-4 w-4" />} loading={busy} disabled={prazdny || !pohled.dostupny}>Poslat medvídkovi</Button>
       </div>
-      {!pohled.dostupny ? <p className="text-sm text-text-muted">Medvídek je offline, zpráva by se neřekla hned.</p> : null}
+      {!pohled.dostupny ? <p className="text-sm text-text-muted">Zprávu můžete poslat, až bude medvídek připravený.</p> : null}
       {chyba ? <p role="alert" className="text-sm font-medium text-danger-ink">{chyba}</p> : null}
     </form>
   );
@@ -138,7 +138,7 @@ function CasovaOsa({ pohled }: { pohled: PohledVysetreni }) {
  */
 export function VysetreniPanel({ id }: { id: string }) {
   const pohled = useVysetreni(id);
-  const { odesilam, chyba, poslat } = useKroky(id, pohled?.faze ?? null);
+  const { odesilam, chyba, poslat } = useKroky(id, pohled?.faze ?? null, pohled?.navsteva?.id ?? null);
   const [zahajeno, setZahajeno] = useState(false);
   const faze = pohled?.faze ?? null;
 
@@ -165,7 +165,7 @@ export function VysetreniPanel({ id }: { id: string }) {
   const popisek = `${pohled.device.nazev}, ${detiText(pohled.device)}`;
   const zakazano = !pohled.dostupny;
 
-  const predani = <PredaniKarta id={id} popisek={popisek} souhrn={pohled.souhrn} />;
+  const predani = <PredaniKarta id={id} navsteva={navstevaId} dostupny={pohled.dostupny} popisek={popisek} souhrn={pohled.souhrn} />;
 
   function zahajit() {
     setZahajeno(true);
@@ -201,7 +201,7 @@ export function VysetreniPanel({ id }: { id: string }) {
               Další krok pošlete tlačítkem nebo mezerníkem.
             </p>
             <Button variant="primary" size="lg" icon={<Play className="h-4 w-4" />} disabled={zakazano} onClick={zahajit}>Zahájit vyšetření</Button>
-            {zakazano ? <p className="text-sm text-text-muted">Medvídek je offline, kroky mu nejde poslat.</p> : null}
+            {zakazano ? <p className="text-sm text-text-muted">Počkejte, až bude medvídek připravený.</p> : null}
           </div>
         ) : (
           <>
@@ -222,7 +222,7 @@ export function VysetreniPanel({ id }: { id: string }) {
               mezernik
               podAktualnim={<HugoRadek id={id} cinnost={cinnost} />}
             />
-            {zakazano ? <p role="status" className="text-sm font-medium text-warn-ink">Medvídek je offline, kroky mu nejde poslat. Až se připojí, ukáže se jeho aktuální krok.</p> : null}
+            {zakazano ? <p role="status" className="text-sm font-medium text-warn-ink">Počkejte, až bude medvídek připravený. Až se připojí, ukáže se jeho aktuální krok.</p> : null}
             {chyba ? <p role="alert" className="text-sm font-medium text-danger-ink">{chyba}</p> : null}
             <DychaciKruh aktivni={pohled.dychani} className="self-center py-2" />
             <CasovaOsa pohled={pohled} />
@@ -239,14 +239,14 @@ export function VysetreniPanel({ id }: { id: string }) {
       </div>
 
       {pohled.navsteva?.fhir_patient ? (
-        <IrisDetail zarizeni={id} patient={pohled.navsteva.fhir_patient} vysetreni={pohled.vysetreni} dostupny={pohled.dostupny} />
+        <IrisDetail zarizeni={id} navsteva={pohled.navsteva.id} patient={pohled.navsteva.fhir_patient} vysetreni={pohled.vysetreni} dostupny={pohled.dostupny} />
       ) : null}
 
       <Card as="section" aria-label="Komunikace s dítětem" className="flex flex-col gap-4">
         <h3 className="text-lg font-semibold">Komunikace s dítětem</h3>
         <div className="grid gap-4 lg:grid-cols-[minmax(10rem,1fr)_minmax(0,2fr)] lg:gap-6">
           <JazykDitete pohled={pohled} />
-          <div className="min-w-0 border-t border-border pt-4 lg:border-s lg:border-t-0 lg:ps-6 lg:pt-0"><ZpravaDiteti pohled={pohled} /></div>
+          <div className="min-w-0 border-t border-border pt-4 lg:border-s lg:border-t-0 lg:ps-6 lg:pt-0"><ZpravaDiteti key={navstevaId ?? id} pohled={pohled} /></div>
         </div>
       </Card>
     </div>

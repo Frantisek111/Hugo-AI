@@ -2,14 +2,20 @@
  * Počítadlo a čas „Nové dítě" pro každé zařízení (data/zive.json, přežije restart).
  * Živý stav medvídků drží link/spravce.ts.
  */
+import { existsSync } from 'node:fs';
+import { z } from 'zod';
+import { DeviceMeta } from '../../shared/schema.js';
+import { ChybaProvozu } from '../podminky.js';
 import { nactiText, zapisAtomicky } from './soubory.js';
 
-interface NoveDite {
-  nove_dite_seq: number;
-  nove_dite_cas: string;
-  /** při „Nové dítě" běžel rozhovor: co z něj ještě přijde, patří předchozímu dítěti */
-  dobiha?: boolean;
-}
+const Predani = z.object({
+  nove_dite_seq: z.number().int().safe().positive(),
+  nove_dite_cas: z.string().datetime({ offset: true }),
+  /** Při „Nové dítě“ běžel rozhovor. Jeho konec ještě patří předchozímu dítěti. */
+  dobiha: z.boolean().optional(),
+});
+const Soubor = z.record(DeviceMeta.shape.id, Predani);
+type NoveDite = z.infer<typeof Predani>;
 
 export class Zive {
   private deti = new Map<string, NoveDite>();
@@ -17,9 +23,10 @@ export class Zive {
   constructor(private readonly soubor: string, private readonly now: () => number) {
     try {
       const text = nactiText(soubor);
-      if (text) this.deti = new Map(Object.entries(JSON.parse(text) as Record<string, NoveDite>));
+      if (text || existsSync(soubor)) this.deti = new Map(Object.entries(Soubor.parse(JSON.parse(text))));
     } catch {
-      console.warn('Soubor data/zive.json je poškozený, počítadlo „Nové dítě" začíná znovu.');
+      // Při ztrátě hranice by opožděné zprávy mohly připadnout dalšímu dítěti.
+      throw new ChybaProvozu('Předání medvídků nelze načíst. Před spuštěním zkontrolujte data/zive.json a zálohu.');
     }
   }
 

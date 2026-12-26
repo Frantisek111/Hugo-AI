@@ -55,8 +55,8 @@ function MedvidciOddeleni() {
   const [vydatPro, setVydatPro] = useState<PohledZarizeni | null>(null);
   const [vydatOtevreno, setVydatOtevreno] = useState(false);
   const [vratitPro, setVratitPro] = useState<PohledZarizeni | null>(null);
-  const [rictPro, setRictPro] = useState<string | null>(null);
-  const [souhrnPro, setSouhrnPro] = useState<string | null>(null);
+  const [rictPro, setRictPro] = useState<PohledZarizeni | null>(null);
+  const [souhrnPro, setSouhrnPro] = useState<PohledZarizeni | null>(null);
   const [vyresit, setVyresit] = useState<Upozorneni | null>(null);
 
   const skupiny = useMemo(() => rozdelit(pohledy), [pohledy]);
@@ -161,8 +161,8 @@ function MedvidciOddeleni() {
                 upozorneni={upozorneniKarty(vsechna, p.device.id, zamceno)}
                 onVyresit={setVyresit}
                 onPrepis={() => otevritPanel(p, 'rozhovory')}
-                onRict={() => setRictPro(p.device.id)}
-                onSouhrn={() => setSouhrnPro(p.device.id)}
+                onRict={() => setRictPro(p)}
+                onSouhrn={() => setSouhrnPro(p)}
                 onVratit={() => setVratitPro(p)}
               />
             ))}
@@ -223,8 +223,8 @@ function MedvidciOddeleni() {
       <VydatDialog open={vydatOtevreno} onClose={() => setVydatOtevreno(false)} zarizeni={vydatPro?.device ?? null} volni={skupiny.volni} navsteva={navsteva}
         onHotovo={(id) => { setDotaz(''); setCil('medvidek-' + id); }} />
       <VratitDialog pohled={vratitPro} onClose={() => setVratitPro(null)} />
-      <RictOkno id={rictPro} onClose={() => setRictPro(null)} />
-      <SouhrnOkno id={souhrnPro} onClose={() => setSouhrnPro(null)} />
+      <RictOkno puvodni={rictPro} onClose={() => setRictPro(null)} />
+      <SouhrnOkno puvodni={souhrnPro} onClose={() => setSouhrnPro(null)} />
       <VyreseniDialog u={vyresit} onClose={() => setVyresit(null)} />
     </div>
   );
