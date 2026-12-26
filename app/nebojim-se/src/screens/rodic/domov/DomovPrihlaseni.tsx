@@ -1,45 +1,46 @@
-/** Hugo domů: první aktivace (QR nebo kód → PIN dvakrát) a příště jen PIN. */
-import { useState } from 'react';
-import { Alert, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
-import { Karta, Mono, Nadpis, Telo, Tlacitko } from '../../../components/prvky';
+/** Hugo domů se odemyká samostatným PINem, i na společném telefonu. */
+import { useEffect, useState } from 'react';
+import { Alert, Pressable, ScrollView, View } from 'react-native';
+import { Nadpis, Telo, Tlacitko } from '../../../components/prvky';
 import { Maskot } from '../../../components/Maskot';
 import { cs } from '../../../i18n/cs';
-import { ApiChyba, precistQr } from '../../../net/api';
-import { aktivovat, odemknout, zapomenout } from '../../../net/domov';
-import { useStav, VYCHOZI_SERVER } from '../../../store/store';
-import { barvy, pismo } from '../../../theme';
-import { Skener } from '../RodicPripojeni';
+import { aktivovat, odemknout, popisChyby, useDomov, zapomenout, zrusitPrihlaseni } from '../../../net/domov';
+import { VYCHOZI_SERVER } from '../../../store/store';
+import { barvy } from '../../../theme';
+import { PripojovaciKod } from '../RodicPripojeni';
 import { PinPad } from './prvky';
 
-const textChyby = (e: unknown) =>
-  e instanceof ApiChyba ? (e.status === 0 ? 'Bez spojení s nemocnicí. Zkontrolujte internet.' : e.message) : 'Nepodařilo se. Zkuste to znovu.';
-
 export function DomovOdemknout() {
-  const d = useStav((s) => s.hugoDoma)!;
   const [chyba, setChyba] = useState<string | null>(null);
+  const zprava = useDomov((s) => s.chyba);
   const [busy, setBusy] = useState(false);
+  useEffect(() => zrusitPrihlaseni, []);
   return (
-    <ScrollView contentContainerStyle={{ padding: 20, gap: 18, alignItems: 'center', paddingTop: 30 }}>
-      <Maskot nalada="klid" velikost={96} />
-      <Nadpis velikost={26} center>{cs.domov.odemknoutNadpis(d.jmeno.split(' ')[0])}</Nadpis>
+    <ScrollView contentContainerStyle={{ padding: 18, gap: 14, alignItems: 'center' }}>
+      <Maskot nalada="klid" velikost={72} />
+      <Nadpis velikost={25} center>{cs.domov.odemknoutNadpis}</Nadpis>
       <Telo center barva={barvy.fg2}>{cs.domov.odemknoutPopis}</Telo>
       <PinPad
-        chyba={chyba}
+        chyba={chyba ?? zprava}
         zaneprazdneno={busy}
         onHotovo={async (pin) => {
           setBusy(true);
           setChyba(null);
-          try { await odemknout(pin); } catch (e) { setChyba(textChyby(e)); } finally { setBusy(false); }
+          try { await odemknout(pin); } catch (e) { setChyba(popisChyby(e)); } finally { setBusy(false); }
         }}
       />
       <Pressable
-        hitSlop={10}
+        accessibilityRole="button"
+        disabled={busy}
+        style={{ minHeight: 48, justifyContent: 'center' }}
         onPress={() => Alert.alert(cs.domov.jinyTelefon, cs.domov.jinyTelefonPotvrdit, [
           { text: cs.obecne.zpet, style: 'cancel' },
-          { text: cs.domov.jinyTelefon, style: 'destructive', onPress: () => void zapomenout() },
+          { text: cs.domov.jinyTelefon, style: 'destructive', onPress: async () => {
+            if (!(await zapomenout())) Alert.alert('Uložené přihlášení se nepodařilo smazat.', 'Zkuste telefon znovu aktivovat.');
+          } },
         ])}
       >
-        <Text style={{ fontFamily: pismo.teloTucne, fontSize: 14, color: barvy.lavLip, marginTop: 6 }}>{cs.domov.jinyTelefon}</Text>
+        <Telo tucne velikost={15} barva={barvy.lavText}>{cs.domov.jinyTelefon}</Telo>
       </Pressable>
     </ScrollView>
   );
@@ -49,97 +50,54 @@ export function DomovAktivace() {
   const [krok, setKrok] = useState<'kod' | 'pin' | 'pin2'>('kod');
   const [kod, setKod] = useState('');
   const [server, setServer] = useState(VYCHOZI_SERVER);
-  const [ukazatAdresu, setUkazatAdresu] = useState(false);
   const [pin, setPin] = useState('');
   const [chyba, setChyba] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [sken, setSken] = useState(false);
+  useEffect(() => zrusitPrihlaseni, []);
 
   if (krok !== 'kod') {
     return (
-      <ScrollView contentContainerStyle={{ padding: 20, gap: 16, alignItems: 'center', paddingTop: 30 }}>
-        <Maskot nalada="radost" velikost={88} />
-        <Nadpis velikost={26} center>{krok === 'pin' ? cs.domov.pinNadpis : cs.domov.pinZnovu}</Nadpis>
+      <ScrollView contentContainerStyle={{ padding: 18, gap: 14, alignItems: 'center' }}>
+        <Nadpis velikost={25} center>{krok === 'pin' ? cs.domov.pinNadpis : cs.domov.pinZnovu}</Nadpis>
         {krok === 'pin' ? <Telo center barva={barvy.fg2}>{cs.domov.pinPopis}</Telo> : null}
+        <Telo velikost={14} center barva={barvy.fg2}>{server}</Telo>
         <PinPad
           key={krok}
           chyba={chyba}
           zaneprazdneno={busy}
           onHotovo={async (p) => {
             if (krok === 'pin') { setPin(p); setChyba(null); setKrok('pin2'); return; }
+            setPin('');
             if (p !== pin) { setChyba(cs.domov.pinNesedi); setKrok('pin'); return; }
             setBusy(true);
             try {
               await aktivovat(server, kod, p);
             } catch (e) {
-              const t = textChyby(e);
-              setChyba(t);
-              setKrok(e instanceof ApiChyba && e.status === 404 ? 'kod' : 'pin');
+              setChyba(popisChyby(e));
+              setKrok('kod');
             } finally {
               setBusy(false);
             }
           }}
         />
-        <Pressable hitSlop={10} onPress={() => { setKrok('kod'); setChyba(null); }}>
-          <Text style={{ fontFamily: pismo.teloTucne, fontSize: 14, color: barvy.lavLip }}>{cs.obecne.zpet}</Text>
-        </Pressable>
+        <Tlacitko text={cs.obecne.zpet} disabled={busy} varianta="bila" vyska={46}
+          onPress={() => { setPin(''); setKrok('kod'); setChyba(null); }} />
       </ScrollView>
     );
   }
 
   return (
-    <ScrollView contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
+    <ScrollView contentContainerStyle={{ padding: 18, gap: 16, paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-        <Maskot nalada="klid" velikost={72} />
+        <Maskot nalada="klid" velikost={68} />
         <Nadpis velikost={26} style={{ flex: 1 }}>{cs.domov.pripojitNadpis}</Nadpis>
       </View>
       <Telo velikost={16} barva={barvy.fg2}>{cs.domov.pripojitPopis}</Telo>
-      <Tlacitko text={cs.domov.skenovat} onPress={() => setSken(true)} vyska={60} />
-      <Karta style={{ gap: 10 }}>
-        <Mono>{cs.domov.kodRucne}</Mono>
-        <TextInput
-          value={kod}
-          onChangeText={(t) => setKod(t.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6))}
-          autoCapitalize="characters"
-          autoCorrect={false}
-          maxLength={7}
-          placeholder="K7M4QX"
-          placeholderTextColor={barvy.greyText}
-          style={{ height: 58, borderRadius: 14, backgroundColor: barvy.cream, borderWidth: 2, borderColor: barvy.line, paddingHorizontal: 16, fontFamily: pismo.nadpis, fontSize: 26, letterSpacing: 6, color: barvy.ink }}
-          accessibilityLabel={cs.domov.kodRucne}
-        />
-        {ukazatAdresu ? (
-          <TextInput
-            value={server}
-            onChangeText={setServer}
-            autoCapitalize="none"
-            autoCorrect={false}
-            keyboardType="url"
-            style={{ height: 48, borderRadius: 12, backgroundColor: barvy.cream, borderWidth: 2, borderColor: barvy.line, paddingHorizontal: 12, fontFamily: pismo.mono, fontSize: 14, color: barvy.ink }}
-            accessibilityLabel={cs.domov.adresa}
-          />
-        ) : (
-          <Pressable hitSlop={8} onPress={() => setUkazatAdresu(true)}>
-            <Text style={{ fontFamily: pismo.teloTucne, fontSize: 14, color: barvy.lavLip }}>{cs.domov.adresa}</Text>
-          </Pressable>
-        )}
-        {chyba ? <Telo velikost={15} barva={barvy.pinkLip}>{chyba}</Telo> : null}
-        <Tlacitko text={cs.domov.dalsi} varianta="mint" disabled={kod.length !== 6} onPress={() => { setChyba(null); setKrok('pin'); }} />
-      </Karta>
-      {sken ? (
-        <Skener
-          onZavrit={() => setSken(false)}
-          onKod={(data) => {
-            setSken(false);
-            const q = precistQr(data);
-            if (!q) return;
-            if (q.url) setServer(q.url);
-            setKod(q.kod);
-            setChyba(null);
-            setKrok('pin');
-          }}
-        />
-      ) : null}
+      <PripojovaciKod
+        druh="domov" adresa={server} kod={kod} chyba={chyba}
+        onZmena={(a, k, ch) => { setServer(a); setKod(k); setChyba(ch ?? null); }}
+        onPokracovat={(a) => { setServer(a); setChyba(null); setKrok('pin'); }}
+      />
     </ScrollView>
   );
 }

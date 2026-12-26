@@ -1,253 +1,326 @@
-/**
- * Hugo domů (kontrakt net/domovTypy.ts = app/src/shared/domov.ts): aktivace telefonu kódem + PIN, příště jen PIN,
- * stav zapůjčeného medvídka, nastavení, Najít, schránka upozornění a živé události přes /ws/rodic.
- * Místní oznámení (expo-notifications) při každé nové položce, dokud aplikace běží (i na pozadí). Žádné FCM.
- * Poslední stav se drží v úložišti, takže bez sítě je vidět, co bylo naposledy.
- */
+/** Hugo domů je dobrovolná, samostatně zamykaná část rodičovské aplikace. */
 import { AppState } from 'react-native';
 import * as Notifications from 'expo-notifications';
-import * as SecureStore from 'expo-secure-store';
 import { useSyncExternalStore } from 'react';
+import { jeObjekt } from '../store/obnova';
 import { ziskat, zmenit } from '../store/store';
-import { ApiChyba, bezLomitka, wsAdresa } from './api';
+import { adresaCentra, ApiChyba, wsAdresa, zavolat } from './api';
+import { ulozisteTokenu } from './ulozisteTokenu';
 import { povolitOznameni } from './zive';
-import type { DomovUdalost, JaRodic, NastaveniDomov, PolozkaDomov, PrihlaseniDomov, StavMedvidkaDomov, ZmenaNastaveni } from './domovTypy';
+import type { NastaveniDomov, PolozkaDomov, PrihlaseniDomov, StavMedvidkaDomov, ZmenaNastaveni } from './domovTypy';
 
-const KLIC_TOKEN = 'hugo_domov_token';
-
-/* ------------------------------------------------------------------ živý stav (paměť) */
-
+const pristup = ulozisteTokenu('hugo_domov_token');
 export interface Domov {
-  /** odemčeno PINem v tomto spuštění */
   odemceno: boolean;
   nacita: boolean;
   spojeni: 'ne' | 'pripojuji' | 'ano' | 'obnovuji';
-  /** undefined = zatím nevíme; null = Hugo u vás teď není */
+  /** undefined = zatím nevíme, null = žádná zápůjčka */
   medvidek: StavMedvidkaDomov | null | undefined;
   nastaveni: NastaveniDomov | null;
   schranka: PolozkaDomov[];
-  /** naléhavé, které ještě nikdo nezavřel (celoobrazovková karta) */
   nalehave: PolozkaDomov | null;
-  /** čas posledních dat ze serveru (offline = starší) */
   aktualni: string | null;
   chyba: string | null;
 }
 
-const zacatek = (): Domov => {
-  const c = ziskat().domovCache;
-  return {
-    odemceno: false, nacita: false, spojeni: 'ne',
-    medvidek: (c?.medvidek as StavMedvidkaDomov | null | undefined) ?? undefined,
-    nastaveni: (c?.nastaveni as NastaveniDomov | null) ?? null,
-    schranka: (c?.schranka as PolozkaDomov[] | undefined) ?? [],
-    nalehave: null, aktualni: c?.cas ?? null, chyba: null,
-  };
-};
-
-let stav: Domov | null = null;
+const zacatek = (): Domov => ({
+  odemceno: false, nacita: false, spojeni: 'ne', medvidek: undefined,
+  nastaveni: null, schranka: [], nalehave: null, aktualni: null, chyba: null,
+});
+let stav = zacatek();
 const posluchaci = new Set<() => void>();
-const ted = () => (stav ??= zacatek());
-function nastavit(z: Partial<Domov>, ulozitCache = false) {
-  stav = { ...ted(), ...z };
+function nastavit(z: Partial<Domov>) {
+  stav = { ...stav, ...z };
   posluchaci.forEach((p) => p());
-  if (ulozitCache) {
-    const s = stav;
-    zmenit(() => ({ domovCache: { medvidek: s.medvidek ?? null, nastaveni: s.nastaveni, schranka: s.schranka.slice(0, 50), cas: new Date().toISOString() } }));
-  }
 }
 
+export const stavDomova = () => stav;
 export function useDomov<T>(vyber: (d: Domov) => T): T {
   return useSyncExternalStore(
     (p) => { posluchaci.add(p); return () => { posluchaci.delete(p); }; },
-    () => vyber(ted()),
+    () => vyber(stav),
   );
 }
+export const neprectene = (d: Domov) => d.odemceno ? d.schranka.filter((p) => !p.precteno).length : 0;
+export const zavritNalehave = () => nastavit({ nalehave: null });
 
-export const neprectene = (d: Domov) => d.schranka.filter((p) => !p.precteno).length;
-
-/* ------------------------------------------------------------------ HTTP */
-
-async function token(): Promise<string | null> {
-  try { return await SecureStore.getItemAsync(KLIC_TOKEN); } catch { return null; }
+export function popisChyby(e: unknown) {
+  const kod = e instanceof ApiChyba ? e.status : null;
+  if (kod === 0) return 'Centrum neodpovídá. Zkontrolujte připojení a zkuste to znovu.';
+  if (kod === 404 || kod === 405 || kod === 501) return 'Kód neplatí nebo Hugo domů zde není dostupný. Ověřte kód a adresu u sestřičky. Přípravu i návštěvu můžete dál používat.';
+  if (kod === 429 || kod === 423) return 'Příliš mnoho pokusů. Počkejte prosím a zkuste to znovu později.';
+  if (kod === 401 || kod === 403 || kod === 410) return 'Ověřte PIN nebo požádejte sestřičku o nový aktivační kód.';
+  if (kod === -1) return 'Zkontrolujte adresu centra. Použijte HTTPS.';
+  if (kod === -3) return 'Telefon nemá přístup k uloženému přihlášení. Zkuste to znovu nebo telefon znovu aktivujte.';
+  return 'Nepodařilo se spojit s centrem. Zkuste to znovu.';
 }
 
-async function zavolat<T>(metoda: 'GET' | 'POST' | 'PUT', cesta: string, telo?: unknown, server = ziskat().hugoDoma?.server): Promise<T> {
-  if (!server) throw new ApiChyba(0, 'spojeni');
-  const t = await token();
-  const ctrl = new AbortController();
-  const casovac = setTimeout(() => ctrl.abort(), 10000);
-  let res: Response;
+interface Relace {
+  server: string;
+  token: string;
+  ctrl: AbortController;
+  ws: WebSocket | null;
+  pokus: number;
+  nacteni: number;
+  dalsi?: ReturnType<typeof setTimeout>;
+  kontrola?: ReturnType<typeof setTimeout>;
+  odber?: { remove: () => void };
+}
+let relace: Relace | null = null;
+let prihlaseni: AbortController | null = null;
+
+export function zrusitPrihlaseni() {
+  prihlaseni?.abort();
+  prihlaseni = null;
+}
+
+function zavritSocket(r: Relace) {
+  clearTimeout(r.kontrola);
+  const ws = r.ws;
+  r.ws = null;
+  ws?.close();
+}
+
+/** Vymazat i stav v paměti. Dítě nesmí po změně obrazovky dostat naléhavou kartu rodiče. */
+export function zamknout(vyprselo = false) {
+  zrusitPrihlaseni();
+  const r = relace;
+  relace = null;
+  if (r) {
+    r.ctrl.abort();
+    r.odber?.remove();
+    clearTimeout(r.dalsi);
+    zavritSocket(r);
+  }
+  nastavit({ ...zacatek(), chyba: vyprselo ? 'Přístup skončil. Zadejte PIN nebo telefon znovu aktivujte.' : null });
+}
+
+export async function zapomenout() {
+  zamknout();
+  zmenit(() => ({ hugoDoma: null }));
   try {
-    res = await fetch(`${bezLomitka(server)}${cesta}`, {
-      method: metoda, signal: ctrl.signal,
-      headers: { accept: 'application/json', ...(telo !== undefined ? { 'content-type': 'application/json' } : {}), ...(t ? { authorization: `Bearer ${t}` } : {}) },
-      body: telo !== undefined ? JSON.stringify(telo) : undefined,
-    });
+    await pristup.smazat();
+    return true;
   } catch {
-    throw new ApiChyba(0, 'Bez spojení s nemocnicí.');
+    return false;
+  }
+}
+
+async function prihlasit(adresa: string, pin: string, udaje: { kod: string } | { ucet: string }) {
+  const server = adresaCentra(adresa);
+  if (!server) throw new ApiChyba(-1, 'Neplatná adresa.');
+  zamknout();
+  const pokus = new AbortController();
+  prihlaseni = pokus;
+  try {
+    // Aktivace z QR nesmí předat předchozí token ani při shodě adresy.
+    let token: string | undefined;
+    if ('ucet' in udaje) {
+      const t = await pristup.nacist(server, udaje.ucet, true).catch(() => null);
+      if (pokus.signal.aborted) return;
+      if (!t) throw new ApiChyba(-3, 'Chybí přihlášení.');
+      token = t;
+    }
+    const cesta = 'kod' in udaje ? '/aktivovat' : '/prihlasit';
+    const data = await zavolat<PrihlaseniDomov>(server, '/api/rodic' + cesta, {
+      method: 'POST', signal: pokus.signal, body: JSON.stringify({ ...udaje, pin }), token,
+    });
+    if (pokus.signal.aborted) return;
+    if (!data || !data.token || typeof data.token !== 'string' || typeof data.ucet?.id !== 'string'
+      || !data.ucet.id || ('ucet' in udaje && data.ucet.id !== udaje.ucet)) throw new ApiChyba(-2, 'Neplatná odpověď.');
+    try {
+      await pristup.ulozit(data.token, server, data.ucet.id, 'kod' in udaje ? pokus.signal : undefined);
+    } catch {
+      throw new ApiChyba(-3, 'Přihlášení se nepodařilo uložit.');
+    }
+    if (pokus.signal.aborted) return;
+    prihlaseni = null;
+    zmenit(() => ({ hugoDoma: { ucet: data.ucet.id, server } }));
+    const r: Relace = { server, token: data.token, ctrl: pokus, ws: null, pokus: 0, nacteni: 0 };
+    relace = r;
+    r.odber = AppState.addEventListener('change', (s) => {
+      if (relace === r && s === 'active') void obnovit();
+    });
+    nastavit({ odemceno: true, spojeni: 'pripojuji' });
+    if ('kod' in udaje) void povolitOznameni();
+    void obnovit();
   } finally {
-    clearTimeout(casovac);
+    if (prihlaseni === pokus) prihlaseni = null;
   }
-  const data = (await res.json().catch(() => null)) as { chyba?: string } | null;
-  if (!res.ok) {
-    if (res.status === 401 && cesta !== '/api/rodic/prihlasit' && cesta !== '/api/rodic/aktivovat') nastavit({ odemceno: false });
-    throw new ApiChyba(res.status, data?.chyba ?? `Chyba ${res.status}`);
-  }
-  return data as T;
 }
 
-/* ------------------------------------------------------------------ přihlášení */
-
-/** první připojení: kód (z QR nebo ručně) + nový PIN */
-export async function aktivovat(server: string, kod: string, pin: string) {
-  const r = await zavolat<PrihlaseniDomov>('POST', '/api/rodic/aktivovat', { kod, pin }, server);
-  await SecureStore.setItemAsync(KLIC_TOKEN, r.token);
-  zmenit(() => ({ hugoDoma: { ...r.ucet, ucet: r.ucet.id, server } }));
-  nastavit({ odemceno: true, chyba: null });
-  void povolitOznameni();
-  spustit();
-}
-
-/** stejný telefon příště: jen PIN */
+export const aktivovat = (server: string, kod: string, pin: string) => prihlasit(server, pin, { kod });
 export async function odemknout(pin: string) {
   const d = ziskat().hugoDoma;
-  if (!d) throw new ApiChyba(401, 'Telefon není aktivovaný.');
-  const r = await zavolat<PrihlaseniDomov>('POST', '/api/rodic/prihlasit', { ucet: d.ucet, pin });
-  await SecureStore.setItemAsync(KLIC_TOKEN, r.token);
-  nastavit({ odemceno: true, chyba: null });
-  spustit();
+  if (!d) throw new ApiChyba(-3, 'Telefon není aktivovaný.');
+  await prihlasit(d.server, pin, { ucet: d.ucet });
 }
 
-/** zapomenout účet na tomto telefonu (nová aktivace u sestry) */
-export async function zapomenout() {
-  zastavit();
-  await SecureStore.deleteItemAsync(KLIC_TOKEN).catch(() => {});
-  zmenit(() => ({ hugoDoma: null, domovCache: null }));
-  stav = { ...zacatek(), medvidek: undefined, nastaveni: null, schranka: [], aktualni: null };
-  posluchaci.forEach((p) => p());
+function odemcenaRelace() {
+  if (!relace) throw new ApiChyba(401, 'Zadejte PIN.');
+  return relace;
 }
 
-/* ------------------------------------------------------------------ data */
-
-export async function obnovit() {
-  if (!ted().odemceno) return;
-  nastavit({ nacita: true });
+async function pozadavek<T>(r: Relace, cesta: string, method = 'GET', telo?: unknown) {
   try {
-    const [m, schranka] = await Promise.all([
-      zavolat<StavMedvidkaDomov | { zapujcka: null }>('GET', '/api/rodic/medvidek'),
-      zavolat<PolozkaDomov[]>('GET', '/api/rodic/upozorneni'),
-    ]);
-    const medvidek = m.zapujcka ? (m as StavMedvidkaDomov) : null;
-    const nastaveni = medvidek ? await zavolat<NastaveniDomov>('GET', '/api/rodic/medvidek/nastaveni').catch(() => ted().nastaveni) : null;
-    nastavit({ medvidek, schranka, nastaveni, nacita: false, aktualni: new Date().toISOString(), chyba: null }, true);
+    const data = await zavolat<T>(r.server, '/api/rodic' + cesta, {
+      token: r.token, signal: r.ctrl.signal, method, body: JSON.stringify(telo),
+    });
+    if (relace !== r) throw new ApiChyba(401, 'Přístup skončil.');
+    return data;
   } catch (e) {
-    nastavit({ nacita: false, chyba: e instanceof ApiChyba ? e.message : 'Bez spojení.' });
+    if (relace === r && e instanceof ApiChyba && (e.status === 401 || e.status === 403)) zamknout(true);
+    throw e;
   }
 }
 
-export async function ulozitNastaveni(z: Partial<ZmenaNastaveni>): Promise<NastaveniDomov> {
-  const n = await zavolat<NastaveniDomov>('PUT', '/api/rodic/medvidek/nastaveni', z);
-  nastavit({ nastaveni: n }, true);
+function jePolozka(p: unknown): p is PolozkaDomov {
+  return jeObjekt(p) && typeof p.id === 'string' && typeof p.cas === 'string' && typeof p.nadpis === 'string'
+    && typeof p.text === 'string' && typeof p.nalehave === 'boolean' && typeof p.precteno === 'boolean'
+    && ['prosba', 'upozorneni', 'souhrn', 'strach', 'zapujcka'].some((typ) => typ === p.typ);
+}
+
+function jeMedvidek(m: unknown): m is StavMedvidkaDomov {
+  return jeObjekt(m) && jeObjekt(m.zapujcka) && typeof m.zapujcka.do === 'string'
+    && typeof m.nazev === 'string' && typeof m.online === 'boolean';
+}
+
+function jeNastaveni(n: unknown): n is NastaveniDomov {
+  return jeObjekt(n) && typeof n.hlasitost === 'number' && typeof n.jas === 'number'
+    && typeof n.hlas === 'string' && typeof n.jazyk === 'string' && Array.isArray(n.hlasy)
+    && n.hlasy.every((h) => jeObjekt(h) && typeof h.id === 'string' && typeof h.nazev === 'string');
+}
+
+/** Při souběhu má čerstvá živá zpráva přednost před dříve vyžádaným snímkem. */
+export async function obnovit() {
+  const r = relace;
+  if (!r) return;
+  const poradi = ++r.nacteni;
+  const pred = stav;
+  nastavit({ nacita: true });
+  try {
+    const [m, polozky] = await Promise.all([
+      pozadavek<unknown>(r, '/medvidek'),
+      pozadavek<unknown>(r, '/upozorneni'),
+    ]);
+    if (relace !== r || poradi !== r.nacteni) return;
+    const medvidek = pred.medvidek !== stav.medvidek ? stav.medvidek : jeObjekt(m) && m.zapujcka === null ? null : m;
+    if ((medvidek !== null && !jeMedvidek(medvidek)) || !Array.isArray(polozky)) throw new ApiChyba(-2, 'Neplatná odpověď.');
+    const zpravy = polozky.filter(jePolozka);
+    const nove = stav.schranka.filter((p) => !pred.schranka.includes(p));
+    const schranka = [...nove, ...zpravy.filter((p) => !nove.some((x) => p.id === x.id))].slice(0, 100);
+    nastavit({ medvidek, schranka, chyba: null, aktualni: new Date().toISOString(),
+      ...(medvidek ? {} : { nastaveni: null }) });
+    if (!r.ws) otevrit(r);
+    if (medvidek) {
+      const n = await pozadavek<unknown>(r, '/medvidek/nastaveni');
+      if (relace !== r || poradi !== r.nacteni || !stav.medvidek || pred.nastaveni !== stav.nastaveni) return;
+      if (!jeNastaveni(n)) throw new ApiChyba(-2, 'Neplatná odpověď.');
+      nastavit({ nastaveni: n });
+    }
+  } catch (e) {
+    if (relace !== r || poradi !== r.nacteni) return;
+    nastavit({ chyba: popisChyby(e) });
+    if (!r.ws && e instanceof ApiChyba && (e.status === 0 || e.status >= 500)) naplanovat(r);
+  } finally {
+    if (relace === r && poradi === r.nacteni) nastavit({ nacita: false });
+  }
+}
+
+export async function ulozitNastaveni(z: Partial<ZmenaNastaveni>) {
+  const r = odemcenaRelace();
+  const n = await pozadavek<unknown>(r, '/medvidek/nastaveni', 'PUT', z);
+  if (relace !== r || !stav.medvidek || !jeNastaveni(n)) throw new ApiChyba(-2, 'Nastavení se nepodařilo uložit.');
+  nastavit({ nastaveni: n });
   return n;
 }
 
-export const najit = () => zavolat<{ ok: boolean; online: boolean }>('POST', '/api/rodic/medvidek/najit');
-
-export async function precteno(id?: string) {
-  nastavit({ schranka: ted().schranka.map((p) => (!id || p.id === id ? { ...p, precteno: true } : p)) }, true);
-  await zavolat('POST', '/api/rodic/upozorneni/precteno', id ? { id } : {}).catch(() => {});
+export async function najit() {
+  return pozadavek<{ ok: boolean; online: boolean }>(odemcenaRelace(), '/medvidek/najit', 'POST', {});
 }
 
-export const zavritNalehave = () => nastavit({ nalehave: null });
+export async function precteno(id?: string) {
+  const r = relace;
+  if (!r) return;
+  const pred = stav.schranka;
+  try {
+    const data = await pozadavek<{ ok: boolean }>(r, '/upozorneni/precteno', 'POST', id ? { id } : {});
+    if (relace !== r) return;
+    if (!data?.ok) throw new ApiChyba(-2, 'Neplatná odpověď.');
+    nastavit({ chyba: null, schranka: stav.schranka.map((p) =>
+      (id ? p.id === id : pred.some((x) => p.id === x.id)) ? { ...p, precteno: true } : p) });
+  } catch {
+    if (relace === r) nastavit({ chyba: 'Označení se neuložilo. Zkuste zprávu označit znovu.' });
+  }
+}
 
-/** pro rychlé zobrazení jména a počtu nepřečtených i bez schránky */
-export const ja = () => zavolat<JaRodic>('GET', '/api/rodic/ja');
-
-/* ------------------------------------------------------------------ oznámení */
-
-function oznamit(p: PolozkaDomov) {
-  if (p.nalehave) nastavit({ nalehave: p });
-  // v popředí s otevřenou schránkou stačí obrazovka; jinak místní oznámení
-  Notifications.scheduleNotificationAsync({
-    content: { title: p.nalehave ? `Naléhavé: ${p.nadpis}` : p.nadpis, body: p.text, sound: p.nalehave ? 'default' : undefined, data: { domov: p.id } },
+function prijato(data: unknown) {
+  if (!jeObjekt(data)) return;
+  if (data.typ === 'stav' && (data.medvidek === null || jeMedvidek(data.medvidek))) {
+    const medvidek = data.medvidek;
+    const zmena = medvidek?.zapujcka.od !== stav.medvidek?.zapujcka.od;
+    nastavit({ medvidek, aktualni: new Date().toISOString(), ...(zmena ? { nastaveni: null } : {}) });
+    if (medvidek && zmena) void obnovit();
+    return;
+  }
+  if (data.typ !== 'upozorneni' && data.typ !== 'souhrn' && data.typ !== 'strach') return;
+  const p = data.polozka;
+  if (!jePolozka(p) || stav.schranka.some((x) => x.id === p.id)) return;
+  nastavit({ schranka: [p, ...stav.schranka].slice(0, 100), ...(p.nalehave ? { nalehave: p } : {}) });
+  if (AppState.currentState === 'active') return;
+  void Notifications.scheduleNotificationAsync({
+    content: { title: 'HUGO pro rodiče', body: p.nalehave ? 'V aplikaci je důležité upozornění.' : 'V aplikaci je nová zpráva.' },
     trigger: null,
   }).catch(() => {});
 }
 
-/* ------------------------------------------------------------------ WebSocket */
-
-const ODSTUPY = [1000, 2000, 5000, 10000];
-let ws: WebSocket | null = null;
-let pokus = 0;
-let casovac: ReturnType<typeof setTimeout> | null = null;
-let bezi = false;
-
-function prijato(text: string) {
-  let u: DomovUdalost | { typ: string };
-  try { u = JSON.parse(text); } catch { return; }
-  if (u.typ === 'stav') {
-    const m = (u as Extract<DomovUdalost, { typ: 'stav' }>).medvidek;
-    const skoncila = ted().medvidek && !m;
-    nastavit({ medvidek: m, aktualni: new Date().toISOString(), ...(skoncila ? { nastaveni: null } : {}) }, true);
-    if (m && !ted().nastaveni) void zavolat<NastaveniDomov>('GET', '/api/rodic/medvidek/nastaveni').then((n) => nastavit({ nastaveni: n }, true)).catch(() => {});
-    return;
-  }
-  if (u.typ === 'upozorneni' || u.typ === 'souhrn' || u.typ === 'strach') {
-    const p = (u as Extract<DomovUdalost, { polozka: PolozkaDomov }>).polozka;
-    if (!p?.id || ted().schranka.some((x) => x.id === p.id)) return;
-    nastavit({ schranka: [p, ...ted().schranka].slice(0, 100) }, true);
-    oznamit(p);
-  }
-  // ping a neznámé typy ignorujeme
+function naplanovat(r: Relace) {
+  if (relace !== r || r.dalsi) return;
+  nastavit({ spojeni: 'obnovuji' });
+  r.dalsi = setTimeout(() => {
+    r.dalsi = undefined;
+    if (relace === r) void obnovit();
+  }, [1000, 2000, 5000, 10000][Math.min(3, r.pokus++)]);
 }
 
-function naplanovat() {
-  if (!bezi || casovac) return;
-  const d = ODSTUPY[Math.min(pokus++, ODSTUPY.length - 1)];
-  casovac = setTimeout(() => { casovac = null; void otevrit(); }, d);
-}
-
-async function otevrit() {
-  const server = ziskat().hugoDoma?.server;
-  const t = await token();
-  if (!bezi || !server || !t || !ted().odemceno) return;
-  nastavit({ spojeni: ted().aktualni ? 'obnovuji' : 'pripojuji' });
-  void obnovit();
+function otevrit(r: Relace) {
+  clearTimeout(r.dalsi);
+  r.dalsi = undefined;
   try {
-    const sock = new WebSocket(wsAdresa(server, t));
-    ws = sock;
-    sock.onopen = () => { pokus = 0; nastavit({ spojeni: 'ano' }); };
-    sock.onmessage = (e) => prijato(String(e.data));
-    sock.onclose = (e) => {
-      if (ws !== sock) return;
-      ws = null;
-      if (e.code === 4001) { nastavit({ odemceno: false, spojeni: 'ne' }); bezi = false; return; }
-      if (bezi) { nastavit({ spojeni: 'obnovuji' }); naplanovat(); }
+    const sock = new WebSocket(wsAdresa(r.server, r.token));
+    r.ws = sock;
+    const aktivni = () => relace === r && r.ws === sock;
+    function hlidat(ms: number) {
+      clearTimeout(r.kontrola);
+      r.kontrola = setTimeout(() => {
+        if (!aktivni()) return;
+        zavritSocket(r);
+        naplanovat(r);
+      }, ms);
+    }
+    hlidat(10000);
+    sock.onopen = () => {
+      if (!aktivni()) return;
+      r.pokus = 0;
+      nastavit({ spojeni: 'ano' });
+      hlidat(50000);
     };
+    sock.onmessage = (e) => {
+      if (!aktivni()) return;
+      hlidat(50000);
+      let data: unknown;
+      try { data = JSON.parse(String(e.data)); } catch { return; }
+      prijato(data);
+    };
+    sock.onclose = (e) => {
+      if (!aktivni()) return;
+      clearTimeout(r.kontrola);
+      r.ws = null;
+      if (e.code === 4001) zamknout(true);
+      else naplanovat(r);
+    };
+    sock.onerror = () => { /* onclose nebo časový limit */ };
   } catch {
-    naplanovat();
+    naplanovat(r);
   }
 }
-
-export function spustit() {
-  if (bezi) return;
-  bezi = true;
-  pokus = 0;
-  void otevrit();
-}
-
-export function zastavit() {
-  bezi = false;
-  if (casovac) clearTimeout(casovac);
-  casovac = null;
-  const s = ws;
-  ws = null;
-  s?.close();
-  nastavit({ spojeni: 'ne' });
-}
-
-AppState.addEventListener('change', (s) => {
-  if (s !== 'active' || !bezi) return;
-  if (!ws && !casovac) void otevrit();
-  else void obnovit();
-});

@@ -1,0 +1,245 @@
+import assert from 'node:assert/strict';
+import { afterEach, beforeEach, test } from 'node:test';
+import { appState, disk, dotazy, klic, klicenka, krok, oznameni, pozadi, secureStore, sit, TestSocket, uloziste, zpozdeni } from './nativni';
+import { aktivovat, najit, neprectene, obnovit, odemknout, popisChyby, precteno, stavDomova, ulozitNastaveni, zamknout } from '../src/net/domov';
+import { smazatTelefon } from '../src/net/soukromi';
+import { pripojitKodem, sdiletPripravu, stavNavstevy, zrusitParovani } from '../src/net/zive';
+import { dokoncitKrok, nacist, ziskat } from '../src/store/store';
+
+const server = 'https://centrum.test';
+const prihlaseni = (token = 'test-doma') => Response.json({ token, ucet: { id: '1', jmeno: 'Ada', dite: 'Ema' } });
+const medvidek = {
+  zapujcka: { od: '2026-01-01', do: '2026-01-15' }, nazev: 'Hugo doma',
+  online: true, mluvi: false, baterie: 50, posledni_rozhovor: null,
+};
+const n = { hlasitost: 50, jas: 75, jazyk: 'cs', hlas: '', hlasy: [], online: true };
+const polozka = {
+  id: '1', typ: 'prosba', cas: '2026-01-02T18:00:00Z', nadpis: 'Prosba', text: 'Soukromá zpráva',
+  nalehave: true, precteno: false,
+};
+function odpoved(url: string) {
+  if (url.endsWith('/aktivovat') || url.endsWith('/prihlasit')) return prihlaseni();
+  if (url.endsWith('/medvidek')) return Response.json(medvidek);
+  if (url.endsWith('/upozorneni')) return Response.json([]);
+  if (url.endsWith('/nastaveni')) return Response.json(n);
+  if (url.endsWith('/pripojit')) return Response.json({ token: 'test-navsteva', navsteva: { jmeno: 'Ema', vysetreni: 'odber' } });
+  if (url.endsWith('/navsteva')) return Response.json({ stav: 'ceka', udalosti: [] });
+  return Response.json({ ok: true });
+}
+const posledni = () => TestSocket.vsechny.at(-1)!;
+const prihlasit = async () => {
+  await aktivovat(server, 'ABC234', '123456');
+  await krok();
+  posledni().onopen?.();
+};
+
+beforeEach(() => {
+  appState.currentState = 'active';
+  sit(odpoved);
+});
+afterEach(async () => { await smazatTelefon(); });
+
+test('PIN použije uložený token jen pro původní centrum, aktivace jiného centra ho nikdy neobdrží', async () => {
+  await prihlasit();
+  assert.equal(new Headers(dotazy[0].init.headers).has('authorization'), false);
+  assert.equal(stavDomova().medvidek?.nazev, medvidek.nazev);
+  const stary = posledni();
+  zamknout();
+  assert.equal(stary.zavreny, true);
+  assert.equal(pozadi.size, 0);
+  await odemknout('123456');
+  await krok();
+  const pin = dotazy.find((d) => d.url.endsWith('/prihlasit'))!;
+  assert.equal(new Headers(pin.init.headers).get('authorization'), 'Bearer test-doma');
+  assert.deepEqual(JSON.parse(String(pin.init.body)), { ucet: '1', pin: '123456' });
+  assert.doesNotMatch(disk.get(klic)!, /123456|test-doma|Ema|Ada|Hugo doma/);
+  const jiny = 'https://druhe.test';
+  await aktivovat(jiny, 'ABC234', '123456');
+  await krok();
+  const novy = dotazy.find((d) => d.url === jiny + '/api/rodic/aktivovat')!;
+  assert.equal(new Headers(novy.init.headers).has('authorization'), false);
+  stary.close(4001);
+  assert.equal(stavDomova().odemceno, true);
+  assert.equal(pozadi.size, 1);
+});
+
+test('starší uložené zprávy a jména po načtení zmizí, postup a přihlášení zůstanou', async () => {
+  disk.set(klic, JSON.stringify({
+    domovCache: { schranka: [polozka], cas: polozka.cas }, hugoDoma: { ucet: '1', server, jmeno: 'Ada', dite: 'Ema' },
+    hotovo: { odber: ['priprava'] },
+  }));
+  klicenka.set('hugo_domov_token', 'puvodni');
+  await nacist();
+  assert.doesNotMatch(disk.get(klic)!, /domovCache|Ema|Ada|Soukromá/);
+  assert.equal(ziskat().hotovo.odber.length, 1);
+  assert.equal(neprectene(stavDomova()), 0);
+  await odemknout('123456');
+  await krok();
+  assert.equal(new Headers(dotazy[0].init.headers).get('authorization'), 'Bearer puvodni');
+  assert.equal(stavDomova().odemceno, true);
+});
+
+test('Najít posílá platný JSON a změny hlasitosti i jasu putují v jednom požadavku', async () => {
+  sit((url, init) => {
+    if (url.endsWith('/najit')) return Response.json({ ok: true, online: true });
+    if (init.method === 'PUT') return Response.json({ ...n, ...JSON.parse(String(init.body)) });
+    return odpoved(url);
+  });
+  await prihlasit();
+  assert.equal((await najit()).ok, true);
+  assert.equal(dotazy.at(-1)?.init.body, '{}');
+  assert.equal(new Headers(dotazy.at(-1)?.init.headers).get('content-type'), 'application/json');
+  await ulozitNastaveni({ hlasitost: 35, jas: 40 });
+  assert.equal(dotazy.filter((d) => d.init.method === 'PUT').length, 1);
+  assert.equal(stavDomova().nastaveni?.hlasitost, 35);
+  assert.equal(stavDomova().nastaveni?.jas, 40);
+});
+
+test('bez podpory Hugo domů není blokovaná návštěva ani příprava a cizí chybový text se nezobrazí', async () => {
+  sit((url) => url.endsWith('/aktivovat') ? Response.json({ chyba: 'Unknown path' }, { status: 404 }) : odpoved(url));
+  await assert.rejects(aktivovat(server, 'ABC234', '123456'), (e: unknown) => {
+    assert.match(popisChyby(e), /Hugo domů zde není dostupný/);
+    assert.doesNotMatch(popisChyby(e), /Unknown/);
+    return true;
+  });
+  assert.equal(stavDomova().odemceno, false);
+  await pripojitKodem(server, 'ABC234');
+  await krok();
+  dokoncitKrok('odber', 'priprava');
+  assert.equal(ziskat().navsteva?.vysetreni, 'odber');
+  assert.equal(ziskat().hotovo.odber.length, 1);
+});
+
+test('opětovný PIN po odpovědi 401 obnoví spojení, staré události neotevřou rodičovskou kartu', async () => {
+  let vyprselo = false;
+  sit((url) => vyprselo && url.endsWith('/medvidek') ? Response.json({}, { status: 401 }) : odpoved(url));
+  await prihlasit();
+  const prvni = posledni();
+  appState.currentState = 'background';
+  prvni.prijmout({ typ: 'upozorneni', polozka });
+  assert.equal(stavDomova().nalehave?.id, '1');
+  assert.equal(oznameni.length, 1);
+  assert.doesNotMatch(JSON.stringify(oznameni), /Soukromá|Prosba|Ema/);
+  vyprselo = true;
+  await obnovit();
+  assert.equal(stavDomova().odemceno, false);
+  assert.equal(stavDomova().nalehave, null);
+  assert.deepEqual(stavDomova().schranka, []);
+  assert.equal(pozadi.size, 0);
+  vyprselo = false;
+  await odemknout('123456');
+  await krok();
+  prvni.prijmout({ typ: 'upozorneni', polozka });
+  assert.equal(stavDomova().nalehave, null);
+  assert.notEqual(posledni(), prvni);
+  posledni().close(4001);
+  assert.equal(stavDomova().odemceno, false);
+});
+
+test('nová zpráva má přednost před starší schránkou a přečtení se potvrdí až po úspěchu', async () => {
+  const pozde = zpozdeni();
+  let nacitam = false;
+  let chyba = true;
+  sit((url) => {
+    if (url.endsWith('/upozorneni') && nacitam) return pozde.ceka;
+    if (url.endsWith('/precteno') && chyba) return Response.json({}, { status: 503 });
+    return odpoved(url);
+  });
+  await prihlasit();
+  nacitam = true;
+  const ceka = obnovit();
+  posledni().prijmout({ typ: 'strach', polozka });
+  posledni().prijmout({ typ: 'strach', polozka });
+  pozde.vyresit(Response.json([]));
+  await ceka;
+  assert.equal(neprectene(stavDomova()), 1);
+  await precteno('1');
+  assert.equal(neprectene(stavDomova()), 1);
+  assert.match(stavDomova().chyba!, /neuložilo/);
+  chyba = false;
+  await precteno();
+  assert.equal(neprectene(stavDomova()), 0);
+  assert.equal(stavDomova().chyba, null);
+});
+
+test('Smazat vše zruší oba odběry, obě pověření, oznámení, rozpracované přenosy i poslední zprávu', async () => {
+  const pozde = zpozdeni();
+  sit((url, init) => init.method === 'PUT' || url.endsWith('/priprava') ? pozde.ceka : odpoved(url));
+  await prihlasit();
+  const domov = posledni();
+  appState.currentState = 'background';
+  domov.prijmout({ typ: 'upozorneni', polozka });
+  await pripojitKodem(server, 'ABC234');
+  await krok();
+  const navsteva = posledni();
+  dokoncitKrok('odber', 'priprava');
+  sdiletPripravu(ziskat().vazba!);
+  assert.equal(klicenka.size, 2);
+  assert.equal(pozadi.size, 2);
+  assert.ok(ziskat().fronta);
+  const nastaveni = ulozitNastaveni({ jas: 80 });
+  assert.equal(await smazatTelefon(), true);
+  domov.prijmout({ typ: 'upozorneni', polozka });
+  navsteva.prijmout({ typ: 'hotovo', text: 'Pozdě' });
+  pozde.vyresit(Response.json({ ...n, jas: 80 }));
+  await assert.rejects(nastaveni);
+  await krok();
+  assert.equal(pozadi.size, 0);
+  assert.equal(klicenka.size, 0);
+  assert.equal(disk.size, 0);
+  assert.equal(oznameni.length, 0);
+  assert.equal(ziskat().fronta, null);
+  assert.equal(ziskat().hugoDoma, null);
+  assert.equal(stavDomova().nalehave, null);
+  assert.equal(stavDomova().nastaveni, null);
+  assert.equal(stavNavstevy().hotovo, null);
+  assert.equal(navsteva.zavreny && domov.zavreny, true);
+});
+
+test('opožděné přihlášení ani připojení k návštěvě neobnoví smazaná data', async () => {
+  const prvni = zpozdeni();
+  const druhe = zpozdeni();
+  sit((url) => url.endsWith('/aktivovat') ? prvni.ceka : druhe.ceka);
+  const a = aktivovat(server, 'ABC234', '123456');
+  const b = pripojitKodem(server, 'ABC234');
+  assert.equal(await smazatTelefon(), true);
+  prvni.vyresit(prihlaseni());
+  druhe.vyresit(odpoved('/pripojit'));
+  await Promise.all([a, b]);
+  assert.equal(stavDomova().odemceno, false);
+  assert.equal(ziskat().navsteva, null);
+  assert.equal(klicenka.size + disk.size + pozadi.size, 0);
+});
+
+test('selhání mazání klíčenky nebo disku nezamlčí a dovolí bezpečné opakování', async (t) => {
+  await prihlasit();
+  t.mock.method(secureStore, 'deleteItemAsync', async () => { throw new Error('test'); }, { times: 2 });
+  t.mock.method(uloziste, 'removeItem', async () => { throw new Error('test'); }, { times: 1 });
+  assert.equal(await smazatTelefon(), false);
+  assert.equal(stavDomova().odemceno, false);
+  assert.equal(pozadi.size, 0);
+  assert.equal(await smazatTelefon(), true);
+  assert.equal(klicenka.size + disk.size, 0);
+});
+
+test('odchod k dítěti během zápisu do klíčenky nezanechá nový přístup ani rodičovský odběr', async (t) => {
+  let pokracovat!: () => void;
+  const ceka = new Promise<void>((resolve) => { pokracovat = resolve; });
+  let zapisuje = 0;
+  t.mock.method(secureStore, 'setItemAsync', async (k: string, v: string) => {
+    zapisuje++;
+    await ceka;
+    klicenka.set(k, v);
+  });
+  const domov = aktivovat(server, 'ABC234', '123456');
+  const navsteva = pripojitKodem(server, 'DEF567');
+  await krok();
+  assert.equal(zapisuje, 2);
+  zamknout();
+  zrusitParovani();
+  pokracovat();
+  await Promise.all([domov, navsteva]);
+  assert.equal(klicenka.size + pozadi.size, 0);
+  assert.equal(ziskat().hugoDoma, null);
+  assert.equal(ziskat().navsteva, null);
+});

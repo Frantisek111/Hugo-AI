@@ -1,11 +1,28 @@
 /** Obal obrazovky, nálepka (kolečko s obrázkem) a scéna k lekci. */
 import type { ReactNode } from 'react';
-import { Pressable, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Alert, Pressable, View, type StyleProp, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { PixelArt, sedePixely } from '../components/PixelArt';
 import type { SpriteId } from '../components/sprites';
 import { barvy, rozmer } from '../theme';
+import { Tlacitko } from '../components/prvky';
+import { cs } from '../i18n/cs';
+import { smazatTelefon } from '../net/soukromi';
+
+export function SmazatTlacitko() {
+  const c = cs.rodic.pripojeni;
+  return (
+    <Tlacitko
+      text={c.smazat}
+      varianta="bila"
+      onPress={() => Alert.alert(c.smazat, c.smazatPotvrdit, [
+        { text: cs.obecne.zpet, style: 'cancel' },
+        { text: c.smazat, style: 'destructive', onPress: () => void smazatTelefon() },
+      ])}
+    />
+  );
+}
 
 export function Obrazovka({ children, barva = barvy.cream, style }: { children: ReactNode; barva?: string; style?: StyleProp<ViewStyle> }) {
   const okraje = useSafeAreaInsets();

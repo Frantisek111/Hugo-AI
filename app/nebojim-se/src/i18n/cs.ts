@@ -1,29 +1,5 @@
 /** Všechny texty rozhraní (texty o vyšetřeních jsou v content/procedures.ts). */
 
-/* Jednoduché skloňování křestních jmen (Ema → s Emou, Pochvalte Emu; Petr → s Petrem, Pochvalte Petra). */
-const samohl = /[aeiouyáéíóúůý]$/i;
-/** odhad: jména na -a/-e/-ie jsou dívčí (Ema, Rozálie, Nikol je výjimka a projde jako chlapecké, nevadí) */
-export const je = (j: string) => /(a|e)$/i.test(j.trim());
-export function instrumental(j: string): string {
-  const t = j.trim();
-  if (!t) return 'dítětem';
-  if (/a$/i.test(t)) return t.slice(0, -1) + 'ou';
-  if (/ie$/i.test(t)) return t.slice(0, -1) + 'í';
-  if (/e$/i.test(t)) return t + 'í';
-  if (/ek$/i.test(t)) return t.slice(0, -2) + 'kem';
-  if (samohl.test(t)) return t;
-  return t + 'em';
-}
-export function akuzativ(j: string): string {
-  const t = j.trim();
-  if (!t) return 'dítě';
-  if (/a$/i.test(t)) return t.slice(0, -1) + 'u';
-  if (/ek$/i.test(t)) return t.slice(0, -2) + 'ka';
-  if (samohl.test(t)) return t;
-  return t + 'a';
-}
-export const zvladl = (j: string) => (je(j) ? 'zvládla' : 'zvládl');
-
 export const cs = {
   app: 'HUGO – Nebojím se',
   obecne: {
@@ -35,14 +11,17 @@ export const cs = {
     precist: 'Přečíst nahlas',
     zvukZap: 'Zapnout zvuk',
     zvukVyp: 'Vypnout zvuk',
+    chybaCteni: 'Postup se nepodařilo načíst. Zkus to znovu, ať o něj nepřijdeš.',
+    chybaZapisu: 'Postup se neuložil. Zkus to znovu, než zavřeš aplikaci.',
+    chybaSmazani: 'Některá data zůstala v telefonu. Zkuste je prosím smazat znovu.',
   },
   uvod: {
     max: 'Ahoj, já jsem Hugo! Pomůžu ti připravit se do nemocnice.',
-    otazka: 'Kdo bude appku používat?',
+    otazka: 'Kdo tu bude s Hugem?',
     spolecny: 'Dítě s rodičem',
-    spolecnyPopis: 'Sdílený telefon. Otevře se cesta pro dítě, rodiče se dostanou dál podržením tlačítka.',
+    spolecnyPopis: 'Začneme hrou. Rodič otevře svou část podržením tlačítka.',
     rodic: 'Jen rodič',
-    rodicPopis: 'Telefon rodiče: příprava, živé zprávy z nemocnice a připojení k návštěvě.',
+    rodicPopis: 'Příprava a zprávy z návštěvy. Ke hrám se můžete kdykoli vrátit.',
   },
   volba: {
     max: 'Kam se chystáme? Vyber obrázek.',
@@ -50,7 +29,13 @@ export const cs = {
     zKodu: 'Nastaveno podle návštěvy',
   },
   mapa: {
-    start: 'START',
+    start: 'Začít',
+    ted: 'Teď',
+    pokracovat: (krok: string) => `Pokračovat – ${krok}`,
+    zacit: (krok: string) => `Začít – ${krok}`,
+    pokrok: (kolik: number, celkem: number) => `Hotovo ${kolik} z ${celkem}`,
+    hotovyPlan: 'Ukázat můj plán',
+    rozdelanyPlan: 'Dokončit plán',
     plan: 'Můj statečný plán',
     zmenit: 'Změnit',
     nalepky: 'Nálepky',
@@ -59,8 +44,9 @@ export const cs = {
     maxUvod: (nazev: string) => `Jdeme na ${nazev}. Ťukni na kolečko a začneme!`,
     maxHotovo: 'Všechno máš připravené. Jsi statečný tým!',
     maxPlan: 'Teď si vymyslíme tvůj statečný plán.',
+    navazat: (nazev: string) => `Na řadě je ${nazev}. Pokračujeme spolu?`,
     zamceno: 'Nejdřív dokonči předchozí kolečko.',
-    zNemocnice: 'Vyzkoušeno s Hugem v nemocnici',
+    zNemocnice: 'Zaznamenáno u Huga',
   },
   lekce: {
     co: 'Co se stane',
@@ -79,7 +65,9 @@ export const cs = {
     novaNalepka: 'Nová nálepka!',
     otocit: 'Ťukni a otoč ji',
     zpetNaMapu: 'Zpátky na cestu',
-    opustit: 'Opustit lekci?',
+    pauza: 'Přerušit lekci a vrátit se na cestu',
+    bezHry: 'Pokračovat bez hry',
+    cast: (cislo: number) => `Část ${cislo} ze 4`,
   },
   hry: {
     kdoSedi: 'Vyber, kdo bude s tebou',
@@ -107,7 +95,12 @@ export const cs = {
   plan: {
     nadpis: 'Můj statečný plán',
     max: 'Vymyslíme spolu, co ti pomůže. Neexistuje špatná odpověď.',
-    hotovo: 'Tohle je tvůj plán. Hugo si ho zapamatuje a v nemocnici ti ho připomene.',
+    hotovo: 'Tohle je tvůj plán. Chceš ho takhle uložit?',
+    ulozeny: 'Tady je tvůj plán. Můžeš si ho nechat nebo změnit.',
+    jenDve: 'Vyber nejvíc dvě věci. Ťuknutím můžeš jednu zase odebrat.',
+    vybrano: (pocet: number) => `Vybráno ${pocet} ze 2`,
+    zavrit: 'Přerušit plán a vrátit se na cestu',
+    vTelefonu: 'Plán je uložený v telefonu.',
     ulozit: 'Uložit plán',
     odeslano: 'Plán poslán Hugovi do nemocnice',
     ceka: 'Plán se pošle, až bude spojení',
@@ -127,7 +120,7 @@ export const cs = {
   },
   rodic: {
     taby: { priprava: 'Příprava', zive: 'Živě', pripojeni: 'Připojení' },
-    kDitete: 'Zpět k dítěti',
+    kDitete: 'K dítěti',
     pokrok: 'Jak je dítě připravené',
     pokrokNic: 'Dítě zatím žádné kolečko nedokončilo.',
     planChybi: 'Plán si dítě zatím nevybralo.',
@@ -136,28 +129,19 @@ export const cs = {
     predNavstevou: 'Před návštěvou',
     tipy: 'Co funguje',
     zive: {
-      nepripojeno: 'Živé zprávy uvidíte během návštěvy',
-      nepripojenoPopis: 'Sestřička v nemocnici vám ukáže QR kód. Naskenujte ho v záložce Připojení.',
-      kPripojeni: 'Připojit k návštěvě',
       demo: 'Spustit ukázku',
-      maxOnline: 'Hugo je online',
-      maxOffline: 'Hugo je offline',
-      spojeni: 'Spojení se obnovuje…',
       strach: 'Strach na prstech',
-      pred: 'před',
-      po: 'po',
-      plan: 'Plán dítěte',
       prosby: 'Prosby',
-      prosbaVi: 'sestřička o tom ví',
+      prosbaVi: 'čeká na vyřízení',
       prosbaVyrizeno: 'vyřízeno',
       udalosti: 'Co se dělo',
       cekame: 'Čekáme na začátek',
-      hotovoNadpis: (j: string) => `${j} to ${zvladl(j)}!`,
-      pochvalte: (j: string) => `Pochvalte ${akuzativ(j)} konkrétně, co se povedlo a co pomohlo: „Moc hezky jsi ${je(j) ? 'dýchala' : 'dýchal'} s Hugem.“`,
+      hotovoNadpis: 'Vyšetření je za vámi',
+      pochvalte: 'Pochvalte dítě za to, co se mu povedlo a co mu pomohlo.',
     },
     pripojeni: {
       nadpis: 'Připojení k návštěvě',
-      popis: 'Kód dostanete od sestřičky (tlačítko „Pozvat rodiče“). Ukazujeme jen kroky vyšetření, strach a prosby. Rozhovor dítěte s Hugem zůstává soukromý.',
+      popis: 'Použijte pozvánku od sestřičky. Uvidíte průběh návštěvy. O sdílení přípravy rozhodnete zvlášť.',
       skenovat: 'Naskenovat QR kód',
       kod: 'Kód ze 6 znaků',
       pripojit: 'Připojit',
@@ -165,11 +149,10 @@ export const cs = {
       pripojeno: 'Připojeno k návštěvě',
       odpojit: 'Odpojit',
       demo: 'Ukázka bez serveru',
-      demoPopis: 'Přehraje celou návštěvu nanečisto. Na prezentaci, bez internetu.',
       chybaKod: 'Kód má 6 písmen nebo čísel.',
       chybaSpojeni: 'Centrum neodpovídá. Zkontrolujte internet nebo adresu.',
       chybaNeplatny: 'Kód neplatí nebo návštěva skončila. Požádejte sestřičku o nový.',
-      kamera: 'Pro skenování potřebujeme kameru.',
+      kamera: 'Kamera slouží ke čtení QR kódu. Kód můžete zadat i ručně.',
       kameraPovolit: 'Povolit kameru',
       skenNapoveda: 'Namiřte na QR kód od sestřičky',
       nastaveni: 'Nastavení',
@@ -177,21 +160,17 @@ export const cs = {
       bezCestiny: 'Telefon nemá český hlas pro čtení nahlas, Hugo by mluvil s cizím přízvukem. V nastavení Převod textu na řeč stáhněte češtinu (Google: Nastavení hlasu → Instalovat hlasová data → Čeština).',
       doinstalovat: 'Otevřít nastavení hlasu',
       smazat: 'Smazat vše',
-      smazatPotvrdit: 'Smazat postup, plán, nálepky a připojení? Nejde to vrátit.',
+      smazatPotvrdit: 'Z telefonu zmizí postup, plán, nálepky, zprávy i přístup k návštěvě a k Hugovi doma. Budete potřebovat nové kódy. Data v nemocnici se nezmění. Smazání nelze vrátit.',
       smazano: 'Vše smazáno',
-      soukromi: 'Data zůstávají v telefonu. Žádné účty ani sledování. Do nemocnice jde jen plán a dokončené kroky, a jen když jste připojení.',
-    },
-    oznameni: {
-      krok: (j: string, k: string) => `${j}: ${k}`,
-      hotovo: (j: string) => `${j} to ${zvladl(j)}!`,
+      soukromi: 'Příprava zůstává v telefonu, dokud ji pro konkrétní návštěvu nesdílíte. K Hugovi doma se přihlašujete zvlášť pomocí PINu.',
     },
   },
   domov: {
     tab: 'Můj Hugo',
-    tabUpozorneni: 'Upozornění',
+    tabUpozorneni: 'Zprávy',
     tabNavsteva: 'Návštěva',
     pripojitNadpis: 'Hugo domů',
-    pripojitPopis: 'Když vám nemocnice půjčí Huga domů, uvidíte tu, jak se mu daří, a dostanete prosby vašeho dítěte. Sestřička vám ukáže aktivační QR kód.',
+    pripojitPopis: 'Pokud vám nemocnice půjčila Huga domů, použijte aktivační kód od sestřičky. K přípravě ani ke sledování návštěvy ho nepotřebujete.',
     skenovat: 'Naskenovat aktivační kód',
     kodRucne: 'Nebo zadejte kód',
     dalsi: 'Pokračovat',
@@ -199,21 +178,21 @@ export const cs = {
     pinPopis: 'Šest číslic. Příště ho zadáte místo kódu.',
     pinZnovu: 'Zadejte PIN ještě jednou',
     pinNesedi: 'PINy se neshodují. Zkuste to znovu.',
-    odemknoutNadpis: (j: string) => `Ahoj, ${j}`,
-    odemknoutPopis: 'Zadejte PIN.',
+    odemknoutNadpis: 'Odemknout Huga doma',
+    odemknoutPopis: 'Zadejte svůj šestimístný PIN.',
     jinyTelefon: 'Aktivovat znovu',
     jinyTelefonPotvrdit: 'Zapomenout účet na tomto telefonu? Pro nové připojení budete potřebovat kód od sestřičky.',
     adresa: 'Adresa centra',
     doma: (d: string) => `Doma do ${d}`,
-    online: 'Hugo je zapnutý',
-    offline: 'Hugo je vypnutý nebo bez Wi-Fi',
+    online: 'Hugo je připojený',
+    offline: 'Hugo není připojený',
     mluvi: 'Hugo si právě povídá',
-    posledni: (c: string) => `Naposledy si povídali ${c}`,
-    nikdy: 'Zatím si nepovídali',
+    posledni: (c: string) => `Poslední rozhovor ${c}`,
+    nikdy: 'Zatím bez rozhovoru',
     baterie: (b: number) => `Baterie ${b} %`,
     najit: 'Najít medvídka',
     najitOk: 'Hugo bliká a pípá.',
-    najitOffline: 'Hugo je vypnutý, teď ho najít nejde.',
+    najitOffline: 'Hugo není připojený. Teď ho najít nejde.',
     nastaveni: 'Nastavení',
     zadnaZapujcka: 'Hugo teď u vás není',
     zadnaZapujckaPopis: 'Až vám ho nemocnice půjčí, objeví se tady.',
@@ -224,10 +203,10 @@ export const cs = {
     hlas: 'Hlas',
     hlasVychozi: 'Jako v nemocnici',
     jazyk: 'Jazyk',
-    jazyky: { cs: 'Čeština', sk: 'Slovenčina', en: 'English', uk: 'Українська' } as Record<string, string>,
-    ulozeno: 'Uloženo ✓',
+    jazyky: { cs: 'Čeština', sk: 'Slovenština', en: 'Angličtina', uk: 'Ukrajinština' } as Record<string, string>,
+    ulozeno: 'Nastavení je uložené.',
     ukladam: 'Ukládám…',
-    offlineUlozi: 'Hugo je vypnutý. Změna se použije, až se připojí.',
+    offlineUlozi: 'Nastavení je uložené. Hugo ho použije, až se připojí.',
     schrankaPrazdna: 'Zatím žádné zprávy',
     schrankaPrazdnaPopis: 'Když dítě o něco požádá nebo Hugo něco zaznamená, přijde to sem i jako oznámení.',
     precistVse: 'Označit vše jako přečtené',
@@ -237,11 +216,5 @@ export const cs = {
     linka: 'Linka bezpečí 116 111',
     rozumim: 'Rozumím, jdu za ním',
     odhlasit: 'Zamknout',
-  },
-  stav: {
-    povida: (j: string) => `Hugo si teď povídá s ${instrumental(j)}`,
-    dycha: (j: string) => `Hugo teď dýchá s ${instrumental(j)}`,
-    ceka: 'Hugo čeká',
-    offline: 'Hugo je offline',
   },
 };

@@ -1,9 +1,8 @@
 /** Stavební kostky rozhraní: 3D tlačítka s „retem“, karty, ukazatel postupu, bublina Huga, texty. */
 import { memo, useEffect, useRef, type ReactNode } from 'react';
-import { Pressable, StyleSheet, Text, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
+import { Pressable, StyleSheet, Text, useWindowDimensions, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import Animated, {
   cancelAnimation,
-  runOnJS,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
@@ -44,14 +43,14 @@ export function Mono({ children, velikost = 12, barva = barvy.fg2, style }: { ch
 
 export type Varianta = 'lav' | 'mint' | 'pink' | 'peach' | 'sky' | 'plum' | 'bila' | 'seda';
 const vzhled: Record<Varianta, { tvar: string; ret: string; text: string; okraj?: string }> = {
-  lav: { tvar: barvy.lav, ret: barvy.lavLip, text: barvy.white },
+  lav: { tvar: barvy.lavLip, ret: barvy.lavText, text: barvy.white },
   mint: { tvar: barvy.mint, ret: barvy.mintLip, text: barvy.plum },
   pink: { tvar: barvy.pink, ret: barvy.pinkLip, text: barvy.plum },
   peach: { tvar: barvy.peach, ret: barvy.peachLip, text: barvy.plum },
   sky: { tvar: barvy.sky, ret: barvy.skyLip, text: barvy.plum },
   plum: { tvar: barvy.plum, ret: barvy.plumLip, text: barvy.cream },
   bila: { tvar: barvy.white, ret: barvy.creamLip, text: barvy.ink, okraj: barvy.line },
-  seda: { tvar: barvy.grey, ret: barvy.greyLip, text: barvy.greyText },
+  seda: { tvar: barvy.grey, ret: barvy.greyLip, text: barvy.fg2 },
 };
 
 export const Tlacitko = memo(function Tlacitko({
@@ -129,7 +128,7 @@ export const Tlacitko = memo(function Tlacitko({
           <>
             {ikona}
             {text ? (
-              <Text style={{ fontFamily: pismo.nadpis, fontSize: velikostTextu, color: v.text, letterSpacing: proklad(velikostTextu) * 0.5 }} numberOfLines={2}>
+              <Text style={{ flexShrink: 1, textAlign: 'center', fontFamily: pismo.nadpis, fontSize: velikostTextu, color: v.text, letterSpacing: proklad(velikostTextu) * 0.5 }}>
                 {text}
               </Text>
             ) : null}
@@ -169,7 +168,7 @@ export const Postup = memo(function Postup({ hodnota, barva = barvy.mint }: { ho
 
 /* ------------------------------------------------------------------ reproduktor */
 
-export function Reproduktor({ id, text, barva = barvy.lav, velikost = 44 }: { id: string; text: string; barva?: string; velikost?: number }) {
+export function Reproduktor({ id, text, barva = barvy.lavText, velikost = 44 }: { id: string; text: string; barva?: string; velikost?: number }) {
   return (
     <Pressable
       accessibilityRole="button"
@@ -241,11 +240,12 @@ export function MaxRika({
     const t = setTimeout(() => rict(id, text), 250);
     return () => clearTimeout(t);
   }, [id, text, precist]);
-  const maskot = <Maskot nalada={nalada} velikost={velikost} />;
+  const { width, fontScale } = useWindowDimensions();
+  const velikostHuga = Math.min(velikost, Math.max(48, (width - 210) / (1.45 * fontScale)));
   return (
     <View style={[{ flexDirection: strana === 'vlevo' ? 'row' : 'row-reverse', alignItems: 'flex-end', gap: 6 }, style]}>
-      {maskot}
-      <View style={{ flex: 1, marginBottom: velikost * 0.25 }}>
+      <Maskot nalada={nalada} velikost={velikostHuga} />
+      <View style={{ flex: 1, marginBottom: velikostHuga * 0.25 }}>
         <View
           style={{
             backgroundColor: barvy.white,
@@ -263,7 +263,7 @@ export function MaxRika({
           <Text style={{ flex: 1, fontFamily: pismo.teloTucne, fontSize: 17, lineHeight: 23, color: barvy.ink }} accessibilityLiveRegion="polite">
             {text}
           </Text>
-          <Reproduktor id={id} text={text} velikost={40} />
+          <Reproduktor id={id} text={text} />
         </View>
         {/* ocásek bubliny k Hugovi */}
         <View
@@ -301,7 +301,8 @@ export function Hvezdy({ zvyraznit }: { zvyraznit?: boolean }) {
   return (
     <Animated.View
       style={[{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, height: 40, borderRadius: 20, backgroundColor: barvy.white, borderWidth: 2, borderColor: barvy.line }, styl]}
-      accessibilityLabel={`${pocet} ${cs.sbirka.odvaha}`}
+      accessible
+      accessibilityLabel={`Hvězdy odvahy, ${pocet}`}
     >
       <PixelArt sprite="hvezda" velikost={20} />
       <Text style={{ fontFamily: pismo.nadpis, fontSize: 17, color: barvy.ink }}>{pocet}</Text>
@@ -313,27 +314,32 @@ export function Hvezdy({ zvyraznit }: { zvyraznit?: boolean }) {
 
 export function DrzTlacitko({ text, onHotovo, style }: { text: string; onHotovo: () => void; style?: StyleProp<ViewStyle> }) {
   const p = useSharedValue(0);
+  const omezit = useReducedMotion();
   const styl = useAnimatedStyle(() => ({ width: `${p.value * 100}%` }));
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`${text}. ${cs.mapa.drzProRodice}`}
       accessibilityHint={cs.mapa.drzProRodice}
+      accessibilityActions={[{ name: 'longpress', label: cs.brana.drz }]}
+      onAccessibilityAction={(e) => {
+        if (e.nativeEvent.actionName === 'longpress') onHotovo();
+      }}
+      delayLongPress={2000}
+      onLongPress={onHotovo}
       onPressIn={() => {
         void hmat.lehce();
-        p.value = withTiming(1, { duration: 2000, easing: Easing.linear }, (hotovo) => {
-          if (hotovo) runOnJS(onHotovo)();
-        });
+        // Délku držení měří Pressable, i když systém zkrátí nebo úplně vypne animace.
+        if (!omezit) p.set(withTiming(1, { duration: 2000, easing: Easing.linear }));
       }}
       onPressOut={() => {
         cancelAnimation(p);
         p.set(withTiming(0, { duration: 200 }));
       }}
-      onAccessibilityAction={() => onHotovo()}
-      style={[{ height: 44, borderRadius: 22, overflow: 'hidden', backgroundColor: 'rgba(43,31,59,0.06)', justifyContent: 'center', paddingHorizontal: 18 }, style]}
+      style={[{ minHeight: 44, borderRadius: 22, overflow: 'hidden', backgroundColor: barvy.track, justifyContent: 'center', paddingHorizontal: 14 }, style]}
     >
       <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: barvy.lavLight }, styl]} />
-      <Text style={{ fontFamily: pismo.teloTucne, fontSize: 14, color: barvy.fg2, textAlign: 'center' }}>{text}</Text>
+      <Text style={{ fontFamily: pismo.teloTucne, fontSize: 14, color: barvy.ink, textAlign: 'center' }}>{text} · {cs.mapa.drzProRodice}</Text>
     </Pressable>
   );
 }
@@ -354,7 +360,7 @@ export function ZvukTlacitko() {
       }}
       style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: barvy.white, borderWidth: 2, borderColor: barvy.line, alignItems: 'center', justifyContent: 'center' }}
     >
-      <IkonaRepro barva={ztlumeno ? barvy.greyText : barvy.ink} velikost={22} ztlumeno={ztlumeno} />
+      <IkonaRepro barva={ztlumeno ? barvy.fg2 : barvy.ink} velikost={22} ztlumeno={ztlumeno} />
     </Pressable>
   );
 }

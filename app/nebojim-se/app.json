@@ -9,6 +9,7 @@
     "backgroundColor": "#fbf4e6",
     "android": {
       "package": "cz.hugoai.hugo.nebojimse",
+      "allowBackup": false,
       "versionCode": 2,
       "adaptiveIcon": {
         "backgroundColor": "#FBF4E6",
@@ -26,7 +27,7 @@
       "expo-secure-store",
       ["expo-audio", { "microphonePermission": false }],
       "expo-font",
-      ["expo-build-properties", { "android": { "minSdkVersion": 24, "usesCleartextTraffic": true } }]
+      ["expo-build-properties", { "android": { "minSdkVersion": 24, "usesCleartextTraffic": false } }]
     ]
   }
 }

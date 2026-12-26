@@ -13,6 +13,11 @@ export const barvy = {
   white: '#ffffff',
   // odvozené: spodní „ret“ 3D tlačítek a tlumené texty
   lavLip: '#6c55b8',
+  lavText: '#554098',
+  chyba: '#963751',
+  potvrzeni: '#1e6857',
+  parentButton: 'rgba(251,244,230,0.12)',
+  track: 'rgba(43,31,59,0.06)',
   mintLip: '#3fa586',
   pinkLip: '#c4547a',
   peachLip: '#d9925d',

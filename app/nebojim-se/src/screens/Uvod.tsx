@@ -18,22 +18,22 @@ export function Uvod() {
         <Tlacitko
           varianta="lav"
           vyska={132}
-          label={cs.uvod.spolecny}
+          label={cs.uvod.spolecny + '. ' + cs.uvod.spolecnyPopis}
           onPress={() => {
             zmenit(() => ({ domov: 'dite' }));
             nav.znovu(ziskat().vysetreni ? { jmeno: 'mapa' } : { jmeno: 'volba' });
           }}
         >
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 14 }}>
-            <View style={{ flexDirection: 'row' }}>
-              <PixelArt sprite="dite" velikost={48} />
-              <PixelArt sprite="maminka" velikost={48} />
+          <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 16 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'flex-end' }}>
+              <PixelArt sprite="dite" velikost={30} />
+              <PixelArt sprite="maminka" velikost={38} />
             </View>
             <View style={{ flex: 1, gap: 4 }}>
               <Nadpis velikost={21} barva={barvy.white}>
                 {cs.uvod.spolecny}
               </Nadpis>
-              <Telo velikost={14} barva={barvy.lavPale}>
+              <Telo velikost={15} barva={barvy.white}>
                 {cs.uvod.spolecnyPopis}
               </Telo>
             </View>
@@ -42,17 +42,19 @@ export function Uvod() {
         <Tlacitko
           varianta="bila"
           vyska={118}
-          label={cs.uvod.rodic}
+          label={cs.uvod.rodic + '. ' + cs.uvod.rodicPopis}
           onPress={() => {
             zmenit(() => ({ domov: 'rodic' }));
             nav.znovu({ jmeno: 'rodic' });
           }}
         >
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 14 }}>
-            <PixelArt sprite="tatinek" velikost={48} />
+          <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 16 }}>
+            <View style={{ width: 68, alignItems: 'center' }}>
+              <PixelArt sprite="tatinek" velikost={44} />
+            </View>
             <View style={{ flex: 1, gap: 4 }}>
               <Nadpis velikost={21}>{cs.uvod.rodic}</Nadpis>
-              <Telo velikost={14} barva={barvy.fg2}>
+              <Telo velikost={15} barva={barvy.fg2}>
                 {cs.uvod.rodicPopis}
               </Telo>
             </View>
