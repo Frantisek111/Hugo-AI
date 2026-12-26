@@ -285,15 +285,22 @@ function Ovladani({ p }: { p: PohledZarizeni }) {
   );
 }
 
-function VratitList({ p, otevreno, onZavrit }: { p: PohledZarizeni; otevreno: boolean; onZavrit: () => void }) {
+function VratitList({ p, navsteva, pripojeno, onZavrit }: {
+  p: PohledZarizeni;
+  navsteva: string | null;
+  pripojeno: boolean;
+  onZavrit: () => void;
+}) {
   const oznam = useOznam();
   const [busy, setBusy] = useState(false);
   const [chyba, setChyba] = useState('');
   async function vratit() {
+    if (busy || !pripojeno) return;
     setBusy(true);
     setChyba('');
     try {
-      const v = vyhodnotit(await api.vratit(p.device.id), `Pacient je odepnutý od medvídka ${p.device.nazev}. Údaje o dítěti jsou smazané.`);
+      // I původní stav bez návštěvy musí server porovnat s aktuálním přiřazením.
+      const v = vyhodnotit(await api.vratit(p.device.id, navsteva), 'Pacient je odepnutý. Medvídka nyní očistěte.');
       if (!v.hotovo) {
         setChyba(v.text);
         return;
@@ -301,27 +308,33 @@ function VratitList({ p, otevreno, onZavrit }: { p: PohledZarizeni; otevreno: bo
       oznam({ ton: v.tone, text: v.text });
       onZavrit();
     } catch (e) {
-      setChyba(e instanceof ApiChyba ? e.message : 'Pacienta se nepodařilo odepnout.');
+      if (e instanceof ApiChyba && e.status === 409) {
+        oznam({ ton: 'danger', text: 'Návštěva se změnila. Zkontrolujte medvídka na oddělení.' });
+        onZavrit();
+      } else {
+        setChyba(e instanceof ApiChyba ? e.message : 'Pacienta se nepodařilo odepnout.');
+      }
     } finally {
       setBusy(false);
     }
   }
   return (
     <List
-      otevreno={otevreno}
+      otevreno
       onZavrit={() => { if (!busy) onZavrit(); }}
       nadpis={`Odepnout pacienta od medvídka ${p.device.nazev}?`}
       popis="Smaže se jméno a věk dítěte, paměť medvídka, přepisy a souhrn. Nejde to vzít zpět."
       pata={
         <>
           <Tlacitko onClick={onZavrit} disabled={busy}>Nechat u dítěte</Tlacitko>
-          <Tlacitko varianta="nebezpecne plne" nacita={busy} onClick={() => void vratit()}>Odepnout a smazat</Tlacitko>
+          <Tlacitko varianta="nebezpecne plne" nacita={busy} disabled={!pripojeno} onClick={() => void vratit()}>Odepnout a smazat</Tlacitko>
         </>
       }
     >
       <p>Dítě: <b>{diteText(p.device)}</b></p>
       <p>Po odepnutí pacienta medvídka očistěte.</p>
       {!dostupny(p) ? <p className="muted">Medvídek není připojený. Údaje smaže, až se připojí.</p> : null}
+      {!pripojeno ? <p className="pruh spojeni" role="status">Čekám na spojení s Centrem.</p> : null}
       {chyba ? <p className="pruh spojeni" role="alert">{chyba}</p> : null}
     </List>
   );
@@ -336,29 +349,6 @@ export default function MedvidekScreen() {
   const device = snapshot?.zarizeni.find((d) => d.id === id);
   const p = device && snapshot ? pohledZarizeni(device, snapshot) : null;
   const v = snapshot ? slozitVysetreni(snapshot, id) : null;
-  const { odesilam, chyba, poslat } = useKroky(id, v?.faze ?? null);
-  const [zahajeno, setZahajeno] = useState(false);
-  const [vydat, setVydat] = useState(false);
-  const [vratit, setVratit] = useState(false);
-  const navstevaId = v?.navsteva?.id ?? null;
-  useEffect(() => setZahajeno(false), [id, navstevaId]);
-  // Další návštěva nebo odebraný medvídek nesmí zdědit otevřené potvrzení.
-  useEffect(() => {
-    setVratit(false);
-    setVydat(false);
-  }, [id, navstevaId, device?.oddeleni, p?.vydan]);
-
-  const faze = v?.faze ?? null;
-  const bezi = Boolean(p?.vydan) && (faze != null || odesilam != null || zahajeno);
-  const konec = v != null && faze != null && faze === v.kroky[v.kroky.length - 1];
-  const dalsi = v ? dalsiKrok(v.kroky, odesilam ?? faze) : null;
-
-  // Během vyšetření displej nezhasne (sestra má ruce plné a telefon položený).
-  const drzet = bezi && !konec;
-  useEffect(() => {
-    nativni.drzetDisplej(drzet);
-    return () => nativni.drzetDisplej(false);
-  }, [drzet]);
 
   const zpet = () => (window.history.length > 1 ? navigate(-1) : navigate('/', { replace: true }));
   const hlava = (
@@ -387,12 +377,35 @@ export default function MedvidekScreen() {
     );
   }
 
-  const zakazano = !v.dostupny;
+  // Při změně návštěvy ihned zahodit potvrzení, rozepsanou zprávu i rozpracovaný krok.
+  // U starších záznamů bez návštěvy se může změnit jen jméno či věk u stejného medvídka.
+  const klic = JSON.stringify([id, p.device.oddeleni, p.vydan, v.navsteva?.id, p.device.CHILD_NAME, p.device.CHILD_AGE]);
+  return <>{hlava}<DetailMedvidka key={klic} p={p} v={v} pripojeno={spojeni === 'pripojeno'} /></>;
+}
+
+function DetailMedvidka({ p, v, pripojeno }: { p: PohledZarizeni; v: PohledVysetreni; pripojeno: boolean }) {
+  const id = p.device.id;
+  const faze = v.faze;
+  const { odesilam, chyba, poslat } = useKroky(id, faze);
+  const [zahajeno, setZahajeno] = useState(false);
+  const [vydat, setVydat] = useState(false);
+  const [vratit, setVratit] = useState<{ navsteva: string | null } | null>(null);
+  const bezi = p.vydan && (faze != null || odesilam != null || zahajeno);
+  const konec = faze != null && faze === v.kroky[v.kroky.length - 1];
+  const dalsi = dalsiKrok(v.kroky, odesilam ?? faze);
+
+  // Během vyšetření displej nezhasne (sestra má ruce plné a telefon položený).
+  const drzet = bezi && !konec;
+  useEffect(() => {
+    nativni.drzetDisplej(drzet);
+    return () => nativni.drzetDisplej(false);
+  }, [drzet]);
+
+  const zakazano = !v.dostupny || !pripojeno;
   const vychoziDech = bezi && v.dychani;
 
   return (
     <>
-      {hlava}
       <main className="screen bez-tabu" id="obsah" data-hugo-vysetreni={bezi ? '' : undefined}>
         <Hlava p={p} v={v} dychani={vychoziDech} />
 
@@ -419,7 +432,7 @@ export default function MedvidekScreen() {
               ) : (
                 <p className="muted">Po zahájení povede Hugo dítě krok za krokem: {v.kroky.map((k) => KROK_POPIS[k]).join(', ')}. Další krok pošlete tlačítkem dole nebo tlačítkem na medvídkovi.</p>
               )}
-              {zakazano ? <p className="pruh spojeni" role="status">Medvídek není připojený. Další krok teď nelze odeslat.</p> : null}
+              {zakazano ? <p className="pruh spojeni" role="status">{pripojeno ? 'Medvídek není připojený.' : 'Čekám na spojení s Centrem.'} Další krok teď nelze odeslat.</p> : null}
               {chyba ? <p className="pruh spojeni" role="alert">{chyba}</p> : null}
             </section>
 
@@ -434,20 +447,20 @@ export default function MedvidekScreen() {
               <ChevronRight className="chevron" aria-hidden />
             </Link>
 
-            <JazykAZprava key={navstevaId ?? id} v={v} />
+            <JazykAZprava v={v} />
           </>
         )}
 
         <Ovladani p={p} />
 
         {p.vydan ? (
-          <Tlacitko varianta="nebezpecne" cele ikona={<RotateCcw aria-hidden />} onClick={() => setVratit(true)}>Odepnout pacienta a smazat údaje</Tlacitko>
+          <Tlacitko varianta="nebezpecne" cele disabled={!pripojeno} ikona={<RotateCcw aria-hidden />} onClick={() => setVratit({ navsteva: v.navsteva?.id ?? null })}>Odepnout pacienta a smazat údaje</Tlacitko>
         ) : null}
       </main>
 
       <div className="dole">
         {!p.vydan ? (
-          <Tlacitko varianta="primarni" velke disabled={spojeni !== 'pripojeno' || p.stav !== 'online'} ikona={<UserPlus aria-hidden />} onClick={() => setVydat(true)}>Vydat dítěti</Tlacitko>
+          <Tlacitko varianta="primarni" velke disabled={!pripojeno || p.stav !== 'online'} ikona={<UserPlus aria-hidden />} onClick={() => setVydat(true)}>Vydat dítěti</Tlacitko>
         ) : !bezi ? (
           <Tlacitko
             varianta="primarni"
@@ -473,7 +486,7 @@ export default function MedvidekScreen() {
       </div>
 
       <VydatList otevreno={vydat} zarizeniId={id} oddeleni={p.device.oddeleni} onZavrit={() => setVydat(false)} />
-      <VratitList p={p} otevreno={vratit} onZavrit={() => setVratit(false)} />
+      {vratit ? <VratitList p={p} navsteva={vratit.navsteva} pripojeno={pripojeno} onZavrit={() => setVratit(null)} /> : null}
     </>
   );
 }
