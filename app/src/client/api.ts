@@ -58,9 +58,9 @@ async function pozadavek<T>(url: string, init: RequestInit): Promise<T> {
   return data as T;
 }
 
-async function call<T>(method: string, url: string, body?: unknown): Promise<T> {
+async function call<T>(method: string, url: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   return pozadavek<T>(url, {
-    method,
+    method, signal,
     headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
@@ -120,7 +120,7 @@ export const api = {
   zkusitHlas: (id: string) => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/zkusit-hlas`),
   jazyk: (id: string, jazyk: Jazyk) => call<Device>('POST', `/api/zarizeni/${e(id)}/jazyk`, { jazyk }),
   navstevy: {
-    seznam: (stav: StavNavstevy) => call<Navsteva[]>('GET', `/api/navstevy?stav=${e(stav)}`),
+    seznam: (stav: StavNavstevy, signal?: AbortSignal) => call<Navsteva[]>('GET', `/api/navstevy?stav=${e(stav)}`, undefined, signal),
     nova: (req: NovaNavsteva) => call<Navsteva>('POST', '/api/navstevy', req),
     pozvat: (id: string) => call<PozvankaRodice>('POST', `/api/navstevy/${e(id)}/rodic`),
     zneplatnit: (id: string) => call<{ ok: boolean }>('DELETE', `/api/navstevy/${e(id)}/rodic`),

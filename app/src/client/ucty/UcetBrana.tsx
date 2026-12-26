@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
 import { LogIn, ServerOff, ShieldCheck } from 'lucide-react';
 import { OsobniCislo, PrvniSpravce } from '@shared/ucty';
 import { useLive } from '../hooks/useLive';
@@ -147,7 +147,7 @@ function Nacitani({ nedostupny }: { nedostupny: boolean }) {
 function HlidacZamku() {
   const { snapshot } = useLive();
   const zamceno = snapshot?.zamceno;
-  useEffect(() => snapshotRekl(zamceno), [zamceno]);
+  useLayoutEffect(() => snapshotRekl(zamceno), [zamceno]);
   return null;
 }
 

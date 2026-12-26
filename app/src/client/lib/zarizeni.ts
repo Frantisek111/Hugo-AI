@@ -19,6 +19,8 @@ export interface PohledZarizeni {
   videnoNaposled: string | null;
   /** Aktivní návštěvu i zbylé údaje dítěte je nutné před dalším vydáním vymazat vrácením. */
   vydan: boolean;
+  /** Návštěva ze stejného snímku jako údaje dítěte pro potvrzení vrácení. */
+  navstevaId?: string | null;
   /** je právě v rozhovoru */
   vRozhovoru: boolean;
 }
@@ -51,7 +53,11 @@ export function pohledZarizeni(device: Device, snapshot: Pick<Snapshot, 'spojeni
     stavText = spojeni.v_rozhovoru ? 'V rozhovoru' : akt && akt !== 'v klidu' ? `Online, ${akt}` : 'Online';
     tone = 'ok';
   }
-  return { device, spojeni, stav, stavText, tone, videnoNaposled: spojeni?.posledni_kontakt ?? null, vydan, vRozhovoru: Boolean(spojeni?.pripojeno && spojeni.v_rozhovoru) };
+  return {
+    device, spojeni, stav, stavText, tone, videnoNaposled: spojeni?.posledni_kontakt ?? null, vydan,
+    navstevaId: snapshot.navstevy?.[device.id]?.id ?? null,
+    vRozhovoru: Boolean(spojeni?.pripojeno && spojeni.v_rozhovoru),
+  };
 }
 
 const kratce = new Intl.RelativeTimeFormat('cs-CZ', { style: 'short' });

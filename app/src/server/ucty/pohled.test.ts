@@ -21,6 +21,8 @@ it('ani zamčený správce nedostane plán, FHIR, PAS, diagnostiku či zprávu d
     const uzivatel = { role: 'spravce', oddeleni: [] } as unknown as UzivatelVerejny;
     const zamek = snapshotProPohled(s, { uzivatel, zamceno: true });
     expect(JSON.stringify(zamek)).not.toContain(tajne);
+    const hlaseni = { ...s, upozorneni: s.upozorneni.map((u) => ({ ...u, prosba: false })) };
+    expect(JSON.stringify(snapshotProPohled(hlaseni, { uzivatel, zamceno: true }))).not.toContain(tajne);
     expect(zamek.zarizeni[0].pas).toBe(false);
     expect(zamek.upozorneni).toMatchObject([{ umisteni: d.umisteni, uroven: 'nalehave', citace: '' }]);
     expect(snapshotProPohled(s, { uzivatel, zamceno: false }).navstevy?.[d.id].fhir_patient).toBe(tajne);

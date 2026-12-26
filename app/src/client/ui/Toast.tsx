@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AlertTriangle, CheckCircle2, Info, OctagonAlert, X } from 'lucide-react';
 import { TONE_SOFT, type Tone } from './Badge';
 import { cn } from './cn';
@@ -48,21 +48,40 @@ const ICON: Record<Tone, ReactNode> = {
 const UNDO_MS = 10_000;
 
 /** Obal aplikace: vykresluje oznámení vpravo dole (na mobilu přes celou šířku). */
-export function ToastProvider({ children }: { children: ReactNode }) {
+export function ToastProvider({ children, pristup = '' }: { children: ReactNode; pristup?: string }) {
   const [items, setItems] = useState<ToastItem[]>([]);
   const nextId = useRef(1);
+  const relace = useMemo(() => Symbol(pristup), [pristup]);
+  const platna = useRef<symbol | null>(relace);
+  const lhuty = useRef(new Map<number, number>());
+  // Při zámku zrušit i akce „Vrátit zpět“. Opožděné požadavky si ponechají starou funkci show.
+  useLayoutEffect(() => {
+    platna.current = relace;
+    setItems([]);
+    const casovace = lhuty.current;
+    return () => {
+      platna.current = null;
+      casovace.forEach((timer) => window.clearTimeout(timer));
+      casovace.clear();
+    };
+  }, [relace]);
 
-  const dismiss = useCallback((id: number) => setItems((l) => l.filter((t) => t.id !== id)), []);
+  const dismiss = useCallback((id: number) => {
+    window.clearTimeout(lhuty.current.get(id));
+    lhuty.current.delete(id);
+    setItems((l) => l.filter((t) => t.id !== id));
+  }, []);
 
   const show = useCallback(
     ({ tone = 'neutral', text, durationMs, action }: ToastInput) => {
+      if (platna.current !== relace) return 0;
       const id = nextId.current++;
       const trvani = durationMs ?? (action ? UNDO_MS : 5000);
       setItems((l) => [...l.slice(-3), { id, tone, text, action }]);
-      if (trvani > 0) window.setTimeout(() => dismiss(id), trvani);
+      if (trvani > 0) lhuty.current.set(id, window.setTimeout(() => dismiss(id), trvani));
       return id;
     },
-    [dismiss],
+    [dismiss, relace],
   );
 
   const undo = useCallback(

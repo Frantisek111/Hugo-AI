@@ -1,26 +1,33 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { api, ApiChyba } from '../../api';
+import { useLive } from '../../hooks/useLive';
 import { detiText, type PohledZarizeni } from '../../lib/zarizeni';
 import { Button, Dialog, useToast } from '../../ui';
 import { vyhodnotit } from './model';
 
 /** „Odepnout pacienta“ je nevratné: maže údaje dítěte, proto jako jediná běžná akce sestry chce potvrzení. */
 export function VratitDialog({ pohled, onClose }: { pohled: PohledZarizeni | null; onClose: () => void }) {
+  return pohled ? <Potvrzeni key={pohled.device.id} puvodni={pohled} onClose={onClose} /> : null;
+}
+
+function Potvrzeni({ puvodni, onClose }: { puvodni: PohledZarizeni; onClose: () => void }) {
   const toast = useToast();
+  const { snapshot, spojeni } = useLive();
+  const [pohled] = useState(puvodni);
   const [busy, setBusy] = useState(false);
   const [chyba, setChyba] = useState('');
-  const id = pohled?.device.id;
-
-  useEffect(() => {
-    setChyba('');
-  }, [id]);
+  const { device, navstevaId = null } = pohled;
+  const nyni = snapshot?.zarizeni.find((d) => d.id === device.id);
+  const zmena = !nyni || (snapshot?.navstevy?.[device.id]?.id ?? null) !== navstevaId
+    || nyni.CHILD_NAME !== device.CHILD_NAME || nyni.CHILD_AGE !== device.CHILD_AGE || nyni.oddeleni !== device.oddeleni;
+  const nelze = zmena || spojeni !== 'pripojeno';
 
   async function vratit() {
-    if (!pohled) return;
+    if (busy || nelze) return;
     setBusy(true);
     setChyba('');
     try {
-      const v = vyhodnotit(await api.vratit(pohled.device.id), `Pacient je odepnutý od medvídka ${pohled.device.nazev}. Údaje o dítěti jsou smazané.`);
+      const v = vyhodnotit(await api.vratit(device.id, navstevaId), `Medvídek ${device.nazev} je vrácený. Údaje dítěte byly z medvídka smazány.`);
       if (!v.hotovo) {
         setChyba(v.text);
         return;
@@ -36,33 +43,37 @@ export function VratitDialog({ pohled, onClose }: { pohled: PohledZarizeni | nul
 
   return (
     <Dialog
-      open={pohled != null}
+      open
       onClose={() => {
         if (!busy) onClose();
       }}
-      title={pohled ? `Odepnout pacienta od medvídka ${pohled.device.nazev}?` : 'Odepnout pacienta?'}
-      description="Smaže se jméno a věk dítěte, paměť medvídka, přepisy rozhovorů a souhrn dne. Nejde to vrátit zpět."
+      title={zmena && !busy ? 'Zkontrolujte návštěvu' : `Odepnout pacienta od medvídka ${device.nazev}?`}
+      description={zmena ? undefined : 'Návštěva se uzavře a rodič ztratí přístup. Smaže se paměť medvídka, přepisy rozhovorů a souhrn dne. Údaje o návštěvě zůstanou v záznamech podle nastavené doby uchování.'}
       size="sm"
       footer={
         <>
           <Button onClick={onClose} disabled={busy} autoFocus>Zrušit</Button>
-          <Button variant="danger" loading={busy} onClick={() => void vratit()}>Odepnout a smazat údaje</Button>
+          <Button variant="danger" loading={busy} disabled={nelze} onClick={() => void vratit()}>Odepnout a smazat údaje</Button>
         </>
       }
     >
-      {pohled ? (
+      {zmena ? (
+        <p role="status">{busy ? 'Čekáme na potvrzení vrácení…' : 'Návštěva se mezitím změnila. Zavřete okno a zkontrolujte, kdo má medvídka nyní.'}</p>
+      ) : (
         <div className="flex flex-col gap-2">
           <p>
             <span className="text-text-muted">Dítě: </span>
             {detiText(pohled.device)}
           </p>
           <p className="font-medium">Po odepnutí pacienta medvídka očistěte.</p>
-          {pohled.stav !== 'online' && pohled.stav !== 'chyba' ? (
-            <p className="text-text-muted">Medvídek je offline. Své údaje smaže, až se připojí.</p>
+          {spojeni !== 'pripojeno' ? (
+            <p role="alert">Čekáme na spojení s Centrem. Vrácení zatím nelze potvrdit.</p>
+          ) : !snapshot?.spojeni?.[device.id]?.pripojeno ? (
+            <p className="text-warn-ink">Medvídek je odpojený. Údaje smaže až po připojení. Do té doby ho nepředávejte dalšímu dítěti.</p>
           ) : null}
-          {chyba ? <p role="alert" className="font-medium text-danger-ink">{chyba}</p> : null}
         </div>
-      ) : null}
+      )}
+      {chyba ? <p role="alert" className="font-medium text-danger-ink">{chyba}</p> : null}
     </Dialog>
   );
 }
