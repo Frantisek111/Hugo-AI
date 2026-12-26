@@ -8,6 +8,14 @@ Texty v `src/content/procedures.ts` jsou návrh pro rodiny. Zdravotníci zatím 
 - **Klidové EKG (`ekg`).** Prosíme dětskou kardiologii o kontrolu popisu elektrod a vysvětlení, proč při záznamu pomáhá klid. [Dětská kardiologie v Southamptonu, strany 1–2](https://www.uhs.nhs.uk/Media/UHS-website-2019/Patientinformation/Childhealth/Childrens-cardiology-outpatient-clinic-1518-PIL.pdf) popisuje měření elektrické činnosti srdce. [NHS](https://www.nhs.uk/tests-and-treatments/electrocardiogram/) upozorňuje, že odlepení elektrod může být nepříjemné.
 - **Ultrazvuk přes kůži (`uzv`).** Kód neurčuje vyšetřovanou část těla. Bříško a schované srdíčko patří do Hugovy hry. [FN Brno](https://www.fnbrno.cz/detska-nemocnice/klinika-radiologie-a-nuklearni-mediciny-oddeleni-detske-radiologie/ultrasonografie-uz/t8480) uvádí více vyšetřovaných oblastí a ohřátý gel. Podle [Alder Hey](https://www.alderhey.nhs.uk/international-and-private-care/radiology/services/ultrasound/) může gel chladit. [Children’s Minnesota](https://www.childrensmn.org/educationmaterials/childrensmn/article/16058/ultrasound/) popisuje možný tlak sondy. Prosíme dětskou radiologii o kontrolu těchto vjemů i obrázků ve hře.
 
+## Hra po krocích
+
+U deseti her si dítě může vybrat „Po krocích“ nebo „Původní hra“. Výběr doprovodu už funguje na jedno ťuknutí. Při zapnuté čtečce obrazovky nebo omezení pohybu se otevře hra po krocích. Způsob hraní lze změnit i během hry. Pokus pak začne od začátku. Do telefonu se dál ukládá jen to, na které kartě dítě skončilo.
+
+Dítě má na každé ze tří ťuknutí tolik času, kolik chce. Třeba ve hře na sochu uloží Huga, ukáže vlnku a přidá další. Telefon přitom nesleduje pohyb. U balónku se dítě nemusí řídit rytmem ani zadržovat dech. Hra s bříškem a schovaným srdíčkem patří Hugovi.
+
+Při zkoušce s rodinou nechte dítě najít „Po krocích“, poslechnout si pokyn znovu a změnit způsob hry. Se zvětšeným písmem a se čtečkou TalkBack ověřte, že je vždy jasné, co se stane po dalším ťuknutí. Zkuste i „Pokračovat bez hry“. Po dohrání i přeskočení následuje stejná otázka. Hra sama nepřidává hvězdu ani neposílá výsledky do nemocnice.
+
 ## Můj statečný plán
 
 Třetí otázka se ptá na držení za ruku. „Bez držení“ ponechává dítěti možnost mít u sebe doprovod. „Někdo jiný“ dovoluje vybrat další blízkou osobu bez zadání jména. Dítě vybírá jednu možnost a ve shrnutí ji může změnit. Při zkoušce s rodinami ověřte, že děti oběma volbám rozumějí a umějí svůj výběr opravit.

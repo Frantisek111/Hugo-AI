@@ -70,6 +70,11 @@ export const cs = {
     cast: (cislo: number) => `Část ${cislo} ze 4`,
   },
   hry: {
+    poKrocich: 'Po krocích',
+    staciTukat: 'Stačí ťukat',
+    poKrocichPopis: 'Po krocích. Stačí ťukat na jedno tlačítko. Času máš dost.',
+    puvodni: 'Původní hra',
+    krok: (cislo: number, celkem: number) => `Krok ${cislo} ${celkem === 3 ? 'ze' : 'z'} ${celkem}`,
     kdoSedi: 'Koho si přeješ mít u sebe?',
     doprovod: [
       { id: 'maminka', text: 'Maminka', ikona: 'maminka', veta: 'Přeješ si mít u sebe maminku.' },

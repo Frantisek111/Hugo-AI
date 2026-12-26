@@ -2,8 +2,8 @@
  * Lekce jednoho kroku: 1 Co se stane → 2 Co uvidíš / uslyšíš / ucítíš → 3 Zkusíme to nanečisto → 4 otázka → oslava.
  * Při návratu otevřeme stejnou kartu. Samotná hra se spustí od začátku.
  */
-import { useCallback, useMemo, useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useReducer, useState } from 'react';
+import { AccessibilityInfo, ScrollView, useWindowDimensions, View } from 'react-native';
 import Animated, { FadeOut, FadeInRight, useReducedMotion } from 'react-native-reanimated';
 import { MaxRika, Mono, Nadpis, Postup, Telo, Tlacitko, ZvukTlacitko } from '../components/prvky';
 import { ListZdola, Oslava } from '../components/Oslava';
@@ -11,6 +11,8 @@ import { PixelArt } from '../components/PixelArt';
 import type { SpriteId } from '../components/sprites';
 import { postupy, type Krok, type Vysetreni } from '../content/procedures';
 import { hry } from '../games';
+import { PoKrocich } from '../games/PoKrocich';
+import { kroky, prubeh, zacatek, type Rezim } from '../games/kroky';
 import { cs } from '../i18n/cs';
 import { useNav } from '../navigace';
 import { dokoncitKrok, ulozitLekci, ziskat } from '../store/store';
@@ -26,22 +28,93 @@ const PORADI: Karta[] = ['co', 'vjem', 'hra', 'otazka', 'oslava'];
 
 // Výsledek žije jen na kartě hry. Doběhnutý časovač nesmí potvrdit následující otázku.
 function Trenink({ v, k, zpet, dal }: { v: Vysetreni; k: Krok; zpet: () => void; dal: () => void }) {
-  const [hotovo, setHotovo] = useState(false);
-  const dokoncit = useCallback(() => setHotovo(true), []);
-  const Hra = hry[k.dite.hra];
+  const hra = k.dite.hra;
+  const [{ hotovo, rezim, pokus, krok }, poslat] = useReducer(prubeh, hra, zacatek);
+  const dokoncit = useCallback(() => poslat({ typ: 'dohrano', pokus }), [pokus]);
+  const [ctecka, setCtecka] = useState<boolean | null>(null);
+  const { width, fontScale } = useWindowDimensions();
+  const podSebou = width / fontScale < 300;
+  const klidnaHra = rezim === 'kroky' && hra !== 'kdoSedi' ? hra : null;
+  const Hra = hry[hra];
+
+  useEffect(() => {
+    if (hra === 'kdoSedi') return;
+    let aktivni = true;
+    let novaCtecka: boolean | undefined;
+    const zklidnit = () => {
+      umlcet();
+      poslat({ typ: 'zvolit', rezim: 'kroky' });
+    };
+    const hlas = AccessibilityInfo.addEventListener('screenReaderChanged', (zapnuto) => {
+      novaCtecka = zapnuto;
+      setCtecka(zapnuto);
+      if (zapnuto) zklidnit();
+    });
+    const pohyb = AccessibilityInfo.addEventListener('reduceMotionChanged', (zapnuto) => {
+      if (zapnuto) zklidnit();
+    });
+    void Promise.all([
+      AccessibilityInfo.isScreenReaderEnabled().catch(() => true),
+      AccessibilityInfo.isReduceMotionEnabled().catch(() => true),
+    ]).then(([cte, omezit]) => {
+      if (!aktivni) return;
+      setCtecka(novaCtecka ?? cte);
+      poslat({ typ: 'predvolba', ctecka: novaCtecka ?? cte, omezit });
+    });
+    return () => {
+      aktivni = false;
+      umlcet();
+      hlas.remove();
+      pohyb.remove();
+    };
+  }, [hra]);
+
+  const zvolit = (novy: Rezim) => {
+    if (novy === rezim) return;
+    umlcet();
+    poslat({ typ: 'zvolit', rezim: novy });
+  };
   return (
     <>
-      <ScrollView contentContainerStyle={{ padding: 20, gap: 14, paddingBottom: 24 }}>
-        <Nadpis velikost={26}>{cs.lekce.hra}</Nadpis>
-        <MaxRika id={idKroku(v, k.id, 'hra')} text={k.dite.hraUvod} nalada="mluvi" velikost={60} />
-        <Hra onHotovo={dokoncit} />
+      <ScrollView contentContainerStyle={{ padding: 20, gap: podSebou ? 12 : 16, paddingBottom: 16 }}>
+        <Nadpis velikost={podSebou ? 22 : 26}>{cs.lekce.hra}</Nadpis>
+        {hra !== 'kdoSedi' && !hotovo ? (
+          <View style={{ flexDirection: podSebou ? 'column' : 'row', gap: 8 }}>
+            <Tlacitko text={cs.hry.poKrocich} label={cs.hry.poKrocichPopis} varianta="bila" vybrane={rezim === 'kroky'}
+              style={podSebou ? undefined : { flex: 1 }} vyska={48} velikostTextu={16} onPress={() => zvolit('kroky')}>
+              <View style={{ flexShrink: 1, paddingVertical: 4 }}>
+                <Telo center tucne velikost={16}>{cs.hry.poKrocich}</Telo>
+                <Telo center velikost={14} barva={barvy.fg2}>{cs.hry.staciTukat}</Telo>
+              </View>
+            </Tlacitko>
+            <Tlacitko text={cs.hry.puvodni} varianta="bila" vybrane={rezim === 'puvodni'}
+              style={podSebou ? undefined : { flex: 1 }} vyska={48} velikostTextu={16} onPress={() => zvolit('puvodni')} />
+          </View>
+        ) : null}
+        {klidnaHra && !hotovo ? (
+          <PoKrocich v={v} hra={klidnaHra} krok={krok} ctecka={ctecka !== false} />
+        ) : null}
+        {hotovo && hra !== 'kdoSedi' ? (
+          <Scena ikona={k.ikona} barva={barvaVysetreni[v].svetla} ret={barvaVysetreni[v].hlavni} />
+        ) : null}
+        {rezim === 'puvodni' && (!hotovo || hra === 'kdoSedi') ? (
+          <>
+            <MaxRika id={idKroku(v, k.id, 'hra')} text={k.dite.hraUvod} nalada="mluvi" velikost={60} precist={hra === 'kdoSedi' || ctecka === false} />
+            <Hra key={pokus} onHotovo={dokoncit} />
+          </>
+        ) : null}
       </ScrollView>
       {hotovo ? (
         <ListZdola dobre nadpis={cs.lekce.super} text={cs.lekce.hraHotova} tlacitko={cs.obecne.pokracovat} onDal={dal} />
       ) : (
-        <View style={{ padding: 12, flexDirection: 'row', gap: 10 }}>
-          <Tlacitko text={cs.obecne.zpet} varianta="bila" vyska={48} velikostTextu={16} onPress={zpet} />
-          <Tlacitko text={cs.lekce.bezHry} varianta="bila" style={{ flex: 1 }} vyska={48} velikostTextu={15} onPress={dal} />
+        <View style={{ padding: 12, gap: 12 }}>
+          {klidnaHra ? (
+            <Tlacitko text={kroky[klidnaHra][krok].akce} vyska={64} onPress={() => poslat({ typ: 'tuk', pokus, krok })} />
+          ) : null}
+          <View style={{ flexDirection: podSebou ? 'column' : 'row', gap: 8 }}>
+            <Tlacitko text={cs.obecne.zpet} varianta="bila" vyska={48} velikostTextu={16} onPress={zpet} />
+            <Tlacitko text={cs.lekce.bezHry} varianta="bila" style={podSebou ? undefined : { flex: 1 }} vyska={48} velikostTextu={15} onPress={dal} />
+          </View>
         </View>
       )}
     </>
@@ -131,7 +204,7 @@ export function Lekce({ vysetreni, krok }: { vysetreni: Vysetreni; krok: string 
           </ScrollView>
         ) : null}
 
-        {karta === 'hra' ? <Trenink v={vysetreni} k={k} zpet={zpet} dal={dalsi} /> : null}
+        {karta === 'hra' ? <Trenink key={vysetreni + k.id} v={vysetreni} k={k} zpet={zpet} dal={dalsi} /> : null}
 
         {karta === 'otazka' ? (
           <ScrollView contentContainerStyle={{ padding: 20, gap: 16, paddingBottom: 200 }}>
