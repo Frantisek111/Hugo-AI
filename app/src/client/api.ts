@@ -160,7 +160,7 @@ export const api = {
     pacienti: (hledat = '') => call<PacientFhir[]>('GET', `/api/iris/pacienti${hledat.trim() ? `?hledat=${e(hledat.trim())}` : ''}`),
     historie: (patient: string) => call<NavstevaFhir[]>('GET', `/api/iris/pacienti/${e(patient)}/historie`),
     profil: (req: ProfilRequest, signal?: AbortSignal) => call<ProfilHugo>('POST', '/api/iris/profil', req, signal),
-    ucinek: () => call<UcinekHuga>('GET', '/api/iris/ucinek'),
+    ucinek: (signal?: AbortSignal) => call<UcinekHuga>('GET', '/api/iris/ucinek', undefined, signal),
   },
   /** Profil pro HUGO (schválený sestrou) medvídkovi jako kontext */
   kontext: (id: string, text: string, navsteva: string | null) => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/kontext`, { text, navsteva }),

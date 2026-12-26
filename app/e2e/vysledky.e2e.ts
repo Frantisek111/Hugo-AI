@@ -134,3 +134,38 @@ test('opožděná odpověď nepřepíše nové období a zamčení zastaví rozp
   await expect(page.locator('body')).not.toContainText(/Dnešní návštěva|Předchozí výběr|Potvrdit a stáhnout/);
   expect(stazene).toEqual([]);
 });
+
+test('neúplný přehled z nemocnice má vlastní obnovu i při prázdném místním výběru', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.route('**/api/vysledky*', (r) => r.fulfill({ json: {
+    obdobi: 'tyden', pocet_vysetreni: 0, pocet_s_merenim: 0, prumer_pred: null, prumer_po: null,
+    snizeni_body: null, snizeni_procent: null, radky: [],
+  } }));
+  let stav = 0;
+  await page.route('**/api/iris/ucinek', (r) => {
+    if (!stav) return r.fulfill({ status: 502, json: { chyba: 'Nezobrazovat interní podrobnosti' } });
+    return r.fulfill({ json: {
+      zdroj: 'fhir', deti: stav === 1 ? 3 : 2, vyresene_prosby: 4, podle_vysetreni: [
+        { vysetreni: 'ekg', pocet: 1, prumer_pred: 4, prumer_po: 0 },
+        { vysetreni: 'uzv', pocet: 1, prumer_pred: 1, prumer_po: 1 },
+      ],
+    } });
+  });
+  await page.goto('/vysledky');
+  const chyba = page.getByRole('alert').filter({ hasText: 'Přehled z IRIS není dostupný' });
+  const znovu = chyba.getByRole('button', { name: 'Načíst přehled znovu' });
+  const prehled = page.getByRole('region', { name: /Přehled z IRIS podle druhu vyšetření/ });
+  await expect(chyba).toContainText('Nepodařilo se načíst úplné výsledky');
+  await expect(chyba).not.toContainText('Nezobrazovat interní');
+  await expect(page.getByRole('heading', { name: 'Tomuto výběru neodpovídá žádné vyšetření' })).toBeVisible();
+  stav = 1;
+  await znovu.click();
+  await expect(chyba).toContainText('nelze ověřit');
+  await expect(prehled).toHaveCount(0);
+  stav = 2;
+  await znovu.click();
+  await expect(chyba).toHaveCount(0);
+  await expect(prehled).toBeVisible();
+  await expect(prehled.locator('dd')).toHaveText(['2', '2,5', '0,5', '4']);
+  expect(await prehled.evaluate((e) => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
+});
