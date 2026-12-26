@@ -7,6 +7,7 @@ import { PrivolaniOverlay, PrubehPrivolani } from './alerts/PrivolaniOverlay';
 import { UcetBrana } from './ucty/UcetBrana';
 import { useUcet } from './ucty/ucet';
 import { OddeleniProvider } from './hooks/useOddeleni';
+import { CekarnaProvider } from './hooks/useCekajiciNavstevy';
 import PrehledScreen from './screens/Prehled/PrehledScreen';
 import MedvidciScreen from './screens/Medvidci/MedvidciScreen';
 import ZarizeniScreen from './screens/Zarizeni/ZarizeniScreen';
@@ -54,10 +55,12 @@ function Shell() {
                   >
                     Přeskočit na obsah
                   </a>
-                  <AppShell>
-                    <FileErrorBanner />
-                    <Outlet />
-                  </AppShell>
+                  <CekarnaProvider>
+                    <AppShell>
+                      <FileErrorBanner />
+                      <Outlet />
+                    </AppShell>
+                  </CekarnaProvider>
                 </>
               )}
             </div>

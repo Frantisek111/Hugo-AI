@@ -36,6 +36,13 @@ describe('Vydat: kroky', () => {
 });
 
 describe('Vydat: platnost kroků', () => {
+  it('při výběru jiného dítěte zapomene profil i citlivý režim', () => {
+    const minule = zaklad({ pas: true, profil: 'Předchozí dítě' });
+    for (const dalsi of [zNoveho(minule, ''), zNavstevy(minule, navsteva()), zPacienta(minule, pacient())]) {
+      expect(dalsi).toMatchObject({ pas: false, profil: '' });
+    }
+  });
+
   it('krok 1 chce medvídka a jméno; věk 0–18 nebo prázdný', () => {
     expect(chybyKroku(1, zaklad(), { ...ok, maMedvidka: false })).toEqual({ medvidek: 'Vyberte medvídka.', jmeno: 'Zadejte křestní jméno dítěte.' });
     expect(krokPlatny(1, zaklad({ jmeno: 'Ema' }), ok)).toBe(true);

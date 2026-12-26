@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
-import { BarChart3, Bell, CalendarClock, CalendarDays, Cpu, History, LayoutDashboard, MonitorPlay, Moon, PawPrint, Settings, Sun } from 'lucide-react';
+import { BarChart3, Bell, CalendarClock, CalendarDays, Cpu, History, LayoutDashboard, Lock, MonitorPlay, Moon, PawPrint, Settings, Sun } from 'lucide-react';
 import { useAlerts } from '../alerts/AlertsProvider';
 import { useCekajiciNavstevy } from '../hooks/useCekajiciNavstevy';
 import { useLive } from '../hooks/useLive';
@@ -8,6 +8,7 @@ import { useOddeleni } from '../hooks/useOddeleni';
 import { useRole } from '../hooks/useRole';
 import { useTheme } from '../hooks/useTheme';
 import { UzivatelskeMenu } from '../ucty/UzivatelskeMenu';
+import { ucet } from '../ucty/ucet';
 import { IconButton, Select, StatusDot, cn } from '../ui';
 import { Znacka } from './Logo';
 
@@ -216,6 +217,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <Select ariaLabel="Oddělení" value={oddeleni} onChange={nastavit} options={oddeleniMoznosti} placeholder={spravce ? 'Všechna oddělení' : 'Všechna moje oddělení'} />
               </div>
             )}
+            {!vyber && povolena.length === 1 && <span className="hidden min-w-0 flex-1 truncate font-medium md:block" title={povolena[0]}>{povolena[0]}</span>}
             <div className="ml-auto flex items-center gap-1">
               <span role="status" className="mr-2 hidden items-center md:inline-flex">
                 <StatusDot tone={s.tone} text={s.text} />
@@ -237,6 +239,11 @@ export function AppShell({ children }: { children: ReactNode }) {
                 onClick={prepnout}
               />
               {spravce && <SpravaMenu hledani={hledani} />}
+              <IconButton
+                label="Zamknout obrazovku"
+                icon={<Lock className="h-4 w-4" />}
+                onClick={() => { void ucet.zamknout().catch(() => { /* zůstává místně zamčeno, po připojení se zamčení zopakuje */ }); }}
+              />
               <UzivatelskeMenu />
             </div>
           </div>

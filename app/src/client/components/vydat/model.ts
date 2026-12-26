@@ -73,7 +73,7 @@ function jazykZ(text: string | undefined): Jazyk {
 /** Výběr dítěte z IRIS: jméno, věk, jazyk a dnešní vyšetření (je-li známé), profil se načte znovu. */
 export function zPacienta(f: Formular, p: PacientFhir): Formular {
   const vysetreni = p.vysetreni_dnes && (PROCEDURY as readonly string[]).includes(p.vysetreni_dnes) ? (p.vysetreni_dnes as Procedura) : f.vysetreni;
-  return { ...f, zdroj: { typ: 'iris', id: p.id }, jmeno: p.jmeno, vek: p.vek != null ? String(p.vek) : '', jazyk: jazykZ(p.jazyk), vysetreni, profil: '' };
+  return { ...f, zdroj: { typ: 'iris', id: p.id }, jmeno: p.jmeno, vek: p.vek != null ? String(p.vek) : '', jazyk: jazykZ(p.jazyk), vysetreni, profil: '', pas: false };
 }
 
 /** Výběr čekající návštěvy: údaje jsou dané návštěvou ('' vyšetření = odběr, jako všude jinde). */
@@ -86,12 +86,13 @@ export function zNavstevy(f: Formular, n: Navsteva): Formular {
     jazyk: n.jazyk ?? 'cs',
     vysetreni: PROCEDURY.find((p) => p === n.vysetreni) || 'odber',
     profil: '',
+    pas: false,
   };
 }
 
 /** Zpět na „Nové dítě“: prázdné jméno a věk, čeština, výchozí vyšetření medvídka. */
 export function zNoveho(f: Formular, vychoziVysetreni: Procedura | undefined): Formular {
-  return { ...f, zdroj: { typ: 'nove' }, jmeno: '', vek: '', jazyk: 'cs', vysetreni: vychoziVysetreni || 'odber', profil: '' };
+  return { ...f, zdroj: { typ: 'nove' }, jmeno: '', vek: '', jazyk: 'cs', vysetreni: vychoziVysetreni || 'odber', profil: '', pas: false };
 }
 
 /** Údaje z čekající návštěvy se v průvodci nepřepisují (stejně jako dřív). */
@@ -163,7 +164,8 @@ export function textVydat(zacit: boolean): string {
 export function diteSVekem(jmeno: string, vek: string): string {
   const j = jmeno.trim();
   const v = vek.trim();
-  return v ? `${j}, ${v} let` : j;
+  const roky = Number(v) === 1 ? 'rok' : Number(v) >= 2 && Number(v) <= 4 ? 'roky' : 'let';
+  return v ? `${j}, ${v} ${roky}` : j;
 }
 
 const JAZYK_REKAP: Record<Jazyk, string> = { cs: 'čeština', uk: 'ukrajinština', en: 'angličtina', sk: 'slovenština', auto: 'jazyk pozná Hugo' };

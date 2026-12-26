@@ -157,8 +157,8 @@ describe('Medvídci: rozdělení a stav', () => {
     expect(s.volni.map((x) => x.device.id)).toEqual(['b']);
     expect(s.ostatni.map((x) => x.device.id)).toEqual(['d', 'e', 'f', 'g']);
     expect(souhrnOstatnich(s.ostatni)).toBe('2 offline, 1 nespárovaný, 1 s chybou');
-    expect(souhrnHlavicky(s)).toBe('2 u dítěte, 1 volný');
-    expect(souhrnHlavicky({ uDiteti: [], volni: [], ostatni: [] })).toBe('0 u dítěte, 0 volných');
+    expect(souhrnHlavicky(s)).toBe('2 u dětí, 1 volný');
+    expect(souhrnHlavicky({ uDiteti: [], volni: [], ostatni: [] })).toBe('0 u dětí, 0 volných');
   });
 
   it('stav slovem s barvou', () => {

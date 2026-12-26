@@ -1,4 +1,4 @@
-import { Star } from 'lucide-react';
+import { ChevronDown } from 'lucide-react';
 import { KROK_POPIS, krokyPro } from '@shared/protokol';
 import type { Navsteva } from '@shared/vysetreni';
 import { cn } from '../ui';
@@ -12,25 +12,28 @@ export function PripravaDitete({ navsteva, kompaktni = false }: { navsteva: Navs
 
   return (
     <div className="min-w-0 space-y-2">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <p className="text-sm font-medium">Připraveno <span className="num">{pocet}/{kroky.length}</span></p>
-        <ul aria-label="Příprava na jednotlivé kroky" className="flex items-center gap-1.5">
+      <details className="group min-w-0 text-sm" onClick={(e) => e.stopPropagation()}>
+        <summary className="flex min-h-9 w-fit max-w-full cursor-pointer list-none flex-wrap items-center gap-x-2 gap-y-1 rounded py-1 hover:text-accent coarse:min-h-11 [&::-webkit-details-marker]:hidden">
+          <span aria-hidden className="flex w-20 shrink-0 gap-1">
+            {kroky.map((krok) => <span key={krok} className={cn('h-1.5 flex-1 rounded-sm', priprava.has(krok) ? 'bg-accent' : 'bg-border')} />)}
+          </span>
+          <span className="num font-medium">Připraveno {pocet}/{kroky.length}</span>
+          <ChevronDown className="h-4 w-4 text-text-muted group-open:rotate-180" aria-hidden />
+        </summary>
+        <ul aria-label="Příprava na jednotlivé kroky" className="mb-1 space-y-1 border-l-2 border-border pl-3">
           {kroky.map((krok) => {
             const stav = priprava.get(krok);
-            const popis = `${KROK_POPIS[krok]} – ${stav === 'zkouska' ? 'zkouška nanečisto' : stav === 'vysvetleno' ? 'vysvětleno' : 'zatím nepřipraveno'}`;
-            return <li key={krok} title={popis} className="flex h-4 w-4 items-center justify-center">
-              <span className="sr-only">{popis}</span>
-              {stav === 'zkouska' ? <Star aria-hidden className="h-3.5 w-3.5 fill-accent text-accent" /> : (
-                <span aria-hidden className={cn('h-2.5 w-2.5 rounded-full border', stav ? 'border-accent bg-accent' : 'border-border-strong')} />
-              )}
+            return <li key={krok} className="break-words">
+              <span className="font-medium">{KROK_POPIS[krok]}</span>
+              <span className="text-text-muted"> – {stav === 'zkouska' ? 'vyzkoušeno nanečisto' : stav === 'vysvetleno' ? 'vysvětleno' : 'bez záznamu'}</span>
             </li>;
           })}
         </ul>
-      </div>
+      </details>
       {plan && (
         <div className={cn('break-words', !kompaktni && 'rounded border border-border bg-surface-2 px-3 py-2.5')}>
-          <p className={cn('whitespace-pre-wrap font-semibold [overflow-wrap:anywhere]', kompaktni ? 'text-base' : 'text-lg')}><span>Statečný plán</span>{' – '}{plan.text}</p>
-          <p className="text-sm text-text-muted">{plan.zdroj === 'max' ? 'Od Huga' : 'Z domova (aplikace)'}</p>
+          <p className="text-sm text-text-muted">Statečný plán {plan.zdroj === 'max' ? 'od Huga' : 'z domova'}</p>
+          <p className={cn('whitespace-pre-wrap font-medium [overflow-wrap:anywhere]', !kompaktni && 'text-lg')}>{plan.text}</p>
         </div>
       )}
     </div>

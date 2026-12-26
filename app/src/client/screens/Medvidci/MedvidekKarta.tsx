@@ -41,7 +41,7 @@ export function MedvidekKarta({ pohled, upozorneni, onVyresit, onPrepis, onRict,
   const navsteva = v?.navsteva && v.navsteva.stav !== 'uzavreno' && !v.navsteva.konec ? v.navsteva : null;
 
   return (
-    <Card as="article" padding="none" aria-labelledby={nadpisId} className="flex min-w-0 flex-col gap-4 p-4 sm:p-5">
+    <Card as="article" id={`medvidek-${device.id}`} tabIndex={-1} padding="none" aria-labelledby={nadpisId} className="flex min-w-0 scroll-mt-32 flex-col gap-4 p-4 sm:p-5 md:scroll-mt-20">
       <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
         <div className="min-w-0">
           <h3 id={nadpisId} className="break-words text-xl font-semibold leading-tight">{detiText(device)}</h3>
@@ -77,7 +77,7 @@ export function MedvidekKarta({ pohled, upozorneni, onVyresit, onPrepis, onRict,
       {navsteva ? (
         <div className="-mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
           {/* novou platnost mezitím drží dialog, pak ji přinese živý snapshot */}
-          <PozvatRodice navsteva={navsteva} onZmena={() => undefined} variant="ghost" className={cn(MALE, '-ms-3.5')} ukazatPlatnost />
+          <PozvatRodice key={navsteva.id} navsteva={navsteva} onZmena={() => undefined} variant="ghost" className={cn(MALE, '-ms-3.5')} ukazatPlatnost />
         </div>
       ) : null}
 
@@ -89,7 +89,7 @@ export function MedvidekKarta({ pohled, upozorneni, onVyresit, onPrepis, onRict,
               <Star aria-hidden className="h-3.5 w-3.5" />
               Statečný plán
             </h4>
-            <p className={cn('truncate text-sm', plan.plan ? 'font-medium' : 'text-text-muted')} title={plan.plan ?? undefined}>
+            <p className={cn('text-sm [overflow-wrap:anywhere]', plan.plan ? 'font-medium' : 'text-text-muted')}>
               {plan.plan ?? 'Zatím není'}
             </p>
             <p className="num text-xs text-text-muted">připraveno {plan.pripraveno}/{plan.celkem} kroků</p>

@@ -1,0 +1,104 @@
+/** Celé předání od přípravy doma po vrácení medvídka ve zkušební ordinaci. */
+import { expect, test, type Page } from '@playwright/test';
+import { MEDVIDEK, ODDELENI, SESTRA, pripravit, prihlasitUI } from './pomocnici';
+
+let medvidek: string;
+test.beforeAll(async () => { medvidek = (await pripravit()).medvidek; });
+
+const rodic = 'http://127.0.0.1:3021/api/rodic';
+
+async function zalozit(page: Page, jmeno: string) {
+  const odpoved = await page.request.post('/api/navstevy', {
+    data: { jmeno, vek: '8', oddeleni: ODDELENI, vysetreni: 'odber', cas: new Date().toISOString() },
+  });
+  expect(odpoved.ok(), await odpoved.text()).toBe(true);
+  return (await odpoved.json()).id as string;
+}
+
+async function vydani(page: Page) {
+  const okno = page.getByRole('dialog', { name: 'Vydat medvídka' });
+  await expect(okno).toContainText('Eliška');
+  await expect(okno.getByLabel('Křestní jméno dítěte')).toHaveCount(0);
+  await okno.getByRole('button', { name: 'Další' }).click();
+  await okno.getByRole('button', { name: 'Další' }).click();
+  await okno.getByRole('checkbox', { name: /Začít hned/ }).uncheck();
+  await expect(okno).toContainText(MEDVIDEK.nazev);
+  return okno;
+}
+
+async function uklidit(page: Page, id: string) {
+  const stav = await (await page.request.get('/api/stav')).json();
+  if (stav.navstevy?.[medvidek]?.id === id) {
+    await page.request.post('/api/zarizeni/' + medvidek + '/vratit', { data: { navsteva: id } });
+  } else {
+    await page.request.post('/api/navstevy/' + id + '/uzavrit');
+  }
+}
+
+test('čekárna najde dítě bez diakritiky a při vydání zachová jeho domácí přípravu', async ({ page }) => {
+  await prihlasitUI(page, SESTRA);
+  await expect(page.getByRole('heading', { name: 'Medvídci', level: 1 })).toBeVisible();
+  const id = await zalozit(page, 'Eliška');
+  const druhe = await zalozit(page, 'Anna');
+  try {
+    const { kod } = await (await page.request.post('/api/navstevy/' + id + '/rodic')).json();
+    const { token } = await (await page.request.post(rodic + '/pripojit', { data: { kod } })).json();
+    const headers = { authorization: 'Bearer ' + token };
+    const plan = 'Chci držet mámu za ruku a počítat do pěti.';
+    const priprava = await page.request.post(rodic + '/priprava', { headers, data: { pripraveno: ['priprava', 'gumicka'], plan } });
+    expect(priprava.status()).toBe(200);
+    await page.reload();
+    const anna = page.getByRole('heading', { name: /Anna/ });
+    await expect(anna).toBeVisible();
+    await page.keyboard.press('/');
+    const hledat = page.getByRole('searchbox', { name: /Hledat na oddělení/ });
+    await expect(hledat).toBeFocused();
+    await hledat.fill('eliska');
+    await expect(anna).toHaveCount(0);
+    expect(await page.evaluate(() => location.href + JSON.stringify(localStorage))).not.toContain('eliska');
+    await page.getByText('Připraveno 2/5').click();
+    await expect(page.getByText('Gumička').locator('..')).toContainText('vysvětleno');
+    await expect(page.getByText(plan)).toBeVisible();
+    await page.getByRole('button', { name: 'Vydat medvídka pro dítě Eliška' }).click();
+    const okno = await vydani(page);
+    await okno.getByRole('button', { name: 'Vydat medvídka' }).click();
+    await expect(okno).toBeHidden();
+    const karta = page.locator('article').filter({ hasText: 'Eliška' }).first();
+    await expect(karta).toContainText(plan);
+    await expect(anna).toBeVisible();
+    const stav = await (await page.request.get('/api/stav')).json();
+    expect(stav.navstevy[medvidek]).toMatchObject({ id, plan: { text: plan }, rodic: { pripojen: true } });
+    expect(await (await page.request.get(rodic + '/navsteva', { headers })).json()).toMatchObject({ jmeno: 'Eliška', plan: { text: plan }, max: { online: true } });
+    await karta.getByRole('button', { name: 'Odepnout pacienta' }).first().click();
+    await page.getByRole('dialog').getByRole('button', { name: /smazat údaje/ }).click();
+    await expect(page.getByRole('button', { name: 'Vydat: ' + MEDVIDEK.nazev })).toBeVisible();
+    expect((await page.request.get(rodic + '/navsteva', { headers })).status()).toBe(401);
+  } finally {
+    await uklidit(page, id);
+    await uklidit(page, druhe);
+  }
+});
+
+test('při uzavření na jiné stanici se rozpracované vydání nepřepne na jiné dítě', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 750 });
+  await prihlasitUI(page, SESTRA);
+  await expect(page.getByRole('heading', { name: 'Medvídci', level: 1 })).toBeVisible();
+  const id = await zalozit(page, 'Eliška');
+  const druhe = await zalozit(page, 'Anna');
+  try {
+    await page.goto('/navstevy');
+    await page.getByRole('button', { name: 'Vydat medvídka pro dítě Eliška' }).click();
+    const okno = await vydani(page);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    expect((await page.request.post('/api/navstevy/' + id + '/uzavrit')).ok()).toBe(true);
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await expect(okno.getByRole('alert')).toContainText('Návštěva už nečeká');
+    await expect(okno.getByRole('button', { name: 'Vydat medvídka' })).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('heading', { name: /Anna/ })).toBeVisible();
+    expect((await (await page.request.get('/api/stav')).json()).navstevy[medvidek]).toBeUndefined();
+  } finally {
+    await uklidit(page, id);
+    await uklidit(page, druhe);
+  }
+});

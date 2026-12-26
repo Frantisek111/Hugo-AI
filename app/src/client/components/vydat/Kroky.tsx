@@ -83,26 +83,33 @@ export interface KrokDiteProps {
   onJmeno: (text: string) => void;
   onVek: (text: string) => void;
   autoFocusJmeno: boolean;
+  zCekarny?: boolean;
 }
 
-export function KrokDite({ zarizeni, volni, f, chyby, polozky, hledat, onHledat, onMedvidek, onVybrat, onJmeno, onVek, autoFocusJmeno }: KrokDiteProps) {
+export function KrokDite({ zarizeni, volni, f, chyby, polozky, hledat, onHledat, onMedvidek, onVybrat, onJmeno, onVek, autoFocusJmeno, zCekarny }: KrokDiteProps) {
   const name = useId();
   const vybrano = klicZdroje(f.zdroj);
   const viditelne = filtrovatDeti(polozky, hledat, vybrano);
-  const zamceno = udajeZamcene(f);
+  const zamceno = udajeZamcene(f) || f.zdroj.typ === 'iris';
+  const vybrany = volni.find((p) => p.device.id === f.medvidek)?.device;
   const legenda = f.zdroj.typ === 'iris' ? 'Údaje z nemocnice' : f.zdroj.typ === 'navsteva' ? 'Údaje z čekající návštěvy' : polozky.length > 0 ? 'Jméno a věk' : 'Nové dítě';
 
   return (
     <div className="flex flex-col gap-4">
+      {zCekarny && <div className="min-w-0 border-l-2 border-accent pl-3 [overflow-wrap:anywhere]">
+        <p className="text-lg font-semibold">{diteSVekem(f.jmeno, f.vek)}</p>
+        <p>{PROCEDURA_POPIS[f.vysetreni]}</p>
+      </div>}
       {!zarizeni ? (
         volni.length === 0 ? (
-          <p role="alert" className="font-medium text-warn-ink">Žádný medvídek není připojený a volný. Zapněte ho ve stejné Wi-Fi síti jako tento počítač.</p>
+          <p role="alert" className="font-medium text-warn-ink">Na tomto oddělení teď není žádný volný a připojený medvídek.</p>
         ) : (
-          <Field label="Medvídek" error={chyby.medvidek} help={volni.length > 1 ? 'Jen volní medvídci, kteří jsou online.' : undefined}>
+          <Field label="Medvídek" error={chyby.medvidek} help={vybrany ? [vybrany.umisteni, !zCekarny && vybrany.oddeleni].filter(Boolean).join(' · ') : undefined}>
             <Select
-              value={f.medvidek}
+              value={vybrany?.id ?? ''}
+              placeholder="Vyberte medvídka"
               onChange={onMedvidek}
-              options={volni.map((p) => ({ value: p.device.id, label: `${p.device.nazev}${p.device.umisteni ? `, ${p.device.umisteni}` : ''}` }))}
+              options={volni.map(({ device: d }) => ({ value: d.id, label: [d.nazev, volni.length > 1 && d.umisteni, !zCekarny && volni.length > 1 && d.oddeleni].filter(Boolean).join(' · ') }))}
             />
           </Field>
         )
@@ -157,9 +164,9 @@ export function KrokDite({ zarizeni, volni, f, chyby, polozky, hledat, onHledat,
         </fieldset>
       ) : null}
 
-      <fieldset className="m-0 flex min-w-0 flex-col gap-3 border-0 p-0">
+      {!zCekarny && <fieldset className="m-0 flex min-w-0 flex-col gap-3 border-0 p-0">
         <legend className={cn('font-medium', polozky.length > 0 ? 'mb-1 text-sm text-text-muted' : 'mb-2')}>{legenda}</legend>
-        {zamceno ? <p className="-mt-1 text-sm text-text-muted">Jméno a věk jsou dané čekající návštěvou.</p> : null}
+        {zamceno ? <p className="-mt-1 text-sm text-text-muted">{f.zdroj.typ === 'iris' ? 'Jméno a věk přebíráme z nemocničního systému.' : 'Jméno a věk přebíráme z návštěvy.'}</p> : null}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-[minmax(0,1fr)_8rem]">
           <Field label="Křestní jméno dítěte" error={chyby.jmeno}>
             <TextInput value={f.jmeno} readOnly={zamceno} onChange={(e) => onJmeno(e.target.value)} maxLength={40} autoFocus={autoFocusJmeno} autoComplete="off" enterKeyHint="next" />
@@ -168,7 +175,7 @@ export function KrokDite({ zarizeni, volni, f, chyby, polozky, hledat, onHledat,
             <TextInput value={f.vek} readOnly={zamceno} onChange={(e) => onVek(e.target.value)} inputMode="numeric" suffix="let" autoComplete="off" enterKeyHint="next" />
           </Field>
         </div>
-      </fieldset>
+      </fieldset>}
     </div>
   );
 }

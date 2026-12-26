@@ -173,7 +173,8 @@ export function souhrnOstatnich(ostatni: readonly PohledZarizeni[]): string {
   return casti.join(', ');
 }
 
-/** „3 u dítěte, 1 volný“ */
+/** „3 u dětí, 1 volný“ */
 export function souhrnHlavicky(s: Skupiny): string {
-  return `${s.uDiteti.length} u dítěte, ${s.volni.length} ${sklonuj(s.volni.length, 'volný', 'volní', 'volných')}`;
+  const uDeti = s.uDiteti.length === 1 ? '1 u dítěte' : `${s.uDiteti.length} u dětí`;
+  return `${uDeti}, ${s.volni.length} ${sklonuj(s.volni.length, 'volný', 'volní', 'volných')}`;
 }
