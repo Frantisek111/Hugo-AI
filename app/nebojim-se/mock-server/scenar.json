@@ -6,7 +6,7 @@
     { "typ": "max", "online": true, "cinnost": "ceka" },
     { "typ": "pruvodce", "krok": "priprava", "jak": "vysvetleno" },
     { "typ": "pruvodce", "krok": "gumicka", "jak": "zkouska" },
-    { "typ": "plan", "text": "kouká jinam, dýchá s Hugem, maminka drží ruku" },
+    { "typ": "plan", "text": "chce koukat jinam, dýchat s Hugem a držet za ruku maminku" },
     { "typ": "krok", "krok": "priprava" },
     { "typ": "max", "online": true, "cinnost": "povida" },
     { "typ": "strach", "hodnota": 4, "kdy": "pred" },
