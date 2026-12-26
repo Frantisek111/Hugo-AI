@@ -11,7 +11,7 @@
     "build": "tsc -p tsconfig.json --noEmit && vite build",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
-    "start": "npm run dev",
+    "start": "tsx src/server/produkce.ts",
     "sim": "tsx scripts/sim.ts",
     "demo-rodic": "tsx scripts/demo-rodic.ts",
     "iris:up": "docker compose -f iris/docker-compose.yml up -d",

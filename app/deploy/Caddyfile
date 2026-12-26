@@ -1,0 +1,25 @@
+# Příklad pro samostatnou proxy na počítači Centra v síti oddělení.
+# Nahraďte ukázkovou IP, obě jména a cesty k certifikátu a klíči.
+{
+	auto_https disable_redirects
+	log {
+		format filter {
+			wrap json
+			fields {
+				request delete
+			}
+		}
+	}
+}
+
+https://centrum.nemocnice.example {
+	bind 192.0.2.10
+	tls C:/HUGO/tls/centrum.pem C:/HUGO/tls/centrum.key
+	header Strict-Transport-Security "max-age=31536000"
+
+	reverse_proxy 127.0.0.1:8787 {
+		# Vždy pevné jméno oddělení, včetně portu při jiném portu než 443.
+		header_up Host centrum.nemocnice.example
+		header_up -Forwarded
+	}
+}

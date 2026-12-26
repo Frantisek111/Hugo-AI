@@ -28,8 +28,11 @@ function telo<T extends z.ZodTypeAny>(schema: T, vstup: unknown): z.output<T> {
   throw new ChybaUctu(400, pole[''] ?? Object.values(pole)[0] ?? 'Zkontrolujte zadané hodnoty.', pole);
 }
 
-const nastavitCookie = (reply: FastifyReply, token: string) =>
-  reply.header('Set-Cookie', `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict`);
+function nastavitCookie(reply: FastifyReply, token: string) {
+  // TLS končí na místní proxy. Host už ověřil requireLocalRequest, X-Forwarded-Proto nepoužíváme.
+  const zabezpeceni = process.env.NODE_ENV === 'production' && !naPocitaciCentra(reply.request) ? '; Secure' : '';
+  reply.header('Set-Cookie', `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict${zabezpeceni}${token ? '' : '; Max-Age=0'}`);
+}
 
 const prihlasit = (reply: FastifyReply, p: NovePrihlaseni) => {
   nastavitCookie(reply, p.token);
@@ -103,7 +106,8 @@ export const uctyRoutes = (sluzba: SluzbaUctu, volby: { auditSoubor?: string } =
 
   app.post('/api/ucet/odhlasit', async (request, reply) => {
     sluzba.odhlasit(tokenZCookie(request));
-    return reply.header('Set-Cookie', `${COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`).code(204).send();
+    nastavitCookie(reply, '');
+    return reply.code(204).send();
   });
 
   app.post('/api/ucet/zmenit-heslo', async (request) => {
