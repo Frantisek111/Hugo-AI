@@ -153,8 +153,8 @@ export const api = {
 
   /* FÁZE 7 – InterSystems IRIS for Health (viz src/shared/iris.ts) */
   iris: {
-    stav: () => call<IrisStav>('GET', '/api/iris/stav'),
-    test: () => call<IrisTest>('POST', '/api/iris/test'),
+    stav: (signal?: AbortSignal) => call<IrisStav>('GET', '/api/iris/stav', undefined, signal),
+    test: (signal?: AbortSignal) => call<IrisTest>('POST', '/api/iris/test', undefined, signal),
     seed: () => call<{ pacientu: number; souhrnu: number; uz_bylo?: boolean }>('POST', '/api/iris/seed'),
     znovu: (id: string) => call<FhirOperace>('POST', `/api/iris/operace/${e(id)}/znovu`),
     pacienti: (req: HledaniPacientu, signal: AbortSignal) => call<NabidkaPacientu>('POST', '/api/iris/pacienti', req, signal),

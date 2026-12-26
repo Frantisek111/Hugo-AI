@@ -1,5 +1,5 @@
-import { rmSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { existsSync, rmSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import Fastify from 'fastify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HUGO_CS } from '../../shared/iris.js';
@@ -9,6 +9,7 @@ import { pouzitUcty } from '../ucty/pristup.js';
 import { testovaciUcty } from '../ucty/testovaci.js';
 import * as config from './config.js';
 import { vytvoritIris } from './index.js';
+import { IrisSql } from './sidecar.js';
 
 const uklid: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -24,7 +25,7 @@ const strana = (zdroje: unknown[], navic: object = {}) => Response.json({
   resourceType: 'Bundle', type: 'searchset', entry: zdroje.map((resource) => ({ resource })), ...navic,
 });
 
-async function priprava(zapnuto = true) {
+async function priprava(zapnuto = true, demo = false) {
   const app = Fastify();
   const t = testovaciFaze2();
   const ucty = testovaciUcty();
@@ -34,12 +35,13 @@ async function priprava(zapnuto = true) {
   vi.stubGlobal('fetch', sit);
   vi.spyOn(config, 'nactiIrisConfig').mockReturnValue({
     zapnuto, oddeleni, fhirUrl: 'https://iris.invalid/fhir', user: 'test', pass: 'test',
-    sqlHost: '', sqlPort: 1972, namespace: 'TEST', demo: false,
+    sqlHost: '', sqlPort: 1972, namespace: 'TEST', demo,
   });
   const hlaseni: Upozorneni[] = [];
+  const priZmene = vi.fn();
   const iris = vytvoritIris({
     dataDir: t.dir, kniha: t.f2.navstevy, upozorneni: () => hlaseni,
-    zarizeni: t.jadro.getDevice, onChange: () => undefined,
+    zarizeni: t.jadro.getDevice, onChange: priZmene,
   });
   uklid.push(async () => {
     iris.zastavit();
@@ -48,8 +50,79 @@ async function priprava(zapnuto = true) {
   });
   await app.register(iris.routes);
   const cist = (url: string, headers = sestra) => app.inject({ method: 'GET', url, headers });
-  return { app, t, iris, sit, ucty, sestra, jina, cist, hlaseni };
+  return { app, t, iris, sit, ucty, sestra, jina, cist, hlaseni, priZmene };
 }
+
+describe('Oddělení vyhledávání a zápisů', () => {
+  const metadata = () => Response.json({ resourceType: 'CapabilityStatement', fhirVersion: '4.0.1' });
+
+  it.each([true, false])('mimo ukázku nevytvoří frontu, SQL ani odběr změn při zapnutí %s', async (zapnuto) => {
+    const sql = vi.spyOn(IrisSql.prototype, 'sql').mockRejectedValue(new Error('SQL se nesmí spustit'));
+    const { app, t, iris, sit, cist, ucty, priZmene } = await priprava(zapnuto);
+    const headers = ucty.hlavicky();
+    expect((await cist('/api/iris/stav')).statusCode).toBe(403);
+    expect((await cist('/api/iris/stav', headers)).json()).toMatchObject({
+      zapnuto, demo: false, rezim: zapnuto ? 'cteni' : 'vypnuto', oddeleni, operace: [], fronta: { cekajici: 0, chybne: 0 },
+    });
+    const nova = t.f2.navstevy.vydat({
+      zarizeni: 'hugo-01', nazev_zarizeni: 'Bruno', oddeleni, umisteni: '', vysetreni: 'odber',
+      jazyk: 'cs', dite_jmeno: 'Ema', dite_vek: '6', fhir_patient: 'P1',
+    });
+    expect(nova.fhir_stav).toBeUndefined();
+    expect(iris.sync).toBeUndefined();
+    expect(priZmene).not.toHaveBeenCalled();
+    const volat = (url: string) => app.inject({ method: 'POST', url, headers });
+    for (const url of ['/api/iris/seed', '/api/iris/operace/stara/znovu']) {
+      expect((await volat(url)).statusCode).toBe(403);
+    }
+    expect(sit).not.toHaveBeenCalled();
+    sit.mockResolvedValueOnce(metadata());
+    const test = await volat('/api/iris/test');
+    if (zapnuto) {
+      expect(test.json()).toMatchObject({ fhir: { ok: true } });
+      expect(test.json()).not.toHaveProperty('sql');
+      expect(sit).toHaveBeenCalledTimes(1);
+      expect(String(sit.mock.calls[0][0])).toBe('https://iris.invalid/fhir/metadata');
+    } else {
+      expect(test.statusCode).toBe(409);
+      expect(sit).not.toHaveBeenCalled();
+    }
+    expect(sql).not.toHaveBeenCalled();
+    for (const soubor of ['fhir-fronta.json', 'fhir-mapa.json', 'iris-ukazka']) {
+      expect(existsSync(join(t.dir, soubor))).toBe(false);
+    }
+  });
+
+  it('při uzamčení během testu spojení nesdělí výsledek odemčené relace', async () => {
+    const { app, ucty, sit } = await priprava();
+    const headers = ucty.hlavicky();
+    const relace = ucty.sluzba.prihlaseny(headers.cookie.split('=')[1])!.relace;
+    sit.mockImplementationOnce(async () => {
+      ucty.sluzba.relace.zamknout(relace);
+      return metadata();
+    });
+    const r = await app.inject({ method: 'POST', url: '/api/iris/test', headers });
+    expect(r.statusCode).toBe(423);
+    expect(r.json()).not.toHaveProperty('fhir');
+  });
+
+  it('ukázka má vlastní frontu, opakování a samostatný test SQL', async () => {
+    const sql = vi.spyOn(IrisSql.prototype, 'sql').mockRejectedValue(new Error('Nedostupná ukázka'));
+    const { app, t, iris, sit, cist, ucty, priZmene } = await priprava(true, true);
+    const headers = ucty.hlavicky();
+    expect((await cist('/api/iris/stav', headers)).json()).toMatchObject({ rezim: 'ukazka', demo: true });
+    expect(priZmene).toHaveBeenCalledOnce();
+    expect(iris.sync).toBeDefined();
+    iris.sync!.soulad();
+    expect(existsSync(join(t.dir, 'iris-ukazka', 'fhir-mapa.json'))).toBe(true);
+    expect(existsSync(join(t.dir, 'fhir-mapa.json'))).toBe(false);
+    expect((await app.inject({ method: 'POST', url: '/api/iris/operace/chybi/znovu', headers })).statusCode).toBe(404);
+    sit.mockResolvedValueOnce(metadata());
+    const r = await app.inject({ method: 'POST', url: '/api/iris/test', headers });
+    expect(r.json()).toMatchObject({ sql: { ok: false }, fhir: { ok: true } });
+    expect(sql).toHaveBeenCalledOnce();
+  });
+});
 
 describe('Nemocniční přehled pro přihlášené oddělení', () => {
   const cesta = '/api/iris/ucinek';

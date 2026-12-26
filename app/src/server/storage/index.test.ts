@@ -196,6 +196,20 @@ describe('YAML úložiště', () => {
     expect(druhe.getSettings()).toMatchObject({ oddeleni, hlas_oddeleni: {} });
   });
 
+  it('neodebere oddělení propojené s IRIS přes nastavení ani při načtení YAML', () => {
+    const puvodni = storage.patchSettings({ oddeleni: ['Odběry', 'Echo'] });
+    const vazba = storage.hlidatOddeleni({ oddeleniIris: 'Echo', personal: () => [], domov: () => [], navstevy: () => [] });
+    expect(() => storage.patchSettings({ oddeleni: ['Odběry'] })).toThrow('nemocničním systémem');
+    writeFileSync(settingsFile, YAML.stringify({ ...puvodni, oddeleni: ['Odběry'] }));
+    storage.reload();
+    expect(storage.getSettings()).toEqual(puvodni);
+    expect(storage.getSnapshot().chybySouboru[0]?.zprava).toContain('nemocničním systémem');
+    vazba();
+    const poRestartuBezIris = new YamlStorage({ settings: settingsFile, devices }, () => {});
+    poRestartuBezIris.reload();
+    expect(poRestartuBezIris.getSettings().oddeleni).toEqual(['Odběry']);
+  });
+
   it('při ručním odebrání oddělení zachová poslední platné YAML včetně výchozích hodnot', () => {
     const puvodni = storage.patchSettings({ oddeleni: ['Odběry', 'Echo'] });
     const obsah = { ...puvodni, oddeleni: ['Odběry'], vychozi: { ...puvodni.vychozi, VOICE_SPEED: 1.12 } };

@@ -53,6 +53,6 @@ Místní provoz nevyžaduje externí služby. Před předáním ověřte u sprá
 - Přístup z telefonu vyžaduje `HUGO_MOBIL=1` a jednu adresu HTTPS v `HUGO_MOBIL_ORIGIN`. Chybná adresa ponechá přístup vypnutý. Ověřte stejnou adresu v obou aplikacích Android a nastavení proxy.
 - Pro rodiče vyplňte společně `RODIC_URL`, `RELAY_URL` a `RELAY_TOKEN` podle [návodu k tunelu](../relay/README.md), nebo nechte všechny tři hodnoty prázdné. Neúplný tunel zastaví spuštění.
 - Při `HUGO_BEAR_LAN=1` oddělte síť medvídků a zkontrolujte firewall. `HUGO_LOCAL_ONLY=1` ponechá bránu pouze na počítači Centra.
-- `HUGO_AI_ALLOWED` řídí externí služby AI a hlasu. Klíče v již nahraném firmwaru zkontrolujte zvlášť. U oznámení ntfy ověřte `HUGO_NTFY`, soukromé téma, adresu HTTPS a zapnutí v nastavení. Pro IRIS ověřte účet, jediné oddělení a místní připojení SQL. Ukázky ponechte vypnuté.
+- `HUGO_AI_ALLOWED` řídí externí služby AI a hlasu. Klíče v již nahraném firmwaru zkontrolujte zvlášť. U oznámení ntfy ověřte `HUGO_NTFY`, soukromé téma, adresu HTTPS a zapnutí v nastavení. Pro IRIS ověřte [účet jen pro čtení z jediného oddělení](SPUSTENI.md#nemocniční-systém). Ukázky ponechte vypnuté.
 
 Kontrola nepotvrzuje bezpečnost nasazení. Nezkouší dostupnost portů, spojení, certifikáty, platnost klíčů, zápis dat ani obnovu záloh. Dokončete [zkoušku před předáním pracovišti](SPUSTENI.md#zkouška-před-předáním-pracovišti) se smyšlenými údaji.

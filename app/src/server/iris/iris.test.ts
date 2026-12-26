@@ -62,7 +62,7 @@ function sestava(nav: Navsteva[], upo: Upozorneni[] = []) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hugo-fhir-'));
   const data = { nav, upo };
   const sync = new FhirSync({
-    klient: f.klient, zapnuto: () => true, dataDir: dir,
+    klient: f.klient, zapnuto: () => true, dataDir: dir, zacatekUkazky: 0,
     navstevy: () => data.nav, upozorneni: () => data.upo, zarizeni: () => ({ nazev: 'Medvídek Bruno' }) as never,
   });
   uklid.push(() => { sync.zastavit(); fs.rmSync(dir, { recursive: true, force: true }); });
@@ -71,7 +71,23 @@ function sestava(nav: Navsteva[], upo: Upozorneni[] = []) {
 
 const zdroje = (db: Map<string, Zdroj>, typ: string) => [...db.values()].filter((z) => z.resourceType === typ);
 
-describe('FÁZE 7: zápis do FHIR', () => {
+describe('Místní ukázka zápisu do FHIR', () => {
+  it('začne novými záznamy, včerejší ani právě běžící návštěvu nezařadí', async () => {
+    const f = falesnyFhir();
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hugo-ukazka-'));
+    const od = Date.parse('2026-03-26T14:00:00Z');
+    const nav = [-3600_000, -1, 0].map((posun) => navsteva({ id: String(posun), zacatek: new Date(od + posun).toISOString() }));
+    const sync = new FhirSync({
+      klient: f.klient, zapnuto: () => true, dataDir, now: () => od,
+      navstevy: () => nav, upozorneni: () => [], zarizeni: () => undefined,
+    });
+    uklid.push(() => { sync.zastavit(); fs.rmSync(dataDir, { recursive: true, force: true }); });
+    expect(sync.stavNavstevy('-1', nav[1].zacatek)).toBe('vypnuto');
+    await sync.zpracovat();
+    expect(zdroje(f.db, 'Encounter')).toMatchObject([{ identifier: [{ value: '0' }] }]);
+    expect(sync.stavNavstevy('0', nav[2].zacatek)).toBe('synchronizovano');
+  });
+
   it.each(['', 'neznáme', '__proto__'])('bez ověřeného výkonu „%s“ neposílá odběr ani měření', async (vysetreni) => {
     const t = sestava([navsteva({
       vysetreni, strach: { pred: 5, po: 0, behem: [] }, souhrn: { text: 'Pouze místní', cas: new Date().toISOString() },

@@ -59,7 +59,8 @@ describe('provoz bez předávání dat mimo počítač', () => {
     for (const zmena of [
       { IRIS_USER: '_SYSTEM' }, { IRIS_PASS: 'SYS' }, { IRIS_USER: '' }, { IRIS_PASS: '' }, { IRIS_ODDELENI: '' },
       { IRIS_FHIR_URL: 'http://firma.example/r4' }, { IRIS_FHIR_URL: 'https://a:b@firma.example/r4' },
-      { IRIS_SQL_HOST: 'firma.example' }, { IRIS_SQL_PORT: 'neplatný' },
+      { IRIS_FHIR_URL: '' }, { IRIS_FHIR_URL: 'https://firma.example/r4?' }, { IRIS_FHIR_URL: 'https:nespravne' },
+      { IRIS_ENABLED: 'možná' }, { IRIS_USER: 'uzivatel:heslo' },
     ]) expect(() => nactiIrisConfig({ ...spojeni, ...zmena })).toThrow('IRIS_');
   });
 
@@ -67,6 +68,8 @@ describe('provoz bez předávání dat mimo počítač', () => {
     const mistni = { HUGO_DEMO: '1', IRIS_ENABLED: '1' };
     expect(demoPovoleno({})).toBe(false);
     expect(nactiIrisConfig(mistni).demo).toBe(true);
+    expect(() => nactiIrisConfig({ ...mistni, IRIS_SQL_PORT: 'neplatný' })).toThrow('IRIS_SQL_PORT');
+    expect(nactiIrisConfig({ ...spojeni, IRIS_SQL_HOST: 'firma.example', IRIS_SQL_PORT: 'neplatný' }).demo).toBe(false);
     expect(nactiIrisConfig({ ...spojeni, HUGO_DEMO: '1' }).demo).toBe(false);
     produkce();
     expect(() => nactiIrisConfig(mistni)).toThrow('IRIS_USER');

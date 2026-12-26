@@ -7,7 +7,7 @@ import { chybyVydani, overInstalaci, pripravProvoz } from '../src/server/provoz/
 import { Settings } from '../src/shared/schema.js';
 import { adresaRodicu, ChybaProvozu, jenMistniBrana, proSluzby, type Prostredi } from '../src/server/podminky.js';
 import { adresaOddeleni } from '../src/server/mobil.js';
-import { nactiIrisConfig } from '../src/server/iris/config.js';
+import { nactiIrisConfig, overitOddeleniIris } from '../src/server/iris/config.js';
 
 const chyby: string[] = [];
 const pozor: string[] = [];
@@ -51,8 +51,8 @@ function pripojeni(env: Prostredi, cfg: Settings | undefined) {
   try {
     const iris = nactiIrisConfig(env);
     if (iris.zapnuto) {
-      sluzby.push('IRIS');
-      if (cfg && !cfg.oddeleni.includes(iris.oddeleni ?? '')) pozor.push('Ověřte přesný název IRIS_ODDELENI v seznamu oddělení.');
+      sluzby.push('IRIS (pouze čtení)');
+      if (cfg) overitOddeleniIris(iris, cfg.oddeleni);
     }
   } catch (e) {
     if (!(e instanceof ChybaProvozu)) throw e;

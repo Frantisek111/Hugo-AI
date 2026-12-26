@@ -25,6 +25,7 @@ import { zaznamenej, zaznamenejUpozorneni } from '../statistiky.js';
 import { registrovatNavstevy } from '../vysetreni/hooks.js';
 import { navstevyRoutes } from '../vysetreni/routes.js';
 import { vytvoritIris } from '../iris/index.js';
+import { nactiIrisConfig, overitOddeleniIris } from '../iris/config.js';
 import { vytvoritRodice } from '../rodic/index.js';
 import { VOICE_ID_VZOR } from '../../shared/hlas.js';
 import { jeCestaDomov, vytvoritDomov } from '../domov/index.js';
@@ -46,6 +47,8 @@ const jadro: Jadro = {
 export async function spustitFazi2(app: FastifyInstance) {
   const env = readSecrets();
   const rodicUrl = adresaRodicu(env);
+  const irisConfig = nactiIrisConfig(env);
+  overitOddeleniIris(irisConfig, getSettings().oddeleni);
   let tunelPripojen = false;
   const primo = !produkce();
   const jenMistne = jenMistniBrana(env);
@@ -79,6 +82,7 @@ export async function spustitFazi2(app: FastifyInstance) {
   const spravce: SpravceSpojeni = new SpravceSpojeni({ jadro, f2, soubor: path.join(DATA_DIR, 'parovani.json'), domov: domov.sluzba });
   const odhlasitDomov = onChange(() => domov.sluzba.zmeneno());
   const odhlasitOddeleni = storage.hlidatOddeleni({
+    oddeleniIris: irisConfig.zapnuto ? irisConfig.oddeleni : undefined,
     personal: () => {
       const ucty = sluzbaUctu();
       return ucty && !ucty.uloziste.poskozeno ? ucty.seznam() : undefined;
@@ -115,7 +119,7 @@ export async function spustitFazi2(app: FastifyInstance) {
   const iris = vytvoritIris({
     dataDir: DATA_DIR, kniha: f2.navstevy, upozorneni: nemocnicniUpozorneni, zarizeni: getDevice, onChange,
     demoUceni: async () => { uceni.naplnitDemo(); await uceni.pregenerovat(); },
-  });
+  }, irisConfig);
   const odhlasitUceni = onChange(() => { try { uceni.zmeneno(); } catch { /* další změna */ } });
   await app.register(async (mistni) => {
     mistni.addHook('onRequest', async (request) => requireLocalRequest(request));

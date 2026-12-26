@@ -1,9 +1,9 @@
 /**
- * FÁZE 7: zápis do FHIR (IRIS for Health). Nečeká na jednotlivé akce aplikace: ze stavu (návštěvy, upozornění, zařízení)
+ * Průběžný zápis do FHIR v místní ukázce. Nečeká na jednotlivé akce aplikace: ze stavu (návštěvy, upozornění, zařízení)
  * odvodí, jak mají FHIR zdroje vypadat, a do perzistentní fronty dá jen to, co se od posledního odeslání změnilo.
  *
- *  - fronta data/fhir-fronta.json: nic se neztratí, opakuje se s backoffem (2 s … 5 min), aplikaci nikdy neblokuje
- *  - mapa data/fhir-mapa.json: náš klíč ↔ FHIR id (+ otisk obsahu), aktualizace = PUT, žádné duplikáty
+ *  - fronta iris-ukazka/fhir-fronta.json uchovává nevyřízené požadavky pro další pokusy
+ *  - mapa iris-ukazka/fhir-mapa.json páruje náš klíč s FHIR id a otiskem obsahu
  *  - odkazy mezi zdroji ({ reference: '@klic' }) se doplní až při odeslání; dokud cíl nemá FHIR id, operace počká
  *  - celý přepis rozhovoru do FHIR nejde nikdy, jen souhrn, strach, prosby, přivolání a medvídek
  */
@@ -30,6 +30,8 @@ interface Mapa { od: string; mapa: Record<string, Mapovani>; pamet: Record<strin
 export interface ZdrojeSync {
   /** Oddělení, koncový bod FHIR a prostor SQL. Ukládá se jen otisk. */
   cil?: string[];
+  /** U nové fronty rozhoduje okamžik spuštění ukázky. Testy mohou nastavit začátek scénáře. */
+  zacatekUkazky?: number;
   navstevy: () => Navsteva[];
   upozorneni: () => Upozorneni[];
   zarizeni: (id: string) => Device | undefined;
@@ -47,17 +49,20 @@ export class FhirSync {
   private zastaveno = false;
   private casovac: NodeJS.Timeout | null = null;
   private souladCasovac: NodeJS.Timeout | null = null;
+  private readonly od: number;
   private readonly souborFronty: string;
   private readonly souborMapy: string;
 
   constructor(
     private readonly d: ZdrojeSync & { klient: FhirKlient; zapnuto: () => boolean; dataDir: string; vektory?: VektorovaPamet; now?: () => number },
   ) {
+    this.od = d.zacatekUkazky ?? this.now;
     this.souborFronty = path.join(d.dataDir, 'fhir-fronta.json');
     this.souborMapy = path.join(d.dataDir, 'fhir-mapa.json');
     this.fronta = this.nacti<Op[]>(this.souborFronty, []);
     this.mapa = this.nacti<Mapa>(this.souborMapy, { od: '', mapa: {}, pamet: {} });
-    if (!Array.isArray(this.fronta) || !this.mapa?.mapa || !this.mapa.pamet || typeof this.mapa.od !== 'string') {
+    if (!Array.isArray(this.fronta) || !this.mapa?.mapa || !this.mapa.pamet || typeof this.mapa.od !== 'string'
+      || (this.mapa.od && !Number.isFinite(Date.parse(this.mapa.od)))) {
       throw new ChybaProvozu('Zkontrolujte soubory fronty FHIR a obnovte je ze zálohy.');
     }
     if (d.zapnuto()) {
@@ -87,8 +92,8 @@ export class FhirSync {
   /* ------------------------------------------------------------ co má ve FHIR být */
 
   private cile(): Cil[] {
-    // první zapnutí: odesílat od posledních 24 h (i návštěvy, které už běží), starší historie zůstává jen v aplikaci
-    if (!this.mapa.od) { this.mapa.od = new Date(this.now - 24 * 3_600_000).toISOString(); this.ulozit(); }
+    // První zapnutí nesmí zařadit starší návštěvy. Při restartu pokračuje stejná ukázka.
+    if (!this.mapa.od) { this.mapa.od = new Date(this.od).toISOString(); this.ulozit(); }
     const od = Date.parse(this.mapa.od);
     const navstevy = this.d.navstevy().filter((n) => n.zarizeni && Date.parse(n.zacatek) >= od && !n.anonymizovano);
     const cile: Cil[] = [];
@@ -314,7 +319,8 @@ export class FhirSync {
 
   /* ------------------------------------------------------------ pro UI */
 
-  stavNavstevy(id: string): FhirStav {
+  stavNavstevy(id: string, zacatek?: string): FhirStav {
+    if (zacatek && !(Date.parse(zacatek) >= (this.mapa.od ? Date.parse(this.mapa.od) : this.od))) return 'vypnuto';
     if (!this.d.zapnuto()) return 'vypnuto';
     const cekajici = this.fronta.filter((op) => op.navsteva === id);
     if (cekajici.some((op) => op.pokusy >= 3)) return 'chyba';

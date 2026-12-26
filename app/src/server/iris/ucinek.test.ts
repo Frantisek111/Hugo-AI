@@ -159,7 +159,7 @@ describe('Data připravená Centrem', () => {
     };
     const dataDir = mkdtempSync(join(tmpdir(), 'hugo-ucinek-'));
     const sync = new FhirSync({
-      klient, dataDir, now: () => dnes.getTime(), zapnuto: () => true, zarizeni: () => undefined, upozorneni: () => [],
+      klient, dataDir, zacatekUkazky: Date.parse(navsteva.zacatek), now: () => dnes.getTime(), zapnuto: () => true, zarizeni: () => undefined, upozorneni: () => [],
       navstevy: () => [
         { ...navsteva, fhir_patient: 'P1' },
         { ...navsteva, id: 'B', fhir_patient: 'P1', strach: { pred: 3, po: 2, behem: [] } },

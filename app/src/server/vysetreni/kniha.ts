@@ -74,9 +74,9 @@ export class KnihaNavstev {
   /** id zařízení → id jeho probíhající návštěvy */
   private readonly probihajici = new Map<string, string>();
   /** FÁZE 7: stav zápisu do FHIR podle id návštěvy (doplní modul IRIS; bez něj nic) */
-  private stavFhir: (id: string, oddeleni: string) => Navsteva['fhir_stav'] | undefined = () => undefined;
+  private stavFhir: (id: string, oddeleni: string, zacatek: string) => Navsteva['fhir_stav'] | undefined = () => undefined;
 
-  nastavStavFhir(f: (id: string, oddeleni: string) => Navsteva['fhir_stav'] | undefined): void {
+  nastavStavFhir(f: (id: string, oddeleni: string, zacatek: string) => Navsteva['fhir_stav'] | undefined): void {
     this.stavFhir = f;
   }
 
@@ -95,8 +95,9 @@ export class KnihaNavstev {
     n.casova_osa = (n.casova_osa ?? []).filter((bod) => jeKrokPro(n.vysetreni, bod.krok));
     if (n.priprava) n.priprava = n.priprava.filter((bod) => jeKrokPro(n.vysetreni, bod.krok));
     n.stav = stavNavstevy(n);
-    const fhir = n.zarizeni && !n.anonymizovano ? this.stavFhir(n.id, n.oddeleni) : undefined;
+    const fhir = n.zarizeni && !n.anonymizovano ? this.stavFhir(n.id, n.oddeleni, n.zacatek) : undefined;
     if (fhir) n.fhir_stav = fhir;
+    else delete n.fhir_stav;
     const rodic = !n.konec && !n.anonymizovano ? this.infoRodic(n.id) : undefined;
     if (rodic) n.rodic = rodic;
     return n;
