@@ -1,6 +1,6 @@
 /** Zpětná vazba zdola (Super! / Zkusíme znovu?) a oslava s nálepkou, hvězdou a konfetami. */
 import { useEffect, useState, type ReactNode } from 'react';
-import { Pressable, Text, View, useWindowDimensions } from 'react-native';
+import { Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import Animated, {
   Easing,
   FadeIn,
@@ -54,7 +54,7 @@ export function ListZdola({ dobre, nadpis, text, tlacitko, onDal }: { dobre: boo
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
         <Maskot nalada={dobre ? 'radost' : 'klid'} velikost={56} />
         <View style={{ flex: 1 }}>
-          <Nadpis velikost={24} barva={dobre ? barvy.mintLip : barvy.peachLip}>
+            <Nadpis velikost={24} barva={dobre ? barvy.potvrzeni : barvy.ink}>
             {nadpis}
           </Nadpis>
           {text ? (
@@ -87,7 +87,7 @@ function OtaceciNalepka({ ikona, nazev, onOtoceno }: { ikona: SpriteId; nazev: s
   const vel = 168;
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={otocena ? nazev : cs.lekce.otocit} onPress={otocit} style={{ width: vel, height: vel + 8 }}>
-      <Animated.View style={[{ position: 'absolute', width: vel, height: vel, borderRadius: 30, backgroundColor: barvy.lav, borderBottomWidth: 8, borderBottomColor: barvy.lavLip, alignItems: 'center', justifyContent: 'center', backfaceVisibility: 'hidden' }, pred]}>
+      <Animated.View style={[{ position: 'absolute', width: vel, height: vel, borderRadius: 30, backgroundColor: barvy.lavLip, borderBottomWidth: 8, borderBottomColor: barvy.lavText, alignItems: 'center', justifyContent: 'center', backfaceVisibility: 'hidden' }, pred]}>
         <PixelArt sprite="hvezda" velikost={56} />
         <Text style={{ fontFamily: pismo.teloTucne, color: barvy.white, marginTop: 10, fontSize: 14 }}>{cs.lekce.otocit}</Text>
       </Animated.View>
@@ -138,7 +138,7 @@ export function Oslava({ ikona, nazev, nova, onDal, horni, tlacitko = cs.lekce.z
     rict('lekce.novaNalepka', nova ? cs.lekce.novaNalepka : cs.lekce.hraHotova);
   }, [nova]);
   return (
-    <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 20 }}>
+    <ScrollView contentContainerStyle={{ flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: 20, gap: 16 }}>
       {horni}
       <Maskot nalada="hrdy" velikost={120} />
       <Nadpis center velikost={30}>
@@ -161,6 +161,6 @@ export function Oslava({ ikona, nazev, nova, onDal, horni, tlacitko = cs.lekce.z
       {nova ? <LeticiHvezda start={1} /> : null}
       <Tlacitko text={tlacitko} varianta="mint" onPress={onDal} style={{ alignSelf: 'stretch' }} disabled={!otoceno} />
       <Konfety klic={konfety} />
-    </View>
+    </ScrollView>
   );
 }

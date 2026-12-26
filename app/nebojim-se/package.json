@@ -46,6 +46,8 @@
     "zvuky": "tsx scripts/gen-sounds.ts",
     "ikony": "tsx scripts/gen-icons.ts",
     "typy": "tsc --noEmit && tsc --noEmit -p scripts",
+    "test": "tsx --test tests/*.test.ts",
+    "test:centrum": "tsx --test tests/centrum.cjs",
     "lint": "eslint .",
     "apk": "node scripts/apk.mjs"
   },

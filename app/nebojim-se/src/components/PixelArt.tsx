@@ -1,6 +1,7 @@
 import { memo } from 'react';
 import Svg, { Rect } from 'react-native-svg';
 import { paletaPixelu, sprity, type SpriteId } from './sprites';
+import { barvy as tema } from '../theme';
 
 /** Pixelový obrázek: řádky znaků → obdélníky (sousední pixely stejné barvy se slijí do jednoho). */
 export const PixelArt = memo(function PixelArt({
@@ -46,5 +47,5 @@ export const PixelArt = memo(function PixelArt({
 
 /** Šedá verze pro zamčené věci. */
 export const sedePixely: Record<string, string> = Object.fromEntries(
-  Object.keys(paletaPixelu).map((k) => [k, k === 'k' ? '#b8b0a2' : k === 'w' || k === 'c' ? '#f1ece3' : '#d8d1c4']),
+  Object.keys(paletaPixelu).map((k) => [k, k === 'k' ? tema.fg2 : k === 'w' || k === 'c' ? tema.cream : tema.greyText]),
 );

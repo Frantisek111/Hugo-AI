@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
-import { Karta, Mono, Nadpis, Telo } from '../../components/prvky';
+import { Karta, Mono, Nadpis, Telo, Tlacitko } from '../../components/prvky';
 import { PixelArt } from '../../components/PixelArt';
 import { lekarskyPokyn, obecneTipy, postupy, poradiVysetreni, predNavstevou, textPlanu, type Vysetreni } from '../../content/procedures';
 import { cs } from '../../i18n/cs';
@@ -24,21 +24,26 @@ function Zaskrtavatko({ zap }: { zap: boolean }) {
   );
 }
 
-export function RodicPriprava() {
+export function RodicPriprava({ kDitete }: { kDitete: (v: Vysetreni) => void }) {
   const vybrane = useStav((s) => s.vysetreni) ?? 'odber';
   const [v, setV] = useState<Vysetreni>(vybrane);
   const hotovo = useStav((s) => s.hotovo[v]);
   const zNem = useStav((s) => s.zNemocnice[v]);
   const plan = useStav((s) => s.plan);
+  const rozdelano = useStav((s) => s.rozdelano[v]);
+  const rozdelanyPlan = useStav((s) => !!s.rozdelanyPlan);
   const odskrtnuto = useStav((s) => s.odskrtnuto);
   const [otevreny, setOtevreny] = useState<string | null>(null);
   const p = postupy[v];
   const b = barvaVysetreni[v];
+  const dalsi = p.kroky.find((k) => !hotovo.includes(k.id));
+  const akce = dalsi ? (hotovo.length || rozdelano ? 'Pokračovat s dítětem' : 'Začít s dítětem')
+    : rozdelanyPlan ? 'Dokončit plán s dítětem' : plan ? 'Ukázat cestu dítěti' : 'Vytvořit s dítětem plán';
 
   return (
     <ScrollView contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 30 }}>
-      {/* přepínač vyšetření */}
-      <View style={{ flexDirection: 'row', backgroundColor: 'rgba(43,31,59,0.06)', borderRadius: 16, padding: 4, gap: 4 }} accessibilityRole="tablist">
+      <Nadpis velikost={26}>Příprava doma</Nadpis>
+      <View style={{ flexDirection: 'row', backgroundColor: barvy.track, borderRadius: 16, padding: 4, gap: 4 }} accessibilityRole="tablist">
         {poradiVysetreni.map((x) => (
           <Pressable
             key={x}
@@ -47,29 +52,35 @@ export function RodicPriprava() {
             onPress={() => {
               void hmat.lehce();
               setV(x);
+              setOtevreny(null);
             }}
-            style={{ flex: 1, height: 44, borderRadius: 12, backgroundColor: v === x ? barvy.white : 'transparent', alignItems: 'center', justifyContent: 'center' }}
+            style={{ flex: 1, minHeight: 46, borderRadius: 12, backgroundColor: v === x ? barvy.white : 'transparent', alignItems: 'center', justifyContent: 'center' }}
           >
-            <Text style={{ fontFamily: pismo.teloTucne, fontSize: 15, color: v === x ? barvy.ink : barvy.fg2 }}>{postupy[x].nazev}</Text>
+            <Text style={{ fontFamily: pismo.teloTucne, fontSize: 15, textAlign: 'center', color: v === x ? barvy.lavText : barvy.fg2 }}>{postupy[x].nazev}</Text>
           </Pressable>
         ))}
       </View>
 
       {/* jak je dítě připravené */}
       <Karta style={{ gap: 12 }}>
-        <Mono>{cs.rodic.pokrok}</Mono>
-        <Stepper vysetreni={v} hotovo={hotovo} zNemocnice={zNem} />
-        {hotovo.length === 0 ? <Telo velikost={15} barva={barvy.fg2}>{cs.rodic.pokrokNic}</Telo> : null}
-        <View style={{ height: 2, backgroundColor: barvy.line }} />
+        <Telo tucne>{dalsi ? 'Další krok – ' + dalsi.nazev : 'Všechny kroky jsou hotové'}</Telo>
+        <Stepper vysetreni={v} hotovo={hotovo} />
+        <Telo velikost={15} barva={barvy.fg2}>{cs.mapa.pokrok(hotovo.length, p.kroky.length)}</Telo>
+        {zNem.length ? (
+          <Telo velikost={15} barva={barvy.fg2}>
+            {'U Huga zaznamenáno – ' + p.kroky.filter((k) => zNem.includes(k.id)).map((k) => k.nazev).join(', ')}
+          </Telo>
+        ) : null}
         <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
           <PixelArt sprite="hvezda" velikost={26} />
           <Telo tucne={!!plan} velikost={15} barva={plan ? barvy.ink : barvy.fg2} style={{ flex: 1 }}>
-            {plan ? `${cs.plan.nadpis}: ${textPlanu(plan)}` : cs.rodic.planChybi}
+            {plan ? textPlanu(plan) : rozdelanyPlan ? 'Plán ještě není dokončený.' : cs.rodic.planChybi}
           </Telo>
         </View>
+        <Tlacitko text={akce} onPress={() => kDitete(v)} />
       </Karta>
 
-      <Telo velikost={15} barva={barvy.fg2}>
+      <Telo velikost={16} barva={barvy.fg2}>
         {p.popisRodic}
       </Telo>
 
@@ -92,7 +103,7 @@ export function RodicPriprava() {
               <Telo velikost={15}>{k.rodic.co}</Telo>
               {otevreno ? (
                 <Animated.View entering={FadeIn.duration(180)} style={{ gap: 8, backgroundColor: barvy.mintLight, borderRadius: 14, padding: 12 }}>
-                  <Text style={{ fontFamily: pismo.nadpis, fontSize: 15, color: barvy.mintLip }}>{cs.rodic.jakPomoct}</Text>
+                <Text style={{ fontFamily: pismo.teloTucne, fontSize: 16, color: barvy.potvrzeni }}>{cs.rodic.jakPomoct}</Text>
                   {k.rodic.tipy.map((t) => (
                     <View key={t} style={{ flexDirection: 'row', gap: 8 }}>
                       <View style={{ width: 6, height: 6, backgroundColor: barvy.mintLip, marginTop: 8 }} />
@@ -103,7 +114,7 @@ export function RodicPriprava() {
                   ))}
                 </Animated.View>
               ) : (
-                <Text style={{ fontFamily: pismo.teloTucne, fontSize: 14, color: barvy.lavLip }}>{cs.rodic.jakPomoct}</Text>
+                <Text style={{ fontFamily: pismo.teloTucne, fontSize: 15, color: barvy.lavText }}>{cs.rodic.jakPomoct}</Text>
               )}
             </Karta>
           </Pressable>

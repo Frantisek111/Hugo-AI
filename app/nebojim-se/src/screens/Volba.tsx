@@ -1,6 +1,6 @@
 /** Kam jdeme: tři velké obrázkové karty. Když přišlo vyšetření z kódu návštěvy, je předvybrané. */
 import { ScrollView, View } from 'react-native';
-import { MaxRika, Mono, Nadpis, Telo, Tlacitko } from '../components/prvky';
+import { DrzTlacitko, MaxRika, Mono, Nadpis, Telo, Tlacitko } from '../components/prvky';
 import { PixelArt } from '../components/PixelArt';
 import { postupy, poradiVysetreni } from '../content/procedures';
 import { cs } from '../i18n/cs';
@@ -14,6 +14,8 @@ export function Volba() {
   const nav = useNav();
   const vybrane = useStav((s) => s.vysetreni);
   const zNavstevy = useStav((s) => s.navsteva?.vysetreni);
+  const hotovo = useStav((s) => s.hotovo);
+  const rozdelano = useStav((s) => s.rozdelano);
   return (
     <Obrazovka>
       <ScrollView contentContainerStyle={{ padding: 20, gap: 18 }}>
@@ -29,7 +31,7 @@ export function Volba() {
               varianta="bila"
               vybrane={vybrane === v}
               vyska={124}
-              label={p.nazev}
+              label={p.nazev + '. ' + p.popisDite}
               onPress={() => {
                 rict(`volba.${v}`, `${p.nazev}. ${p.popisDite}`);
                 zmenit(() => ({ vysetreni: v }));
@@ -46,12 +48,14 @@ export function Volba() {
                   <Telo velikost={14} barva={barvy.fg2}>
                     {p.popisDite}
                   </Telo>
-                  {zNavstevy === v ? <Mono barva={barvy.lavLip}>{cs.volba.zKodu}</Mono> : null}
+                  {zNavstevy === v ? <Mono barva={barvy.lavText}>{cs.volba.zKodu}</Mono> : null}
+                  {hotovo[v].length || rozdelano[v] ? <Mono barva={barvy.potvrzeni}>{cs.mapa.pokrok(hotovo[v].length, p.kroky.length)}</Mono> : null}
                 </View>
               </View>
             </Tlacitko>
           );
         })}
+        <DrzTlacitko text={cs.mapa.proRodice} onHotovo={() => nav.jit({ jmeno: 'rodic' })} />
       </ScrollView>
     </Obrazovka>
   );
