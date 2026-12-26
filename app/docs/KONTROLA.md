@@ -3,7 +3,7 @@
 Po [přípravě aplikace](SPUSTENI.md), při aktualizaci a po změně nastavení spusťte ve složce `app` následující příkaz. Použijte stejný účet počítače a stejné proměnné prostředí jako při `npm start`.
 
 ```sh
-node --import tsx scripts/kontrola.ts
+npm run kontrola
 ```
 
 Kontrola běží bez připojení k síti. Nic neinstaluje, nespouští Centrum ani neupravuje data. Čte nastavení z prostředí, souboru `.env` a souboru `nastaveni.yaml` nebo jeho vzoru. U účtů, medvídků a provozních záznamů ověřuje pouze údaje o souborech. Nevypisuje klíče, adresy služeb, cesty k soukromým souborům ani obsah chybných řádků.
@@ -16,14 +16,29 @@ Kontrola běží bez připojení k síti. Nic neinstaluje, nespouští Centrum a
 | `1` | **CHYBA** označuje problém se spuštěním nebo riziko pro data. | Před nasazením opravte uvedené nastavení a kontrolu zopakujte. |
 | `2` | Kontrolu se nepodařilo dokončit. | Ověřte místní cesty, oprávnění ke čtení a typ souborů. Použijte běžné soubory bez odkazů. |
 
-Příkaz potřebuje připravené závislosti včetně `tsx` a Node.js alespoň 20. Doporučená verze je 22 nebo novější. Pokud se nástroj vůbec nespustí, ověřte instalaci podle [příručky pro spuštění](SPUSTENI.md).
+Stejnou kontrolu spustíte přímo příkazem `node --import tsx scripts/kontrola.ts`. Příkaz potřebuje připravené závislosti včetně `tsx` a Node.js alespoň 20. Doporučená verze je 22 nebo novější. Pokud se nástroj vůbec nespustí, ověřte instalaci podle [příručky pro spuštění](SPUSTENI.md).
 
 ## První instalace a aktualizace
 
 - **První instalace.** Chybějící soubory YAML doplní až Centrum ze vzorů. Po spuštění vytvořte osobní účet správce přímo u počítače Centra a ověřte seznam oddělení.
 - **Aktualizace.** Pokud kontrola hlásí první instalaci, i když už Centrum používáte, nepokračujte. Ověřte `HUGO_DATA_DIR`, účet služby a [zálohu](ZALOHY.md). Při chybějícím souboru účtů vedle dřívějších záznamů nejprve prověřte původ dat. Samotná přítomnost souboru nepotvrzuje platnost účtů.
 - **Uložení dat.** Výchozí složka je `app/data`. Datovou složku a soubor `.env` držte mimo `dist`. Do datové složky neumisťujte ani samotný adresář `dist`. Případný `HUGO_ENV_FILE` nastavte přímo v prostředí služby. Pro port a přístup z telefonu mají běžně přednost proměnné prostředí. Pro bránu a externí služby mají přednost hodnoty ze souboru.
-- **Sestavení a porty.** Kontrola hledá vstupy obou webových rozhraní a `relay/cesty.json`. Centrum a brána používají dva různé porty v rozsahu 1024 až 65535. Výchozí hodnoty jsou 8787 a 3001. Změnu portu Centra promítněte i do místní proxy.
+- **Sestavení a porty.** Kontrola hledá vstupy obou webových rozhraní, `relay/cesty.json` a `firmware-ref/config.h.reference`. Centrum a brána používají dva různé porty v rozsahu 1024 až 65535. Výchozí hodnoty jsou 8787 a 3001. Změnu portu Centra promítněte i do místní proxy.
+
+## Když se Centrum zastaví před spuštěním
+
+I při vynechání kontroly ověří `npm start` před zápisem dat umístění souborů, provozní režim a úplnost instalace. Při hlášení o režimu zrušte přepis `NODE_ENV` přes `DOTENV_CONFIG_OVERRIDE` a odstraňte `NODE_TLS_REJECT_UNAUTHORIZED=0`. Opravte důvěru k certifikátu na počítači služby. Cestu k nastavení zadejte přes `HUGO_ENV_FILE` v prostředí služby. Vynechte argumenty `dotenv_config_*`.
+
+Pokud už v instalaci byly osobní účty, obnovte související soubory ze stejné ověřené zálohy do nové chráněné složky. Při chybějícím `uzivatele.json` vedle dřívějších záznamů nebo chybějícím `nastaveni.yaml` či `zarizeni.yaml` vedle účtů se spuštění zastaví. Nemažte historii ani nevytvářejte prázdný soubor účtů. Při pochybnostech o původu dat předejte obnovu správci pracoviště.
+
+### Přechod ze starší verze bez osobních účtů
+
+Tento postup použije pověřený správce pouze při doloženém přechodu z verze, která osobní účty ještě nepoužívala.
+
+1. Zastavte původní Centrum, pořiďte [ověřenou zálohu](ZALOHY.md) a uschovejte původní složku beze změn. Ověřte kompatibilitu dat s novou verzí. Pracujte s obnovenou kopií na odděleném počítači bez síťových integrací.
+2. Na stejném počítači spusťte nové vydání se samostatnou prázdnou složkou `HUGO_DATA_DIR`. Přímo u počítače založte prvního osobního správce a Centrum zastavte.
+3. Do obnovené kopie starší instalace bez souboru účtů přeneste pouze takto vytvořený `uzivatele.json`. Omezte jeho oprávnění na účet služby a pověřené správce. Zachovejte původní soubory YAML a záznamy. Při chybějících údajích nebo existujícím souboru účtů postup přerušte a ověřte zálohu.
+4. Nastavte `HUGO_DATA_DIR` na připravenou kopii. Proveďte kontrolu, ověřte přihlášení po restartu, přiřazení medvídků, oddělení a přístup jednotlivých rolí. Zprovoznění i připojení služeb musí schválit pracoviště.
 
 ## Volitelná připojení
 

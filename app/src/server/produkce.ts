@@ -1,26 +1,20 @@
-import { access } from 'node:fs/promises';
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { ChybaProvozu } from './podminky.js';
-
-// Nastavit před načtením serveru a jeho modulů, stejně na Windows i Linuxu.
-process.env.NODE_ENV = 'production';
-if (process.env.HUGO_ENV_FILE) process.env.DOTENV_CONFIG_PATH = process.env.HUGO_ENV_FILE;
-await import('dotenv/config');
-const { adresaOddeleni } = await import('./mobil.js');
-if (process.env.HUGO_MOBIL === '1' && !adresaOddeleni()) {
-  console.warn('Přístup z oddělení je vypnutý. Zkontrolujte adresu HTTPS v HUGO_MOBIL_ORIGIN.');
-}
+import { chybyVydani, overInstalaci, pripravProvoz } from './provoz/predStartem.js';
 
 try {
-  await access(new URL('../../dist/index.html', import.meta.url));
-  await access(new URL('../../dist/mobile-v2/web/index.html', import.meta.url));
-} catch {
-  console.error('Chybí sestavené rozhraní HUGO Centra. Ve složce app spusťte npm run build a potom npm start.');
-  process.exit(1);
-}
-
-try {
-  const port = Number(process.env.HUGO_API_PORT ?? 8787);
-  if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new ChybaProvozu('Zadejte HUGO_API_PORT v rozsahu 1024 až 65535.');
+  // Úložiště při prvním načtení kopíruje vzory. Před jeho importem odlišíme
+  // prázdnou instalaci od neúplné obnovy dat a ověříme skutečný režim po dotenv.
+  const app = fs.realpathSync(fileURLToPath(new URL('../../', import.meta.url)));
+  const { dist, data, chybaPortu } = await pripravProvoz(app);
+  overInstalaci(app, data);
+  const [chyba] = chybyVydani(app, dist);
+  if (chyba || chybaPortu) throw new ChybaProvozu(chyba || chybaPortu);
+  const { adresaOddeleni } = await import('./mobil.js');
+  if (process.env.HUGO_MOBIL === '1' && !adresaOddeleni()) {
+    console.warn('Přístup z oddělení je vypnutý. Zkontrolujte adresu HTTPS v HUGO_MOBIL_ORIGIN.');
+  }
   await import('./index.js');
 } catch (e) {
   // Surová chyba může obsahovat část záznamu, hesla, adresu nebo cestu k souboru.
