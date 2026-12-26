@@ -24,6 +24,9 @@ const settings = Settings.parse(YAML.parse(readFileSync(NASTAVENI_VZOR, 'utf8'))
 const PROTOTYP = new URL('./hugo-01.fixture.yaml', import.meta.url);
 const raw = YAML.parse(readFileSync(PROTOTYP, 'utf8')).zarizeni[0];
 const device = Device.parse({ ...settings.vychozi, ...raw });
+// Referenční prototyp má vlastní SSID, ukázkové profily Centra se mohou měnit.
+settings.wifi_profily.find((p) => p.nazev === device.wifi_profil)!.ssid =
+  reference.match(/^#define WIFI_SSID\s+"([^"]+)"$/m)![1];
 const placeholderSecrets = {
   WIFI_PASS_DOMOV: '__WIFI_PASS__',
   ANTHROPIC_API_KEY: '__ANTHROPIC_API_KEY__',
@@ -84,13 +87,13 @@ it('stáhne skutečnou konfiguraci, uloží předchozí verzi a nahradí soubor'
   const folder = mkdtempSync(path.join(tmpdir(), 'hugo-firmware-'));
   testEnv.FIRMWARE_DIR = folder;
   const app = Fastify();
+  const ucty = testovaciUcty();
   const base = '/api/zarizeni/hugo-01';
   try {
     const devices = path.join(folder, 'zarizeni.yaml');
     const nastaveni = path.join(folder, 'nastaveni.yaml');
     writeFileSync(devices, readFileSync(PROTOTYP));
     writeFileSync(nastaveni, readFileSync(NASTAVENI_VZOR));
-    const ucty = testovaciUcty();
     const spravce = ucty.hlavicky('spravce');
     await app.register(exportRoutes, { store: new YamlStorage({ settings: nastaveni, devices }, () => {}) });
     const technik = (url: string, method: 'GET' | 'POST' = 'GET') => app.inject({ method, url, headers: spravce });
@@ -124,6 +127,7 @@ it('stáhne skutečnou konfiguraci, uloží předchozí verzi a nahradí soubor'
     expect(missing.json().chyba).toContain('Složka se sketchem nebyla nalezena.');
   } finally {
     await app.close();
+    rmSync(path.dirname(ucty.soubor), { recursive: true, force: true });
     rmSync(folder, { recursive: true, force: true });
   }
 });

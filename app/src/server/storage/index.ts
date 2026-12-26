@@ -144,13 +144,46 @@ function parseDevices(raw: unknown, settings: Settings): Device[] {
   });
 }
 
-function chybaOdebrani(pred: string[], po: string[], zarizeni: Source<Device[]>): string | undefined {
-  const nova = new Set(po);
-  const odebrana = new Set(pred.filter((o) => !nova.has(o)));
+type VazbyOddeleni = {
+  /** Poškozený soubor účtů se nesmí zaměnit za prázdný seznam. */
+  personal: () => readonly { oddeleni: readonly string[] }[] | undefined;
+  domov: () => readonly { oddeleni: string }[];
+  navstevy: () => readonly { oddeleni: string; konec: string | null }[];
+};
+
+function chybaOddeleni(pred: Settings, po: Settings, zarizeni: Source<Device[]>, vazby?: VazbyOddeleni): string | undefined {
+  // První načtení nemá předchozí seznam, se kterým by šlo změnu porovnat.
+  if (pred === coldSettings || pred === po) return;
+  const nova = new Set(po.oddeleni);
+  // Staré hlasy mimo seznam lze opravit. Opožděné uložení ale nesmí vrátit hlas odebraného oddělení.
+  if (Object.keys(po.hlas_oddeleni).some((o) => !nova.has(o) && !Object.hasOwn(pred.hlas_oddeleni, o))) {
+    return 'Oddělení pro vybraný hlas není v seznamu. Obnovte stránku a zvolte existující oddělení.';
+  }
+  const odebrana = new Set(pred.oddeleni.filter((o) => !nova.has(o)));
   if (!odebrana.size) return;
   if (zarizeni.error) return 'Před odebráním oddělení opravte soubor YAML se seznamem medvídků (zarizeni.yaml).';
   if (zarizeni.value.some((d) => odebrana.has(d.oddeleni))) {
     return 'K oddělení stále patří medvídci. Nejdřív je přesuňte na jiné oddělení.';
+  }
+  if (Object.keys(pred.hlas_oddeleni).some((o) => odebrana.has(o))) {
+    return 'K oddělení stále patří vlastní hlas. Nejdřív obnovte výchozí hlas oddělení.';
+  }
+  // Živé zdroje potřebujeme jen při odebrání nebo přejmenování, nikdy při běžném čtení.
+  if (!vazby) return;
+  try {
+    const personal = vazby.personal();
+    if (!personal) return 'Nelze ověřit účty zaměstnanců. Nejdřív opravte soubor uzivatele.json.';
+    if (personal.some((u) => u.oddeleni.some((o) => odebrana.has(o)))) {
+      return 'K oddělení stále patří účty zaměstnanců. Nejdřív jim v seznamu uživatelů změňte oddělení.';
+    }
+    if (vazby.domov().some((u) => odebrana.has(u.oddeleni))) {
+      return 'K oddělení stále patří účty rodičů. Nejdřív zkontrolujte účty Hugo domů. Dokud je používáte, ponechte původní název oddělení.';
+    }
+    if (vazby.navstevy().some((n) => n.konec === null && odebrana.has(n.oddeleni))) {
+      return 'K oddělení stále patří čekající nebo probíhající návštěvy. Nejdřív je dokončete a uzavřete.';
+    }
+  } catch {
+    return 'Nelze ověřit účty a návštěvy. Zkontrolujte jejich dostupnost a zkuste oddělení odebrat znovu.';
   }
 }
 
@@ -206,6 +239,7 @@ function pripravitSoubory(soubory: Soubory, vzory: Soubory): void {
 export class YamlStorage {
   private settings: Source<Settings> = { raw: null, value: coldSettings };
   private devices: Source<Device[]> = { raw: null, value: [] };
+  private vazby?: VazbyOddeleni;
   private initialized = false;
   private listeners = new Set<() => void>();
 
@@ -219,6 +253,11 @@ export class YamlStorage {
     this.vzory = vzory;
   }
 
+  hlidatOddeleni(vazby: VazbyOddeleni): () => void {
+    this.vazby = vazby;
+    return () => { if (this.vazby === vazby) this.vazby = undefined; };
+  }
+
   reload(): void {
     // jen při prvním načtení: soubor smazaný za běhu se nesmí potichu nahradit vzorem
     if (!this.initialized && this.vzory) pripravitSoubory(this.paths, this.vzory);
@@ -228,13 +267,17 @@ export class YamlStorage {
     if (!settingsChanged && devices === this.devices.raw) return;
     this.initialized = true;
     const pred = this.settings.value;
-    if (settingsChanged || this.settings.error) this.settings = readDocument(settings, 'nastaveni.yaml', pred, Settings.parse);
+    const kandidat = settingsChanged || this.settings.error
+      ? readDocument(settings, 'nastaveni.yaml', pred, Settings.parse)
+      : this.settings;
     const nactiZarizeni = (s: Settings) => readDocument(devices, 'zarizeni.yaml', this.devices.value, (raw) => parseDevices(raw, proPouziti(s)));
-    const nove = nactiZarizeni(this.settings.value);
+    const nove = nactiZarizeni(kandidat.value);
     // Při ruční změně obou souborů kontrolujeme už nové přiřazení. Při chybě se nesmí
     // uplatnit ani jiné výchozí hodnoty z odmítnutého souboru.
-    const chyba = chybaOdebrani(pred.oddeleni, this.settings.value.oddeleni, nove);
-    if (chyba) this.settings = { raw: settings, value: pred, error: errorAt('nastaveni.yaml', chyba) };
+    const chyba = chybaOddeleni(pred, kandidat.value, nove, this.vazby);
+    this.settings = chyba
+      ? { raw: settings, value: pred, error: errorAt('nastaveni.yaml', `Vraťte poslední změnu v nastaveni.yaml. ${chyba}`) }
+      : kandidat;
     this.devices = chyba ? nactiZarizeni(pred) : nove;
     this.notifyChange();
   }
@@ -360,8 +403,6 @@ export class YamlStorage {
       if (nova.size !== patch.oddeleni.length || patch.oddeleni.some((o) => !o.trim() || o !== o.trim())) {
         throw new StorageError(400, 'Každé oddělení musí mít vlastní název bez mezer na začátku a na konci.');
       }
-      const chyba = chybaOdebrani(before.oddeleni, patch.oddeleni, this.devices);
-      if (chyba) throw new StorageError(409, chyba);
     }
     const voiceIdDefault = patch.vychozi?.VOICE_ID;
     if (voiceIdDefault !== undefined && voiceIdDefault !== before.vychozi.VOICE_ID && !VOICE_ID_VZOR.test(voiceIdDefault)) {
@@ -374,6 +415,10 @@ export class YamlStorage {
       }
     }
     const after = { ...before, ...patch };
+    if (patch.oddeleni || patch.hlas_oddeleni) {
+      const chyba = chybaOddeleni(before, after, this.devices, this.vazby);
+      if (chyba) throw new StorageError(409, chyba);
+    }
     const changes: Parameters<Audit>[0] = [];
     copyChanges(doc, [], before, after, changes, 'nastaveni');
     this.commit(this.paths.settings, this.settings, doc, changes);

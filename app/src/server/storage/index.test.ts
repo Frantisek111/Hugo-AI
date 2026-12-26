@@ -181,6 +181,63 @@ describe('YAML úložiště', () => {
     expect(storage.patchSettings({ oddeleni: ['Echo'] }).oddeleni).toEqual(['Echo']);
   });
 
+  it('při souběhu úprav neodstraní hlas s oddělením ani nevrátí hlas již odebraného oddělení', () => {
+    const druhe = new YamlStorage({ settings: settingsFile, devices }, () => {});
+    storage.patchSettings({ oddeleni: ['Odběry', 'Echo'] });
+    const hlas_oddeleni = { Echo: { voice_id: 'PlatnyHlas12345678', rychlost: 1.1 } };
+    const oddeleni = ['Odběry'];
+    druhe.patchSettings({ hlas_oddeleni });
+    expect(() => storage.patchSettings({ oddeleni })).toThrow('výchozí hlas');
+    expect(() => storage.patchSettings({ oddeleni, hlas_oddeleni: {} })).toThrow('výchozí hlas');
+    expect(storage.getSettings().hlas_oddeleni).toEqual(hlas_oddeleni);
+    druhe.patchSettings({ hlas_oddeleni: {} });
+    storage.patchSettings({ oddeleni });
+    expect(() => druhe.patchSettings({ hlas_oddeleni })).toThrow('není v seznamu');
+    expect(druhe.getSettings()).toMatchObject({ oddeleni, hlas_oddeleni: {} });
+  });
+
+  it('při ručním odebrání oddělení zachová poslední platné YAML včetně výchozích hodnot', () => {
+    const puvodni = storage.patchSettings({ oddeleni: ['Odběry', 'Echo'] });
+    const obsah = { ...puvodni, oddeleni: ['Odběry'], vychozi: { ...puvodni.vychozi, VOICE_SPEED: 1.12 } };
+    const odhlasit = storage.hlidatOddeleni({
+      personal: () => [], domov: () => [], navstevy: () => [{ oddeleni: 'Echo', konec: null }],
+    });
+    writeFileSync(settingsFile, YAML.stringify(obsah));
+    storage.reload();
+    expect(storage.getSettings()).toEqual(puvodni);
+    expect(storage.getDevice('hugo-01')?.VOICE_SPEED).toBe(0.95);
+    expect(storage.getSnapshot().chybySouboru[0]?.zprava).toContain('návštěvy');
+    expect(() => storage.patchSettings({ oddeleni: ['Odběry'] })).toThrow('návštěvy');
+    odhlasit();
+    writeFileSync(settingsFile, YAML.stringify(puvodni));
+    storage.reload();
+    const hlas_oddeleni = { Echo: { voice_id: 'PlatnyHlas12345678', rychlost: 1.1 } };
+    storage.patchSettings({ hlas_oddeleni });
+    writeFileSync(settingsFile, YAML.stringify(obsah));
+    storage.reload();
+    expect(storage.getSnapshot().chybySouboru[0]?.zprava).toContain('výchozí hlas');
+    expect(storage.getSettings().hlas_oddeleni).toEqual(hlas_oddeleni);
+  });
+
+  it('nečte návštěvy při běžné práci a bez ověření neodebere oddělení ani neprozradí obsah chyby', () => {
+    const navstevy = vi.fn(() => { throw new Error('SOUKROME'); });
+    const personal = vi.fn<() => [] | undefined>(() => undefined);
+    const odhlasit = storage.hlidatOddeleni({ personal, domov: () => [], navstevy });
+    const { oddeleni, vychozi } = storage.getSettings();
+    storage.patchSettings({ oddeleni: [...oddeleni, 'Echo'] });
+    storage.patchSettings({ vychozi: { ...vychozi, DEFAULT_VOLUME: 64 } });
+    storage.getSnapshot();
+    expect(personal).not.toHaveBeenCalled();
+    expect(() => storage.patchSettings({ oddeleni })).toThrow('uzivatele.json');
+    expect(navstevy).not.toHaveBeenCalled();
+    personal.mockReturnValue([]);
+    expect(() => storage.patchSettings({ oddeleni })).toThrow(expect.objectContaining({
+      statusCode: 409, message: expect.not.stringContaining('SOUKROME'),
+    }));
+    odhlasit();
+    expect(storage.patchSettings({ oddeleni }).oddeleni).toEqual(oddeleni);
+  });
+
   it('zpráva o chybě YAML ukáže řádek bez obsahu a nejistý stav neumožní odebrat oddělení', () => {
     storage.patchSettings({ oddeleni: ['Odběry', 'Echo'] });
     writeFileSync(devices, 'zarizeni:\n  - nazev: [SOUKROME\n');

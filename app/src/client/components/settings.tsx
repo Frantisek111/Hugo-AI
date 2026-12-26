@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Check, KeyRound, Plus, Trash2 } from 'lucide-react';
 import { wifiPassEnvKey, type Hlas, type TajnaHodnota, type WifiProfil } from '@shared/schema';
 import { api, ApiChyba } from '../api';
 import { Badge, Banner, Button, Field, IconButton, TextInput, useToast } from '../ui';
+import { CONTROL_BASE } from '../ui/Field';
 
 /* ------------------------------------------------------------ tajné hodnoty */
 
@@ -154,21 +155,84 @@ export function WifiEditor({ value, onChange }: { value: WifiProfil[]; onChange:
   );
 }
 
-export function OddeleniEditor({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
+interface OddeleniEditorProps {
+  value: string[];
+  onChange: (v: string[]) => void;
+  duvody: ReadonlyMap<string, string>;
+  odebrana: string[];
+}
+
+export function OddeleniEditor({ value, onChange, duvody, odebrana }: OddeleniEditorProps) {
+  const id = useId();
+  const pole = useRef<(HTMLInputElement | HTMLTextAreaElement | null)[]>([]);
+  const pridat = useRef<HTMLButtonElement>(null);
+  const zamerit = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (zamerit.current === null) return;
+    (pole.current[zamerit.current] ?? pridat.current)?.focus();
+    zamerit.current = null;
+  }, [value]);
+
+  function pridatRadek(nazev: string) {
+    zamerit.current = value.length;
+    onChange([...value, nazev]);
+  }
+
+  const nazvy = value.map((o) => o.trim());
   return (
     <div className="flex flex-col gap-3">
-      {value.length === 0 ? <p className="text-text-muted">Seznam je prázdný. Přidejte oddělení, ke kterým medvídky přiřadíte.</p> : null}
-      {value.map((o, i) => (
-        <div key={i} className="flex items-center gap-3">
-          <div className="min-w-0 flex-1">
-            <TextInput aria-label={`Oddělení ${i + 1}`} value={o} onChange={(e) => onChange(value.map((x, j) => (j === i ? e.target.value : x)))} maxLength={80} />
+      {value.length === 0 ? <p className="text-text-muted">Přidejte oddělení, ke kterému medvídky přiřadíte.</p> : null}
+      {value.map((o, i) => {
+        const chyba = !nazvy[i] ? 'Vyplňte nebo odeberte prázdný název.' :
+          nazvy.indexOf(nazvy[i]) !== i ? 'Tento název už v seznamu je.' : '';
+        const duvod = !chyba && nazvy.lastIndexOf(o) === i && duvody.get(o);
+        const popis = `${id}-oddeleni-${i}`;
+        const vstup = {
+          ref: (el: HTMLInputElement | HTMLTextAreaElement | null) => { pole.current[i] = el; },
+          'aria-label': `Oddělení ${i + 1}`,
+          'aria-describedby': chyba || duvod ? popis : undefined,
+          value: o,
+        };
+        return (
+          <div key={i} className="flex flex-col gap-1">
+            <div className="flex items-center gap-3">
+              <div className="min-w-0 flex-1">
+                {duvod ? (
+                  <textarea {...vstup} readOnly rows={1} className={`${CONTROL_BASE} block resize-none border-border read-only:bg-surface-2 py-2 [field-sizing:content]`} />
+                ) : (
+                  <TextInput
+                    {...vstup}
+                    invalid={Boolean(chyba)}
+                    maxLength={80}
+                    onChange={(e) => onChange(value.map((x, j) => (j === i ? e.target.value : x)))}
+                  />
+                )}
+              </div>
+              <IconButton
+                label={`Odebrat oddělení ${o || i + 1}`}
+                disabled={Boolean(duvod)}
+                aria-describedby={duvod ? popis : undefined}
+                icon={<Trash2 className="h-5 w-5" />}
+                variant="secondary"
+                onClick={() => {
+                  zamerit.current = i;
+                  onChange(value.filter((_, j) => j !== i));
+                }}
+              />
+            </div>
+            {chyba || duvod ? <p id={popis} className={chyba ? 'text-sm text-danger-ink' : 'text-sm text-text-muted'}>{chyba || duvod}</p> : null}
           </div>
-          <IconButton label={`Odebrat oddělení ${o || i + 1}`} icon={<Trash2 className="h-5 w-5" />} variant="secondary" onClick={() => onChange(value.filter((_, j) => j !== i))} />
+        );
+      })}
+      <div>
+        <Button ref={pridat} icon={<Plus className="h-4 w-4" />} onClick={() => pridatRadek('')}>Přidat oddělení</Button>
+      </div>
+      {odebrana.map((nazev) => (
+        <div key={nazev} className="flex flex-wrap items-center justify-between gap-2">
+          <p className="min-w-0">V návrhu chybí původní oddělení „{nazev}“.</p>
+          <Button aria-label={`Vrátit oddělení ${nazev}`} onClick={() => pridatRadek(nazev)}>Vrátit oddělení</Button>
         </div>
       ))}
-      <div>
-        <Button icon={<Plus className="h-4 w-4" />} onClick={() => onChange([...value, ''])}>Přidat oddělení</Button>
-      </div>
     </div>
   );
 }
