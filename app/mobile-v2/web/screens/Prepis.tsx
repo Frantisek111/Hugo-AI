@@ -4,9 +4,8 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, HandHelping } from 'lucide-react';
 import { UROVEN_POPIS, type UlozenaUdalost } from '@shared/udalosti';
 import type { Snapshot } from '@shared/schema';
-import { api, ApiChyba } from '@client/api';
-import { useLive, useSseEvent } from '@client/hooks/useLive';
-import { obnovitUcet } from '@client/ucty/ucet';
+import { useLive } from '@client/hooks/useLive';
+import { usePrepisNavstevy } from '@client/hooks/usePrepisNavstevy';
 import { prekladyDitete } from '@client/screens/Detail/Rozhovory/preklad';
 import { Prepinac, Tlacitko } from '../ui/prvky';
 
@@ -28,7 +27,7 @@ export default function PrepisScreen() {
 }
 
 function PrepisNavstevy({ id, snapshot }: { id: string; snapshot: Snapshot }) {
-  // Přepis se čte podle medvídka. Po jeho předání se další dítě nesmí otevřít samo.
+  // Po předání medvídka se další dítě nesmí otevřít samo.
   const navsteva = snapshot.navstevy?.[id]?.id;
   const [priOtevreni] = useState(navsteva);
   const device = snapshot.zarizeni.find((d) => d.id === id);
@@ -43,51 +42,13 @@ function PrepisNavstevy({ id, snapshot }: { id: string; snapshot: Snapshot }) {
   return <Prepis id={id} nazev={device.nazev} />;
 }
 
+const radkyPrepisu = (udalosti: UlozenaUdalost[]) => udalosti.filter(doPrepisu);
+
 function Prepis({ id, nazev }: { id: string; nazev: string }) {
   const navigate = useNavigate();
-  const { spojeni } = useLive();
   const [jenDulezite, setJenDulezite] = useState(false);
-  const [radky, setRadky] = useState<Radek[] | null>(null);
-  const [chyba, setChyba] = useState('');
-  const obnovit = useRef<() => void>(() => {});
+  const { data: radky, chyba, obnovit } = usePrepisNavstevy(id, radkyPrepisu, { jenDulezite });
   const sledovat = useRef(true);
-
-  useEffect(() => {
-    let aktivni = true;
-    let bezi = false;
-    let znovu = false;
-    let casovac: ReturnType<typeof setTimeout> | undefined;
-    async function nacist() {
-      bezi = true;
-      znovu = false;
-      try {
-        const udalosti = await api.rozhovory(id, jenDulezite);
-        if (!aktivni) return;
-        setChyba('');
-        setRadky(udalosti.filter(doPrepisu));
-      } catch (e) {
-        if (!aktivni) return;
-        if (e instanceof ApiChyba && (e.status === 401 || e.status === 423)) void obnovitUcet();
-        else setChyba(e instanceof ApiChyba ? e.message : 'Přepis se nepodařilo načíst.');
-      } finally {
-        bezi = false;
-        if (znovu && aktivni) naplanovat();
-      }
-    }
-    function naplanovat() {
-      if (!aktivni) return;
-      if (bezi) { znovu = true; return; }
-      if (casovac !== undefined) return;
-      casovac = setTimeout(() => { casovac = undefined; void nacist(); }, 150);
-    }
-    obnovit.current = naplanovat;
-    setRadky(null);
-    naplanovat();
-    return () => { aktivni = false; clearTimeout(casovac); };
-  }, [id, jenDulezite]);
-
-  useSseEvent<{ zarizeni: string }>('rozhovor', ({ zarizeni }) => { if (zarizeni === id) obnovit.current(); });
-  useEffect(() => { if (spojeni === 'pripojeno') obnovit.current(); }, [spojeni]);
 
   // nová věta: posunout dolů, jen když sestra zrovna nečte starší část
   useEffect(() => {
@@ -117,7 +78,7 @@ function Prepis({ id, nazev }: { id: string; nazev: string }) {
         {chyba ? (
           <div className="pruh spojeni" role="alert">
             <span style={{ flex: 1 }}>{chyba}</span>
-            <Tlacitko male onClick={() => obnovit.current()}>Znovu</Tlacitko>
+            <Tlacitko male onClick={obnovit}>Znovu</Tlacitko>
           </div>
         ) : null}
         {!radky && !chyba ? <p className="muted" role="status">Načítám přepis…</p> : null}

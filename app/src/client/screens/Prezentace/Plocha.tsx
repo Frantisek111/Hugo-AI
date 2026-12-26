@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState, type MouseEvent, type ReactNode } from 'react';
 import { ArrowLeftRight, Maximize, Volume2, VolumeX, X } from 'lucide-react';
 import { KROK_POPIS, JAZYK_POPIS } from '@shared/protokol';
+import type { UlozenaUdalost } from '@shared/udalosti';
 import { useAlerts } from '../../alerts/AlertsProvider';
 import { useLive } from '../../hooks/useLive';
+import { usePrepisNavstevy } from '../../hooks/usePrepisNavstevy';
 import { detiText } from '../../lib/zarizeni';
 import { Button, StatusDot, cn } from '../../ui';
 import { useUcet } from '../../ucty/ucet';
@@ -13,7 +15,7 @@ import { StrachPredPo } from '../../vysetreni/StrachPredPo';
 import { useKroky } from '../../vysetreni/useKroky';
 import type { PohledVysetreni } from '../../vysetreni/useVysetreni';
 import { kartaUpozorneni, stavMedvidka, vetyPrepisu } from './model';
-import { Prepis, usePrepis } from './Prepis';
+import { Prepis } from './Prepis';
 import { KartaDole } from './Volani';
 
 /**
@@ -53,6 +55,8 @@ export interface PlochaProps {
   onUkoncit: () => void;
 }
 
+const repliky = (udalosti: UlozenaUdalost[]) => udalosti.filter((u) => u.typ === 'replika');
+
 /** Plátno jednoho medvídka: vlevo přepis, vpravo kroky, strach a upozornění, dole stav a ukončení. */
 export function Plocha({ pohled, celaObrazovka, onCelaObrazovka, onZmenit, onUkoncit }: PlochaProps) {
   const { snapshot, spojeni: server } = useLive();
@@ -61,14 +65,14 @@ export function Plocha({ pohled, celaObrazovka, onCelaObrazovka, onZmenit, onUko
   const { device, spojeni, navsteva, kroky, faze, dychani, osa, jazyk, pred, po, dostupny } = pohled;
   const id = device.id;
   const prikazy = useKroky(id, faze, navsteva?.id ?? null);
-  const prepis = usePrepis(id, !zamceno);
+  const prepis = usePrepisNavstevy(id, repliky, { opakovatPoChybe: true });
   const ted = useTed(30_000);
 
   const zacatek = navsteva?.zacatek;
   const jmenoVNavsteve = navsteva?.dite_jmeno ?? '';
   const vety = useMemo(
-    () => vetyPrepisu(prepis.udalosti ?? [], zacatek ? { zacatek, dite_jmeno: jmenoVNavsteve } : null, ted),
-    [prepis.udalosti, zacatek, jmenoVNavsteve, ted],
+    () => vetyPrepisu(prepis.data ?? [], zacatek ? { zacatek, dite_jmeno: jmenoVNavsteve } : null, ted),
+    [prepis.data, zacatek, jmenoVNavsteve, ted],
   );
   const karta = kartaUpozorneni(vsechna, privolani, id, jmenoVNavsteve ? (zacatek ?? null) : null, prosby);
 
@@ -93,10 +97,10 @@ export function Plocha({ pohled, celaObrazovka, onCelaObrazovka, onZmenit, onUko
       <main className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_minmax(0,52rem)] grid-rows-[minmax(0,1fr)] gap-[1.2rem] p-[0.9rem_1.2rem] max-[899px]:grid-rows-none max-[899px]:grid-cols-1">
         <section aria-label="Rozhovor" className="flex min-h-0 flex-col max-[899px]:h-[70dvh]">
           {vety.length > 0 ? (
-            <Prepis key={id} vety={vety} jmenoDitete={jmeno} />
+            <Prepis key={navsteva?.id ?? id} vety={vety} jmenoDitete={jmeno} />
           ) : (
             <div className="flex flex-1 flex-col items-center justify-center gap-[0.6rem] rounded-lg border border-dashed border-border-strong p-[2rem] text-center">
-              <p className="text-[1.9rem] font-semibold">{prepis.chyba ? 'Přepis není dostupný' : prepis.udalosti ? 'Rozhovor ještě nezačal' : 'Načítám rozhovor'}</p>
+              <p className="text-[1.9rem] font-semibold">{prepis.chyba ? 'Přepis není dostupný' : prepis.data ? 'Rozhovor ještě nezačal' : 'Načítám rozhovor'}</p>
               {!prepis.chyba ? <p className="text-text-muted">Jakmile dítě a Hugo promluví, jejich věty se tu objeví.</p> : null}
             </div>
           )}

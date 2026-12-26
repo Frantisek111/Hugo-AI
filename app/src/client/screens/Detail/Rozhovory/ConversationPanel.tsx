@@ -1,12 +1,11 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { HandHelping } from 'lucide-react';
 import { UROVEN_POPIS, type UlozenaUdalost, type Uroven } from '@shared/udalosti';
 import { ikonaKomponenta, textUpozorneni } from '../../../alerts/text';
-import { api, ApiChyba } from '../../../api';
-import { useLive, useSseEvent } from '../../../hooks/useLive';
+import { usePrepisNavstevy } from '../../../hooks/usePrepisNavstevy';
 import { prekladyDitete } from './preklad';
-import { Badge, Banner, Button, PinGate, Switch, TONE_SOFT, usePinGate, type Tone } from '../../../ui';
+import { Badge, Banner, Button, PinGate, Switch, TONE_SOFT, type Tone } from '../../../ui';
 
 type TimelineEntry = Extract<UlozenaUdalost, { typ: 'replika' | 'rozhovor_start' | 'rozhovor_konec' | 'upozorneni' }>;
 type Reply = Extract<TimelineEntry, { typ: 'replika' }>;
@@ -120,69 +119,19 @@ function getAnchor(hash: string) {
   try { return decodeURIComponent(hash.slice(1)); } catch { return undefined; }
 }
 
+const timeline = (udalosti: UlozenaUdalost[]) => udalosti.filter(doOsy);
+
 function ConversationTimeline({ id }: { id: string }) {
-  const { vyprsela } = usePinGate();
   const { hash } = useLocation();
   const anchor = getAnchor(hash);
   const [filter, setFilter] = useState({ anchor, importantOnly: false });
   const importantOnly = filter.anchor === anchor && filter.importantOnly;
-  const [result, setResult] = useState<{ id: string; importantOnly: boolean; entries: TimelineEntry[] }>();
-  const [error, setError] = useState('');
-  const { spojeni } = useLive();
-  const refresh = useRef<() => void>(() => {});
+  const { data: rows, chyba: error, obnovit } = usePrepisNavstevy(id, timeline, { jenDulezite: importantOnly });
   const scroller = useRef<HTMLOListElement>(null);
   const followLatest = useRef(true);
   const target = useRef<HTMLLIElement | null>(null);
   const lastJump = useRef<HTMLLIElement | null>(null);
 
-  useEffect(() => {
-    let active = true;
-    let running = false;
-    let queued = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    async function load() {
-      running = true;
-      queued = false;
-      try {
-        const events = await api.rozhovory(id, importantOnly);
-        if (!active) return;
-        setError('');
-        setResult({ id, importantOnly, entries: events.filter(doOsy) });
-      } catch (cause) {
-        if (!active) return;
-        if (cause instanceof ApiChyba && cause.status === 401) {
-          active = false;
-          setResult(undefined);
-          vyprsela();
-        } else {
-          setError(cause instanceof ApiChyba ? cause.message : 'Rozhovory se nepodařilo načíst.');
-        }
-      } finally {
-        running = false;
-        if (queued && active) schedule();
-      }
-    }
-    function schedule() {
-      if (!active) return;
-      if (running) { queued = true; return; }
-      if (timer !== undefined) return;
-      timer = setTimeout(() => {
-        timer = undefined;
-        void load();
-      }, 120);
-    }
-    setError('');
-    refresh.current = schedule;
-    schedule();
-    return () => { active = false; clearTimeout(timer); };
-  }, [id, importantOnly, vyprsela]);
-
-  useSseEvent<{ zarizeni: string }>('rozhovor', ({ zarizeni }) => {
-    if (zarizeni === id) refresh.current();
-  });
-  useEffect(() => { if (spojeni === 'pripojeno') refresh.current(); }, [spojeni]);
-
-  const rows = result?.id === id && result.importantOnly === importantOnly ? result.entries : undefined;
   const preklady = useMemo(() => prekladyDitete(rows ?? []), [rows]);
   useLayoutEffect(() => {
     const list = scroller.current;
@@ -200,7 +149,7 @@ function ConversationTimeline({ id }: { id: string }) {
   return (
     <div className="space-y-4">
       <Switch checked={importantOnly} onChange={(checked) => setFilter({ anchor, importantOnly: checked })}>Jen důležité</Switch>
-      {error && <Banner tone="danger" action={<Button onClick={() => refresh.current()}>Zkusit znovu</Button>}>{error}</Banner>}
+      {error && <Banner tone="danger" action={<Button onClick={obnovit}>Zkusit znovu</Button>}>{error}</Banner>}
       {!rows && !error && <p role="status" className="text-text-muted">Načítám rozhovory…</p>}
       {rows && rows.length === 0 && <p className="text-text-muted">{importantOnly ? 'Žádné důležité repliky.' : 'Medvídek zatím nemá uložené rozhovory.'}</p>}
       {rows && anchor && !importantOnly && !rows.some((entry) => entry.typ === 'replika' && `replika-${entry.id}` === anchor) && <p role="status" className="text-text-muted">Odkazovaná replika už není dostupná.</p>}

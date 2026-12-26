@@ -3,13 +3,12 @@
  * Návštěva má přednost, protože je pravda serveru pro tohoto malého pacienta. Bez ní (starší server)
  * se použije jen to, co medvídek poslal ve stavu.
  */
-import { useEffect, useRef, useState } from 'react';
 import { PROCEDURA_POPIS, type Device, type Snapshot } from '@shared/schema';
 import type { Jazyk, Krok } from '@shared/protokol';
 import type { SpojeniZarizeni, UlozenaUdalost } from '@shared/udalosti';
 import type { KrokCas, Navsteva } from '@shared/vysetreni';
-import { api } from '../api';
-import { useLive, useSseEvent } from '../hooks/useLive';
+import { useLive } from '../hooks/useLive';
+import { usePrepisNavstevy } from '../hooks/usePrepisNavstevy';
 import { dychaniBezi, jeJazyk, krokyVysetreni, platnyKrok } from './model';
 
 export interface PohledVysetreni {
@@ -82,53 +81,19 @@ const NEJKRATSI_PRODLEVA_MS = 8000;
 type Replika = Extract<UlozenaUdalost, { typ: 'replika' }>;
 export interface PosledniRadky { hugo: Replika | null; dite: Replika | null }
 
+function posledniRadky(udalosti: UlozenaUdalost[]): PosledniRadky {
+  const radky: PosledniRadky = { hugo: null, dite: null };
+  for (const u of udalosti) {
+    if (u.typ === 'replika' && (u.kdo === 'hugo' || u.kdo === 'dite')) radky[u.kdo] = u;
+  }
+  return radky;
+}
+
 /**
  * Poslední věta Huga a dítěte z přepisu. Přepis se čte jen když je potřeba (zapnuto) a po každé nové replice
  * (SSE „rozhovor“). Zamčená obrazovka nebo chybějící oprávnění vrátí prázdno, nic dalšího se neukazuje.
  */
 export function usePosledniRadky(id: string, zapnuto = true): PosledniRadky {
-  const [radky, setRadky] = useState<{ id: string; hodnota: PosledniRadky }>();
-  const obnovit = useRef<() => void>(() => {});
-
-  useEffect(() => {
-    if (!zapnuto) return;
-    let aktivni = true;
-    let bezi = false;
-    let znovu = false;
-    let casovac: ReturnType<typeof setTimeout> | undefined;
-    let naposledy = 0;
-    async function nacist() {
-      bezi = true;
-      naposledy = Date.now();
-      znovu = false;
-      try {
-        const udalosti = await api.rozhovory(id);
-        if (!aktivni) return;
-        const repliky = udalosti.filter((u): u is Replika => u.typ === 'replika');
-        const posledni = (kdo: Replika['kdo']) => [...repliky].reverse().find((r) => r.kdo === kdo) ?? null;
-        setRadky({ id, hodnota: { hugo: posledni('hugo'), dite: posledni('dite') } });
-      } catch {
-        /* bez oprávnění nebo při výpadku zůstane poslední známá hodnota; chybu hlásí ostatní části obrazovky */
-      } finally {
-        bezi = false;
-        if (znovu && aktivni) naplanovat();
-      }
-    }
-    function naplanovat() {
-      if (!aktivni) return;
-      if (bezi) { znovu = true; return; }
-      if (casovac !== undefined) return;
-      const cekat = naposledy === 0 ? 250 : Math.max(250, NEJKRATSI_PRODLEVA_MS - (Date.now() - naposledy));
-      casovac = setTimeout(() => { casovac = undefined; void nacist(); }, cekat);
-    }
-    obnovit.current = naplanovat;
-    naplanovat();
-    return () => { aktivni = false; clearTimeout(casovac); };
-  }, [id, zapnuto]);
-
-  useSseEvent<{ zarizeni: string }>('rozhovor', ({ zarizeni }) => {
-    if (zarizeni === id) obnovit.current();
-  });
-
-  return radky?.id === id ? radky.hodnota : { hugo: null, dite: null };
+  const { data } = usePrepisNavstevy(id, posledniRadky, { zapnuto, nejkratsiProdleva: NEJKRATSI_PRODLEVA_MS });
+  return data ?? { hugo: null, dite: null };
 }
