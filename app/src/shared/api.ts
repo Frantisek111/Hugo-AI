@@ -14,10 +14,10 @@
  * DELETE /api/zarizeni/:id/pamet           -> Device   (smaže všechny fakty)
  * GET    /api/zarizeni/:id/diagnostika     -> Diagnostika (jen skutečné údaje, neznámé = null)
  * GET    /api/zarizeni/:id/export          -> ExportNahled (náhled s maskovanými tajemstvími)
- * GET    /api/zarizeni/:id/config.h        -> text/plain; ?stahnout=1 přidá Content-Disposition attachment.
- *                                             Obsahuje skutečná tajemství (je to soubor k nahrání do medvídka);
- *                                             klient ho NIKDY nenačítá přes fetch do JS – jen odkaz <a href download>.
- * POST   /api/zarizeni/:id/zapsat-firmware -> ZapisVysledek (zapíše config.h do složky sketche, předtím záloha .bak)
+ * GET    /api/zarizeni/:id/config.h        -> text/plain s maskovanými tajnými hodnotami.
+ *                                             ?stahnout=1&revize_exportu=<uuid> vrací přílohu se skutečnými klíči.
+ *                                             Jen nativní odkaz po potvrzení. Nikdy nenačítat přílohu do JS.
+ * POST   /api/zarizeni/:id/zapsat-firmware body { revize_exportu: string } -> ZapisVysledek (záloha .bak)
  * GET    /api/zarizeni/:id/config          -> FirmwareConfig JSON (pro budoucí stahování medvídkem přes Wi-Fi)
  * PUT    /api/nastaveni                    body SettingsPatch -> Settings
  * GET    /api/tajne                        -> TajnaHodnota[] (pevné klíče + WIFI_PASS_* pro každý Wi-Fi profil)
@@ -51,7 +51,7 @@
  * Při ztrátě potvrzení, vrácení bez spojení nebo testovacím vydání přes místní API se změna uloží
  * a vrátí { ok: true, odlozeno: true, zprava }. Spárovanému zařízení se příkaz pošle po připojení.
  * najit/zacit/ukoncit/hlasitost/restart/ota bez spojení vrátí 409.
- * Správce navíc: DELETE zařízení, otevřít složku s daty. config.h lze stáhnout i odkazem (lístek v cookie z /export).
+ * Správce navíc: DELETE zařízení, otevřít složku s daty. Stažení i zápis vyžadují nový náhled z /export.
  *
  * BRÁNA 127.0.0.1:3001, po povolení HUGO_BEAR_LAN také v síti (nahrazuje HTTP POST událostí z fáze 2): WebSocket /ws/zarizeni + GET /ota/:soubor
  * (X-Hugo-Token vybraného medvídka, jedno stažení schválené verze do dvou minut). UDP 47800 discovery + mDNS _hugo._tcp.
@@ -88,7 +88,11 @@ export interface Diagnostika {
   posledni_chyby: { cas: string; zprava: string }[];
 }
 
+export const PLATNOST_EXPORTU_MS = 5 * 60_000;
+
 export interface ExportNahled {
+  /** Jednorázová volba správce pro stažení nebo zápis. Platí nejvýše pět minut. */
+  revize_exportu: string;
   /** config.h, tajemství nahrazená maskou ("sk-ant-…gAA" / "•••••") */
   nahled: string;
   /** tajemství, která v .env chybí – zapsaný soubor by je měl prázdné */

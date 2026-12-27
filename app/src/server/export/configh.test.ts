@@ -96,7 +96,11 @@ it('stáhne skutečnou konfiguraci, uloží předchozí verzi a nahradí soubor'
     writeFileSync(nastaveni, readFileSync(NASTAVENI_VZOR));
     const spravce = ucty.hlavicky('spravce');
     await app.register(exportRoutes, { store: new YamlStorage({ settings: nastaveni, devices }, () => {}) });
-    const technik = (url: string, method: 'GET' | 'POST' = 'GET') => app.inject({ method, url, headers: spravce });
+    const technik = (url: string) => app.inject({ method: 'GET', url, headers: spravce });
+    const zapis = async () => app.inject({
+      method: 'POST', url: base + '/zapsat-firmware', headers: spravce,
+      payload: { revize_exportu: (await technik(base + '/export')).json().revize_exportu },
+    });
     const target = path.join(folder, 'config.h');
     const previous = (reference + '#define EXTRA_SETTING 1 // nová položka\n').replace(/\n/g, '\r\n');
     writeFileSync(target, previous);
@@ -104,7 +108,7 @@ it('stáhne skutečnou konfiguraci, uloží předchozí verzi a nahradí soubor'
     const preview = await technik(base + '/export');
     const config = await technik(base + '/config');
     const inline = await technik(base + '/config.h');
-    const download = await technik(base + '/config.h?stahnout=1');
+    const download = await technik(base + '/config.h?stahnout=1&revize_exportu=' + preview.json().revize_exportu);
     expect(preview.statusCode).toBe(200);
     expect(preview.body).not.toContain(testEnv.ANTHROPIC_API_KEY);
     expect(config.body).not.toContain(testEnv.ANTHROPIC_API_KEY);
@@ -113,7 +117,7 @@ it('stáhne skutečnou konfiguraci, uloží předchozí verzi a nahradí soubor'
     expect(download.body).toContain(testEnv.ANTHROPIC_API_KEY);
     expect(download.body).toContain('#define EXTRA_SETTING 1 // nová položka');
 
-    const write = await technik(base + '/zapsat-firmware', 'POST');
+    const write = await zapis();
     expect(write.statusCode).toBe(200);
     const { zaloha } = write.json();
     expect(zaloha).toMatch(/config\.h\.bak-\d{8}-\d{6}$/);
@@ -122,7 +126,7 @@ it('stáhne skutečnou konfiguraci, uloží předchozí verzi a nahradí soubor'
     expect(JSON.stringify(vi.mocked(appendHistory).mock.calls)).not.toContain(testEnv.ANTHROPIC_API_KEY);
 
     testEnv.FIRMWARE_DIR = path.join(folder, 'neexistuje');
-    const missing = await technik(base + '/zapsat-firmware', 'POST');
+    const missing = await zapis();
     expect(missing.statusCode).toBe(404);
     expect(missing.json().chyba).toContain('Složka se sketchem nebyla nalezena.');
   } finally {

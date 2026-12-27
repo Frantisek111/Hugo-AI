@@ -11,10 +11,14 @@ Export připraví soubor `config.h` pro sestavení firmwaru. Samotné stažení 
 
 ## Stažení nebo zápis
 
-- **Zkopírovat** vloží do schránky maskovaný náhled. Pro sestavení použijte **Stáhnout config.h** nebo **Zapsat do firmware**. Obě možnosti mohou obsahovat skutečné heslo Wi-Fi, token brány a povolené klíče služeb. Zkontrolujte také složku pro stahování prohlížeče.
-- **Zapsat do firmware** vytvoří soubor na počítači Centra ve složce projektu pro Arduino. Cestu určuje `FIRMWARE_DIR`, případně `firmware_slozka` v nastavení. Relativní cesta začíná ve složce `app`. Vyberte soukromou složku mimo web a synchronizovaná úložiště. Omezte přístup ke složce i souborům na pověřené osoby.
+Na kartě **Export** nejprve zkontrolujte uložené nastavení. Neuložené změny před stažením nebo zápisem uložte nebo zahoďte. **Zkopírovat** vloží do schránky jen maskovaný náhled. Stažený i zapsaný soubor může obsahovat skutečné heslo Wi-Fi, token brány a povolené klíče služeb.
+
+- **Stáhnout config.h** otevře potvrzení s názvem a ID medvídka. Nejprve je vybráno **Zrušit**. Po potvrzení zkontrolujte seznam stažených souborů v prohlížeči a složku, kam se soubor uložil. Pokud soubor chybí, zvolte **Obnovit náhled**, zkontrolujte hodnoty a stažení znovu potvrďte.
+- **Zapsat do firmware** vytvoří soubor na počítači Centra ve složce projektu pro Arduino. Před potvrzením ověřte medvídka a celou cílovou cestu. Cestu určuje `FIRMWARE_DIR`, případně `firmware_slozka` v nastavení. Relativní cesta začíná ve složce `app`. Vyberte soukromou složku mimo web a synchronizovaná úložiště. Omezte přístup ke složce i souborům na pověřené osoby.
 - Produkční export vychází z dodané předlohy a uložených nastavení. Ručně přidaná makra a komentáře ze starého souboru nepřenáší. Zkontrolujte, zda váš konkrétní projekt potřebuje vlastní úpravy pro zapojení desky. Před sestavením je nechte samostatně ověřit.
 - Při přepisu ověřitelného souboru vznikne přesná záloha `config.h.bak-…`. Pokud Centrum nedokáže obsah bezpečně zálohovat, zápis odmítne. **Přesuňte původní soubor do chráněného úložiště**, ověřte uchovanou kopii a zápis opakujte. U symbolického odkazu nejprve ověřte skutečnou cestu se správcem. Starší zálohy mohou obsahovat původní údaje i klíče.
+
+Každý náhled platí pro jediný pokus po dobu nejvýše pěti minut. Přepnutí na jinou kartu prohlížeče zavře potvrzení. Po odemčení, změně účtu, nastavení, přístupových údajů nebo původního souboru znovu zkontrolujte nový náhled. Po každém pokusu ho Centrum načte automaticky. Pokud Centrum zápis nepotvrdí, nejdřív zkontrolujte cílový soubor a případnou zálohu.
 
 ## Ověření před vydáním
 
