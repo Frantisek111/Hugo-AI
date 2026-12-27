@@ -101,6 +101,26 @@ export function odmitnoutZmenuPohledu(reply: FastifyReply, chyba: ZmenaPohledu) 
   return odmitnout(reply, chyba.statusCode, chyba.message);
 }
 
+/** Přílohy s osobními údaji vydáme jen na výslovný dotaz z téže otevřené stránky. */
+export function overitPohledExportu(request: FastifyRequest, reply: FastifyReply): boolean {
+  const p = overit(request);
+  if ('kod' in p) {
+    void odmitnout(reply, p.kod, p.chyba);
+    return false;
+  }
+  // Fastify registruje k cestě GET i HEAD. Zjištění velikosti nesmí spustit export ani jeho audit.
+  if (request.method !== 'GET') {
+    void odmitnout(reply.header('Allow', 'GET'), 405, 'Stažení je možné jen z potvrzeného výběru.');
+    return false;
+  }
+  if (!p.relace.revizePohledu || request.headers['x-hugo-pohled'] !== p.relace.revizePohledu
+    || request.relaceId !== p.relace.id || request.uzivatel?.id !== p.uzivatel.id) {
+    void odmitnoutZmenuPohledu(reply, new ZmenaPohledu());
+    return false;
+  }
+  return true;
+}
+
 /**
  * Pojistka na kořeni místního API: nová cesta, u které někdo zapomene na requireUzivatel, nezůstane veřejná.
  * Porovnává vzor nalezené cesty, ne text adresy (ten jde zapsat i jako /%61pi/…).

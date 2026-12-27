@@ -4,7 +4,7 @@ import { z } from 'zod';
 import type { Navsteva } from '../../shared/vysetreni.js';
 import { sendApiError, requireLocalRequest } from '../routes/stav.js';
 import { StorageError, validBody } from '../storage/index.js';
-import { BEZ_OPRAVNENI, requireUzivatel, vidiOddeleni, zaznamenatPovinne } from '../ucty/pristup.js';
+import { BEZ_OPRAVNENI, overitPohledExportu, requireUzivatel, vidiOddeleni, zaznamenatPovinne } from '../ucty/pristup.js';
 import type { KnihaNavstev } from './kniha.js';
 import { filtrovat, sestavitVysledky, vysledkyCsv, zacatekObdobi, type Filtr, type Obdobi } from './vysledky.js';
 
@@ -20,7 +20,7 @@ const spolecne = { oddeleni: text, vysetreni: z.enum(['', 'odber', 'ekg', 'uzv',
 const DotazNavstev = z.object({ ...spolecne, od: text, do: text, zarizeni: text, stav: z.enum(['ceka', 'probiha', 'hotovo', 'uzavreno']).optional() });
 const DotazVysledku = z.object({
   ...spolecne, obdobi: z.enum(['den', 'tyden', 'mesic', 'vse']).default('vse'), format: z.enum(['json', 'csv']).optional(),
-});
+}).strict();
 
 const OBDOBI_POPIS: Record<Obdobi, string> = { den: 'den', tyden: 'týden', mesic: 'měsíc', vse: 'vše' };
 
@@ -45,25 +45,26 @@ export const navstevyRoutes: FastifyPluginAsync<VolbyNavstev> = async (app, volb
   app.addHook('onRequest', requireUzivatel);
 
   /** návštěvy, které přihlášený smí vidět; výslovně chtěné cizí oddělení = 403 */
-  function povolene(request: FastifyRequest, reply: FastifyReply, filtr: Filtr, stav?: Navsteva['stav']): Navsteva[] | null {
+  function povolene(request: FastifyRequest, reply: FastifyReply, filtr: Filtr, volba: { stav?: Navsteva['stav']; format?: 'json' | 'csv' }): Navsteva[] | null {
     const u = request.uzivatel!;
     const cizi = (oddeleni: string | undefined) => oddeleni !== undefined && !vidiOddeleni(u, oddeleni);
     if (cizi(filtr.oddeleni || undefined) || (filtr.zarizeni && cizi(volby.oddeleniZarizeni(filtr.zarizeni)))) {
       void reply.code(403).send({ chyba: BEZ_OPRAVNENI });
       return null;
     }
-    return filtrovat(volby.kniha.vse(stav).filter((n) => vidiOddeleni(u, n.oddeleni)), filtr);
+    if (volba.format === 'csv' && !overitPohledExportu(request, reply)) return null;
+    return filtrovat(volby.kniha.vse(volba.stav).filter((n) => vidiOddeleni(u, n.oddeleni)), filtr);
   }
 
   app.get('/api/navstevy', async (request, reply) => {
     const q = validBody(DotazNavstev, request.query);
     const { stav, ...filtr } = q;
-    return povolene(request, reply, { ...filtr, od: mez(q.od, false), do: mez(q.do, true) }, stav) ?? reply;
+    return povolene(request, reply, { ...filtr, od: mez(q.od, false), do: mez(q.do, true) }, { stav }) ?? reply;
   });
 
   app.get('/api/vysledky', async (request, reply) => {
     const { obdobi, format, oddeleni, vysetreni } = validBody(DotazVysledku, request.query);
-    const navstevy = povolene(request, reply, { oddeleni, vysetreni, od: zacatekObdobi(obdobi, now()) });
+    const navstevy = povolene(request, reply, { oddeleni, vysetreni, od: zacatekObdobi(obdobi, now()) }, { format });
     if (!navstevy) return reply;
     // FÁZE 9: jen vyšetření s medvídkem (bez návštěv naplánovaných dopředu, které ho ještě nemají)
     const vysledky = sestavitVysledky(navstevy.filter((n) => n.zarizeni), obdobi);

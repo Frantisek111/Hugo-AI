@@ -38,7 +38,8 @@
  *   POST   /api/uzivatele/:id/reset-hesla       -> { docasne_heslo: string }              (spravce)
  *   POST   /api/uzivatele/:id/deaktivovat       -> UzivatelVerejny                        (spravce; nesmí odstranit posledního aktivního správce)
  *   POST   /api/uzivatele/:id/aktivovat         -> UzivatelVerejny                        (spravce)
- *   GET    /api/zaznam-cinnosti?od=&do=&uzivatel=&format=csv -> ZaznamCinnosti[] | text/csv (spravce; CSV UTF-8 s BOM, středník)
+ *   GET    /api/zaznam-cinnosti -> ZaznamCinnosti[] | text/csv (spravce, volitelné od, do, uzivatel a format)
+ *          CSV vyžaduje X-Hugo-Pohled a záznam exportu. Prázdné filtry vynechte.
  *   POST   /api/upozorneni/:id/jdu              -> Upozorneni    (sestra svého oddělení nebo kdokoli u eskalovaného; jen volat:true)
  *                                               Zamčená relace: klient nejdřív odemkne (PIN/heslo), pak /jdu – „Jdu tam“ musí mít jméno.
  *   POST   /api/upozorneni/:id/vyreseno         body { poznamka?: string } -> Upozorneni
@@ -122,7 +123,7 @@ export const AKCE = [
   'uzivatel_vytvoren', 'uzivatel_upraven', 'heslo_reset', 'heslo_zmeneno', 'pin_zmenen', 'uzivatel_deaktivovan', 'uzivatel_aktivovan',
   'nastaveni_zmeneno', 'parovani', 'odparovani', 'ota', 'zobrazeni_prepisu',
   /* FÁZE 5 */
-  'faze', 'souhrn_vyzadan', 'zprava_diteti', 'jazyk', 'export_vysledku',
+  'faze', 'souhrn_vyzadan', 'zprava_diteti', 'jazyk', 'export_vysledku', 'export_zaznamu',
   /* FÁZE 7 */
   'iris_test', 'iris_seed', 'iris_hledani', 'iris_historie', 'iris_profil', 'fhir_znovu', 'profil_odeslan',
   /* FÁZE 10 */
@@ -132,14 +133,18 @@ export const AKCE = [
 ] as const;
 export type AkceCinnosti = (typeof AKCE)[number];
 
-export interface ZaznamCinnosti {
-  cas: string;
+export const LIMIT_ZAZNAMU = 5000;
+
+/** Z historického řádku i z odpovědi Centra čteme jen známá pole. */
+export const ZaznamCinnosti = z.object({
+  cas: z.string().datetime({ offset: true }).refine((s) => Number.isFinite(Date.parse(s))),
   /** id + jméno v okamžiku akce (jméno se uloží, aby historie přežila přejmenování) */
-  uzivatel: { id: string; jmeno: string } | null;
-  akce: AkceCinnosti;
+  uzivatel: z.object({ id: z.string(), jmeno: z.string() }).nullable(),
+  akce: z.enum(AKCE),
   /** Česky, bez údajů dítěte, například „Medvídek Bruno vydán dítěti“ nebo „Převzato za 18 s“. */
-  popis: string;
-  zarizeni?: string;
+  popis: z.string(),
+  zarizeni: z.string().optional(),
   /** u přivolání: sekundy od vzniku do „Jdu tam“ / do „Vyřešeno“ */
-  reakce_s?: number;
-}
+  reakce_s: z.number().finite().nonnegative().optional(),
+});
+export type ZaznamCinnosti = z.infer<typeof ZaznamCinnosti>;

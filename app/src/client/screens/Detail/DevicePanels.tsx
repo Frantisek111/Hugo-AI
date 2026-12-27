@@ -1,14 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { cz } from '@shared/fields';
-import type { Diagnostika } from '@shared/api';
+import { PLATNOST_EXPORTU_MS, type Diagnostika } from '@shared/api';
 import { FIRMWARE_KEYS, type Device, type Settings } from '@shared/schema';
 import { api, ApiChyba } from '../../api';
 import { useLive } from '../../hooks/useLive';
-import { Button, ConfirmDialog, useToast } from '../../ui';
+import { Button, ConfirmDialog } from '../../ui';
 
-const actionClass = 'inline-flex min-h-touch items-center justify-center rounded border border-border bg-surface-1 px-3 text-sm font-semibold hover:bg-surface-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-60';
 const CHYBI = '—';
-const arduinoHint = 'Zavři Arduino IDE, pak sketch otevři znovu a dej Upload.';
+const serviceKeys = new Set(['ANTHROPIC_API_KEY', 'SONIOX_API_KEY', 'ELEVENLABS_API_KEY']);
 
 function errorMessage(error: unknown, fallback: string) {
   return error instanceof ApiChyba ? error.message : fallback;
@@ -19,18 +18,27 @@ function formatTime(value: string) {
   return Number.isNaN(date.getTime()) ? 'Neznámý čas' : date.toLocaleString('cs-CZ');
 }
 
-function useResource<T>(id: string, read: (id: string) => Promise<T>, revision = '') {
+function useResource<T>(id: string, read: (id: string, signal: AbortSignal) => Promise<T>, timeoutMs?: number) {
   const [retry, setRetry] = useState(0);
-  const [result, setResult] = useState<{ revision: string; retry: number; data?: T; error?: string }>();
+  const [result, setResult] = useState<{ id: string; retry: number; data?: T; error?: string }>();
   useEffect(() => {
-    let active = true;
-    void read(id).then(
-      (data) => { if (active) setResult({ revision, retry, data }); },
-      (error: unknown) => { if (active) setResult({ revision, retry, error: errorMessage(error, 'Data se nepodařilo načíst.') }); },
-    );
-    return () => { active = false; };
-  }, [id, read, retry, revision]);
-  const current = result?.revision === revision && result.retry === retry ? result : undefined;
+    const controller = new AbortController();
+    const timer = timeoutMs === undefined ? undefined : window.setTimeout(() => {
+      controller.abort();
+      setResult({ id, retry, error: 'Centrum neodpovědělo včas. Načtěte data znovu.' });
+    }, timeoutMs);
+    void read(id, controller.signal).then(
+      (data) => { if (!controller.signal.aborted) setResult({ id, retry, data }); },
+      (error: unknown) => {
+        if (!controller.signal.aborted) setResult({ id, retry, error: errorMessage(error, 'Data se nepodařilo načíst.') });
+      },
+    ).finally(() => window.clearTimeout(timer));
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [id, read, retry, timeoutMs]);
+  const current = result?.id === id && result.retry === retry ? result : undefined;
   return { ...current, retry: () => setRetry((value) => value + 1) };
 }
 
@@ -136,63 +144,167 @@ export function DiagnosticsPanel({ id, mac }: { id: string; mac?: string }) {
   );
 }
 
-export function ExportPanel({ device, settings, dirty }: { device: Device; settings: Settings; dirty: boolean }) {
-  const revision = JSON.stringify([device.wifi_profil, settings.wifi_profily, settings.brana, settings.firmware_slozka, ...FIRMWARE_KEYS.map((key) => device[key])]);
-  const { data, error, retry } = useResource(device.id, api.exportNahled, revision);
-  const toast = useToast();
-  const [writing, setWriting] = useState(false);
-  const [confirmation, setConfirmation] = useState<{ path: string; revision: string }>();
-  const [actionError, setActionError] = useState('');
+async function readPreview(id: string, signal: AbortSignal) {
+  const expiresAt = Date.now() + PLATNOST_EXPORTU_MS;
+  const data = await api.exportNahled(id, signal);
+  if (!data || typeof data.revize_exportu !== 'string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(data.revize_exportu)
+    || typeof data.nahled !== 'string' || !data.nahled || typeof data.sluzbyPovoleny !== 'boolean'
+    || !Array.isArray(data.chybejiciTajne) || !data.chybejiciTajne.every((name) => typeof name === 'string')
+    || typeof data.cilExistuje !== 'boolean' || typeof data.cilovaCesta !== 'string' || !data.cilovaCesta) throw new Error();
+  const missing = data.chybejiciTajne.filter((key) => data.sluzbyPovoleny || !serviceKeys.has(key));
+  return { ...data, expiresAt, missing };
+}
 
-  async function copy() {
-    if (!data) return;
+function downloadFile(id: string, revision: string) {
+  // Obsah přílohy smí číst pouze správce stahování prohlížeče.
+  const link = document.createElement('a');
+  link.href = api.configHUrl(id, revision);
+  link.download = 'config.h';
+  link.referrerPolicy = 'no-referrer';
+  document.body.append(link);
+  try { link.click(); } finally { link.remove(); }
+}
+
+export function ExportPanel({ device, settings, dirty }: { device: Device; settings: Settings; dirty: boolean }) {
+  const [view, setView] = useState({ visible: !document.hidden, generation: 0 });
+  useLayoutEffect(() => {
+    const refresh = () => setView((prev) => ({ visible: !document.hidden, generation: prev.generation + 1 }));
+    const hide = () => setView((prev) => ({ visible: false, generation: prev.generation + 1 }));
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('pagehide', hide);
+    window.addEventListener('pageshow', refresh);
+    return () => {
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('pagehide', hide);
+      window.removeEventListener('pageshow', refresh);
+    };
+  }, []);
+  if (!view.visible) return null;
+  // Změna výběru zahodí i otevřené potvrzení a opožděnou odpověď předchozího zápisu.
+  const revision = JSON.stringify([
+    view.generation, dirty, device.id, device.mac, device.nazev, device.wifi_profil,
+    settings.wifi_profily, settings.brana, settings.firmware_slozka, ...FIRMWARE_KEYS.map((key) => device[key]),
+  ]);
+  return <SavedExport key={revision} id={device.id} name={device.nazev} dirty={dirty} />;
+}
+
+function SavedExport({ id, name, dirty }: { id: string; name: string; dirty: boolean }) {
+  const { data, error, retry } = useResource(id, readPreview, 15_000);
+  const [confirmation, setConfirmation] = useState<{ action: 'download' | 'write'; revision: string }>();
+  const submitted = useRef<string>();
+  const panel = useRef<HTMLElement>(null);
+  const pendingId = useId();
+  const [writing, setWriting] = useState(false);
+  const [copying, setCopying] = useState(false);
+  const [actionError, setActionError] = useState('');
+  const [message, setMessage] = useState('');
+  const busy = writing || copying;
+  const download = confirmation?.action === 'download';
+  const [expired, setExpired] = useState<string>();
+  const stale = data !== undefined && expired === data.revize_exportu;
+
+  useLayoutEffect(() => {
+    if (!writing) return;
+    panel.current?.focus({ preventScroll: true });
+    panel.current?.scrollIntoView({ block: 'start', inline: 'nearest' });
+  }, [writing]);
+
+  useEffect(() => {
+    if (!data || writing) return;
+    const timer = window.setTimeout(() => {
+      setConfirmation(undefined);
+      setExpired(data.revize_exportu);
+    }, Math.max(0, data.expiresAt - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [data, writing]);
+
+  function clearFeedback() {
     setActionError('');
-    try {
-      await navigator.clipboard.writeText(data.nahled);
-      toast.show({ tone: 'ok', text: 'Maskovaný náhled je ve schránce.' });
-    } catch {
-      setActionError('Náhled se nepodařilo zkopírovat. Označte text a zkopírujte ho ručně.');
-    }
+    setMessage('');
   }
 
-  async function write() {
-    if (!confirmation || writing) return;
-    if (!data?.cilExistuje || confirmation.path !== data.cilovaCesta || confirmation.revision !== revision) {
+  async function copy() {
+    if (!data || busy) return;
+    clearFeedback();
+    setCopying(true);
+    try {
+      await navigator.clipboard.writeText(data.nahled);
+      setMessage('Maskovaný náhled je ve schránce.');
+    } catch {
+      setActionError('Náhled se nepodařilo zkopírovat. Označte text a zkopírujte ho ručně.');
+    } finally { setCopying(false); }
+  }
+
+  async function confirm() {
+    if (!confirmation || busy || submitted.current === confirmation.revision) return;
+    if (!data || document.hidden || dirty || data.revize_exportu !== confirmation.revision
+      || stale || Date.now() >= data.expiresAt || (!download && !data.cilExistuje)) {
       setConfirmation(undefined);
-      setActionError('Náhled se mezitím změnil. Zkontrolujte ho a zkuste to znovu.');
       return;
     }
-    setWriting(true);
-    setActionError('');
+    submitted.current = confirmation.revision;
+    setConfirmation(undefined);
+    clearFeedback();
     try {
-      const result = await api.zapsatFirmware(device.id);
-      const backup = result.zaloha ? ` Záloha je v ${result.zaloha}.` : '';
-      toast.show({ tone: 'ok', text: `Soubor byl zapsán.${backup} ${arduinoHint}`, durationMs: 10000 });
+      if (download) {
+        downloadFile(id, confirmation.revision);
+        setMessage('Zkontrolujte stažené soubory v prohlížeči. Pokud config.h chybí, obnovte náhled a stažení potvrďte znovu.');
+      } else {
+        setWriting(true);
+        const result = await api.zapsatFirmware(id, confirmation.revision);
+        if (result?.ok !== true || result.cesta !== data.cilovaCesta
+          || !(result.zaloha === null || (typeof result.zaloha === 'string' && result.zaloha.startsWith(result.cesta + '.bak-')))) {
+          throw new Error();
+        }
+        const backup = result.zaloha ? ` Záloha je v ${result.zaloha}.` : '';
+        setMessage(`Soubor byl zapsán. Firmware v medvídkovi se nezměnil.${backup} Před nahráním do desky zkontrolujte sestavení a zapojení.`);
+      }
     } catch (cause) {
-      setActionError(errorMessage(cause, 'Soubor se nepodařilo zapsat.'));
+      setActionError(errorMessage(cause, download
+        ? 'Stažení se nepodařilo zahájit. Obnovte náhled a zkuste to znovu.'
+        : 'Zápis se nepodařilo ověřit. Před dalším pokusem zkontrolujte soubor ve složce firmwaru.'));
     } finally {
       setWriting(false);
-      setConfirmation(undefined);
+      retry();
     }
   }
 
   return (
-    <div className="space-y-4">
-      {!data ? <LoadStatus error={error} retry={retry} /> : <>
-      <p className="text-sm text-text-muted">Náhled a kopie do schránky zobrazují tajné hodnoty maskovaně. Stažený soubor obsahuje skutečné klíče a hesla.</p>
-      {dirty && <p role="status">Export používá naposledy uložené nastavení.</p>}
-      {data.chybejiciTajne.length > 0 && <div><h3 className="text-sm font-semibold">Chybějící tajné hodnoty</h3><ul className="list-disc break-all ps-5 font-mono text-sm">{data.chybejiciTajne.map((name) => <li key={name}>{name}</li>)}</ul></div>}
-      <pre tabIndex={0} aria-label="Maskovaný náhled config.h" className="max-h-96 overflow-auto rounded border border-border bg-surface-2 p-4 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">{data.nahled}</pre>
-      <div className="flex flex-wrap gap-2">
-        <Button onClick={() => void copy()}>Zkopírovat</Button>
-        <a href={api.configHUrl(device.id)} download className={actionClass}>Stáhnout config.h</a>
-        <Button disabled={!data.cilExistuje || writing} onClick={() => setConfirmation({ path: data.cilovaCesta, revision })}>Zapsat do firmware</Button>
-      </div>
-      {!data.cilExistuje && <p className="text-sm text-text-muted">Složka firmwaru nebyla nalezena. Cestu můžete upravit v Nastavení.</p>}
-      <p className="text-sm text-text-muted">{arduinoHint}</p>
-      </>}
+    <section
+      ref={panel} tabIndex={-1} aria-label="Export config.h" aria-describedby={writing ? pendingId : undefined}
+      className="min-w-0 space-y-4 [overflow-wrap:anywhere] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+    >
+      {writing && <p id={pendingId} role="status">Čekám na potvrzení zápisu souboru config.h.</p>}
+      {message && <p role="status">{message}</p>}
       {actionError && <p role="alert" className="text-danger-ink">{actionError}</p>}
-      <ConfirmDialog open={Boolean(confirmation)} title="Zapsat config.h do firmwaru?" text={`Cílový soubor: ${confirmation?.path ?? ''}`} confirmLabel="Zapsat do firmware" busy={writing} onConfirm={() => void write()} onCancel={() => { if (!writing) setConfirmation(undefined); }} />
-    </div>
+      {!data ? <LoadStatus error={error} retry={retry} /> : <>
+        <p className="text-sm text-text-muted">Náhled a kopie do schránky skrývají hesla a klíče. Stažený i zapsaný soubor může obsahovat skutečné hodnoty.</p>
+        {stale && <p role="status">Platnost náhledu vypršela. Obnovte náhled a zkontrolujte nastavení.</p>}
+        {dirty && <p role="status">Náhled ukazuje uložené nastavení. Před stažením nebo zápisem změny uložte nebo zahoďte.</p>}
+        {!data.sluzbyPovoleny && <p className="text-sm">Cloudové služby jsou vypnuté. Pole pro klíče Anthropic, Soniox a ElevenLabs proto zůstanou prázdná.</p>}
+        {data.missing.length > 0 && <div>
+          <h3 className="text-sm font-semibold">Chybějící tajné hodnoty</h3>
+          <ul className="list-disc break-all ps-5 font-mono text-sm">{data.missing.map((key) => <li key={key}>{key}</li>)}</ul>
+        </div>}
+        <pre tabIndex={0} aria-label="Maskovaný náhled config.h" className="max-h-96 overflow-auto rounded border border-border bg-surface-2 p-4 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">{data.nahled}</pre>
+        <div className="flex flex-wrap gap-2">
+          <Button disabled={busy} onClick={() => { clearFeedback(); retry(); }}>Obnovit náhled</Button>
+          <Button disabled={busy} loading={copying} onClick={() => void copy()}>Zkopírovat</Button>
+          <Button disabled={dirty || stale || busy} onClick={() => setConfirmation({ action: 'download', revision: data.revize_exportu })}>Stáhnout config.h</Button>
+          <Button disabled={dirty || stale || busy || !data.cilExistuje} onClick={() => setConfirmation({ action: 'write', revision: data.revize_exportu })}>Zapsat do firmware</Button>
+        </div>
+        {!data.cilExistuje && <p className="text-sm text-text-muted">Složka firmwaru nebyla nalezena. Cestu můžete upravit v Nastavení.</p>}
+        <ConfirmDialog
+          open={confirmation?.revision === data.revize_exportu}
+          title={download ? 'Stáhnout config.h?' : 'Zapsat config.h do firmwaru?'}
+          text={`Soubor pro zařízení ${name} (${id}) může obsahovat skutečné klíče a hesla. ${download
+            ? 'Uložte ho do soukromé složky.'
+            : 'Zkontrolujte cílovou cestu ' + data.cilovaCesta + '.'}`}
+          confirmLabel={download ? 'Stáhnout config.h' : 'Zapsat do firmware'}
+          onConfirm={() => void confirm()}
+          onCancel={() => setConfirmation(undefined)}
+        />
+      </>}
+    </section>
   );
 }

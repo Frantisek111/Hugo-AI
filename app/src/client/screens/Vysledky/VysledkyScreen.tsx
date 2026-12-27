@@ -1,7 +1,7 @@
 /**
  * Výsledky měření před a po vyšetření. Výběr se sdílí v adrese a platí i pro soubor CSV.
  */
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { BarChart3 } from 'lucide-react';
 import { JAZYK_POPIS } from '@shared/protokol';
@@ -25,11 +25,12 @@ const VYSETRENI = Object.entries(PROCEDURA_POPIS).filter(([k]) => k !== '').map(
 /** Načte výsledky pro filtr; výsledky předchozího filtru se nesmí ukázat pod novým výběrem. */
 function useVysledky({ obdobi, oddeleni, vysetreni }: FiltrVysledku) {
   const { snapshot, spojeni } = useLive();
-  const { zamceno } = useUcet();
+  const { zamceno, revizePohledu } = useUcet();
   const [pokus, setPokus] = useState(0);
   const [skryto, setSkryto] = useState(() => document.hidden);
   const podpis = podpisNavstev(snapshot?.navstevy);
-  const pristup = !skryto && !!snapshot && !snapshot.zamceno && !zamceno && spojeni === 'pripojeno';
+  const pristup = !skryto && !!snapshot && !snapshot.zamceno && !zamceno && spojeni === 'pripojeno'
+    && !!revizePohledu && snapshot.revize_pohledu === revizePohledu;
   // I návrat A → B → A je nové načtení. Dřívější odpověď ani otevřený export už neplatí.
   const dotaz = useMemo(() => pristup ? { obdobi, oddeleni, vysetreni } : null,
     [pristup, obdobi, oddeleni, vysetreni, podpis, pokus]);
@@ -38,9 +39,13 @@ function useVysledky({ obdobi, oddeleni, vysetreni }: FiltrVysledku) {
   useEffect(() => {
     setVysledek(null);
     if (!dotaz) return;
-    let aktualni = true;
-    api.vysledky(dotaz).then((v) => {
-      if (!aktualni) return;
+    const rizeni = new AbortController();
+    const lhuta = window.setTimeout(() => {
+      rizeni.abort();
+      setVysledek({ dotaz, v: null, chyba: 'Centrum neodpovědělo včas. Načtěte výsledky znovu.' });
+    }, 15_000);
+    api.vysledky(dotaz, rizeni.signal).then((v) => {
+      if (rizeni.signal.aborted) return;
       if (v?.obdobi !== dotaz.obdobi || !Array.isArray(v.radky) || v.radky.length !== v.pocet_vysetreni
         || v.radky.some((r) => (dotaz.oddeleni && r.oddeleni !== dotaz.oddeleni) || (dotaz.vysetreni && r.vysetreni !== dotaz.vysetreni))) {
         setVysledek({ dotaz, v: null, chyba: 'Odpověď Centra neodpovídá výběru. Načtěte výsledky znovu.' });
@@ -48,22 +53,33 @@ function useVysledky({ obdobi, oddeleni, vysetreni }: FiltrVysledku) {
       }
       setVysledek({ dotaz, v, chyba: '' });
     }).catch((e) => {
-      if (!aktualni) return;
+      if (rizeni.signal.aborted) return;
       const chyba = e instanceof ApiChyba && e.status === 403
         ? 'K výsledkům tohoto oddělení nemáte přístup.' : 'Zkontrolujte připojení k Centru a zkuste to znovu.';
       setVysledek({ dotaz, v: null, chyba });
-    });
-    return () => { aktualni = false; };
+    }).finally(() => window.clearTimeout(lhuta));
+    return () => {
+      window.clearTimeout(lhuta);
+      rizeni.abort();
+    };
   }, [dotaz]);
 
   const obnovit = useCallback(() => setPokus((p) => p + 1), []);
   // Uzavřené návštěvy ve snapshotu nejsou.
-  useEffect(() => {
-    const viditelnost = () => setSkryto(document.hidden);
+  useLayoutEffect(() => {
+    const skryt = () => {
+      setSkryto(true);
+      obnovit();
+    };
+    const viditelnost = () => document.hidden ? skryt() : setSkryto(false);
     document.addEventListener('visibilitychange', viditelnost);
+    window.addEventListener('pagehide', skryt);
+    window.addEventListener('pageshow', viditelnost);
     window.addEventListener('focus', obnovit);
     return () => {
       document.removeEventListener('visibilitychange', viditelnost);
+      window.removeEventListener('pagehide', skryt);
+      window.removeEventListener('pageshow', viditelnost);
       window.removeEventListener('focus', obnovit);
     };
   }, [obnovit]);

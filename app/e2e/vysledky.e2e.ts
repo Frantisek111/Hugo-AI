@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import type { Vysledky } from '../src/shared/vysetreni';
-import { ODDELENI, prihlasitUI, pripravit, SESTRA } from './pomocnici';
+import { ODDELENI, prihlasitUI, pripravit, SESTRA, SPRAVCE } from './pomocnici';
 
 let medvidek: string;
 test.beforeAll(async () => {
@@ -22,9 +22,13 @@ test('stažení se spustí až po potvrzení a dodrží oddělení i typ vyšet�
   expect((await page.request.post(cesta + '/vratit', { data: { navsteva } })).ok()).toBe(true);
 
   const exporty: URL[] = [];
+  const pohledy: (string | undefined)[] = [];
   page.on('request', (r) => {
     const url = new URL(r.url());
-    if (url.pathname === '/api/vysledky' && url.searchParams.get('format') === 'csv') exporty.push(url);
+    if (url.pathname === '/api/vysledky' && url.searchParams.get('format') === 'csv') {
+      exporty.push(url);
+      pohledy.push(r.headers()['x-hugo-pohled']);
+    }
   });
   await page.goto('/vysledky?obdobi=vse&vysetreni=ekg');
   const stahnout = page.getByRole('button', { name: 'Stáhnout CSV' });
@@ -45,6 +49,8 @@ test('stažení se spustí až po potvrzení a dodrží oddělení i typ vyšet�
   expect(csv.suggestedFilename()).toBe('vysledky.csv');
   expect(await readFile(await csv.path(), 'utf8')).toContain(`;Zkušební Ema, 7 let;EKG;${ODDELENI};`);
   expect(exporty).toHaveLength(1);
+  expect(stav.revize_pohledu).toBeTruthy();
+  expect(pohledy).toEqual([stav.revize_pohledu]);
   expect(Object.fromEntries(exporty[0].searchParams)).toEqual({ obdobi: 'vse', vysetreni: 'ekg', oddeleni: ODDELENI, format: 'csv' });
 });
 
@@ -90,6 +96,12 @@ test('úzká obrazovka rozliší nulu i neúplná měření a při chybě skryje
 });
 
 test('opožděná odpověď nepřepíše nové období a zamčení zastaví rozpracované stahování', async ({ page }) => {
+  // I prostředník, který nedokončený dotaz nezruší, smí vrátit jen starý, nepoužitelný výsledek.
+  await page.addInitScript(() => {
+    const puvodni = window.fetch;
+    window.fetch = (url, init) => typeof url === 'string' && url.startsWith('/api/vysledky?obdobi=tyden')
+      ? puvodni(url, { ...init, signal: undefined }) : puvodni(url, init);
+  });
   let vratitTyden!: () => void;
   let vratitCsv!: () => void;
   const tyden = new Promise<void>((hotovo) => { vratitTyden = hotovo; });
@@ -100,7 +112,7 @@ test('opožděná odpověď nepřepíše nové období a zamčení zastaví rozp
     const param = new URL(route.request().url()).searchParams;
     if (param.get('format') === 'csv') {
       await csv;
-      return route.fulfill({ contentType: 'text/csv', body: 'Dítě;Čas\r\nZkušební řádek;10:00\r\n' });
+      return route.fulfill({ contentType: 'text/csv', headers: { 'Content-Disposition': 'attachment; filename="vysledky.csv"' }, body: 'Dítě;Čas\r\nZkušební řádek;10:00\r\n' });
     }
     const obdobi = param.get('obdobi') === 'den' ? 'den' : 'tyden';
     if (obdobi === 'tyden') await tyden;
@@ -132,6 +144,35 @@ test('opožděná odpověď nepřepíše nové období a zamčení zastaví rozp
   await expect(page.getByRole('dialog', { name: 'Obrazovka je zamčená' })).toBeVisible();
   vratitCsv();
   await expect(page.locator('body')).not.toContainText(/Dnešní návštěva|Předchozí výběr|Potvrdit a stáhnout/);
+  expect(stazene).toEqual([]);
+});
+
+test('při přepnutí účtu během přenosu nevydá soubor předchozí sestry', async ({ page }) => {
+  const cesta = `/api/zarizeni/${medvidek}`;
+  const vydani = await page.request.post(cesta + '/vydat', { data: { jmeno: 'Zkušební Ada', vek: '9', vysetreni: 'ekg', zacit: false } });
+  expect(vydani.ok()).toBe(true);
+  const stav = await (await page.request.get('/api/stav')).json();
+  const navsteva = stav.navstevy[medvidek].id;
+  expect((await page.request.post(cesta + '/vratit', { data: { navsteva } })).ok()).toBe(true);
+
+  const stazene: string[] = [];
+  page.on('download', (d) => stazene.push(d.suggestedFilename()));
+  await page.route('**/api/vysledky*', async (route) => {
+    if (!route.request().url().includes('format=csv')) return route.continue();
+    const response = await route.fetch();
+    expect(response.status()).toBe(200);
+    expect(await response.text()).toContain('Zkušební Ada');
+    const { osobni_cislo, heslo } = SPRAVCE;
+    const ucet = await page.request.post('/api/ucet/prihlasit', { data: { osobni_cislo, heslo } });
+    expect(ucet.ok()).toBe(true);
+    await route.fulfill({ response });
+  });
+
+  await page.goto('/vysledky?obdobi=vse&vysetreni=ekg');
+  await page.getByRole('button', { name: 'Stáhnout CSV' }).click();
+  await page.getByRole('button', { name: 'Potvrdit a stáhnout' }).click();
+  await expect(page.getByRole('button', { name: SPRAVCE.jmeno })).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   expect(stazene).toEqual([]);
 });
 
