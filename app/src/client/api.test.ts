@@ -8,6 +8,37 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe('diagnostika medvídka', () => {
+  const cas = '2026-11-27T09:05:08.000Z';
+  const mereni = {
+    firmware_verze: 'verze 1', pripojeno: true, posledni_kontakt: cas, posledni_restart: null,
+    wifi_signal_dbm: -61, ram_kb: null, prumerna_odezva_ms: 0, rozhovoru_dnes: 0,
+    posledni_chyby: [{ cas, zprava: 'Medvídek ohlásil chybu zvuku.' }],
+  };
+
+  it('ověří naměřené nuly a nevydá volný text staršího serveru', async () => {
+    const controller = new AbortController();
+    const data = { ...mereni, posledni_chyby: [...mereni.posledni_chyby, { cas, zprava: 'HTTP 529 interní', detail: 'interní' }] };
+    const sit = vi.fn().mockResolvedValueOnce(Response.json(data));
+    vi.stubGlobal('fetch', sit);
+    const vysledek = await api.diagnostika('hugo-01', controller.signal);
+    expect(sit).toHaveBeenCalledWith('/api/zarizeni/hugo-01/diagnostika', expect.objectContaining({ signal: controller.signal }));
+    expect(vysledek).toEqual({ ...mereni, posledni_chyby: [...mereni.posledni_chyby, { cas, zprava: 'Medvídek ohlásil chybu.' }] });
+  });
+
+  it('při neúplných, ukázkových nebo chybných datech nedoplní prázdný přehled', async () => {
+    for (const zmena of [
+      { ukazkova: true }, { rozhovoru_dnes: -1 }, { posledni_chyby: null },
+      { posledni_chyby: Array(11).fill(mereni.posledni_chyby[0]) }, { posledni_restart: 'včera' },
+    ]) {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(Response.json({ ...mereni, ...zmena })));
+      await expect(api.diagnostika('hugo-01')).rejects.toThrow('Údaje z diagnostiky nelze ověřit.');
+    }
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(Response.json({ chyba: 'interní údaj' }, { status: 500 })));
+    await expect(api.diagnostika('hugo-01')).rejects.toMatchObject({ status: 500, message: 'Diagnostiku se nepodařilo načíst.' });
+  });
+});
+
 describe('obnovení účtu na sdíleném zařízení', () => {
   const sestra = {
     id: 's1', osobni_cislo: 'SESTRA1', role: 'sestra', jmeno: 'Eva', oddeleni: ['Odběry'],

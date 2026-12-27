@@ -310,11 +310,9 @@ export interface SpojeniZarizeni {
   rssi: number | null;
   fw: string | null;
   ip: string | null;
-  /** výsledek poslední aktualizace firmwaru */
+  /** Poslední hlášení zařízení o aktualizaci. Spuštěnou verzi ověřte po připojení. */
   ota: { ok: boolean; zprava: string; cas: string } | null;
-  /** FÁZE 6: poslední chyba API z medvídka (zpráva chyba). faze: 'stt' (Soniox, rozpoznávání řeči) | 'llm' (Claude) | 'tts' | …
-   *  UI: žlutý štítek „Rozpoznávání řeči má potíže“ (stt) / „AI neodpovídá“ (llm), zprava v tooltipu,
-   *  skrýt 60 s po `cas` bez nové chyby. */
+  /** Ověřená kategorie a český popis ze společného slovníku. Štítek po minutě zmizí. */
   posledni_chyba?: { faze: string; zprava: string; cas: string } | null;
   /** FÁZE 5 (ze stav): krok vyšetření, jazyk, Hugo vede dýchání, strach (když je známý) */
   faze?: string | null;

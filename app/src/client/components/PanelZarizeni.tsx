@@ -266,7 +266,7 @@ function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { poh
                 {aktivni === PRO_TECHNIKY.id ? <SpravceBrana titulek="Pro správce">{null}</SpravceBrana> : null}
                 {aktivni === 'diagnostika' ? (
                   <div className="flex flex-col gap-4">
-                    <DiagnosticsPanel id={device.id} mac={device.mac} />
+                    <DiagnosticsPanel key={device.mac} id={device.id} mac={device.mac} />
                     {cil.sparovany ? (
                       <div className="border-t border-border pt-4">
                         <Button icon={<Unlink className="h-4 w-4" />} disabled={!!duvod} onClick={() => setOdparovat(cil)}>Odpárovat</Button>

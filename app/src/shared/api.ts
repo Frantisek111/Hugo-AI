@@ -57,6 +57,8 @@
  * (X-Hugo-Token vybraného medvídka, jedno stažení schválené verze do dvou minut). UDP 47800 discovery + mDNS _hugo._tcp.
  * Tokeny: data/parovani.json (gitignore) jen jako SHA-256, porovnání timingSafeEqual.
  */
+import { z } from 'zod';
+import { overenyPopisChyby } from './diagnostika.js';
 import type { Device, FirmwareKey } from './schema';
 
 export interface ApiError {
@@ -72,21 +74,23 @@ export interface NewDeviceRequest {
   oddeleni?: string;
 }
 
-/** Jen skutečné údaje ze spojení a uložených rozhovorů; null = neznámé (UI ukáže „—"). */
-export interface Diagnostika {
-  firmware_verze: string | null;
-  pripojeno: boolean;
-  posledni_kontakt: string | null;
+/** Neznámé hodnoty zůstávají prázdné. Ukázková ani neúplná data nevydáváme za měření. */
+const casHlaseni = z.string().datetime({ offset: true });
+export const Diagnostika = z.object({
+  firmware_verze: z.string().nullable(),
+  pripojeno: z.boolean(),
+  posledni_kontakt: casHlaseni.nullable(),
   /** spočítáno z doby běhu připojeného medvídka */
-  posledni_restart: string | null;
-  wifi_signal_dbm: number | null;
-  ram_kb: number | null;
+  posledni_restart: casHlaseni.nullable(),
+  wifi_signal_dbm: z.number().finite().nullable(),
+  ram_kb: z.number().finite().nonnegative().nullable(),
   /** průměr stt + claude + tts u odpovědí Huga v uložených rozhovorech */
-  prumerna_odezva_ms: number | null;
-  rozhovoru_dnes: number;
+  prumerna_odezva_ms: z.number().finite().nonnegative().nullable(),
+  rozhovoru_dnes: z.number().int().nonnegative(),
   /** nejnovější první, nejvýš 10 */
-  posledni_chyby: { cas: string; zprava: string }[];
-}
+  posledni_chyby: z.array(z.object({ cas: casHlaseni, zprava: z.string().transform(overenyPopisChyby) })).max(10),
+}).strict();
+export type Diagnostika = z.infer<typeof Diagnostika>;
 
 export const PLATNOST_EXPORTU_MS = 5 * 60_000;
 

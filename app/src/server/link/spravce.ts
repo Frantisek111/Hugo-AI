@@ -5,6 +5,7 @@
  */
 import { randomInt } from 'node:crypto';
 import type { RawData, WebSocket } from 'ws';
+import { hlaseniAktualizace } from '../../shared/diagnostika.js';
 import type { Device, Snapshot } from '../../shared/schema.js';
 import {
   BEAR_STAVY, BearZprava, deviceToConfig, jeKrokPro, MsgHello, type ConfigZprava, type OdpovedHello, type PrikazZprava, type UpozorneniAck,
@@ -15,6 +16,7 @@ import type { SluzbaDomova } from '../domov/sluzba.js';
 import { PredaniFirmwaru, type PripravenyMedvidek } from '../firmware/predani.js';
 import { casUdalosti } from '../events/ingest.js';
 import type { Jadro } from '../events/jadro.js';
+import { verejnaChyba } from './diagnostika.js';
 import { MEDVIDEK_ODPOJEN, type Link, type PrikazBezId } from './index.js';
 import { Parovani } from './parovani.js';
 import { produkce } from '../podminky.js';
@@ -70,9 +72,10 @@ const bezUdaju = (pripojeno: boolean, zbytek: Partial<SpojeniZarizeni> = {}): Sp
   ram_kb: null, uptime_s: null, rssi: null, fw: null, ip: null, ota: null, ...zbytek,
 });
 
-
-/** FÁZE 6: chyba API z medvídka → druh pro štítek (stt = rozpoznávání řeči, llm = AI) */
-const DRUH_CHYBY: Record<string, string> = { soniox: 'stt', stt: 'stt', claude: 'llm', llm: 'llm', tts: 'tts' };
+/** Jen známý důvod odmítnutí. Odpověď medvídka nikdy nesmí napodobit chybu spojení. */
+function odmitnutiPrikazu(zprava: string) {
+  return zprava === 'rozhovor už běží' ? 'Medvídek už je v rozhovoru.' : 'Medvídek příkaz odmítl.';
+}
 
 /** FÁZE 6: údaje o dítěti jdou do medvídka vždy spolu (jmeno, vek, vysetreni, jazyk) */
 const POLE_DITETE = ['jmeno', 'vek', 'vysetreni', 'jazyk'] as const;
@@ -298,7 +301,7 @@ export class SpravceSpojeni implements Link {
       if (ceka?.spoj !== spoj) return;
       this.potvrzeni.delete(z.id);
       if (!z.ok) ceka.odmitnuto?.();
-      ceka.hotovo({ ok: z.ok, zprava: z.zprava || (z.ok ? '' : 'Medvídek příkaz odmítl.') });
+      ceka.hotovo({ ok: z.ok, zprava: z.ok ? '' : odmitnutiPrikazu(z.zprava) });
       return;
     }
     const stav = this.stavy.get(spoj.id);
@@ -345,7 +348,7 @@ export class SpravceSpojeni implements Link {
       case 'ota':
         // Výsledek bez čísla příkazu či verze nemůže odemknout zařízení.
         this.firmware?.zneplatnit(spoj.id);
-        stav.ota = { ok: z.ok, zprava: z.zprava, cas: ted };
+        stav.ota = { ok: z.ok, zprava: hlaseniAktualizace(z.ok), cas: ted };
         this.d.jadro.notifyChange();
         return;
       case 'upozorneni': {
@@ -367,11 +370,7 @@ export class SpravceSpojeni implements Link {
         this.vysetreni(spoj, z);
         return;
       case 'chyba':
-        stav.posledni_chyba = {
-          faze: DRUH_CHYBY[z.faze.toLowerCase()] ?? (z.faze || 'jine'),
-          zprava: z.zprava.slice(0, 300),
-          cas: new Date(this.now()).toISOString(),
-        };
+        stav.posledni_chyba = { ...verejnaChyba(z.faze), cas: ted };
         this.d.jadro.notifyChange();
         this.ulozit(spoj, z, this.dalsiKlic());
         return;

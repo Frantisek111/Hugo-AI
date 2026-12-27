@@ -89,7 +89,7 @@ function Detail({ device, navsteva, settings, currentTab }: { device: Device; na
         )}
         {tab.id === 'pamet' && <MemoryPanel device={device} navsteva={navsteva} />}
         {tab.id === 'rozhovory' && <ConversationPanel id={device.id} />}
-        {tab.id === 'diagnostika' && <DiagnosticsPanel id={device.id} />}
+        {tab.id === 'diagnostika' && <DiagnosticsPanel key={device.mac} id={device.id} mac={device.mac} />}
         {tab.id === 'export' && <ExportPanel device={device} settings={settings} dirty={Boolean(draft.count)} />}
       </TabPanel>
 
