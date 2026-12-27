@@ -43,6 +43,11 @@ const StavSouboru = z.object({
 }).strict();
 type StavSouboru = z.infer<typeof StavSouboru>;
 
+const UpravaLekce = z.object({
+  zapnuto: z.boolean(),
+  revize: z.string().uuid('Obnovte seznam a znovu zkontrolujte rady.'),
+}).strict();
+
 // Pro opakované zachycení stejné návštěvy stačí otisk jejího náhodného id.
 const otisk = (id: string) => createHash('sha256').update(id).digest('hex');
 
@@ -181,10 +186,14 @@ export class Uceni {
     return this.stavUceni();
   }
 
-  upravit(id: string, z: { zapnuto: boolean }): StavUceni {
+  upravit(id: string, { zapnuto, revize }: z.infer<typeof UpravaLekce>): StavUceni {
+    // I po návratu ke stejnému výběru musí správce zkontrolovat novou revizi.
+    if (revize !== this.revize) {
+      throw new StorageError(409, 'Návrh se mezitím změnil. Obnovte seznam a znovu zkontrolujte rady.');
+    }
     if (!this.lekce.some((l) => l.id === id)) throw new StorageError(404, 'Lekce neexistuje.');
     const vypnute = new Set(this.stav.vypnute);
-    if (z.zapnuto) vypnute.delete(id);
+    if (zapnuto) vypnute.delete(id);
     else vypnute.add(id);
     this.ulozit({ ...this.stav, vypnute: [...vypnute] });
     return this.stavUceni();
@@ -248,9 +257,8 @@ export class Uceni {
       app.addHook('onRequest', async (request, reply) => { reply.header('Cache-Control', 'no-store'); return requireUzivatel(request, reply); });
       app.get('/api/uceni', async () => this.stavUceni());
       app.post('/api/uceni/pregenerovat', { onRequest: requireSpravce }, async () => this.pregenerovat());
-      const Uprava = z.object({ zapnuto: z.boolean() }).strict();
       app.put<{ Params: { id: string } }>('/api/uceni/lekce/:id', { onRequest: requireSpravce }, async (request) => {
-        const r = this.upravit(request.params.id, validBody(Uprava, request.body));
+        const r = this.upravit(request.params.id, validBody(UpravaLekce, request.body));
         zaznamenatCinnost(request, { akce: 'lekce_upraveny', popis: 'Lekce Huga upravena' });
         return r;
       });
