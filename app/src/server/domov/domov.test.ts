@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BearZprava, deviceToConfig } from '../../shared/protokol.js';
 import type { DomovUdalost, PrihlaseniDomov } from '../../shared/domov.js';
 import { testovaciFaze2 } from '../events/testovaci-jadro.js';
+import { StorageError } from '../storage/index.js';
+import { COOKIE } from '../ucty/pristup.js';
 import { testovaciUcty } from '../ucty/testovaci.js';
 import { vytvoritDomov } from './index.js';
 import { chranitZarizeni } from './pristup.js';
@@ -16,6 +18,8 @@ afterEach(async () => { for (const f of uklid.splice(0).reverse()) await f(); })
 const domov = { jmeno: 'Jana Nová', dite: 'Tonda', oddeleni: 'Odběry' };
 const hlas = 'OAAjJsQDvpg3sVjiLgyl';
 const medved = 'hugo-01';
+const cil = { mac: '02:00:00:00:00:01', oddeleni: domov.oddeleni };
+const jinaMac = '02:00:00:00:00:02';
 const pin = '012345';
 
 function pripravit() {
@@ -24,11 +28,17 @@ function pripravit() {
   t.jadro.upravZarizeni(medved, { CHILD_NAME: '', CHILD_AGE: '' });
   t.jadro.upravZarizeni('hugo-02', { CHILD_NAME: '', CHILD_AGE: '', oddeleni: 'EKG' });
   const pripojeni = { online: true, mluvi: false, vydan: false, nepotvrzeno: undefined as 'vratit' | undefined, stav: 'klid' as string | null };
+  const registr = { mac: cil.mac, chybaSouboru: false };
   const nalehave = vi.fn();
   const vycistit = vi.fn(async (_id: string) => true);
   const najit = vi.fn(async (_id: string) => ({ ok: true }));
   const d: ZavislostiDomova = {
     dataDir: t.dir, cost: 4, now: () => t.hodiny.ted, getDevice: t.jadro.getDevice,
+    zarizeniProPredani: (id) => {
+      if (registr.chybaSouboru) throw new StorageError(409, 'Před předáním opravte chyby v nastavení Centra.');
+      const zarizeni = t.jadro.getDevice(id);
+      return zarizeni && { ...zarizeni, mac: registr.mac };
+    },
     spojeni: () => ({ pripojeno: pripojeni.online, v_rozhovoru: pripojeni.mluvi, nepotvrzeno: pripojeni.nepotvrzeno, stav: pripojeni.stav } as ReturnType<ZavislostiDomova['spojeni']>),
     hlasy: () => [{ id: hlas, nazev: 'Denisa' }], oddeleni: () => ['Odběry', 'EKG'], vydany: () => pripojeni.vydan,
     zmena: t.jadro.notifyChange, nalehave, vycistit, najit, verejnaUrl: () => 'https://rodice.example',
@@ -49,7 +59,7 @@ function pripravit() {
     return { token, z };
   };
   const soubor = path.join(t.dir, 'domov.json');
-  return { ...t, pripojeni, d, soubor, ucty, rodic, aktivace, aktivovat, sluzba, pujcit, modul, volat, vycistit, nalehave, najit };
+  return { ...t, pripojeni, registr, d, soubor, ucty, rodic, aktivace, aktivovat, sluzba, pujcit, modul, volat, vycistit, nalehave, najit };
 }
 
 describe('aktivace telefonu rodiče', () => {
@@ -313,7 +323,173 @@ describe('předání a vrácení medvídka', () => {
   });
 });
 
+describe('předání domů z přihlášeného Centra v produkci', () => {
+  const url = '/api/zarizeni/' + medved + '/domov';
+  async function predani() {
+    const t = pripravit();
+    await t.aktivovat();
+    t.d.tunelPripojen = () => true;
+    const personal = testovaciUcty();
+    uklid.push(() => rmSync(path.dirname(personal.soubor), { recursive: true, force: true }));
+    const sestra = personal.uzivatel('sestra', [domov.oddeleni]);
+    const { relace, token } = personal.sluzba.relace.vytvorit(sestra.id);
+    const headers = { host: '127.0.0.1', cookie: COOKIE + '=' + token };
+    const app = Fastify();
+    uklid.push(() => app.close());
+    chranitZarizeni(app, (id) => t.sluzba.rezervovano(id));
+    await app.register(t.modul.sestraRoutes);
+    vi.stubEnv('NODE_ENV', 'production');
+    uklid.push(() => vi.unstubAllEnvs());
+    const post = (url: string, payload: object) => app.inject({ method: 'POST', url, headers, remoteAddress: '127.0.0.1', payload });
+    const zadost = { ucet: t.rodic.id, revize: t.ucty.ucet(t.rodic.id).revize, do: '2026-12-01' };
+    const vydat = () => post(url, { ...zadost, cil });
+    const vratit = (od: string) => post(url + '/konec', { ucet: zadost.ucet, od });
+    return { ...t, personal, sestra, relace, post, zadost, vydat, vratit };
+  }
+
+  it('před smazáním odmítne neúplný výběr, jinou adresu či oddělení i chybu souborů', async () => {
+    const { post, zadost, vydat, registr, jadro, vycistit, d } = await predani();
+    expect((await post(url, zadost)).statusCode).toBe(409);
+    expect((await post(url, { ...zadost, cil: { ...cil, navic: true } })).statusCode).toBe(400);
+    expect((await post(url, { ...zadost, cil, navic: true })).statusCode).toBe(400);
+    expect((await post(url, { ...zadost, cil: { ...cil, oddeleni: 'EKG' } })).statusCode).toBe(409);
+    // Ani shodná adresa v YAML nenahrazuje chybějící či jiné párování.
+    jadro.upravZarizeni(medved, { mac: cil.mac });
+    for (const mac of ['', jinaMac]) {
+      registr.mac = mac;
+      const r = await vydat();
+      expect(r.statusCode).toBe(409);
+      expect(r.body).not.toMatch(/Tonda|Jana|02:00:00|token|pinHash/);
+    }
+    registr.mac = cil.mac;
+    registr.chybaSouboru = true;
+    expect((await vydat()).statusCode).toBe(409);
+    registr.chybaSouboru = false;
+    delete d.zarizeniProPredani;
+    expect((await vydat()).statusCode).toBe(409);
+    expect(vycistit).not.toHaveBeenCalled();
+  });
+
+  it('potvrdí ID zařízení jen při zápůjčce a ID účtu jen mimo aktivační QR', async () => {
+    const { post, vydat, vratit, zadost, ucty, sluzba, soubor, jadro } = await predani();
+    jadro.upravZarizeni(medved, { mac: jinaMac });
+    const r = await vydat();
+    expect(r.statusCode).toBe(200);
+    const z = sluzba.zapujcky()[medved];
+    expect(r.json()).toEqual({ ...z, zarizeni: medved });
+    expect(z.ucet).toBe(zadost.ucet);
+    expect(z).not.toHaveProperty('zarizeni');
+    expect(JSON.parse(readFileSync(soubor, 'utf8')).zapujcky[medved]).toEqual({
+      ucet: zadost.ucet, od: z.od, do: z.do, nastaveni: {},
+    });
+    expect((await vratit(z.od)).statusCode).toBe(200);
+    const a = await post('/api/domov/ucty/' + zadost.ucet + '/aktivace', { revize: ucty.ucet(zadost.ucet).revize });
+    expect(a.statusCode).toBe(200);
+    expect(a.json().ucet).toBe(zadost.ucet);
+    expect(a.json().qr).toEqual({ url: 'https://rodice.example', typ: 'domov', kod: a.json().kod });
+  });
+
+  it('při pozdní změně párování, oddělení nebo souborů nezapíše zápůjčku', async () => {
+    const { registr, jadro, sluzba, vycistit, vydat } = await predani();
+    for (const zmenit of [
+      () => { registr.mac = jinaMac; },
+      () => { registr.chybaSouboru = true; },
+      () => { jadro.upravZarizeni(medved, { oddeleni: 'EKG' }); },
+    ]) {
+      vycistit.mockImplementationOnce(async () => {
+        expect(sluzba.rezervovano(medved)).toBe(true);
+        zmenit();
+        return true;
+      });
+      expect((await vydat()).statusCode).toBe(409);
+      expect(sluzba.zapujcky()).toEqual({});
+      expect(sluzba.rezervovano(medved)).toBe(false);
+      registr.mac = cil.mac;
+      registr.chybaSouboru = false;
+      jadro.upravZarizeni(medved, { oddeleni: domov.oddeleni });
+    }
+    expect(vycistit).toHaveBeenCalledTimes(3);
+  });
+
+  it('po změně role ani po zamčení a odemčení během mazání už původní předání neplatí', async () => {
+    const { personal, sestra, relace, vydat, vycistit, sluzba } = await predani();
+    const { uloziste, relace: relaceUctu } = personal.sluzba;
+    vycistit.mockImplementationOnce(async () => {
+      uloziste.upravit(sestra.id, { role: 'spravce' });
+      return true;
+    });
+    const zmena = await vydat();
+    expect(zmena.statusCode).toBe(409);
+    expect(zmena.headers['x-hugo-obnovit-ucet']).toBe('1');
+    vycistit.mockImplementationOnce(async () => {
+      relaceUctu.zamknout(relace);
+      relaceUctu.odemknout(relace);
+      return true;
+    });
+    expect((await vydat()).statusCode).toBe(409);
+    expect(vycistit).toHaveBeenCalledTimes(2);
+    expect(sluzba.zapujcky()).toEqual({});
+    expect(personal.zaznamy.some((z) => z.akce === 'zapujcka')).toBe(false);
+  });
+
+  it('pozdní potvrzení nesmaže další zápůjčku stejné rodiny na stejném zařízení', async () => {
+    const { sluzba, ucty, vycistit, vydat, vratit } = await predani();
+    const { ucet, od } = (await vydat()).json();
+    const pozdeji = new Date(Date.parse(od) + 60_000).toISOString();
+    vycistit.mockImplementationOnce(async () => {
+      // I bez změny revize účtu musí rozhodnout přesný čas původní zápůjčky.
+      ucty.zmen((data) => { data.zapujcky[medved].od = pozdeji; });
+      return true;
+    });
+    expect((await vratit(od)).statusCode).toBe(409);
+    expect(sluzba.zapujcky()[medved]).toMatchObject({ ucet, od: pozdeji });
+    expect((await vratit(od)).statusCode).toBe(409);
+    expect(vycistit).toHaveBeenCalledTimes(2);
+    expect((await vratit(pozdeji)).statusCode).toBe(200);
+  });
+
+  it('při změnách během vrácení zachová rezervaci a po opravě ji uvolní i bez tunelu', async () => {
+    const { registr, personal, relace, sluzba, ucty, vycistit, vydat, vratit, d, pripojeni } = await predani();
+    const { ucet, od } = (await vydat()).json();
+    d.tunelPripojen = () => false;
+    const zachovano = () => {
+      expect(sluzba.rezervovano(medved)).toBe(true);
+      expect(sluzba.zapujcky()[medved]).toMatchObject({ ucet, od });
+    };
+    registr.chybaSouboru = true;
+    expect((await vratit(od)).statusCode).toBe(409);
+    registr.chybaSouboru = false;
+    expect(vycistit).toHaveBeenCalledTimes(1);
+    vycistit.mockImplementationOnce(async () => { registr.mac = jinaMac; return true; });
+    expect((await vratit(od)).statusCode).toBe(409);
+    zachovano();
+    registr.mac = cil.mac;
+    vycistit.mockImplementationOnce(async () => { personal.sluzba.relace.zamknout(relace); return true; });
+    expect((await vratit(od)).statusCode).toBe(423);
+    zachovano();
+    personal.sluzba.relace.odemknout(relace);
+    vycistit.mockImplementationOnce(async () => { ucty.odhlasit(ucet); return true; });
+    expect((await vratit(od)).statusCode).toBe(409);
+    zachovano();
+    vycistit.mockResolvedValueOnce(false);
+    expect((await vratit(od)).statusCode).toBe(409);
+    zachovano();
+    pripojeni.nepotvrzeno = 'vratit';
+    vycistit.mockImplementationOnce(async () => { pripojeni.nepotvrzeno = undefined; return true; });
+    expect((await vratit(od)).statusCode).toBe(200);
+    expect(sluzba.rezervovano(medved)).toBe(false);
+  });
+});
+
 describe('práva oddělení a oboustranná kontrola zápůjčky', () => {
+  it('samostatná vývojová zkouška telefonu bez správce párování může předat i vrátit', async () => {
+    const { d, pujcit, sluzba } = pripravit();
+    delete d.zarizeniProPredani;
+    const { z } = await pujcit();
+    await sluzba.ukoncit(medved, z);
+    expect(sluzba.rezervovano(medved)).toBe(false);
+  });
+
   it('dva zásahy do stejného medvídka nepustí současně a po chybě zámek uvolní', async () => {
     const app = Fastify();
     uklid.push(() => app.close());

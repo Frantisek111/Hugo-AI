@@ -61,6 +61,13 @@ export async function spustitFazi2(app: FastifyInstance) {
     ? `http://${jenMistne ? '127.0.0.1' : [...adresyTohotoPocitace()][0] ?? 'localhost'}:${getSettings().brana.port}` : '');
   const domov = vytvoritDomov({
     dataDir: DATA_DIR, getDevice, verejnaUrl,
+    zarizeniProPredani: (id) => {
+      storage.reload();
+      if (storage.getSnapshot().chybySouboru.length) throw new StorageError(409, 'Před předáním opravte chyby v nastavení Centra.');
+      // Přehled oddělení zapůjčeného medvídka skrývá. MAC musí přijít přímo z knihy párování.
+      const d = getDevice(id);
+      return d && spravce.overlay([d])[0];
+    },
     tunelPripojen: primo ? undefined : () => tunelPripojen,
     oddeleni: () => getSettings().oddeleni,
     hlasy: () => getSettings().hlasy.filter(({ id }) => VOICE_ID_VZOR.test(id)).map(({ id, nazev }) => ({ id, nazev })),
