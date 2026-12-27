@@ -175,7 +175,7 @@ export const cs = {
       pripojeno: 'Připojeno k návštěvě',
       odpojit: 'Odpojit',
       demo: 'Ukázka bez serveru',
-      chybaKod: 'Kód má 6 písmen nebo čísel.',
+      chybaKod: 'Zadejte šest znaků. Použijte písmena A až Z a číslice 0 až 9.',
       chybaSpojeni: 'Centrum neodpovídá. Zkontrolujte internet nebo adresu.',
       chybaNeplatny: 'Kód neplatí nebo návštěva skončila. Požádejte sestřičku o nový.',
       kamera: 'Kamera slouží ke čtení QR kódu. Kód můžete zadat i ručně.',

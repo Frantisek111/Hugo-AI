@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { KeyRound } from 'lucide-react';
-import { Heslo } from '@shared/ucty';
+import { DLOUHE_HESLO, Heslo, prilisDlouheHeslo } from '@shared/ucty';
 import { Button } from '../ui';
-import { HesloPole } from './prvky';
+import { HesloPole, chybaHesla, useChybnePole } from './prvky';
 import { textChyby, ucet } from './ucet';
 
 /** Formulář změny hesla: stejný pro povinnou změnu po dočasném hesle i pro dobrovolnou z uživatelského menu. */
@@ -12,17 +12,26 @@ export function ZmenaHeslaForm({ onHotovo, potvrzeni = 'Změnit heslo', starePop
   const [nove2, setNove2] = useState('');
   const [chyby, setChyby] = useState<{ stare?: string; nove?: string; nove2?: string; server?: string }>({});
   const [busy, setBusy] = useState(false);
+  const { formular, zameritChybu, odmitnuti } = useChybnePole();
+
+  function opravit(pole: keyof typeof chyby) {
+    if (chyby[pole]) setChyby((c) => ({ ...c, [pole]: undefined }));
+  }
 
   async function odeslat() {
     if (busy) return;
     const e: typeof chyby = {};
-    if (!stare) e.stare = 'Zadejte současné heslo.';
+    const chybaStareho = chybaHesla(stare, 'Zadejte současné heslo.');
+    if (chybaStareho) e.stare = chybaStareho;
     const v = Heslo.safeParse(nove);
     if (!v.success) e.nove = v.error.issues[0]?.message;
     else if (nove === stare) e.nove = 'Nové heslo musí být jiné než současné.';
-    if (nove2 !== nove) e.nove2 = 'Hesla se neshodují.';
+    if (nove2 !== nove) e.nove2 = prilisDlouheHeslo(nove2) ? DLOUHE_HESLO : 'Hesla se neshodují.';
     setChyby(e);
-    if (Object.keys(e).length > 0) return;
+    if (Object.keys(e).length > 0) {
+      zameritChybu();
+      return;
+    }
     setBusy(true);
     setStare('');
     setNove('');
@@ -39,15 +48,19 @@ export function ZmenaHeslaForm({ onHotovo, potvrzeni = 'Změnit heslo', starePop
 
   return (
     <form
+      ref={formular}
       className="flex flex-col gap-4"
       onSubmit={(ev) => {
         ev.preventDefault();
         void odeslat();
       }}
     >
-      <HesloPole disabled={busy} label={starePopisek} value={stare} onChange={setStare} autoComplete="current-password" error={chyby.stare} autoFocus />
-      <HesloPole disabled={busy} label="Nové heslo" help="Aspoň 8 znaků." value={nove} onChange={setNove} autoComplete="new-password" error={chyby.nove} />
-      <HesloPole disabled={busy} label="Nové heslo znovu" value={nove2} onChange={setNove2} autoComplete="new-password" error={chyby.nove2} />
+      <HesloPole odmitnuti={odmitnuti} disabled={busy} label={starePopisek} value={stare} error={chyby.stare}
+        onChange={(v) => { setStare(v); opravit('stare'); }} autoComplete="current-password" autoFocus />
+      <HesloPole odmitnuti={odmitnuti} disabled={busy} label="Nové heslo" help="Aspoň 8 znaků." value={nove} error={chyby.nove}
+        onChange={(v) => { setNove(v); opravit('nove'); }} autoComplete="new-password" />
+      <HesloPole odmitnuti={odmitnuti} disabled={busy} label="Nové heslo znovu" value={nove2} error={chyby.nove2}
+        onChange={(v) => { setNove2(v); opravit('nove2'); }} autoComplete="new-password" />
       {chyby.server ? <p role="alert" className="font-medium text-danger-ink">{chyby.server}</p> : null}
       <div>
         <Button type="submit" variant="primary" size="lg" loading={busy} icon={<KeyRound className="h-4 w-4" />}>{potvrzeni}</Button>

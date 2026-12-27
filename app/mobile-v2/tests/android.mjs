@@ -666,13 +666,66 @@ test('Přivolání má přednost, zámek odstraňuje údaje z otevřeného listu
   await expect(page.locator('.vydani')).toHaveCount(0);
 });
 
-test('Zamčené přivolání po zablokování PINu nabídne heslo bez zobrazení dítěte', async t => {
+const dlouheHeslo = 'Heslo je příliš dlouhé. Limit je 72 bajtů. Písmeno „ř“ zabere dva.';
+const presne72 = ' ' + 'ř'.repeat(35) + ' ';
+
+async function opravitVstup(okno, pole, hodnota, zprava) {
+  const chyba = okno.getByRole('alert').filter({ hasText: zprava });
+  await expect(chyba).toHaveText(zprava);
+  await expect(chyba).toBeInViewport();
+  await expect(pole).toBeFocused();
+  await expect(pole).toBeInViewport({ ratio: 1 });
+  await expect(pole).toHaveAttribute('aria-invalid', 'true');
+  await expect(pole).toHaveAttribute('type', 'password');
+  assert.equal(await pole.evaluate((el, zadano) => el.value === zadano, hodnota), true);
+  assert.equal((await okno.innerText()).includes(hodnota), false);
+}
+
+test('Nastavení PINu zachová celý vstup a odešle jen opravené hodnoty včetně počáteční nuly', async t => {
+  const { page, list } = await oddeleni(t);
+  const zapisy = [];
+  await page.route('**/api/ucet/pin', route => {
+    const data = route.request().postDataJSON();
+    zapisy.push(data.pin === '0123' && data.heslo === presne72);
+    return route.fulfill({ json: {
+      prvniSpusteni: false, revize_pohledu: zive.revize_pohledu, zamceno: false,
+      uzivatel: { ...sestra, id: 'demo', role: 'sestra', oddeleni: zive.nastaveni.oddeleni },
+    } });
+  });
+  await page.getByRole('link', { name: 'Já' }).click();
+  await page.getByRole('button', { name: /PIN pro odemknutí/ }).click();
+  const pin = list.getByLabel('Nový PIN');
+  const heslo = list.getByLabel('Vaše heslo');
+  const ulozit = tlacitko(list, 'Uložit PIN');
+  await heslo.fill(presne72);
+  for (const pokus of ['01234', '0x123', ' 0123', '０１２３', '012']) {
+    await pin.fill(pokus);
+    await ulozit.click();
+    await opravitVstup(list, pin, pokus, 'Zadejte čtyřmístný PIN.');
+    assert.deepEqual(zapisy, []);
+  }
+  await pin.fill('0123');
+  const dlouhe = 'x'.repeat(73);
+  await heslo.fill(dlouhe);
+  for (const akce of [ulozit, tlacitko(list, 'Zrušit PIN')]) {
+    await akce.click();
+    await opravitVstup(list, heslo, dlouhe, dlouheHeslo);
+    assert.deepEqual(zapisy, []);
+  }
+  await obrazovka(page, 'oprava-vstupu-pin');
+  await heslo.fill(presne72);
+  await ulozit.click();
+  await expect(list).toHaveCount(0);
+  assert.deepEqual(zapisy, [true]);
+});
+
+test('Zamčené přivolání po zablokování PINu počká na platné heslo bez zobrazení dítěte', async t => {
   const { page, api, snapshot } = await oddeleni(t);
   api.zamceno = true;
   await page.route('**/api/ucet/odemknout', route => route.fulfill({
     status: 429, json: { chyba: 'PIN je vypnutý. Zadejte heslo.' },
-  }));
-  const upozorneni = [zkusebniVolani('a')];
+  }), { times: 1 });
+  const upozorneni = [{ ...zkusebniVolani('a'), citace: 'Soukromá věta' }];
   await snapshot({ ...zive, zamceno: true, upozorneni });
   const vyzva = page.getByRole('alertdialog');
   await expect(vyzva.getByText('Podrobnosti se zobrazí po odemknutí.')).toBeVisible();
@@ -682,8 +735,28 @@ test('Zamčené přivolání po zablokování PINu nabídne heslo bez zobrazení
   for (const cislo of '9356') await tlacitko(vyzva, cislo).click();
   await expect(vyzva.getByRole('alert')).toContainText('Zadejte heslo');
   await tlacitko(vyzva, 'Použít heslo').click();
-  await expect(vyzva.getByLabel(/Heslo/)).toBeFocused();
-  await expect(page.locator('body')).not.toContainText(/Tobiáš|držet/);
+  const heslo = vyzva.getByLabel(/Heslo/);
+  await expect(heslo).toBeFocused();
+  const pokusy = [];
+  page.on('request', req => {
+    const cesta = new URL(req.url()).pathname;
+    if (cesta === '/api/ucet/odemknout') pokusy.push(req.postDataJSON().heslo === presne72 ? 'odemknout' : 'jiný vstup');
+    if (cesta === '/api/upozorneni/a/jdu') pokusy.push('jdu');
+  });
+  const dlouhe = 'ž'.repeat(37);
+  await heslo.fill(dlouhe);
+  await tlacitko(vyzva, 'Potvrdit a jít').click();
+  await opravitVstup(vyzva, heslo, dlouhe, dlouheHeslo);
+  await expect(page.locator('body')).not.toContainText(/Tobiáš|držet|Soukromá věta/);
+  await obrazovka(page, 'oprava-vstupu-volani');
+  assert.equal(api.zamceno, true);
+  assert.deepEqual(pokusy, []);
+  await page.evaluate(s => window.poPripojeni(s), zive);
+  await heslo.fill(presne72);
+  await heslo.press('Enter');
+  await expect.poll(() => pokusy).toEqual(['odemknout', 'jdu']);
+  await expect(vyzva).toHaveCount(0);
+  assert.equal(api.zamceno, false);
 });
 
 test('Výběr z IRIS a přechod na jiné dítě zahodí původní vazbu', async t => {

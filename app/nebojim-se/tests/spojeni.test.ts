@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
 import { appState, disk, dotazy, klic, klicenka, krok, oznameni, pozadi, sit, TestSocket, zpozdeni } from './nativni';
-import { adresaCentra, keKontrole, precistQr } from '../src/net/api';
+import { adresaCentra, keKontrole, precistQr, upravitKod } from '../src/net/api';
 import { odpojit, obnovitSpojeni, odeslatPripravu, pripojitKodem, sdiletPripravu, spustit, stavNavstevy, zapnoutDemo, zastavit, zastavitSdileni } from '../src/net/zive';
 import { dokoncitKrok, nacist, smazatVse, ulozitPlan, ziskat, zmenit } from '../src/store/store';
 
@@ -62,6 +62,29 @@ test('kódy s pomlčkou a správný druh QR, adresy bez přihlašovacích údaj�
   assert.equal(precistQr(JSON.stringify({ url: server, kod: 'ABC234', typ: 'domov' }), 'navsteva'), null);
   assert.equal(precistQr(JSON.stringify({ url: server, kod: 'ABC234' }), 'domov'), null);
   assert.equal(precistQr('ABC-234', 'domov')?.kod, 'ABC234');
+});
+
+test('ruční kód i QR zachovají celý vstup a odmítnutí nenahradí probíhající návštěvu', async () => {
+  assert.equal(upravitKod(' a-b '), 'AB');
+  assert.equal(keKontrole(server, 'abc234'.padEnd(20))?.kod, 'ABC234');
+  await pripojit();
+  await krok();
+  const pred = ziskat().navsteva;
+  const spojeni = posledni();
+  const pocet = dotazy.length;
+  const ulozeno = klicenka.get('hugo_rodic_token');
+  assert.ok(pred && ulozeno);
+  for (const kod of ['ABC234'.padEnd(21), 'ABC234'.padEnd(16) + 'X', 'Aß234', 'AſC234', 'ABC23', 'ABC2345']) {
+    assert.equal(keKontrole(server, kod), null);
+    assert.equal(precistQr(kod), null);
+    assert.equal(precistQr(JSON.stringify({ url: server, kod }), 'navsteva'), null);
+    assert.equal(precistQr(JSON.stringify({ url: server, kod, typ: 'domov' }), 'domov'), null);
+    await assert.rejects(pripojitKodem(server, kod), /Zadejte šest znaků/);
+  }
+  assert.equal(dotazy.length, pocet);
+  assert.equal(ziskat().navsteva, pred);
+  assert.equal(klicenka.get('hugo_rodic_token'), ulozeno);
+  assert.equal(posledni(), spojeni);
 });
 
 test('ruční kód ani neúplná pozvánka nemají výchozí cíl', async () => {

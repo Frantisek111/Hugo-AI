@@ -1,6 +1,7 @@
 /** Hesla a PINy: jen bcrypt hash. Nikdy je nelogovat. */
 import { randomInt } from 'node:crypto';
 import bcrypt from 'bcryptjs';
+import { DLOUHE_HESLO } from '../../shared/ucty.js';
 import { ChybaUctu } from './uloziste.js';
 
 export const COST = 12;
@@ -13,8 +14,7 @@ export const docasneHeslo = () => Array.from({ length: 12 }, () => ZNAKY_HESLA[r
 /** bcrypt bere jen prvních 72 bajtů; delší heslo by se potichu uřízlo, proto ho nepřijmeme */
 export function overitDelkuHesla(heslo: string, pole: string): void {
   if (!bcrypt.truncates(heslo)) return;
-  const zprava = 'Heslo je moc dlouhé. Nejvýše 72 znaků (písmena s háčkem nebo čárkou se počítají dvakrát).';
-  throw new ChybaUctu(400, zprava, { [pole]: zprava });
+  throw new ChybaUctu(400, DLOUHE_HESLO, { [pole]: DLOUHE_HESLO });
 }
 
 export const hashovat = (tajemstvi: string, cost: number) => bcrypt.hash(tajemstvi, cost);

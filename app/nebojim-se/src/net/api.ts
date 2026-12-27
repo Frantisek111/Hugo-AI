@@ -1,4 +1,5 @@
 /** Rodičovské API HUGO Centra (PROTOCOL.md, oddíl „Rodič“). Token jen v SecureStore. */
+import { cs } from '../i18n/cs';
 import { jeObjekt, precistNavstevu } from '../store/obnova';
 import { ulozisteTokenu } from './ulozisteTokenu';
 
@@ -74,7 +75,7 @@ export async function pripojit(server: string, kod: string, signal: AbortSignal)
   const data = await zavolat<unknown>(server, '/api/rodic/pripojit', {
     method: 'POST',
     signal,
-    body: JSON.stringify({ kod: kod.toUpperCase() }),
+    body: JSON.stringify({ kod: kodProSpojeni(kod) }),
   });
   const navsteva = jeObjekt(data) && precistNavstevu(data.navsteva);
   if (navsteva && navsteva.stav === 'uzavreno') throw new ApiChyba(410, 'Návštěva už skončila.');
@@ -90,26 +91,40 @@ export const navsteva = (server: string, token: string, signal: AbortSignal) =>
 export const priprava = (server: string, token: string, data: { plan?: string; pripraveno?: string[] }, signal: AbortSignal) =>
   zavolat<unknown>(server, '/api/rodic/priprava', { method: 'POST', body: JSON.stringify(data), token, signal });
 
-export const upravitKod = (kod: string) => kod.toUpperCase().replace(/[\s-]/g, '');
+export const LIMIT_ZAPISU_KODU = 20;
+
+/** I rozepsaný kód kontrolujeme před převodem na velká písmena. Např. ß by se změnilo na SS. */
+export function upravitKod(vstup: string): string | null {
+  if (vstup.length > LIMIT_ZAPISU_KODU) return null;
+  const kod = vstup.replace(/[\s-]/g, '');
+  return /^[a-zA-Z0-9]{0,6}$/.test(kod) ? kod.toUpperCase() : null;
+}
+
+/** Ověřit ještě před odpojením původní návštěvy nebo zamčením domácího účtu. */
+export function kodProSpojeni(vstup: string): string {
+  const kod = upravitKod(vstup);
+  if (kod?.length !== 6) throw new ApiChyba(400, cs.rodic.pripojeni.chybaKod);
+  return kod;
+}
 
 /** Údaje z pozvánky se před prvním spojením kontrolují pohromadě na displeji. */
 export function keKontrole(adresa: string, vstup: string) {
   const url = adresaCentra(adresa);
   const kod = upravitKod(vstup);
-  return url && /^[A-Z0-9]{6}$/.test(kod) ? { url, kod } : null;
+  return url && kod?.length === 6 ? { url, kod } : null;
 }
 
 /** QR od sestřičky: {"url":"https://…","kod":"K7M4QX"}; bere i holý kód. */
 /** typ 'domov' = aktivace Hugo domů (od sestry v menu Rodiče), jinak pozvánka k návštěvě */
 export function precistQr(data: string, pro?: 'domov' | 'navsteva'): { url?: string; kod: string; typ?: 'domov' } | null {
   const holy = upravitKod(data);
-  if (/^[A-Z0-9]{6}$/.test(holy)) return { kod: holy };
+  if (holy?.length === 6) return { kod: holy };
   try {
     const o = JSON.parse(data) as { url?: unknown; kod?: unknown; typ?: unknown };
     if (typeof o.kod !== 'string' || (o.typ !== undefined && o.typ !== 'domov')) return null;
     if (pro && (pro === 'domov') !== (o.typ === 'domov')) return null;
     const kod = upravitKod(o.kod);
-    if (!/^[A-Z0-9]{6}$/.test(kod)) return null;
+    if (kod?.length !== 6) return null;
     const url = typeof o.url === 'string' ? adresaCentra(o.url) : null;
     if (o.url !== undefined && !url) return null;
     return { kod, ...(url ? { url } : {}), ...(o.typ === 'domov' ? { typ: 'domov' as const } : {}) };

@@ -9,7 +9,7 @@ import { z } from 'zod';
 import { ChybaProvozu } from '../podminky.js';
 import { krokyPro, type Krok } from '../../shared/protokol.js';
 import {
-  ABECEDA_KODU, KOD_DELKA, KOD_PLATNOST_DNI, PLAN_MAX,
+  ABECEDA_KODU, KOD_DELKA, KOD_PLATNOST_DNI, kodRodice, PLAN_MAX,
   type PozvankaRodice, type PripojeniRodice, type PripravaRodice, type RodicSnapshot, type RodicUdalost,
 } from '../../shared/rodic.js';
 import type { SpojeniZarizeni, Upozorneni } from '../../shared/udalosti.js';
@@ -150,11 +150,11 @@ export class SluzbaRodicu {
 
   pripojit(kodZadany: string, ip: string): PripojeniRodice {
     this.omezit(ip);
-    const kod = String(kodZadany ?? '').toUpperCase().replace(/[\s-]/g, '');
-    const h = hash(kod);
+    const kod = kodRodice(kodZadany);
+    const h = kod && hash(kod);
     const id = Object.keys(this.data).find((k) => {
       const z = this.data[k];
-      return z.kodHash && stejneTajemstvi(z.kodHash, h) && z.vyprsi && Date.parse(z.vyprsi) > this.now;
+      return h && z.kodHash && stejneTajemstvi(z.kodHash, h) && z.vyprsi && Date.parse(z.vyprsi) > this.now;
     });
     const n = id ? this.navsteva(id) : undefined;
     if (!id || !n) {

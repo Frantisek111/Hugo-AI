@@ -95,17 +95,29 @@ export const UcetStav = z.object({
 }).refine((s) => s.uzivatel ? !!s.revize_pohledu && !s.prvniSpusteni && s.uzivatel.aktivni : !s.zamceno && !s.revize_pohledu);
 export type UcetStav = z.infer<typeof UcetStav>;
 
-const jmeno = z.string().trim().min(2, 'Zadejte jméno a příjmení').max(80);
+const jmeno = z.string().trim().min(2, 'Zadejte jméno a příjmení').max(80, 'Jméno může mít nejvýše 80 znaků.');
 /** Starší účty mohou mít jiný tvar čísla. Při přihlášení kontrolujeme celou hodnotu po oříznutí mezer. */
 export const MAX_DELKA_PRIHLASOVACIHO_CISLA = 60;
 export const PrihlasovaciCislo = z.string().trim()
   .min(1, 'Zadejte osobní číslo.')
   .max(MAX_DELKA_PRIHLASOVACIHO_CISLA, `Osobní číslo může mít nejvýše ${MAX_DELKA_PRIHLASOVACIHO_CISLA} znaků.`);
 
+/** Stejná mez jako v server/ucty/hesla.ts. Délka řetězce nestačí ani pro běžnou češtinu. */
+const MAX_BAJTU_HESLA = 72;
+export const DLOUHE_HESLO = `Heslo je příliš dlouhé. Limit je ${MAX_BAJTU_HESLA} bajtů. Písmeno „ř“ zabere dva.`;
+export const CHYBNY_PIN = 'Zadejte čtyřmístný PIN.';
+export function prilisDlouheHeslo(hodnota: string): boolean {
+  return hodnota.length > MAX_BAJTU_HESLA || new TextEncoder().encode(hodnota).byteLength > MAX_BAJTU_HESLA;
+}
+
+/** Mezery jsou součástí hesla. Minimální délku pro nové heslo nevyžadujeme u stávajícího. */
+const vejdeSe = (v: string) => !prilisDlouheHeslo(v);
+export const PrihlasovaciHeslo = z.string().min(1, 'Zadejte heslo.').refine(vejdeSe, DLOUHE_HESLO);
+export const Heslo = z.string().min(8, 'Heslo musí mít aspoň 8 znaků').refine(vejdeSe, DLOUHE_HESLO);
+export const Pin = z.string().regex(/^\d{4}$/, CHYBNY_PIN);
+
 /** Pravidla pro založení nového účtu včetně prvního správce. */
 export const OsobniCislo = z.string().trim().regex(/^[A-Za-z0-9._-]{2,30}$/, 'Osobní číslo: 2–30 znaků, písmena, číslice, tečka, pomlčka');
-export const Heslo = z.string().min(8, 'Heslo musí mít aspoň 8 znaků').max(200);
-export const Pin = z.string().regex(/^\d{4}$/, 'PIN jsou 4 číslice');
 
 export const PrvniSpravce = z.object({ jmeno, osobni_cislo: OsobniCislo, heslo: Heslo, heslo2: z.string() })
   .refine((v) => v.heslo === v.heslo2, { path: ['heslo2'], message: 'Hesla se neshodují' });
@@ -115,7 +127,7 @@ export const NovyUzivatel = z.object({
   jmeno,
   osobni_cislo: OsobniCislo,
   role: RoleUctu.default('sestra'),
-  oddeleni: z.array(z.string().min(1)).default([]),
+  oddeleni: z.array(z.string().min(1, 'Vyberte oddělení.')).default([]),
   pin: Pin.optional(),
 }).refine((v) => v.role === 'spravce' || v.oddeleni.length > 0, { path: ['oddeleni'], message: 'Sestra musí mít aspoň jedno oddělení' });
 export type NovyUzivatel = z.infer<typeof NovyUzivatel>;
@@ -123,7 +135,7 @@ export type NovyUzivatel = z.infer<typeof NovyUzivatel>;
 export const UpravaUzivatele = z.object({
   jmeno: jmeno.optional(),
   role: RoleUctu.optional(),
-  oddeleni: z.array(z.string().min(1)).optional(),
+  oddeleni: z.array(z.string().min(1, 'Vyberte oddělení.')).optional(),
 });
 export type UpravaUzivatele = z.infer<typeof UpravaUzivatele>;
 

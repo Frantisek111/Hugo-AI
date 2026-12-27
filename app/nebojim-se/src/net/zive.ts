@@ -133,10 +133,11 @@ export async function odpojit(vyprselo = false): Promise<boolean> {
   }
 }
 
-export async function pripojitKodem(adresa: string, kod: string) {
+export async function pripojitKodem(adresa: string, zadanyKod: string) {
   const server = api.adresaCentra(adresa);
   if (!server) throw new api.ApiChyba(-1, 'Zkontrolujte adresu centra. Použijte HTTPS.');
   if (AppState.currentState !== 'active') return;
+  const kod = api.kodProSpojeni(zadanyKod);
   zastavit();
   const pokus = new AbortController();
   parovani = pokus;

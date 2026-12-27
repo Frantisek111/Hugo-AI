@@ -38,6 +38,13 @@ import type { Procedura } from './schema';
 export const ABECEDA_KODU = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const KOD_DELKA = 6;
 export const KOD_PLATNOST_DNI = 7;
+/** Stejná pravidla pro kód návštěvy i aktivaci telefonu. Nejdřív ověřit znaky, teprve pak převést. */
+export function kodRodice(vstup: string): string | null {
+  if (vstup.length > 20) return null;
+  const kod = vstup.replace(/[\s-]/g, '');
+  return kod.length === KOD_DELKA && /^[a-zA-Z0-9]+$/.test(kod) ? kod.toUpperCase() : null;
+}
+
 /** „K7M4QX“ → „K7M-4QX“ */
 export const kodProCteni = (kod: string) => `${kod.slice(0, 3)}-${kod.slice(3)}`;
 export const PLAN_MAX = 200;

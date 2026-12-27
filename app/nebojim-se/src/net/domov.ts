@@ -3,7 +3,7 @@ import { AppState } from 'react-native';
 import { useSyncExternalStore } from 'react';
 import { jeObjekt } from '../store/obnova';
 import { ziskat, zmenit } from '../store/store';
-import { adresaCentra, ApiChyba, wsAdresa, zavolat } from './api';
+import { adresaCentra, ApiChyba, kodProSpojeni, wsAdresa, zavolat } from './api';
 import { ulozisteTokenu } from './ulozisteTokenu';
 import type { NastaveniDomov, PolozkaDomov, PrihlaseniDomov, StavMedvidkaDomov, ZmenaNastaveni } from './domovTypy';
 
@@ -157,7 +157,9 @@ async function prihlasit(adresa: string, pin: string, udaje: { kod: string } | {
   }
 }
 
-export const aktivovat = (server: string, kod: string, pin: string) => prihlasit(server, pin, { kod });
+export async function aktivovat(server: string, kod: string, pin: string) {
+  return prihlasit(server, pin, { kod: kodProSpojeni(kod) });
+}
 export async function odemknout(pin: string) {
   const d = ziskat().hugoDoma;
   if (!d) throw new ApiChyba(-3, 'Telefon není aktivovaný.');
