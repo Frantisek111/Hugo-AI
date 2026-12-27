@@ -160,10 +160,9 @@ describe('Vydat: tělo požadavku (stejné jako dřív)', () => {
 });
 
 describe('Vydat: seznam dětí a profil', () => {
-  // místní čas, ať test nezávisí na časovém pásmu počítače
-  const ted = new Date(2026, 10, 29, 8, 0);
-  const dnes1030 = new Date(2026, 10, 29, 10, 30).toISOString();
-  const zitra0905 = new Date(2026, 10, 30, 9, 5).toISOString();
+  const ted = new Date('2026-11-29T07:00:00Z');
+  const dnes1030 = '2026-11-29T09:30:00Z';
+  const zitra0905 = '2026-11-30T08:05:00Z';
   const polozky = polozkyDeti(
     [navsteva(), navsteva({ id: 'n-2', dite_jmeno: 'Tomáš', dite_vek: '6', vysetreni: '', jazyk: 'cs', planovano: dnes1030 })],
     [pacient(), pacient({ id: 'pat-2', jmeno: 'Žofie', vek: null, jazyk: 'cs', vysetreni_dnes: undefined, vracejici: false })],
@@ -182,10 +181,20 @@ describe('Vydat: seznam dětí a profil', () => {
   it('plánovaný čas návštěvy: dnes jen čas, jiný den i datum', () => {
     expect(casNavstevy(dnes1030, ted)).toBe('10:30');
     expect(casNavstevy(zitra0905, ted)).toBe('30. 11. 09:05');
+    expect(casNavstevy('2026-12-31T23:05:00Z', ted)).toBe('1. 1. 2027 00:05');
     expect(casNavstevy(null, ted)).toBe('');
     expect(casNavstevy('nesmysl', ted)).toBe('');
     const [, druha] = polozkyDeti([navsteva(), navsteva({ id: 'n-3', planovano: zitra0905 })], [], ted);
     expect(druha.doplnek).toBe('ultrazvuk – slovenština – 30. 11. 09:05');
+  });
+
+  it('oba výskyty 02:30 odliší i při zobrazení z jiného dne', () => {
+    const dnes = new Date('2026-10-24T22:00:00Z');
+    expect(casNavstevy('2026-10-25T00:30:00Z', dnes)).toBe('02:30 (letní čas)');
+    expect(casNavstevy('2026-10-25T01:30:00Z', dnes)).toBe('02:30 (zimní čas)');
+    expect(casNavstevy('2026-10-25T02:30:00+01:00', ted)).toBe('25. 10. 02:30 (zimní čas)');
+    expect(casNavstevy('2026-10-25T02:30:00Z', dnes)).toBe('03:30');
+    expect(casNavstevy('2026-10-25T02:30:00', dnes)).toBe('');
   });
 
   it('hledání bez diakritiky; vybrané dítě zůstane vidět', () => {

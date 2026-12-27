@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { jednotkaVeku, popisPacienta } from '../../iris/pacient';
 import { usePacienti } from '../../iris/usePacienti';
 import { VyhledatDite } from '../../iris/VyhledatDite';
@@ -7,6 +7,8 @@ import { PROCEDURA_POPIS, PROCEDURY } from '@shared/schema';
 import type { PacientFhir } from '@shared/iris';
 import type { NovaNavsteva } from '@shared/rodic';
 import type { Navsteva } from '@shared/vysetreni';
+import { moznostiTerminu } from '../../lib/termin';
+import { TerminNavstevy, type ZadaniTerminu } from './TerminNavstevy';
 import { api, ApiChyba } from '../../api';
 import { Button, Dialog, Field, Select, TextInput } from '../../ui';
 
@@ -25,7 +27,10 @@ export function NovaNavstevaDialog({ oddeleni, vychoziOddeleni, onClose, onHotov
   const [vek, setVek] = useState('');
   const [typ, setTyp] = useState<NovaNavsteva['vysetreni']>('');
   const [odd, setOdd] = useState(vychoziOddeleni);
-  const [cas, setCas] = useState('');
+  const [termin, setTermin] = useState<ZadaniTerminu | null>(null);
+  const moznosti = useMemo(() => moznostiTerminu(termin?.datum ?? '', termin?.cas ?? ''), [termin]);
+  const iso = moznosti.typ === 'jeden' ? moznosti.iso
+    : moznosti.typ === 'dva' && termin?.poradi ? moznosti[termin.poradi] : undefined;
   const [busy, setBusy] = useState(false);
   const [nejiste, setNejiste] = useState(false);
   const odesilani = useRef<AbortController>();
@@ -36,6 +41,13 @@ export function NovaNavstevaDialog({ oddeleni, vychoziOddeleni, onClose, onHotov
   const [chyba, setChyba] = useState('');
   const [chyby, setChyby] = useState<Partial<Record<keyof NovaNavsteva, string>>>({});
 
+  const zameritChybu = useRef(false);
+  useEffect(() => {
+    if (!zameritChybu.current) return;
+    zameritChybu.current = false;
+    document.getElementById(formId)?.querySelector<HTMLElement>('[aria-invalid="true"]:not(:disabled)')?.focus();
+  }, [chyby, formId]);
+
   const dostupne = spojeni === 'pripojeno';
   const hledani = usePacienti(dostupne && oddeleni.includes(odd) ? odd : undefined);
   const hledaSe = !pacient && hledani.otevreno;
@@ -44,6 +56,7 @@ export function NovaNavstevaDialog({ oddeleni, vychoziOddeleni, onClose, onHotov
   function vybrat(p: PacientFhir) {
     if (p.oddeleni) setOdd(p.oddeleni);
     setPacient(p);
+    setTermin(null);
     setChyba('');
     setJmeno(p.jmeno);
     setVek(p.vek != null ? String(p.vek) : '');
@@ -54,6 +67,7 @@ export function NovaNavstevaDialog({ oddeleni, vychoziOddeleni, onClose, onHotov
 
   function rucne() {
     setPacient(undefined);
+    setTermin(null);
     setChyba('');
     setTyp('');
     setJmeno('');
@@ -65,16 +79,21 @@ export function NovaNavstevaDialog({ oddeleni, vychoziOddeleni, onClose, onHotov
     if (odesilani.current || busy || nejiste || hledaSe || !plati || !dostupne) return;
     setChyba('');
     const pole: typeof chyby = {};
-    const datum = cas ? new Date(cas) : null;
     if (!jmeno.trim()) pole.jmeno = 'Zadejte křestní jméno dítěte.';
     if (vek.trim() && (!/^\d{1,2}$/.test(vek.trim()) || Number(vek) > 18)) pole.vek = 'Zadejte věk od 0 do 18 let.';
     if (!oddeleni.includes(odd)) pole.oddeleni = 'Vyberte oddělení.';
     if (pacient?.oddeleni && pacient.oddeleni !== odd) {
       pole.oddeleni = 'Vyberte dítě ze správného oddělení.';
     }
-    if (datum && !Number.isFinite(datum.getTime())) pole.cas = 'Zadejte platné datum a čas.';
-    setChyby(pole);
-    if (Object.keys(pole).length) return;
+    if (termin && moznosti.typ === 'bez') pole.cas = 'Zadejte datum a čas, nebo zvolte „Odebrat termín“.';
+    if (moznosti.typ === 'chyba') pole.cas = moznosti.zprava;
+    if (moznosti.typ === 'dva' && !iso) pole.cas = 'Vyberte, jestli návštěva připadá na letní, nebo zimní čas.';
+    if (Object.keys(pole).length) {
+      zameritChybu.current = true;
+      setChyby(pole);
+      return;
+    }
+    setChyby({});
     const dotaz = new AbortController();
     odesilani.current = dotaz;
     setBusy(true);
@@ -82,12 +101,13 @@ export function NovaNavstevaDialog({ oddeleni, vychoziOddeleni, onClose, onHotov
     try {
       navsteva = await api.navstevy.nova({
         jmeno: jmeno.trim(), vek: vek.trim(), vysetreni: typ, oddeleni: odd,
-        ...(datum ? { cas: datum.toISOString() } : {}),
+        ...(iso ? { cas: iso } : {}),
         ...(pacient ? { fhir_patient: pacient.id, fhir_vyber: pacient.fhir_vyber } : {}),
       }, dotaz.signal);
     } catch (error) {
       if (dotaz.signal.aborted) return;
       if (error instanceof ApiChyba && error.status !== 0) {
+        zameritChybu.current = true;
         setChyby(error.data.pole ?? {});
         setChyba(error.message);
       } else {
@@ -162,7 +182,11 @@ export function NovaNavstevaDialog({ oddeleni, vychoziOddeleni, onClose, onHotov
           <Field label="Vyšetření" error={chyby.vysetreni}><Select value={typ} disabled={busy} onChange={(v) => setTyp(typVysetreni(v) ?? '')} options={PROCEDURY.map((v) => ({ value: v, label: PROCEDURA_POPIS[v] }))} /></Field>
           {oddeleni.length <= 1 && <Field label="Oddělení" error={chyby.oddeleni}><Select value={odd} onChange={setOdd}
             disabled={busy || Boolean(pacient)} placeholder="Vyberte oddělení" options={oddeleni.map((v) => ({ value: v, label: v }))} /></Field>}
-          <Field label="Datum a čas (nepovinné)" error={chyby.cas}><TextInput type="datetime-local" value={cas} disabled={busy} onChange={(e) => setCas(e.target.value)} /></Field>
+          <TerminNavstevy zadani={termin} moznosti={moznosti} iso={iso} chyba={chyby.cas} disabled={busy}
+            onChange={(zadani) => {
+              setTermin(zadani);
+              if (chyby.cas) setChyby({ ...chyby, cas: undefined });
+            }} />
         </>}
         {pacient && !plati && <p role="alert" className="text-danger-ink">Výběr už neplatí. Zvolte „Změnit dítě“ a ověřte údaje znovu.</p>}
         {pacient && chyby.jmeno && <p role="alert" className="text-danger-ink">{chyby.jmeno}</p>}

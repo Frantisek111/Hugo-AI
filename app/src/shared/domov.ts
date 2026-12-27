@@ -122,7 +122,8 @@ export interface JaRodic {
 }
 
 export interface StavMedvidkaDomov {
-  zapujcka: { do: string; od: string };
+  /** den je datum vrácení v Centru (YYYY-MM-DD). Starší Centrum posílalo jen oba okamžiky. */
+  zapujcka: { do: string; od: string; den?: string };
   nazev: string;
   online: boolean;
   /** null = medvídek baterii nehlásí */

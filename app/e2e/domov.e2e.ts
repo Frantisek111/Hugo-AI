@@ -82,7 +82,7 @@ test('zápůjčka přes aktivovaný telefon končí až potvrzeným vrácením m
     const zapujcka = (await prehled(page)).zapujcky[id];
     expect(zapujcka.den).toBe(stav.vychoziDo);
     const medvidek = await (await request.get(rodic + '/medvidek', { headers })).json();
-    expect(medvidek).toMatchObject({ nazev: MEDVIDEK.nazev, zapujcka: { od: zapujcka.od }, online: true });
+    expect(medvidek).toMatchObject({ nazev: MEDVIDEK.nazev, zapujcka: { od: zapujcka.od, do: zapujcka.do, den: stav.vychoziDo }, online: true });
     const zmena = { headers, data: { od: zapujcka.od, hlasitost: 35 } };
     expect((await request.put(rodic + '/medvidek/nastaveni', zmena)).status()).toBe(200);
     expect((await (await page.request.get('/api/stav')).json()).zarizeni).toEqual([]);

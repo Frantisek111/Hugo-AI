@@ -11,19 +11,9 @@ import { useStav } from '../../store/store';
 import { obnovitSpojeni, sdiletPripravu, useZive, zastavitSdileni, type Udalost, type Zive } from '../../net/zive';
 import { barvy, pismo } from '../../theme';
 import { Stepper } from './Stepper';
+import { casNedostupny, hodinaNaOddeleni, terminNavstevy } from './termin';
 
 const c = cs.rodic.zive;
-const cas = (ms: number) => {
-  const d = new Date(ms);
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-};
-
-function termin(iso?: string) {
-  if (!iso) return null;
-  const d = new Date(iso);
-  if (!Number.isFinite(d.getTime())) return /^\d{1,2}:\d{2}$/.test(iso) ? iso : null;
-  return `${d.getDate()}. ${d.getMonth() + 1}. v ${cas(d.getTime())}`;
-}
 
 function nazevKroku(v: Vysetreni | null, krok: string) {
   return v ? postupy[v].kroky.find((k) => k.id === krok)?.nazev ?? 'Vyšetření'
@@ -151,24 +141,40 @@ export function RodicZive({ kPripojeni }: { kPripojeni: () => void }) {
   const jmeno = navsteva.jmeno || 'Návštěva';
   const zive = z.spojeni === 'ano';
   const probiha = z.spojeni === 'pripojuji';
-  const udalosti = [...z.udalosti].reverse().map((u) => ({ ts: u.ts, text: popisUdalosti(u, v, bezVysetreni) })).filter((u) => u.text).slice(0, 30);
+  const termin = terminNavstevy(navsteva.cas);
+  const aktualizace = !zive && z.aktualni ? hodinaNaOddeleni(z.aktualni) : null;
+  const udalosti = [...z.udalosti].reverse()
+    .map((u) => ({ ts: u.ts, text: popisUdalosti(u, v, bezVysetreni) }))
+    .filter((u) => u.text).slice(0, 30)
+    .map(({ ts, text }) => ({ cas: ts ? hodinaNaOddeleni(ts * 1000) : null, text }));
+  const casy = [termin, aktualizace, ...udalosti.map((u) => u.cas)];
+  const maCas = casy.some((cas) => cas && cas !== casNedostupny);
   const pripraveno = z.pripraveno.map((k) => nazevKroku(v, k)).join(', ');
 
   return (
     <ScrollView contentContainerStyle={{ padding: 18, gap: 16, paddingBottom: 36 }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-        <View style={{ flex: 1, gap: 4 }}>
-          <Nadpis velikost={28}>{jmeno}</Nadpis>
-          <Telo velikost={16} barva={barvy.fg2}>{[nazevNavstevy(navsteva.vysetreni), termin(navsteva.cas), demo ? 'Ukázka' : null].filter(Boolean).join(' · ')}</Telo>
+      <View style={{ gap: 4 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <View style={{ flex: 1, gap: 4 }}>
+            <Nadpis velikost={28}>{jmeno}</Nadpis>
+            <Telo velikost={16} barva={barvy.fg2}>{nazevNavstevy(navsteva.vysetreni)}{demo ? ' · Ukázka' : ''}</Telo>
+          </View>
+          <Pressable accessibilityRole="button" accessibilityLabel="Připojení a nastavení" onPress={kPripojeni} style={{ minHeight: 48, justifyContent: 'center', maxWidth: '40%' }}>
+            <Telo velikost={15} tucne barva={barvy.lavText}>{cs.rodic.pripojeni.nastaveni}</Telo>
+          </Pressable>
         </View>
-        <Pressable accessibilityRole="button" accessibilityLabel="Připojení a nastavení" onPress={kPripojeni} style={{ minHeight: 48, justifyContent: 'center', maxWidth: '40%' }}>
-          <Telo velikost={15} tucne barva={barvy.lavText}>{cs.rodic.pripojeni.nastaveni}</Telo>
-        </Pressable>
+        {termin && termin !== casNedostupny ? <Telo velikost={16} tucne>{termin}</Telo> : null}
+        {maCas ? <Telo velikost={15} barva={barvy.fg2}>Časy podle hodin na oddělení v Česku</Telo> : null}
+        {casy.includes(casNedostupny) ? (
+          <Telo velikost={15} barva={barvy.fg2}>{maCas ? 'Některé časy nelze zobrazit' : casNedostupny}</Telo>
+        ) : null}
       </View>
       {!zive ? (
         <View accessibilityLiveRegion="polite" style={{ backgroundColor: barvy.peachLight, padding: 14, gap: 8, borderRadius: 16 }}>
           <Telo tucne>{probiha ? 'Připojuji k návštěvě…' : z.chyba === 'uloziste' ? 'Telefon nemá přístup k přihlášení.' : 'Obnovuji spojení s centrem…'}</Telo>
-          {z.aktualni ? <Telo velikost={15}>{'Poslední údaje z ' + cas(z.aktualni) + ' už nemusí platit.'}</Telo> : null}
+          {aktualizace ? (
+            <Telo velikost={15}>{aktualizace === casNedostupny ? 'Poslední údaje už nemusí platit.' : `Poslední údaje z ${aktualizace} už nemusí platit.`}</Telo>
+          ) : null}
           {!probiha ? <Tlacitko text={cs.obecne.zkusitZnovu} varianta="bila" vyska={46} onPress={obnovitSpojeni} /> : null}
         </View>
       ) : null}
@@ -206,9 +212,9 @@ export function RodicZive({ kPripojeni }: { kPripojeni: () => void }) {
       {v && vazba && !demo && z.stav !== 'hotovo' ? <Sdileni v={v} jmeno={navsteva.jmeno} vazba={vazba} /> : null}
       <View style={{ gap: 8 }}>
         <Nadpis velikost={20}>{c.udalosti}</Nadpis>
-        {udalosti.length ? udalosti.map(({ ts, text }, i) => (
+        {udalosti.length ? udalosti.map(({ cas, text }, i) => (
           <View key={i} style={{ flexDirection: 'row', gap: 12, paddingVertical: 9, borderBottomWidth: 1, borderBottomColor: barvy.line }}>
-            {ts ? <Mono velikost={14}>{cas(ts * 1000)}</Mono> : null}
+            {cas && cas !== casNedostupny ? <Mono velikost={14}>{cas}</Mono> : null}
             <Text style={{ fontFamily: pismo.telo, fontSize: 16, color: barvy.ink, flex: 1 }}>{text}</Text>
           </View>
         )) : (

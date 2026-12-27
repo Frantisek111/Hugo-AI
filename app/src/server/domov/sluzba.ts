@@ -92,7 +92,7 @@ export class SluzbaDomova {
       return [id, {
         nazev: this.d.getDevice(id)?.nazev ?? id, online: Boolean(spoj?.pripojeno),
         pripraven: Boolean(spoj?.pripojeno && spoj.stav === 'klid' && !spoj.v_rozhovoru && !this.predavani.has(id)),
-        den: denZ(z.do), vyprsela: Date.parse(z.do) <= this.now,
+        den: z.den ?? denZ(z.do), vyprsela: Date.parse(z.do) <= this.now,
         ucet: u.id, oddeleni: u.oddeleni, jmeno: u.jmeno, dite: u.dite, od: z.od, do: z.do,
       }];
     }));
@@ -177,7 +177,7 @@ export class SluzbaDomova {
       // Jiný počítač mohl mezitím zrušit účet nebo vydat téže rodině jiného medvídka.
       if (telefon !== this.volny(overit(), ucet) || konec <= this.now) throw new ChybaDomova(409, 'Údaje se změnily. Zkontrolujte je.');
       this.ucty.zmen((data) => {
-        data.zapujcky[id] = { ucet, od: this.iso(), do: this.iso(konec), nastaveni: {} };
+        data.zapujcky[id] = { ucet, od: this.iso(), do: this.iso(konec), den, nastaveni: {} };
         data.ucty.find((u) => u.id === ucet)!.revize = randomUUID();
         vlozit(data, ucet, this.iso(), {
           typ: 'zapujcka', nadpis: 'Hugo je doma', text: 'Huga máte do ' + new Date(konec).toLocaleDateString('cs-CZ'), nalehave: false,
@@ -221,7 +221,7 @@ export class SluzbaDomova {
     const z = this.data.zapujcky[id];
     const s = this.d.spojeni(id);
     return {
-      zapujcka: { od: z.od, do: z.do }, nazev: this.d.getDevice(id)!.nazev, online: Boolean(s?.pripojeno),
+      zapujcka: { od: z.od, do: z.do, den: z.den ?? denZ(z.do) }, nazev: this.d.getDevice(id)!.nazev, online: Boolean(s?.pripojeno),
       baterie: null, mluvi: Boolean(s?.pripojeno && s.v_rozhovoru), posledni_rozhovor: this.rozhovor.get(id) ?? null,
     };
   }
