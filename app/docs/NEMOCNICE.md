@@ -40,7 +40,9 @@ Při prvním spuštění ponechte výchozí místní nastavení. Každou další
 
 ### Nácvik s telefonem rodiče
 
-Proveďte jen u služeb, které budete rodinám nabízet. Použijte dvě pracovní stanice, zkušební telefon a smyšlené údaje. Kódy nikam neukládejte.
+Proveďte jen u služeb, které budete rodinám nabízet. Použijte dvě pracovní stanice, zkušební telefon a smyšlené údaje. Personál si ponechá počítač pod kontrolou. Rodiči ukažte jen okno s jeho kódem. Kódy nikam neukládejte.
+
+Během načítání kódu telefonem vyvolejte na jiné zkušební návštěvě přivolání. Musí být slyšet a vidět i při předání. Jméno, místo a obsah prosby mají zůstat skryté. Otočte obrazovku zpět k personálu a zvolte **Zobrazit přivolání**. Tím skryjete kód a uvidíte podrobnosti. Přivolání stále čeká na převzetí. Ověřte, že ho musí někdo převzít zvlášť.
 
 1. U čekající návštěvy zvolte **Pozvat rodiče**. Na druhé stanici pozvánku nahraďte. Po aktualizaci musí první kód zmizet. Ověřte, že se s ním telefon nepřipojí. S novým kódem zkontrolujte adresu a průběh návštěvy v telefonu.
 2. V části **Zápůjčky domů** vyzkoušejte dvě rodiny se stejnými jmény. Účty rozlište podle čísla a času založení. Ověřte příjemce postupem pracoviště. Vystavte samostatný aktivační kód a zkontrolujte připojení v části **Můj Hugo**. Čtečka zde musí odmítnout QR kód k návštěvě.

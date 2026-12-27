@@ -52,8 +52,13 @@ test('zápůjčka přes aktivovaný telefon končí až potvrzeným vrácením m
     expect(aktivace.status()).toBe(200);
     const { token } = await aktivace.json();
     const headers = { authorization: 'Bearer ' + token };
-    await expect(okno).toHaveCount(0);
+    await expect(okno.getByRole('heading', { name: 'Telefon byl aktivován' })).toBeVisible();
+    await expect(okno).not.toContainText(dite);
+    await expect(okno.getByRole('img')).toHaveCount(0);
     await expect(page.getByText(kod)).toHaveCount(0);
+    await expect(tlacitko(page, 'Zpět k přehledu')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(okno).toHaveCount(0);
     await page.getByRole('searchbox').fill('dvor jach');
     await tlacitko(page, /^Půjčit domů/).click();
     const pujcit = tlacitko(page, 'Potvrdit zápůjčku');
@@ -265,11 +270,21 @@ test('jiné párování pod stejným názvem zakáže předání bez odeslání'
   await okno.getByLabel('Medvídek', { exact: true }).selectOption(id);
   await expect(tlacitko(page, 'Potvrdit zápůjčku')).toBeEnabled();
   await expect(okno.getByText(/vrátit do 15\. 2\. 2031/)).toBeVisible();
-  expect(await okno.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+  await expect(okno.getByText(MEDVIDEK.umisteni, { exact: true })).toBeVisible();
+  await expect(okno.getByLabel('Medvídek', { exact: true })).toHaveAccessibleDescription(MEDVIDEK.umisteni);
+  await expect(okno.locator('option:checked')).toHaveText(MEDVIDEK.nazev);
+  await expect(okno).toHaveCSS('opacity', '1');
+  expect(await okno.evaluate((e) => {
+    const pozadi = e.parentElement!.previousElementSibling!;
+    const barva = getComputedStyle(pozadi).backgroundColor;
+    return /^rgb\(/.test(barva) && e.scrollWidth <= e.clientWidth;
+  })).toBe(true);
   await page.screenshot({ path: info.outputPath('vyber-domu-320.png'), animations: 'disabled' });
   await dorucitSnimek(page, {
     ...aktualni, zarizeni: aktualni.zarizeni.map((d) => d.id === id ? { ...d, mac: '02:00:00:00:00:07' } : d),
   });
+  await expect(okno.getByRole('status')).toContainText('Párování nebo oddělení se mezitím změnilo');
+  await dorucitSnimek(page, aktualni);
   await expect(okno.getByRole('status')).toContainText('Párování nebo oddělení se mezitím změnilo');
   await expect(okno).not.toContainText(/Jana Krátká|Pavlína/);
   await expect(tlacitko(page, 'Potvrdit zápůjčku')).toHaveCount(0);

@@ -7,6 +7,7 @@ import { diteSVekem } from '../../components/vydat/model';
 import { useCekarna } from '../../hooks/useCekajiciNavstevy';
 import { useLive } from '../../hooks/useLive';
 import { Button, Dialog, type ButtonVariant } from '../../ui';
+import { usePredaniKodu } from '../../ui/predaniKodu';
 import { vysetreniText } from './model';
 
 const formatVyprsi = new Intl.DateTimeFormat('cs-CZ', { dateStyle: 'medium', timeStyle: 'short' });
@@ -68,6 +69,8 @@ function Pozvanka({ navsteva, variant, className, ukazatPlatnost }: PozvatRodice
     setQr('');
   }
 
+  usePredaniKodu(otevreno && !busy, zavrit);
+
   useEffect(() => {
     if (!otevreno) return;
     const skryt = () => { if (document.hidden) zavrit(); };
@@ -95,7 +98,14 @@ function Pozvanka({ navsteva, variant, className, ukazatPlatnost }: PozvatRodice
     const konec = pozvanka?.vyprsi ?? platnost;
     if (!otevreno || !konec || busy || nejiste) return;
     const zbyva = Math.max(0, Date.parse(konec) - Date.now());
-    const casovac = window.setTimeout(zavrit, pozvanka ? Math.min(300_000, zbyva) : zbyva);
+    const casovac = window.setTimeout(() => {
+      if (!pozvanka) return zavrit();
+      // Po vypršení kódu nesmí rodič uvidět čekárnu za oknem.
+      setPozvanka(null);
+      setQr('');
+      setPotvrdit(null);
+      setNejiste('Kód je skrytý. Otočte obrazovku zpět k personálu a okno zavřete.');
+    }, pozvanka ? Math.min(300_000, zbyva) : zbyva);
     return () => window.clearTimeout(casovac);
   }, [otevreno, platnost, pozvanka, busy, nejiste]);
 
@@ -183,7 +193,7 @@ function Pozvanka({ navsteva, variant, className, ukazatPlatnost }: PozvatRodice
       {ukazatPlatnost && platnost && dostupne && <span className="text-sm text-text-muted">
         Kód platí do <time dateTime={platnost} className="num">{formatVyprsi.format(new Date(platnost))}</time>
       </span>}
-      <Dialog open={otevreno} onClose={zavrit} title="Pozvat rodiče" size="sm"
+      <Dialog skrytPozadi open={otevreno} onClose={zavrit} title="Pozvat rodiče" size="sm"
         description={diteSVekem(navsteva.dite_jmeno, navsteva.dite_vek) + ' · ' + vysetreniText(navsteva)}
         footer={rozhodnuti ? <>
           <Button key="ponechat" autoFocus disabled={busy} onClick={() => setPotvrdit(null)}>Ponechat přístup</Button>
@@ -220,7 +230,7 @@ function Pozvanka({ navsteva, variant, className, ukazatPlatnost }: PozvatRodice
                 <p className="text-sm text-text-muted">Adresa centra</p>
                 <p className="font-medium [overflow-wrap:anywhere]" dir="ltr">{pozvanka.qr.url}</p>
               </div>
-              <p className="text-sm">Kód ukažte jen rodiči tohoto dítěte. Okno se za pět minut zavře. Před připojením porovnejte adresu s telefonem. Rodič uvidí průběh návštěvy bez přepisu rozhovoru.</p>
+              <p className="text-sm">Kód ukažte jen rodiči tohoto dítěte. Za pět minut se skryje. Před připojením porovnejte adresu s telefonem. Rodič uvidí průběh návštěvy bez přepisu rozhovoru.</p>
             </div> : platnost && <p>{navsteva.rodic?.pripojen
               ? 'Rodič už má přístup k návštěvě.' : 'Pozvánka už byla vytvořena.'} Původní kód nelze znovu zobrazit.</p>}
             {platnost && <p className="text-sm text-text-muted">Kód platí nejdéle do <time dateTime={platnost}>{formatVyprsi.format(new Date(platnost))}</time>.</p>}

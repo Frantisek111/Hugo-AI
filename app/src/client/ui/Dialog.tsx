@@ -15,6 +15,8 @@ export interface DialogProps {
   footer?: ReactNode;
   /** šířka obsahu: sm (24rem) | md (32rem, výchozí) | lg (44rem) */
   size?: 'sm' | 'md' | 'lg';
+  /** Seznam rodin zakryjeme i při otevření. Mimovolný dotek mimo okno ho nesmí odkrýt. */
+  skrytPozadi?: boolean;
   className?: string;
 }
 
@@ -24,7 +26,7 @@ const WIDTH = { sm: 'max-w-sm', md: 'max-w-lg', lg: 'max-w-2xl' } as const;
  * Modální okno. Stránka pod ním je zablokovaná (inert), Escape zavře nejhornější okno, klik na pozadí také.
  * Pozadí začíná pod červeným pruhem naléhavých upozornění (proměnná --banner-h), takže pruh zůstane stisknutelný.
  */
-export function Dialog({ open, onClose, title, description, children, footer, size = 'md', className }: DialogProps) {
+export function Dialog({ open, onClose, title, description, children, footer, size = 'md', skrytPozadi = false, className }: DialogProps) {
   const panel = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const descId = useId();
@@ -33,7 +35,8 @@ export function Dialog({ open, onClose, title, description, children, footer, si
   if (!open) return null;
   return createPortal(
     <div className="fixed inset-x-0 bottom-0 z-[60] overflow-y-auto" style={{ top: 'var(--banner-h, 0px)' }}>
-      <div aria-hidden className="fixed inset-x-0 bottom-0 bg-text/40" style={{ top: 'var(--banner-h, 0px)' }} onMouseDown={onClose} />
+      <div aria-hidden className={cn('fixed inset-x-0 bottom-0', skrytPozadi ? 'bg-bg' : 'bg-text/40')}
+        style={{ top: 'var(--banner-h, 0px)' }} onMouseDown={skrytPozadi ? undefined : onClose} />
       <div className="relative flex min-h-full items-center justify-center p-4 pointer-events-none">
         <div
           ref={panel}
@@ -43,7 +46,8 @@ export function Dialog({ open, onClose, title, description, children, footer, si
           aria-describedby={description ? descId : undefined}
           tabIndex={-1}
           className={cn(
-            'anim-pop pointer-events-auto w-full rounded-lg border border-border bg-surface-1 text-text shadow-float outline-none',
+            !skrytPozadi && 'anim-pop',
+            'pointer-events-auto w-full rounded-lg border border-border bg-surface-1 text-text shadow-float outline-none',
             WIDTH[size],
             className,
           )}
