@@ -51,6 +51,7 @@ function issueText(issue: ZodIssue): string {
 type KeyPath = (string | number)[];
 type Document = ReturnType<typeof YAML.parseDocument>;
 type Audit = typeof appendHistory;
+type KontrolaNastaveni = (pred: Settings, po: Settings) => void;
 type Source<T> = {
   raw: string | null;
   doc?: Document;
@@ -333,10 +334,11 @@ export class YamlStorage {
     return source.doc.clone();
   }
 
-  private commit(file: string, source: Source<unknown>, doc: Document, changes: Parameters<Audit>[0]): void {
+  private commit(file: string, source: Source<unknown>, doc: Document, changes: Parameters<Audit>[0], predVymenou?: () => void): void {
     if (!changes.length) return;
     const text = doc.toString({ lineWidth: 0 });
     writeAtomic(file, source.raw?.includes('\r\n') ? text.replace(/\r?\n/g, '\r\n') : text, () => {
+      predVymenou?.();
       if (rawFile(file) !== source.raw) throw new StorageError(409, 'Soubor se mezitím změnil. Zkuste uložení znovu.');
       if (source === this.settings && changes.some((z) => z.pole === 'oddeleni') && rawFile(this.paths.devices) !== this.devices.raw) {
         throw new StorageError(409, 'Seznam medvídků se mezitím změnil. Zkontrolujte jejich oddělení a zkuste uložení znovu.');
@@ -399,9 +401,9 @@ export class YamlStorage {
   }
 
   /** Kontrola revizí a sestavení změny probíhá po načtení YAML nad stejným stavem jako zápis. */
-  patchSettings(change: (before: Settings) => unknown): Settings;
+  patchSettings(change: (before: Settings) => unknown, predVymenou?: KontrolaNastaveni): Settings;
   patchSettings(input: unknown): Settings;
-  patchSettings(input: unknown): Settings {
+  patchSettings(input: unknown, predVymenou?: KontrolaNastaveni): Settings {
     this.reload();
     const doc = this.editable(this.settings);
     const before = this.settings.value;
@@ -439,7 +441,7 @@ export class YamlStorage {
     }
     const changes: Parameters<Audit>[0] = [];
     copyChanges(doc, [], before, after, changes, 'nastaveni');
-    this.commit(this.paths.settings, this.settings, doc, changes);
+    this.commit(this.paths.settings, this.settings, doc, changes, () => predVymenou?.(proPouziti(before), proPouziti(after)));
     return this.getSettings();
   }
 }

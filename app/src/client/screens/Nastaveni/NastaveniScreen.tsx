@@ -8,7 +8,8 @@ import { OznameniBlok } from '../../components/OznameniBlok';
 import { ParovaniSekce } from '../../components/ParovaniSekce';
 import { SettingsSection } from '../../components/SettingsSection';
 import { SpravceBrana } from '../../components/SpravceBrana';
-import { HlasyEditor, OddeleniEditor, TajneSeznam, WifiEditor } from '../../components/settings';
+import { HlasyEditor, OddeleniEditor, WifiEditor } from '../../components/settings';
+import { TajneSeznam } from '../../components/TajneSeznam';
 import { useDraft } from '../../hooks/useDraft';
 import { useLive } from '../../hooks/useLive';
 import { Button, Field, SkeletonRows, TextInput, useToast } from '../../ui';
@@ -56,8 +57,8 @@ function NastaveniSpravce() {
     }
   }
 
-  const wifiHotove = wifi.draft.map((p) => ({ nazev: p.nazev.trim(), ssid: p.ssid.trim() }));
-  const wifiNeplatne = wifiHotove.some((p) => !p.nazev || !p.ssid);
+  const wifiHotove = wifi.draft.map((p) => ({ nazev: p.nazev.trim(), ssid: p.ssid }));
+  const wifiNeplatne = wifiHotove.some((p) => !p.nazev || !p.ssid.trim());
   // Názvy se při ukládání hesla převádějí na klíče bez diakritiky a interpunkce.
   const duplicitniProfil = new Set(wifiHotove.map((p) => wifiPassEnvKey(p.nazev))).size !== wifiHotove.length;
   const oddeleni = odd.draft;
@@ -78,9 +79,9 @@ function NastaveniSpravce() {
       <SettingsSection
         id="s-tajne"
         title="Klíče a hesla"
-        description="Uložené klíče a hesla k sítím se zobrazují jen ve zkrácené podobě. Vlastní heslo a PIN změníte v nabídce svého účtu."
+        description="U uložených hodnot vidíte jen jejich stav. Vlastní heslo a PIN změníte v nabídce svého účtu."
       >
-        <TajneSeznam profily={n.wifi_profily} verze={n.wifi_profily.map((p) => p.nazev).join('|')} />
+        <TajneSeznam profily={n.wifi_profily} upravaWifi={wifi.dirty || wifi.saving} />
       </SettingsSection>
 
       <AlertsSettings settings={n} />
@@ -88,7 +89,7 @@ function NastaveniSpravce() {
       <SettingsSection
         id="s-wifi"
         title="Wi-Fi profily"
-        description="Po uložení profilu zadejte heslo k síti v části Klíče a hesla. Po přejmenování profilu zkontrolujte i heslo."
+        description="Pro jinou síť použijte nový název profilu. Mezery na začátku i konci názvu sítě zůstanou zachované. Po uložení zadejte heslo v části Klíče a hesla."
         dirty={wifi.dirty}
         saving={wifi.saving}
         invalid={wifi.invalid || wifiNeplatne || duplicitniProfil}

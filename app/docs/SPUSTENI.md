@@ -32,6 +32,13 @@ Příkaz `npm run dev` spouští vývojový server. Při zapnutém `HUGO_MOBIL` 
 
 Ponechte `HUGO_OTA=0`. Bezdrátový přenos obrazu ve starším protokolu používá HTTP. Před případnou údržbou prostudujte [přípravu firmwaru a ověření medvídka](FIRMWARE.md).
 
+## Síť medvídka a přístupové klíče
+
+1. Na počítači Centra otevřete **Nastavení → Obecné → Wi-Fi profily**. Název profilu slouží obsluze. Název sítě (SSID) musí přesně odpovídat síti včetně mezer. Pro jinou síť použijte nový název profilu. Rozdíl jen v diakritice, mezerách nebo velikosti písmen nestačí.
+2. Uložte profil. V části **Klíče a hesla** porovnejte název profilu i síť a zvolte **Zadat** nebo **Změnit**. U hesla k Wi-Fi zůstanou mezery zachované. Správce vidí jen stav **Nastaveno** nebo **Nezadáno**. Samotné uložení neověří připojení ani nezmění firmware medvídka.
+3. Pokud se mezitím změní síť nebo heslo, načtěte stav a porovnejte síť znovu. Při ztrátě potvrzení neodesílejte hodnotu naslepo podruhé. **Načíst stav** ukáže, zda je něco uloženo. Obsah a platnost ověřte samostatně podle postupu pracoviště.
+4. U medvídka v části **Údaje** vyberte síť, změnu uložte a ověřte [náhled firmwaru](FIRMWARE.md). Odebrání profilu ze seznamu samo nesmaže uložené heslo. Nepotřebné přístupy musí správce vyřadit i na zařízení a v chráněné konfiguraci. Hesla, klíče ani jejich části nepatří do záznamu o zkoušce.
+
 ## Nemocniční systém
 
 Bez propojení ponechte `IRIS_ENABLED=0`. Personál může zadat návštěvu ručně. Pokud pracoviště povolilo čtení ze systému InterSystems IRIS for Health, nejprve ověřte postup na jeho zkušebním serveru se smyšlenými údaji.
