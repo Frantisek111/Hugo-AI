@@ -1,10 +1,10 @@
 import { Fragment, useLayoutEffect, useState, type ReactNode } from 'react';
 import { LogIn, ShieldCheck } from 'lucide-react';
-import { PrihlasovaciCislo, PrvniSpravce } from '@shared/ucty';
+import { DLOUHE_HESLO, PrihlasovaciCislo, PrvniSpravce, prilisDlouheHeslo } from '@shared/ucty';
 import { useLive } from '../hooks/useLive';
 import { Banner, Button, Field, SkeletonRows, TextInput } from '../ui';
 import { usePriSkryti } from './heslo';
-import { HesloPole, Stranka, chybyPoli } from './prvky';
+import { HesloPole, Stranka, chybaHesla, chybyPoli, useChybnePole } from './prvky';
 import { snapshotRekl, textChyby, ucet, useObnoveniUctu, useUcet } from './ucet';
 import { ZamekObrazovky } from './ZamekObrazovky';
 import { ZmenaHeslaForm } from './ZmenaHesla';
@@ -18,12 +18,20 @@ function PrvniSpravceObrazovka() {
   usePriSkryti(() => { setJmeno(''); setCislo(''); });
   const [chyby, setChyby] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  const { formular, zameritChybu, odmitnuti } = useChybnePole();
+
+  function opravit(pole: string) {
+    if (chyby[pole]) setChyby((c) => ({ ...c, [pole]: '' }));
+  }
 
   async function odeslat() {
     if (busy) return;
     const v = PrvniSpravce.safeParse({ jmeno, osobni_cislo: cislo, heslo, heslo2 });
     if (!v.success) {
-      setChyby(chybyPoli(v.error.issues));
+      const chybyVstupu = chybyPoli(v.error.issues);
+      if (heslo2 !== heslo && prilisDlouheHeslo(heslo2)) chybyVstupu.heslo2 = DLOUHE_HESLO;
+      setChyby(chybyVstupu);
+      zameritChybu();
       return;
     }
     setChyby({});
@@ -46,6 +54,7 @@ function PrvniSpravceObrazovka() {
       siroka
     >
       <form
+        ref={formular}
         className="flex flex-col gap-4"
         onSubmit={(e) => {
           e.preventDefault();
@@ -53,13 +62,13 @@ function PrvniSpravceObrazovka() {
         }}
       >
         <Field label="Jméno a příjmení" error={chyby.jmeno}>
-          <TextInput disabled={busy} value={jmeno} onChange={(e) => setJmeno(e.target.value)} autoComplete="name" maxLength={80} autoFocus />
+          <TextInput disabled={busy} value={jmeno} onChange={(e) => { setJmeno(e.target.value); opravit('jmeno'); }} autoComplete="name" autoFocus />
         </Field>
         <Field label="Osobní číslo" help="Pod ním se budete přihlašovat." error={chyby.osobni_cislo}>
-          <TextInput disabled={busy} value={cislo} onChange={(e) => setCislo(e.target.value)} autoComplete="username" autoCapitalize="none" spellCheck={false} />
+          <TextInput disabled={busy} value={cislo} onChange={(e) => { setCislo(e.target.value); opravit('osobni_cislo'); }} autoComplete="username" autoCapitalize="none" spellCheck={false} />
         </Field>
-        <HesloPole disabled={busy} label="Heslo" help="Aspoň 8 znaků." value={heslo} onChange={setHeslo} autoComplete="new-password" error={chyby.heslo} />
-        <HesloPole disabled={busy} label="Heslo znovu" value={heslo2} onChange={setHeslo2} autoComplete="new-password" error={chyby.heslo2} />
+        <HesloPole odmitnuti={odmitnuti} disabled={busy} label="Heslo" help="Aspoň 8 znaků." value={heslo} onChange={(v) => { setHeslo(v); opravit('heslo'); }} autoComplete="new-password" error={chyby.heslo} />
+        <HesloPole odmitnuti={odmitnuti} disabled={busy} label="Heslo znovu" value={heslo2} onChange={(v) => { setHeslo2(v); opravit('heslo2'); }} autoComplete="new-password" error={chyby.heslo2} />
         {chyby.server ? <p role="alert" className="font-medium text-danger-ink">{chyby.server}</p> : null}
         <div>
           <Button type="submit" variant="primary" size="lg" loading={busy} icon={<ShieldCheck className="h-4 w-4" />}>Vytvořit správce a přihlásit</Button>
@@ -76,15 +85,20 @@ function PrihlaseniObrazovka() {
   usePriSkryti(() => setCislo(''));
   const [chybaCisla, setChybaCisla] = useState<string>();
   const [heslo, setHeslo] = useState('');
+  const [chybaPoleHesla, setChybaPoleHesla] = useState<string>();
   const [chyba, setChyba] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
+  const { formular, zameritChybu, odmitnuti } = useChybnePole();
 
   async function odeslat() {
     if (busy) return;
     const vstup = PrihlasovaciCislo.safeParse(cislo);
-    if (!vstup.success || !heslo) {
+    const chybaVstupu = chybaHesla(heslo);
+    if (!vstup.success || chybaVstupu) {
       setChybaCisla(vstup.success ? undefined : vstup.error.issues[0].message);
-      setChyba(vstup.success ? 'Zadejte heslo.' : undefined);
+      setChybaPoleHesla(vstup.success || heslo ? chybaVstupu : undefined);
+      setChyba(undefined);
+      zameritChybu();
       return;
     }
     setChyba(undefined);
@@ -103,6 +117,7 @@ function PrihlaseniObrazovka() {
     <Stranka titulek="Přihlášení" popis="Přihlaste se osobním číslem a heslem. Při odchodu obrazovku zamkněte. Po 15 minutách nečinnosti se zamkne automaticky.">
       {oznameni ? <Banner tone="warn" title={oznameni} /> : null}
       <form
+        ref={formular}
         className="flex flex-col gap-4"
         onSubmit={(e) => {
           e.preventDefault();
@@ -113,7 +128,8 @@ function PrihlaseniObrazovka() {
           <TextInput disabled={busy} value={cislo} onChange={(e) => { setCislo(e.target.value); setChybaCisla(undefined); }}
             autoComplete="username" autoCapitalize="none" spellCheck={false} autoFocus />
         </Field>
-        <HesloPole disabled={busy} label="Heslo" value={heslo} onChange={setHeslo} autoComplete="current-password" />
+        <HesloPole odmitnuti={odmitnuti} disabled={busy} label="Heslo" value={heslo} error={chybaPoleHesla}
+          onChange={(v) => { setHeslo(v); setChybaPoleHesla(undefined); }} autoComplete="current-password" />
         {chyba ? <p role="alert" className="font-medium text-danger-ink">{chyba}</p> : null}
         <div>
           <Button type="submit" variant="primary" size="lg" loading={busy} icon={<LogIn className="h-4 w-4" />}>Přihlásit</Button>
