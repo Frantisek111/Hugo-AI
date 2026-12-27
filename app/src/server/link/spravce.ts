@@ -439,25 +439,58 @@ export class SpravceSpojeni implements Link {
     Object.assign(stav, { v_rozhovoru: false, faze: null, jazyk: null, dychani: false, strach_pred: null, strach_po: null });
   }
 
-  private konfigurace(d: Device): ConfigZprava {
-    return deviceToConfig(this.d.domov?.konfigurace(d) ?? d, this.d.jadro.getSettings());
+  /** Adresu určuje živé spojení a kniha párování, nikoli upravitelný údaj v YAML. */
+  private zarizeniSpoje(spoj: Spoj): Device | undefined {
+    if (this.odparovani.has(spoj.id) || this.parovani.podleMac(spoj.mac)?.id !== spoj.id) return;
+    const d = this.d.jadro.getDevice(spoj.id);
+    return d?.id === spoj.id ? d : undefined;
+  }
+
+  private shodnaNavsteva(d: Device) {
+    const n = this.d.f2.navstevy.aktivni(d.id);
+    return n && n.zarizeni === d.id && n.oddeleni === d.oddeleni && n.dite_jmeno === d.CHILD_NAME
+      && n.dite_vek === d.CHILD_AGE && n.vysetreni === d.PROCEDURE ? n : undefined;
+  }
+
+  private konfigurace(spoj: Spoj, d: Device, dosud?: ConfigZprava): ConfigZprava {
+    const nastaveni = this.d.jadro.getSettings();
+    const domov = this.d.domov;
+    if (domov?.rezervovano(d.id)) return deviceToConfig(domov.konfigurace(d), nastaveni);
+    const config = deviceToConfig(d, nastaveni);
+    if (!produkce()) return config;
+    // Při běžném hlášení stavu nekopírujeme nezměněnou návštěvu každého medvídka.
+    const stejne = dosud && POLE_DITETE.every((k) => dosud[k] === config[k]);
+    // Změna YAML se hlásí ještě před zápisem návštěvy. Teprve její vlastní oznámení
+    // smí uvolnit údaje dítěte. Čekající vrácení má přednost i po pádu mezi zápisy.
+    const vraceni = this.parovani.podleMac(spoj.mac)?.ceka_prikaz?.prikaz === 'vratit';
+    if (stejne || vraceni || !this.shodnaNavsteva(d)) {
+      for (const k of POLE_DITETE) delete config[k];
+      if (!d.CHILD_NAME && !d.CHILD_AGE && (dosud?.jmeno || dosud?.vek)) {
+        config.jmeno = '';
+        config.vek = '';
+      }
+    }
+    return config;
   }
 
   private poslatZmeny(): void {
     for (const spoj of this.spoje) {
       if (spoj.faze !== 'sparovany' || !spoj.poslanyConfig || this.firmware?.probiha(spoj.id)) continue;
-      const zarizeni = this.d.jadro.getDevice(spoj.id);
+      const zarizeni = this.zarizeniSpoje(spoj);
       if (!zarizeni) continue;
       const dosud = spoj.poslanyConfig;
-      const novy = this.konfigurace(zarizeni);
+      const novy = this.konfigurace(spoj, zarizeni, dosud);
       const jine = (k: keyof ConfigZprava) => (k === 'jmeno' ? (dosud.jmeno ?? '') !== novy.jmeno : dosud[k] !== novy[k]);
       const klice = (Object.keys(novy) as (keyof ConfigZprava)[]).filter((k) => k !== 'typ' && jine(k));
       if (!klice.length) continue;
-      // změna čehokoli o dítěti pošle všechna čtyři pole najednou (medvídek je má vždy pohromadě)
+      // Ověřené údaje posíláme spolu. Při mazání mohou zůstat jen prázdné jméno a věk.
       const poslat = new Set<keyof ConfigZprava>(klice);
-      if (klice.some((k) => (POLE_DITETE as readonly string[]).includes(k))) for (const k of POLE_DITETE) poslat.add(k);
+      if (POLE_DITETE.some((k) => poslat.has(k))) {
+        for (const k of POLE_DITETE) if (k in novy) poslat.add(k);
+      }
       const zprava = bezPrazdnehoJmena({ ...Object.fromEntries([...poslat].map((k) => [k, novy[k]])), typ: 'config' } as ConfigZprava, dosud.jmeno);
-      spoj.poslanyConfig = { ...novy, jmeno: zprava.jmeno ?? dosud.jmeno ?? '' };
+      // Pamatujeme jen odeslané hodnoty. Po smazání zapomeneme i původní vyšetření a jazyk.
+      spoj.poslanyConfig = 'jmeno' in novy ? novy : { ...dosud, ...zprava };
       this.poslat(spoj, zprava);
     }
   }
@@ -465,15 +498,17 @@ export class SpravceSpojeni implements Link {
   posliConfig(id: string, zmeny?: Omit<ConfigZprava, 'typ'>): boolean {
     const spoj = this.aktivni(id);
     if (!spoj || this.firmware?.probiha(id)) return false;
+    const zarizeni = this.zarizeniSpoje(spoj);
+    if (!zarizeni) return false;
     if (zmeny) {
       if (this.d.domov?.rezervovano(id)) return false; // profil, plán a lekce oddělení se domů neposílají
-      spoj.poslanyConfig = { ...spoj.poslanyConfig, ...zmeny, typ: 'config' };
+      // Jednorázové texty nejsou součástí automatické konfigurace.
+      const { kontext: _k, plan: _p, pripraveno: _pr, lekce: _l, ...nastaveni } = zmeny;
+      spoj.poslanyConfig = { ...spoj.poslanyConfig, ...nastaveni, typ: 'config' };
       this.poslat(spoj, { ...zmeny, typ: 'config' });
       return true;
     }
-    const zarizeni = this.d.jadro.getDevice(id);
-    if (!zarizeni) return false;
-    spoj.poslanyConfig = this.konfigurace(zarizeni);
+    spoj.poslanyConfig = this.konfigurace(spoj, zarizeni);
     // celá konfigurace (po připojení): prázdné jméno neposílat, medvídek by smazal jméno, které mu dal příkaz vydat
     this.poslat(spoj, bezPrazdnehoJmena(spoj.poslanyConfig));
     return true;
@@ -493,6 +528,9 @@ export class SpravceSpojeni implements Link {
     if (p.prikaz === 'ota') return { ok: false, zprava: 'Aktualizaci musí správce potvrdit ve správě firmwaru.' };
     if (this.firmware?.probiha(id)) return { ok: false, zprava: 'Po aktualizaci počkejte na nové připojení medvídka.' };
     const mac = this.parovani.macPodleId(id);
+    if (produkce() && p.prikaz === 'vydat' && mac && this.parovani.podleMac(mac)?.ceka_prikaz?.prikaz === 'vratit') {
+      return { ok: false, zprava: 'Nejdřív dokončete vrácení medvídka.' };
+    }
     // Smazání paměti si zapamatujeme dřív, než ho pošleme: nesmí se ztratit s výpadkem.
     const cislo = mac && (p.prikaz === 'vydat' || p.prikaz === 'vratit') ? randomInt(1, 2 ** 47) : undefined;
     if (mac && cislo) {
@@ -500,34 +538,42 @@ export class SpravceSpojeni implements Link {
       this.d.jadro.notifyChange();
     }
     const spoj = this.aktivni(id);
-    if (!spoj) return OFFLINE;
+    if (!spoj || spoj.mac !== mac) return OFFLINE;
     const vysledek = await this.odeslat(spoj, p);
-    if (vysledek.ok && mac && cislo) this.potvrzenyCekajici(mac, cislo);
+    if (vysledek.ok && mac && cislo && !this.potvrzenyCekajici(mac, cislo)) {
+      return { ok: false, zprava: 'Zkontrolujte aktuální přiřazení medvídka.' };
+    }
     return vysledek;
   }
 
-  private potvrzenyCekajici(mac: string, cislo: number): void {
-    if (this.parovani.podleMac(mac)?.ceka_prikaz?.cislo !== cislo) return;
+  private potvrzenyCekajici(mac: string, cislo: number): boolean {
+    const zaznam = this.parovani.podleMac(mac);
+    if (zaznam?.ceka_prikaz?.cislo !== cislo) return false;
+    if (produkce() && zaznam.ceka_prikaz.prikaz === 'vratit') {
+      // Po přerušení před vyčištěním YAML nebo knihy by uvolnění příkazu
+      // při nejbližší změně poslalo právě smazané údaje zpět do medvídka.
+      const d = this.d.jadro.getDevice(zaznam.id);
+      if (!d || d.id !== zaznam.id || d.CHILD_NAME || d.CHILD_AGE || d.pas || d.pamet.length || this.d.f2.navstevy.aktivni(d.id)) return false;
+    }
     this.parovani.nastavCeka(mac, undefined);
     this.d.jadro.notifyChange();
+    return true;
   }
 
   private async poslatCekajiciPrikaz(spoj: Spoj): Promise<void> {
     const ceka = this.parovani.podleMac(spoj.mac)?.ceka_prikaz;
-    const zarizeni = this.d.jadro.getDevice(spoj.id);
+    const zarizeni = this.zarizeniSpoje(spoj);
     if (!ceka || !zarizeni || (ceka.prikaz === 'vydat' && this.d.domov?.rezervovano(spoj.id))) return;
-    const n = this.d.f2.navstevy.aktivni(spoj.id);
-    const shoda = n && n.oddeleni === zarizeni.oddeleni && n.dite_jmeno === zarizeni.CHILD_NAME
-      && n.dite_vek === zarizeni.CHILD_AGE && n.vysetreni === zarizeni.PROCEDURE;
-    if (produkce() && ceka.prikaz === 'vydat' && !shoda) return;
-    const pripraveno = shoda && n.priprava?.map((k) => k.krok).join(',');
+    const n = ceka.prikaz === 'vydat' ? this.shodnaNavsteva(zarizeni) : undefined;
+    if (produkce() && ceka.prikaz === 'vydat' && !n) return;
+    const pripraveno = n?.priprava?.map((k) => k.krok).join(',');
     // údaje o dítěti se berou z aktuálního yaml; opožděné vydání samo rozhovor nezahajuje
     const p: PrikazBezId = ceka.prikaz === 'vratit'
       ? { prikaz: 'vratit' }
       : {
         prikaz: 'vydat', jmeno: zarizeni.CHILD_NAME, vek: zarizeni.CHILD_AGE, vysetreni: zarizeni.PROCEDURE,
         jazyk: zarizeni.jazyk, pas: zarizeni.pas, zacit: false,
-        ...(shoda && n.plan?.text ? { plan: n.plan.text } : {}), ...(pripraveno ? { pripraveno } : {}),
+        ...(n?.plan?.text ? { plan: n.plan.text } : {}), ...(pripraveno ? { pripraveno } : {}),
       };
     if ((await this.odeslat(spoj, p)).ok) this.potvrzenyCekajici(spoj.mac, ceka.cislo);
   }
