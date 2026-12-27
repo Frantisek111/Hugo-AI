@@ -1,7 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import YAML from 'yaml';
 import { UctyDomova } from '../domov/ucty.js';
+import { revizeNastaveni } from '../storage/revizeNastaveni.js';
 import { pouzitUcty } from '../ucty/pristup.js';
 import { testovaciServer, type TestovaciServer } from './testovaci-server.js';
 
@@ -19,11 +21,122 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   await s.app.close();
   pouzitUcty(undefined);
   fs.rmSync(s.dir, { recursive: true, force: true });
   fs.rmSync(path.dirname(s.ucty.soubor), { recursive: true, force: true });
   vi.unstubAllEnvs();
+});
+
+const konflikt = { chyba: 'Nastavení se mezitím změnilo. Zkontrolujte aktuální hodnoty.' };
+const revize = () => revizeNastaveni(s.store.getSettings());
+const hlavicky = (pole: string[], pred = revize()) => ({
+  ...s.spravce, 'X-Hugo-Nastaveni': JSON.stringify(Object.fromEntries(pole.map((k) => [k, pred[k]]))),
+});
+const ulozit = (payload: object, headers: Record<string, string> = hlavicky(Object.keys(payload))) =>
+  s.app.inject({ method: 'PUT', url: '/api/nastaveni', headers, payload });
+
+it('vyžaduje přesně revize ukládaných částí a při odmítnutí nezapisuje hodnoty ani revize', async () => {
+  const pred = fs.readFileSync(s.soubory.settings, 'utf8');
+  const { firmware_slozka, hlasy } = revize();
+  const zmena = { firmware_slozka: 'SOUKROME' };
+  for (const hodnota of [
+    undefined, '', 'chyba', 'null', '[]', '{}', '1', '{"firmware_slozka":null}',
+    JSON.stringify({ hlasy }), JSON.stringify({ firmware_slozka, hlasy }),
+    JSON.stringify({ firmware_slozka: hlasy }), JSON.stringify({ firmware_slozka: 'SOUKROME' }),
+    JSON.stringify({ firmware_slozka: 'A'.repeat(64) }),
+    `{"firmware_slozka":"stara","firmware_slozka":"${firmware_slozka}"}`,
+    `{"__proto__":"${firmware_slozka}"}`,
+  ]) {
+    const r = await ulozit(zmena, hodnota === undefined ? s.spravce : { ...s.spravce, 'X-Hugo-Nastaveni': hodnota });
+    expect(r.statusCode).toBe(409);
+    expect(r.json()).toEqual(konflikt);
+  }
+  const chybi = await ulozit({ ...zmena, hlasy: [] }, hlavicky(['firmware_slozka']));
+  expect(chybi.statusCode).toBe(409);
+  expect(chybi.json()).toEqual(konflikt);
+  expect(fs.readFileSync(s.soubory.settings, 'utf8')).toBe(pred);
+  expect(s.historie).toEqual([]);
+  expect(s.ucty.zaznamy).toEqual([]);
+});
+
+it('chyba mapy hlasů ani adresy ntfy nevrátí název oddělení nebo zadané hodnoty', async () => {
+  for (const zmena of [
+    { hlas_oddeleni: { SOUKROME: { voice_id: 'kratke', rychlost: 1 } } },
+    { hlas_oddeleni: { SOUKROME: { voice_id: 'kratke', rychlost: 5 } } },
+    { upozorneni: { ntfy_zapnuto: true, ntfy_server: 'https://example.test/?tema=SOUKROME' } },
+  ]) {
+    const r = await ulozit(zmena);
+    expect(r.statusCode).toBe(400);
+    expect(r.body).not.toMatch(/SOUKROME|kratke|example\.test/);
+  }
+  expect(s.historie).toEqual([]);
+  expect(s.ucty.zaznamy).toEqual([]);
+});
+
+it('ze dvou souběžných zápisů jedné části uspěje jen první, jinou část lze dál uložit', async () => {
+  const pred = revize();
+  const potvrzeni = hlavicky(['firmware_slozka'], pred);
+  const zmeny = ['SOUKROME-A', 'SOUKROME-B'];
+  const odpovedi = await Promise.all(zmeny.map((firmware_slozka) => ulozit({ firmware_slozka }, potvrzeni)));
+  expect(odpovedi.map((r) => r.statusCode).sort()).toEqual([200, 409]);
+  expect(odpovedi.find((r) => r.statusCode === 409)!.json()).toEqual(konflikt);
+  const ulozenaSlozka = zmeny[odpovedi.findIndex((r) => r.statusCode === 200)];
+  expect(s.store.getSettings().firmware_slozka).toBe(ulozenaSlozka);
+  const wifi_profily = [{ nazev: 'Profil', ssid: 'SOUKROME' }];
+  const smes = await ulozit({ firmware_slozka: 'znovu', wifi_profily }, hlavicky(['wifi_profily', 'firmware_slozka'], pred));
+  expect(smes.statusCode).toBe(409);
+  expect(smes.json()).toEqual(konflikt);
+  expect(revize().wifi_profily).toBe(pred.wifi_profily);
+  expect(s.historie).toHaveLength(1);
+  expect(s.ucty.zaznamy).toHaveLength(1);
+  const jina = await ulozit({ wifi_profily }, hlavicky(['wifi_profily'], pred));
+  expect(jina.statusCode).toBe(200);
+  expect(jina.json()).toEqual(s.store.getSettings());
+  expect(jina.json()).toMatchObject({ firmware_slozka: ulozenaSlozka, wifi_profily });
+  expect(JSON.stringify([s.historie, s.ucty.zaznamy])).not.toMatch(/SOUKROME|[a-f0-9]{64}/);
+});
+
+it('před kontrolou načte ruční změnu YAML a odmítne celou zastaralou úpravu', async () => {
+  const pred = revize();
+  const obsah = YAML.parse(fs.readFileSync(s.soubory.settings, 'utf8'));
+  obsah.firmware_slozka = 'SOUKROME';
+  const soubor = YAML.stringify(obsah);
+  fs.writeFileSync(s.soubory.settings, soubor);
+  const r = await ulozit({ hlasy: [], firmware_slozka: 'jinde' }, hlavicky(['firmware_slozka', 'hlasy'], pred));
+  expect(r.statusCode).toBe(409);
+  expect(r.json()).toEqual(konflikt);
+  expect(s.store.getSettings().firmware_slozka).toBe('SOUKROME');
+  expect(fs.readFileSync(s.soubory.settings, 'utf8')).toBe(soubor);
+  expect(s.historie).toEqual([]);
+  expect(s.ucty.zaznamy).toEqual([]);
+  expect((await ulozit({ firmware_slozka: 'jinde' })).statusCode).toBe(200);
+});
+
+it('hlavička nestačí sestře, vzdálenému požadavku ani správci zamčenému během načítání', async () => {
+  const zmena = { firmware_slozka: 'SOUKROME' };
+  const headers = hlavicky(['firmware_slozka']);
+  expect((await ulozit(zmena, { ...headers, ...s.sestra })).statusCode).toBe(403);
+  expect((await ulozit(zmena, { ...headers, 'x-forwarded-host': 'example.test' })).statusCode).toBe(403);
+  const p = s.ucty.sluzba.prihlaseny(s.spravce.cookie.split('=')[1])!;
+  const reload = s.store.reload.bind(s.store);
+  vi.spyOn(s.store, 'reload').mockImplementationOnce(() => {
+    reload();
+    s.ucty.sluzba.relace.zamknout(p.relace);
+  });
+  expect((await ulozit(zmena, headers)).statusCode).toBe(423);
+  expect(s.historie).toEqual([]);
+  expect(s.ucty.zaznamy).toEqual([]);
+});
+
+it('ve vývoji dovolí staršího klienta bez hlavičky, předanou revizi ověří vždy', async () => {
+  vi.stubEnv('NODE_ENV', 'development');
+  const pred = hlavicky(['firmware_slozka']);
+  const zmena = { firmware_slozka: 'ukazka' };
+  expect((await ulozit(zmena, s.spravce)).statusCode).toBe(200);
+  expect((await ulozit(zmena, pred)).statusCode).toBe(409);
+  expect((await ulozit(zmena, { ...s.spravce, 'X-Hugo-Nastaveni': '{}' })).statusCode).toBe(409);
 });
 
 it('čte starou historii podle aktuálního oddělení a chrání hodnoty i před správcem', async () => {
@@ -64,16 +177,13 @@ it('před přejmenováním ověří aktuální účty i otevřené návštěvy b
     domov: () => domov.seznam(),
     navstevy: () => s.navstevy.vse(),
   });
-  const ulozit = (oddeleni: string[]) => s.app.inject({
-    method: 'PUT', url: '/api/nastaveni', headers: s.spravce, payload: { oddeleni },
-  });
   const puvodni = ['Odběry', 'EKG', 'Echo'];
   const nove = ['Odběry', 'EKG', 'Sono'];
-  expect((await ulozit(puvodni)).statusCode).toBe(200);
+  expect((await ulozit({ oddeleni: puvodni })).statusCode).toBe(200);
   const pred = fs.readFileSync(s.soubory.settings, 'utf8');
   const pocetZmen = s.historie.length;
   const odmitne = async (duvod: string) => {
-    const r = await ulozit(nove);
+    const r = await ulozit({ oddeleni: nove });
     expect(r.statusCode).toBe(409);
     expect(r.json().chyba).toContain(duvod);
     expect(r.body).not.toContain('SOUKROME');
@@ -92,13 +202,12 @@ it('před přejmenováním ověří aktuální účty i otevřené návštěvy b
   s.navstevy.vydat({ ...n, zarizeni: 'hugo-03', nazev_zarizeni: 'Hugo' }, n.id);
   await odmitne('návštěvy');
   s.navstevy.uzavrit(n.id);
-  expect((await ulozit(nove)).statusCode).toBe(200);
+  expect((await ulozit({ oddeleni: nove })).statusCode).toBe(200);
   expect(s.navstevy.podleId(n.id)?.oddeleni).toBe('Echo');
 });
 
 it('do výchozích údajů ani do historie nepřenese údaje dítěte při vydání a vrácení', async () => {
   const vychozi = s.store.getSettings().vychozi;
-  const ulozit = (payload: object) => s.app.inject({ url: '/api/nastaveni', method: 'PUT', headers: s.spravce, payload });
   for (const zmena of [{ CHILD_NAME: 'SOUKROME' }, { CHILD_AGE: '7' }]) {
     const chyba = await ulozit({ vychozi: { ...vychozi, ...zmena } });
     expect(chyba.statusCode).toBe(400);
@@ -112,7 +221,8 @@ it('do výchozích údajů ani do historie nepřenese údaje dítěte při vydá
   const post = (akce: string, payload?: object) => s.app.inject({
     method: 'POST', url: '/api/zarizeni/hugo-01/' + akce, headers: s.sestra, payload,
   });
-  const vydano = await post('vydat', { jmeno: 'SOUKROME', vek: '7', vysetreni: 'uzv', pas: true, zacit: false });
+  const { mac, oddeleni } = s.zarizeni();
+  const vydano = await post('vydat', { jmeno: 'SOUKROME', vek: '7', vysetreni: 'uzv', pas: true, zacit: false, cil: { mac, oddeleni } });
   expect(vydano.statusCode).toBe(200);
   expect(s.zarizeni()).toMatchObject({ CHILD_NAME: 'SOUKROME', CHILD_AGE: '7', pas: true });
   const navsteva = s.navstevy.aktivni('hugo-01')!.id;

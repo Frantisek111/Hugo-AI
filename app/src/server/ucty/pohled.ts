@@ -5,6 +5,7 @@
 import type { Device, Snapshot } from '../../shared/schema.js';
 import type { Upozorneni } from '../../shared/udalosti.js';
 import type { UzivatelVerejny } from '../../shared/ucty.js';
+import { revizeNastaveni } from '../storage/revizeNastaveni.js';
 import { revizePameti } from './pamet.js';
 import { vidiOddeleni, vidiUpozorneni } from './pristup.js';
 
@@ -48,8 +49,10 @@ export function snapshotProPohled(s: Snapshot, pohled: Pohled): Snapshot {
     const { ota_revize: _revize, ...verejny } = stav;
     spojeni[id] = verejny;
   }
+  const { revize_nastaveni: _puvodniRevize, ...zaklad } = s;
   return {
-    ...s,
+    ...zaklad,
+    ...(spravce && !zamceno ? { revize_nastaveni: revizeNastaveni(s.nastaveni) } : {}),
     revize_pohledu: pohled.revize_pohledu,
     revize_pameti: zamceno ? {} : Object.fromEntries(zarizeni
       .filter((d) => d.pamet.length)

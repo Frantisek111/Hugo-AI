@@ -3,6 +3,7 @@ import { expect, it } from 'vitest';
 import type { Snapshot } from '../../shared/schema.js';
 import type { UzivatelVerejny } from '../../shared/ucty.js';
 import { testovaciFaze2, testovaciZarizeni } from '../events/testovaci-jadro.js';
+import { revizeNastaveni } from '../storage/revizeNastaveni.js';
 import { revizePameti } from './pamet.js';
 import { snapshotProPohled } from './pohled.js';
 import { vidiUpozorneni } from './pristup.js';
@@ -19,7 +20,7 @@ it('revize paměti závisí na medvídkovi, párování, oddělení, návštěv�
   ]) expect(revizePameti({ ...d, ...zmena }, null)).not.toBe(revize);
 });
 
-it('revize znovu spočítá jen pro viditelnou neprázdnou paměť a po zamčení je skryje', () => {
+it('revize počítá pro viditelnou paměť a jen odemčenému správci i pro každou část nastavení', () => {
   const t = testovaciFaze2();
   try {
     const d = testovaciZarizeni('hugo-01', { pamet: ['První'] });
@@ -32,6 +33,7 @@ it('revize znovu spočítá jen pro viditelnou neprázdnou paměť a po zamčen�
     const s: Snapshot = {
       ...t.f2.hooks.snapshot(), zarizeni: [d, prazdny, cizi], nastaveni: t.nastaveni, chybySouboru: [], demo: false, cas: '',
       revize_pameti: { [d.id]: 'stará', [prazdny.id]: 'prázdná', [cizi.id]: 'cizí', jiny: 'neznámá' },
+      revize_nastaveni: { wifi_profily: 'stará' },
     };
     const sestra: UzivatelVerejny = {
       id: 'sestra', jmeno: 'Sestra', osobni_cislo: 't1', role: 'sestra', oddeleni: [d.oddeleni], aktivni: true,
@@ -39,15 +41,40 @@ it('revize znovu spočítá jen pro viditelnou neprázdnou paměť a po zamčen�
     };
     const spravce = { ...sestra, role: 'spravce' as const, oddeleni: [] };
     const proSestru = { [d.id]: revizePameti(d, navsteva.id) };
-    expect(snapshotProPohled(s, { uzivatel: sestra, zamceno: false }).revize_pameti).toEqual(proSestru);
-    expect(snapshotProPohled(s, { uzivatel: spravce, zamceno: false }).revize_pameti)
-      .toEqual({ ...proSestru, [cizi.id]: revizePameti(cizi, null) });
+    const pohledSestry = snapshotProPohled(s, { uzivatel: sestra, zamceno: false });
+    expect(pohledSestry.revize_pameti).toEqual(proSestru);
+    expect(pohledSestry).not.toHaveProperty('revize_nastaveni');
+    const pohled = { uzivatel: spravce, zamceno: false };
+    const sprava = snapshotProPohled(s, pohled);
+    expect(sprava.revize_pameti).toEqual({ ...proSestru, [cizi.id]: revizePameti(cizi, null) });
+    const revize = sprava.revize_nastaveni!;
+    expect(Object.keys(revize).sort()).toEqual(Object.keys(s.nastaveni).sort());
+    for (const hodnota of Object.values(revize)) expect(hodnota).toMatch(/^[a-f0-9]{64}$/);
+    expect(revize.wifi_profily).not.toBe(revize.hlasy); // dvě prázdná pole
+    const nastaveni = { ...s.nastaveni, wifi_profily: [{ nazev: 'Profil', ssid: 'SOUKROME' }] };
+    const nove = snapshotProPohled({ ...s, nastaveni }, pohled).revize_nastaveni!;
+    expect(nove.wifi_profily).not.toBe(revize.wifi_profily);
+    expect(nove).toEqual({ ...revize, wifi_profily: expect.stringMatching(/^[a-f0-9]{64}$/) });
+    expect(s.revize_nastaveni).toEqual({ wifi_profily: 'stará' });
     for (const uzivatel of [sestra, spravce]) {
       const zamek = snapshotProPohled(s, { uzivatel, zamceno: true });
       expect(zamek.revize_pameti).toEqual({});
+      expect(zamek).not.toHaveProperty('revize_nastaveni');
       expect(zamek.zarizeni.every((device) => !device.pamet.length)).toBe(true);
     }
     expect(s.revize_pameti?.[d.id]).toBe('stará');
+  } finally { rmSync(t.dir, { recursive: true, force: true }); }
+});
+
+it('pořadí klíčů mapy hlasů nemění revizi, přesun v seznamu oddělení ji změní', () => {
+  const t = testovaciFaze2();
+  try {
+    const odbery = { voice_id: 'hlasId1234567890', rychlost: 1 };
+    const ekg = { voice_id: 'hlasId2234567890', rychlost: 0.9 };
+    const pred = revizeNastaveni({ ...t.nastaveni, oddeleni: ['Odběry', 'EKG'], hlas_oddeleni: { Odběry: odbery, EKG: ekg } });
+    const po = revizeNastaveni({ ...t.nastaveni, oddeleni: ['EKG', 'Odběry'], hlas_oddeleni: { EKG: ekg, Odběry: odbery } });
+    expect(po.hlas_oddeleni).toBe(pred.hlas_oddeleni);
+    expect(po.oddeleni).not.toBe(pred.oddeleni);
   } finally { rmSync(t.dir, { recursive: true, force: true }); }
 });
 
