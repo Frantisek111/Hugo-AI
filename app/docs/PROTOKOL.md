@@ -13,6 +13,14 @@ Protokol medvídka používá nešifrovaný WebSocket a pro aktualizace HTTP. N�
 3. Centrum odešle `config`. Medvídek oznamuje stav, průběh a upozornění v textových zprávách JSON. Čas `ts` je v sekundách od začátku unixové epochy. Ke každému příkazu s číselným `id` očekává Centrum odpověď `ack` se stejným číslem na stejném spojení.
 4. Upozornění má vlastní `id`. Centrum po přijetí vrátí `upozorneni_ack`. Při opakování musí zařízení zachovat původní ID. Nové upozornění vyžaduje nové ID.
 
+## Hlášení o chybě
+
+U zprávy `chyba` rozhoduje pole `faze`. Centrum rozlišuje potíže s rozpoznáváním řeči, přípravou odpovědi, převodem textu na řeč, sítí Wi-Fi a zvukem. Jinou fázi označí jako obecnou chybu. Čas a český popis najdete u medvídka v části **Diagnostika**. Tlačítko **Obnovit diagnostiku** načte až deset posledních chyb.
+
+Do technické zprávy neposílejte úryvky rozhovorů, osobní údaje ani přístupové údaje. Centrum nepřebírá volný text chyb do nových přepisů ani do živého stavu. U potvrzení příkazu `ack` a hlášení aktualizace `ota` přebírá výsledek a sestavuje vlastní popis. Přivolání pomoci i sdělení dítěte mají samostatný postup.
+
+Starší přepisy se při čtení zobrazí s novými popisy. Původní soubory a zálohy mohou dál obsahovat starší texty. Zajistěte jejich ochranu podle pravidel pracoviště.
+
 ## Párování a vrácení
 
 Správce porovná adresu MAC na medvídkovi s žádostí v **Nastavení → Párování medvídků**. Zdroj platných vazeb je kniha párování, včetně momentálně odpojených zařízení. Ruční zápis adresy do YAML žádný token nevytvoří.

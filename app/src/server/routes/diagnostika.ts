@@ -6,13 +6,13 @@ import type { FastifyPluginAsync } from 'fastify';
 import type { Diagnostika } from '../../shared/api.js';
 import type { UlozenaUdalost } from '../../shared/udalosti.js';
 import { denZ } from '../events/soubory.js';
+import { verejnaChyba } from '../link/diagnostika.js';
 import type { Link } from '../link/index.js';
 import { StorageError, type YamlStorage } from '../storage/index.js';
 import { BEZ_OPRAVNENI, requireUzivatel, vidiOddeleni } from '../ucty/pristup.js';
 import { requireLocalRequest, sendApiError } from './stav.js';
 
 const MAX_CHYB = 10;
-const FAZE = { wifi: 'Wi-Fi', stt: 'Rozpoznávání řeči', llm: 'Odpověď AI', tts: 'Hlas', audio: 'Zvuk', jine: 'Ostatní' } as const;
 
 export interface VolbyDiagnostiky {
   store: Pick<YamlStorage, 'requireDevice'>;
@@ -48,6 +48,12 @@ export const diagnostikaRoutes: FastifyPluginAsync<VolbyDiagnostiky> = async (ap
       ? new Date(Date.parse(zive.posledni_kontakt) - zive.uptime_s * 1000).toISOString()
       : null;
 
+    const posledni_chyby: Diagnostika['posledni_chyby'] = [];
+    for (let i = prepis.length - 1; i >= 0 && posledni_chyby.length < MAX_CHYB; i--) {
+      const u = prepis[i];
+      if (u.typ === 'chyba') posledni_chyby.push({ cas: u.cas, zprava: verejnaChyba(u.faze).zprava });
+    }
+
     return {
       firmware_verze: spojeni?.fw || zarizeni.firmware_verze || null,
       pripojeno: !!zive,
@@ -57,10 +63,7 @@ export const diagnostikaRoutes: FastifyPluginAsync<VolbyDiagnostiky> = async (ap
       ram_kb: zive?.ram_kb ?? null,
       prumerna_odezva_ms: odezvy.length ? Math.round(odezvy.reduce((a, b) => a + b, 0) / odezvy.length) : null,
       rozhovoru_dnes: prepis.filter((u) => u.typ === 'rozhovor_start' && denZ(u.cas) === dnes).length,
-      posledni_chyby: prepis
-        .flatMap((u) => (u.typ === 'chyba' ? [{ cas: u.cas, zprava: `${FAZE[u.faze]}: ${u.zprava}` }] : []))
-        .reverse()
-        .slice(0, MAX_CHYB),
+      posledni_chyby,
     };
   });
 };

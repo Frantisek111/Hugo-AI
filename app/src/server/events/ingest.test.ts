@@ -3,9 +3,75 @@ import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { Klasifikator } from '../ai/klasifikator.js';
 import { Prijem } from './ingest.js';
+import { denZ, jakoRadky, nactiRadky } from './soubory.js';
 import { davka, obsahDisku, START, testovaciFaze2, udalost } from './testovaci-jadro.js';
 
 const MIN = 60_000;
+
+describe('chyby zařízení v přepisu', () => {
+  const zarizeni = 'hugo-01';
+  const tajne = 'NEVEREJNY-DETAIL-42';
+  const cas = new Date(START).toISOString();
+  const zaklad = { typ: 'chyba', boot: 71, seq: 1, uptime_ms: 500, ts: START } as const;
+  const zaznam = { ...zaklad, id: '71-1', zarizeni, cas, prijato: cas };
+  const soubor = (dir: string) => path.join(dir, 'udalosti', denZ(START), zarizeni + '.jsonl');
+
+  it('přímou dávku zbaví technických údajů před uložením i statistikami, prosba a řeč zůstanou', async () => {
+    const t = testovaciFaze2();
+    const statistiky: unknown[] = [];
+    t.f2.registrujDalsi({ zaznamenej: (u) => statistiky.push(u), onRozhovorKonec: () => {} });
+    const chyba = { ...zaklad, faze: 'CLAUDE', zprava: tajne.repeat(30), detail: tajne, predani: 84 };
+    const replika = { typ: 'replika', kdo: 'hugo', text: 'WiFi?', preklad: 'Wi-Fi?', tts_first_ms: 19 } as const;
+    const prosba = { typ: 'upozorneni', uroven: 'info', popis: 'Prosba', citace: 'Chci deku.', prosba: true, vzkaz: 'Je mi zima.' } as const;
+    const davkaDat = davka(chyba, { ...chyba, seq: 2, faze: { nazev: tajne } },
+      udalost(replika, START + 10), udalost(prosba, START + 20));
+    expect(t.f2.prijmout(zarizeni, davkaDat)).toEqual({ ok: true, prijato: 4 });
+    expect(t.f2.prijmout(zarizeni, davkaDat)).toEqual({ ok: true, prijato: 0 });
+    await t.f2.dokoncit();
+    const prvni = { ...zaznam, faze: 'llm', zprava: 'Nepodařilo se připravit odpověď.' };
+    const druha = { ...zaznam, seq: 2, id: '71-2', faze: 'jine', zprava: 'Medvídek ohlásil chybu.' };
+    expect(statistiky.slice(0, 2)).toEqual([prvni, druha]);
+    expect(nactiRadky(soubor(t.dir)).slice(0, 2)).toEqual([{ ...prvni, predani: 0 }, { ...druha, predani: 0 }]);
+    expect(obsahDisku(t.dir)).not.toContain(tajne);
+    expect(t.f2.prepisy.nacti(zarizeni)).toMatchObject([prvni, druha, replika, prosba]);
+    expect(t.f2.upozorneni.vse()[0]).toMatchObject({ prosba: true, vzkaz: prosba.vzkaz });
+  });
+
+  it('ani přímý zápis do přepisu nepřenese zprávu, úroveň nebo další diagnostická pole', () => {
+    const t = testovaciFaze2();
+    t.f2.zive.noveDite(zarizeni);
+    const chyba = { ...zaznam, faze: 'audio', zprava: tajne, uroven: 'info', detail: { text: tajne } } as const;
+    t.f2.prepisy.pridat(chyba);
+    expect(nactiRadky(soubor(t.dir))).toEqual([
+      { ...zaznam, faze: 'audio', zprava: 'Medvídek ohlásil chybu zvuku.', predani: 1 },
+    ]);
+  });
+
+  it('staré řádky čte podle předání bez přepisu souboru, cizích metadat a označení chyby', () => {
+    const t = testovaciFaze2();
+    const pozdeji = new Date(START + 2000).toISOString();
+    const stara = { ...zaznam, faze: 'SoNiOx', zprava: tajne, uroven: tajne, navic: { citace: tajne } };
+    const nova = { ...stara, seq: 2, id: '71-2', ts: START + 2000, cas: pozdeji, prijato: pozdeji, faze: '__proto__' };
+    const cesta = soubor(t.dir);
+    fs.mkdirSync(path.dirname(cesta), { recursive: true });
+    t.f2.zive.noveDite(zarizeni);
+    const obsah = jakoRadky([
+      { ...stara, predani: 1 }, { ...stara, predani: 0, faze: 'wifi' },
+      { typ: 'oznaceni', replika_id: stara.id, uroven: 'nalehave', predani: 1 },
+      nova, { ...nova, seq: 3, id: '71-3', prijato: cas },
+      { ...nova, seq: 4, id: '71-4', cas },
+      { ...nova, seq: 5, id: '71-5', uptime_ms: { detail: tajne } },
+      { ...nova, seq: 6, id: '71-6', zarizeni: 'hugo-02' },
+    ]);
+    fs.writeFileSync(cesta, obsah);
+    const poRestartu = testovaciFaze2({ dir: t.dir });
+    expect(poRestartu.f2.prepisy.nacti(zarizeni)).toEqual([
+      { ...zaznam, faze: 'stt', zprava: 'Nepodařilo se rozpoznat řeč.' },
+      { ...zaznam, seq: 2, id: '71-2', ts: START + 2000, cas: pozdeji, prijato: pozdeji, faze: 'jine', zprava: 'Medvídek ohlásil chybu.' },
+    ]);
+    expect(fs.readFileSync(cesta, 'utf8')).toBe(obsah);
+  });
+});
 
 describe('příjem událostí', () => {
   it('uloží repliky do denního souboru zařízení, ohlásí SSE "rozhovor" a spočítá je', async () => {

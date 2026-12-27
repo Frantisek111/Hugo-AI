@@ -1,6 +1,6 @@
 /** Typovaný klient API. Kontrakt viz src/shared/api.ts. */
 import type { FhirOperace, HledaniPacientu, IrisStav, IrisTest, NabidkaPacientu, NavstevaFhir, ProfilHugo, ProfilRequest, UcinekHuga } from '@shared/iris';
-import type { ApiError, Diagnostika, ExportNahled, NewDeviceRequest, ZapisVysledek } from '@shared/api';
+import { Diagnostika, type ApiError, type ExportNahled, type NewDeviceRequest, type ZapisVysledek } from '@shared/api';
 import { Upozorneni, type Dnes, type FirmwareSoubor, type ParovaniRequest, type PrikazRequest, type PrikazVysledek, type SouhrnDne, type UlozenaUdalost, type VydatRequest } from '@shared/udalosti';
 import type { Jazyk, Krok } from '@shared/protokol';
 import { SpravovanyUcet, UcetSHeslem, UcetStav, type NovyUzivatel, type PrvniSpravce, type UpravaUzivatele, type UzivatelVerejny, type ZaznamCinnosti } from '@shared/ucty';
@@ -261,7 +261,15 @@ export const api = {
   noveDite: (id: string, navsteva: string | null) => call<Device>('POST', `/api/zarizeni/${e(id)}/nove-dite`, { navsteva }),
   smazatFakt: (id: string, index: number, navsteva: string | null) => call<Device>('DELETE', `/api/zarizeni/${e(id)}/pamet/${index}`, { navsteva }),
   smazatPamet: (id: string, navsteva: string | null) => call<Device>('DELETE', `/api/zarizeni/${e(id)}/pamet`, { navsteva }),
-  diagnostika: (id: string) => call<Diagnostika>('GET', `/api/zarizeni/${e(id)}/diagnostika`),
+  diagnostika: async (id: string, signal?: AbortSignal): Promise<Diagnostika> => {
+    const data = await call<unknown>('GET', `/api/zarizeni/${e(id)}/diagnostika`, undefined, signal).catch((e: unknown) => {
+      const status = e instanceof ApiChyba ? e.status : 0;
+      throw new ApiChyba(status, { chyba: status === 403 ? 'K diagnostice nemáte přístup.' : 'Diagnostiku se nepodařilo načíst.' });
+    });
+    const overeno = Diagnostika.safeParse(data);
+    if (!overeno.success) throw new ApiChyba(200, { chyba: 'Údaje z diagnostiky nelze ověřit. Načtěte je znovu.' });
+    return overeno.data;
+  },
   exportNahled: (id: string, signal?: AbortSignal) => call<ExportNahled>('GET', `/api/zarizeni/${e(id)}/export`, undefined, signal),
   /** URL pro <a href download> – soubor obsahuje tajemství, nenačítat přes fetch */
   configHUrl: (id: string, revize: string) => `/api/zarizeni/${e(id)}/config.h?stahnout=1&revize_exportu=${e(revize)}`,

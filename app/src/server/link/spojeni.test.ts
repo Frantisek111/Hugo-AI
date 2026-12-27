@@ -386,7 +386,8 @@ describe('události', () => {
     expect(p[1]).toMatchObject({ text: 'Já se moc bojím', stt_ms: 400, uroven: 'dulezite', cas: new Date(START + 1000).toISOString() });
     expect(p[2]).toMatchObject({ claude_ms: 900, tts_first_ms: 300 });
     expect(p[2].text).toHaveLength(2000);
-    expect([p[3].faze, p[4].faze]).toEqual(['llm', 'stt']);
+    expect(p[3]).toMatchObject({ faze: 'llm', zprava: 'Nepodařilo se připravit odpověď.' });
+    expect(p[4]).toMatchObject({ faze: 'stt', zprava: 'Nepodařilo se rozpoznat řeč.' });
     expect(p[5]).toMatchObject({ delka_s: 30, repliky: 2, duvod: 'chyba' });
     expect(t.f2.upozorneni.vse()).toMatchObject([{ uroven: 'dulezite', zdroj: 'klasifikator', zarizeni: 'hugo-01' }]);
   });
@@ -515,14 +516,19 @@ describe('události', () => {
     await az(() => t.zarizeni.get('hugo-01')!.pamet.length === 0);
   });
 
-  it('výsledek aktualizace firmwaru je vidět ve spojení i po restartu medvídka', async () => {
+  it.each([
+    [true, 'Medvídek ohlásil dokončení aktualizace.'],
+    [false, 'Medvídek ohlásil chybu při aktualizaci.'],
+  ] as const)('uchová čas a výsledek aktualizace po odpojení bez zprávy ze zařízení (ok=%s)', async (ok, zprava) => {
     const t = await testovaciSpojeni();
     const { m } = await t.sparovany();
-    m.posli({ typ: 'ota', ok: false, zprava: 'HTTP 404' });
+    m.posli({ typ: 'ota', ok, zprava: 'HTTP 404 zkušební soukromá zpráva', detail: 'interní' });
     await az(() => snimek(t).spojeni!['hugo-01'].ota !== null);
+    const hlaseni = { ok, zprava, cas: new Date(START).toISOString() };
+    expect(snimek(t).spojeni!['hugo-01'].ota).toEqual(hlaseni);
     await m.odpoj();
     await az(() => !t.spravce.pripojeno('hugo-01'));
-    expect(snimek(t).spojeni!['hugo-01'].ota).toEqual({ ok: false, zprava: 'HTTP 404', cas: new Date(START).toISOString() });
+    expect(snimek(t).spojeni!['hugo-01'].ota).toEqual(hlaseni);
   });
 
   it('do konzole nejde token ani slova dítěte', async () => {
@@ -619,9 +625,16 @@ describe('config a příkazy', () => {
     const { m } = await t.sparovany();
     m.posli({ typ: 'chyba', faze: 'soniox', zprava: 'timeout 5 s' });
     await az(() => snimek(t).spojeni!['hugo-01']?.posledni_chyba?.faze === 'stt', 'chyba stt');
-    expect(snimek(t).spojeni!['hugo-01'].posledni_chyba).toMatchObject({ faze: 'stt', zprava: 'timeout 5 s', cas: expect.any(String) });
+    expect(snimek(t).spojeni!['hugo-01'].posledni_chyba).toEqual({ faze: 'stt', zprava: 'Nepodařilo se rozpoznat řeč.', cas: new Date(START).toISOString() });
     m.posli({ typ: 'chyba', faze: 'claude', zprava: '529 overloaded' });
     await az(() => snimek(t).spojeni!['hugo-01']?.posledni_chyba?.faze === 'llm', 'chyba llm');
+    expect(snimek(t).spojeni!['hugo-01'].posledni_chyba?.zprava).toBe('Nepodařilo se připravit odpověď.');
+    m.posli({ typ: 'chyba', faze: 'constructor', zprava: 'zkušební soukromá zpráva' });
+    await az(() => snimek(t).spojeni!['hugo-01']?.posledni_chyba?.faze === 'jine');
+    expect(snimek(t).spojeni!['hugo-01'].posledni_chyba).toEqual({ faze: 'jine', zprava: 'Medvídek ohlásil chybu.', cas: new Date(START).toISOString() });
+    expect(t.f2.prepisy.nacti('hugo-01').map((u) => u.typ === 'chyba' && u.zprava)).toEqual([
+      'Nepodařilo se rozpoznat řeč.', 'Nepodařilo se připravit odpověď.', 'Medvídek ohlásil chybu.',
+    ]);
   });
 
   it('posliConfig: celý nebo jen zadaná pole; offline false', async () => {
@@ -645,15 +658,27 @@ describe('config a příkazy', () => {
     expect(pa).toMatchObject({ prikaz: 'hlasitost', hodnota: 55 });
     expect(pa.id).not.toBe(pb.id);
     m.posli({ typ: 'ack', id: pb.id, ok: false, zprava: 'rozhovor už běží' });
-    m.posli({ typ: 'ack', id: pa.id, ok: true });
+    m.posli({ typ: 'ack', id: pa.id, ok: true, zprava: 'zkušební soukromá zpráva' });
     expect(await a).toEqual({ ok: true, zprava: '' });
-    expect(await b).toEqual({ ok: false, zprava: 'rozhovor už běží' });
+    expect(await b).toEqual({ ok: false, zprava: 'Medvídek už je v rozhovoru.' });
     expect(await t.spravce.prikaz('hugo-01', { prikaz: 'najit' })).toEqual({ ok: false, zprava: 'Medvídek neodpověděl.' });
     const c = t.spravce.prikaz('hugo-01', { prikaz: 'ukoncit' });
     await m.cekej('prikaz');
     await m.cekej('prikaz');
     await m.odpoj();
     expect(await c).toEqual({ ok: false, zprava: 'Medvídek je odpojený.' });
+  });
+
+  it('odmítnutí nepřenese zprávu zařízení a nelze je zaměnit s přerušením spojení', async () => {
+    const t = await testovaciSpojeni();
+    const { m } = await t.sparovany();
+    for (const zprava of ['', 'rozhovor už běží (interní údaj)', 'Medvídek je odpojený.']) {
+      const vysledek = t.spravce.prikaz('hugo-01', { prikaz: 'zacit' });
+      const { id } = await m.cekej('prikaz');
+      m.posli({ typ: 'ack', id, ok: false, zprava });
+      expect(await vysledek).toEqual({ ok: false, zprava: 'Medvídek příkaz odmítl.' });
+    }
+    expect(t.spravce.pripojeno('hugo-01')).toBe(true);
   });
 
   it('„vrátit" offline se nezapomene: pošle se po připojení (i po restartu serveru), jen do potvrzení', async () => {

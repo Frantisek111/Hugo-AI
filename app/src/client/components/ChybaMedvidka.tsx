@@ -17,7 +17,7 @@ const POPIS: Record<string, string> = {
 /** Text štítku pro poslední chybu medvídka, nebo null (žádná, neznámý druh, nebo starší než minuta). */
 export function stitekChyby(chyba: { faze: string; cas: string } | null | undefined, ted: number): string | null {
   if (!chyba) return null;
-  const popis = POPIS[chyba.faze];
+  const popis = Object.hasOwn(POPIS, chyba.faze) ? POPIS[chyba.faze] : null;
   const cas = Date.parse(chyba.cas);
   if (!popis || Number.isNaN(cas) || ted - cas > CHYBA_PLATI_MS) return null;
   return popis;
