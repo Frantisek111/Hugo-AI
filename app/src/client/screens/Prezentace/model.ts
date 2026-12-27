@@ -1,5 +1,5 @@
 /**
- * Režim prezentace: čistá logika bez Reactu (přepis s překlady, nové přivolání, výběr upozornění).
+ * Režim prezentace: čistá logika bez Reactu (přepis s překlady, prosby, historie upozornění).
  * Kroky vyšetření a strach počítají sdílené části z client/vysetreni/.
  */
 import type { SpojeniZarizeni, UlozenaUdalost, Upozorneni } from '@shared/udalosti';
@@ -48,50 +48,33 @@ export function vetyPrepisu(udalosti: UlozenaUdalost[], navsteva: OknoPrepisu | 
   return vety.slice(-pocet);
 }
 
-/**
- * Která přivolání jsou od posledního pohledu nová (kvůli červenému bliknutí).
- * `videne === null` = první pohled po otevření: nic nebliká, jen se zapamatuje.
- */
-export function novaPrivolani(upozorneni: Upozorneni[], videne: Set<string> | null): { nova: Upozorneni[]; videne: Set<string> } {
-  // prosba dítěte (deka, pití) obrazovku nečervená: má vlastní kartu a tichý zvuk
-  const cekajici = upozorneni.filter((u) => u.stav === 'nove' && jePrivolani(u) && !jeMekkaProsba(u));
-  const dalsi = new Set(videne ?? []);
-  const nova = videne ? cekajici.filter((u) => !videne.has(u.id)) : [];
-  for (const u of cekajici) dalsi.add(u.id);
-  return { nova, videne: dalsi };
-}
-
 export type KartaUpozorneni =
-  | { typ: 'vola'; u: Upozorneni; dalsich: number }
   | { typ: 'prosba'; u: Upozorneni; dalsich: number }
   | { typ: 'jde'; u: Upozorneni }
   | { typ: 'posledni'; u: Upozorneni }
   | { typ: 'nic' };
 
-/**
- * Co ukázat vpravo dole. Čekající přivolání má přednost, i když je od jiného medvídka (nesmí zapadnout);
- * `cekajici` už je seřazené podle naléhavosti. Potom „někdo jde“ a poslední upozornění vybraného medvídka
- * (od začátku jeho návštěvy).
- */
+/** Čekající přivolání patří jen do společného dialogu. Výběr bez medvídka ukáže pouze běžné prosby. */
 export function kartaUpozorneni(
   upozorneni: Upozorneni[],
-  cekajici: Upozorneni[],
-  zarizeni: string,
+  zarizeni: string | null,
   od: string | null,
-  prosby: Upozorneni[] = [],
+  prosby: Upozorneni[],
 ): KartaUpozorneni {
-  // Dřívější přivolání a zápůjčky se řeší samostatně, i když jde o stejného medvídka.
-  const vybrany = cekajici.find((u) => !mimoNavstevu(u) && u.zarizeni === zarizeni) ?? cekajici[0];
-  if (vybrany) return { typ: 'vola', u: vybrany, dalsich: cekajici.length - 1 };
-  // FÁZE 6: čekající prosba dítěte (po přivolání, před „někdo jde“)
-  const cekajiciProsby = prosby.filter((u) => !mimoNavstevu(u) && u.stav === 'nove');
+  const meze = od ? Date.parse(od) : -Infinity;
+  const cekajiciProsby = prosby.filter((u) =>
+    u.stav === 'nove' && jeMekkaProsba(u) && !mimoNavstevu(u)
+    && (!od || u.zarizeni !== zarizeni || Date.parse(u.cas) >= meze),
+  );
   const prosba = cekajiciProsby.find((u) => u.zarizeni === zarizeni) ?? cekajiciProsby[0];
   if (prosba) return { typ: 'prosba', u: prosba, dalsich: cekajiciProsby.length - 1 };
-  const meze = od ? Date.parse(od) : -Infinity;
+  if (!zarizeni) return { typ: 'nic' };
+
   const moje = upozorneni
-    .filter((u) => !mimoNavstevu(u) && u.zarizeni === zarizeni && Date.parse(u.cas) >= meze)
+    .filter((u) => !mimoNavstevu(u) && u.zarizeni === zarizeni && Date.parse(u.cas) >= meze
+      && !(u.stav === 'nove' && jePrivolani(u)))
     .sort((a, b) => b.cas.localeCompare(a.cas));
-  const jde = moje.find((u) => jePrivolani(u) && jeVCesta(u));
+  const jde = moje.find((u) => jeVCesta(u) && (jePrivolani(u) || jeMekkaProsba(u)));
   if (jde) return { typ: 'jde', u: jde };
   return moje[0] ? { typ: 'posledni', u: moje[0] } : { typ: 'nic' };
 }
