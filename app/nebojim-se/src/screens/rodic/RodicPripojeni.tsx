@@ -72,9 +72,10 @@ export function PripojovaciKod({ druh, adresa, kod, chyba, busy, onZmena, onPokr
   const adresaRef = useRef<TextInput>(null);
   const doma = druh === 'domov';
   const platny = /^[A-Z0-9]{6}$/.test(kod);
-  // Na sdíleném telefonu nesmí po návratu zůstat kód připravený k odeslání.
+  const rozepsano = !!(kod || adresa);
+  // Nová rodina nesmí při návratu převzít ani samotnou adresu z rozepsané pozvánky.
   useEffect(() => {
-    if (!platny) return;
+    if (!rozepsano) return;
     const smazatPriOdchodu = (stav: string | null) => {
       if (stav === 'active') return;
       setKontrola(null);
@@ -83,7 +84,7 @@ export function PripojovaciKod({ druh, adresa, kod, chyba, busy, onZmena, onPokr
     const odber = AppState.addEventListener('change', smazatPriOdchodu);
     smazatPriOdchodu(AppState.currentState);
     return () => odber.remove();
-  }, [platny, onZmena]);
+  }, [rozepsano, onZmena]);
 
   const overit = () => {
     if (busy) return;
