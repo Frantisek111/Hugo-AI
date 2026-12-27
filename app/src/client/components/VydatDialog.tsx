@@ -75,8 +75,9 @@ function Vydani({ onClose, zarizeni: predvolba, volni, navsteva, onHotovo }: Vyd
   const puvodni = snapshot?.zarizeni.find((d) => d.id === cil?.id);
   const jinyCil = Boolean(cil && snapshot && (!puvodni || !stejnyCil(puvodni, cil)
     || pohledZarizeni(puvodni, snapshot).vydan));
-  const vybrany = cil && !zastaveno && nabidka.find((p) => p.device.id === f.medvidek
-    && cil.id === p.device.id && stejnyCil(p.device, cil))?.device;
+  const vybrany = cil && !zastaveno
+    ? nabidka.find((p) => p.device.id === f.medvidek && cil.id === p.device.id && stejnyCil(p.device, cil))?.device
+    : undefined;
   const cekajici = (seznam ?? []).filter((n) => n.oddeleni === vybrany?.oddeleni);
   const nemocnice = usePacienti(!vychozi && spojeno ? vybrany?.oddeleni : undefined);
   const detiOddeleni = nemocnice.pacienti;
