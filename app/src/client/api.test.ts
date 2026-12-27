@@ -12,6 +12,75 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe('změna uložených klíčů a hesel', () => {
+  const pohled = '00000000-0000-4000-8000-000000000001';
+  const profil = { nazev: 'Odběr', ssid: ' Síť A ' };
+  const puvodni = { klic: 'WIFI_PASS_ODBER', profil, maska: '', nastaveno: false, revize: 'b'.repeat(64) };
+  const ulozeno = { ...puvodni, maska: '•••••', nastaveno: true, revize: 'a'.repeat(64) };
+  const ukazka = '  pouze syntetický příklad  ';
+
+  it('bez pohledu nebo verze neodesílá a v ověřeném zápisu zachová všechny mezery', async () => {
+    const sit = vi.fn().mockResolvedValueOnce(Response.json(ulozeno));
+    vi.stubGlobal('fetch', sit);
+    await expect(api.tajne([profil])).rejects.toMatchObject({ status: 401 });
+    await expect(api.zmenitTajne(puvodni, ukazka)).rejects.toMatchObject({ status: 401 });
+    nastavitPohled(pohled);
+    await expect(api.zmenitTajne({ ...puvodni, revize: 'vadna' }, ukazka)).rejects.toMatchObject({ status: 409 });
+    for (const data of ['   ', 'dva\nradky', 'x'.repeat(4097)]) {
+      await expect(api.zmenitTajne(puvodni, data)).rejects.toMatchObject({ status: 400 });
+    }
+    expect(sit).not.toHaveBeenCalled();
+    await expect(api.zmenitTajne(puvodni, ukazka)).resolves.toEqual(ulozeno);
+    const [url, req] = sit.mock.calls[0];
+    expect(url).toBe('/api/tajne/WIFI_PASS_ODBER');
+    expect(req).toMatchObject({ method: 'PUT', cache: 'no-store', credentials: 'same-origin', redirect: 'error' });
+    expect(req.headers.get('X-Hugo-Pohled')).toBe(pohled);
+    expect(req.headers.get('X-Hugo-Tajne')).toBe(puvodni.revize);
+    expect(JSON.parse(req.body)).toEqual({ hodnota: ukazka });
+  });
+
+  it('odmítne jiný profil, prázdnou odpověď i odpověď pro předchozí přihlášení', async () => {
+    nastavitPohled(pohled);
+    const sit = vi.fn()
+      .mockResolvedValueOnce(Response.json({ ...ulozeno, profil: { ...profil, ssid: 'Jiná' } }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockImplementationOnce(async () => { nastavitPohled('00000000-0000-4000-8000-000000000002'); return Response.json(ulozeno); });
+    vi.stubGlobal('fetch', sit);
+    for (const status of [0, 0, 409]) {
+      await expect(api.zmenitTajne(puvodni, ukazka)).rejects.toMatchObject({ status });
+    }
+    expect(sit).toHaveBeenCalledTimes(3);
+  });
+
+  it('chybovou odpověď s vloženou hodnotou nepředá ani ve skrytých datech', async () => {
+    nastavitPohled(pohled);
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async () =>
+      Response.json({ chyba: ukazka, pole: { hodnota: ukazka } }, { status: 409 })));
+    await expect(api.tajne([profil])).rejects.toMatchObject({ data: { chyba: 'Stav klíčů a hesel se nepodařilo ověřit. Zkontrolujte připojení a načtěte stav znovu.' } });
+    const chyba = await api.zmenitTajne(puvodni, ukazka).catch((e) => e);
+    expect(chyba.status).toBe(409);
+    expect(chyba.message).toMatch(/mezitím/);
+    expect(JSON.stringify(chyba)).not.toContain(ukazka.trim());
+  });
+
+  it('po pomalém čtení a zápisu ukončí požadavky bez automatického opakování', async () => {
+    vi.useFakeTimers();
+    nastavitPohled(pohled);
+    const sit = vi.fn().mockResolvedValue({ status: 200, ok: true, json: () => new Promise(() => {}) });
+    vi.stubGlobal('fetch', sit);
+    const nacteni = expect(api.tajne([profil])).rejects.toMatchObject({ status: 0 });
+    await vi.advanceTimersByTimeAsync(10_000);
+    await nacteni;
+    const zapis = expect(api.zmenitTajne(puvodni, ukazka)).rejects.toMatchObject({ status: 0 });
+    await vi.advanceTimersByTimeAsync(12_000);
+    await zapis;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(sit).toHaveBeenCalledTimes(2);
+    for (const [, init] of sit.mock.calls) expect(init.signal.aborted).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
 describe('nastavení Centra na více stanicích', () => {
   const pohled = '00000000-0000-4000-8000-000000000001';
   const nastaveni = Settings.parse(YAML.parse(readFileSync('data/nastaveni.example.yaml', 'utf8')));

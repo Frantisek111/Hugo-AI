@@ -6,7 +6,7 @@ import type { Jazyk, Krok } from '@shared/protokol';
 import { SpravovanyUcet, UcetSHeslem, UcetStav, type NovyUzivatel, type PrvniSpravce, type UpravaUzivatele, type UzivatelVerejny, type ZaznamCinnosti } from '@shared/ucty';
 import type { NovaNavsteva, StavNavstevy } from '@shared/rodic';
 import type { Navsteva, Vysledky } from '@shared/vysetreni';
-import { Device, type HistoryEntry, type Settings, type SettingsPatch, type Snapshot, type TajnaHodnota } from '@shared/schema';
+import { Device, type HistoryEntry, type Settings, type SettingsPatch, type Snapshot, type StavTajne, type WifiProfil } from '@shared/schema';
 import { z } from 'zod';
 import type { StavUceni, VerzeLekci } from '@shared/uceni';
 import { VOICE_ID_VZOR, type HlasOddeleni, type SeznamHlasu } from '@shared/hlas';
@@ -16,6 +16,7 @@ import { potvrzenaUprava } from './lib/upravaZarizeni';
 import { aktivaceRodice, potvrzenaZapujcka, prehledDomova, zalozenyUcet } from './lib/potvrzeniDomova';
 import { cekajiciNavstevy, pozvankaRodice, uzavrenaNavsteva, zalozenaNavsteva } from './lib/potvrzeniNavstev';
 import { potvrzeneNastaveni, revizeSekce, type RevizeNastaveni, ZMENA_NASTAVENI } from './lib/potvrzeniNastaveni';
+import { potvrzenaTajna, seznamTajnych, stavTajne } from './lib/stavTajnych';
 
 export class ApiChyba extends Error {
   constructor(public status: number, public data: ApiError) {
@@ -398,6 +399,42 @@ async function hlasy(signal?: AbortSignal): Promise<SeznamHlasu> {
   return data.data;
 }
 
+const STAV_TAJNYCH = 'Stav klíčů a hesel se nepodařilo ověřit. Zkontrolujte připojení a načtěte stav znovu.';
+const ZMENA_TAJNE = 'Klíč, heslo nebo síť se mezitím změnily. Před další úpravou načtěte aktuální stav.';
+const NEJISTA_TAJNA = 'Centrum nepotvrdilo uložení. Než hodnotu zadáte znovu, ověřte její stav.';
+
+async function tajne(profily: readonly WifiProfil[], signal?: AbortSignal): Promise<StavTajne[]> {
+  if (!revizePohledu()) throw new ApiChyba(401, { chyba: 'Přihlaste se znovu.' });
+  const chyba = () => new ApiChyba(0, { chyba: STAV_TAJNYCH });
+  let raw: unknown;
+  try {
+    raw = await sLhutou((s) => call<unknown>('GET', '/api/tajne', undefined, s, 200), 10_000, chyba, signal);
+  } catch { throw chyba(); }
+  const seznam = seznamTajnych(raw, profily);
+  if (signal?.aborted || !seznam) throw chyba();
+  return seznam;
+}
+
+async function zmenitTajne(puvodni: StavTajne, hodnota: string, signal?: AbortSignal): Promise<StavTajne> {
+  const overena = stavTajne(puvodni);
+  if (!overena) throw new ApiChyba(409, { chyba: ZMENA_TAJNE });
+  if (!hodnota.trim() || hodnota.length > 4096 || /[\r\n\0]/.test(hodnota)) {
+    throw new ApiChyba(400, { chyba: 'Zadejte hodnotu na jeden řádek, nejvýše 4 096 znaků.' });
+  }
+  try {
+    return await potvrzenyZapis('PUT', '/api/tajne/' + e(overena.klic), { hodnota }, 12_000, NEJISTA_TAJNA,
+      (raw) => potvrzenaTajna(raw, overena), signal, { 'X-Hugo-Tajne': overena.revize });
+  } catch (error) {
+    // Chybové tělo může vracet zadanou hodnotu. Nepropouštíme je ani do zprávy pro správce.
+    const status = error instanceof ApiChyba ? error.status : 0;
+    const chyba = status === 409 || status === 404 ? ZMENA_TAJNE
+      : status === 400 ? 'Centrum tuto hodnotu nepřijalo. Zkontrolujte formát a délku.'
+      : [401, 403, 423].includes(status) ? 'Ověřte přihlášení správce na počítači Centra.'
+      : NEJISTA_TAJNA;
+    throw new ApiChyba(status, { chyba });
+  }
+}
+
 async function ulozitNastaveni(zmena: SettingsPatch, puvodni: RevizeNastaveni, signal?: AbortSignal, hlas?: HlasOddeleni) {
   const verze = revizeSekce(puvodni, Object.keys(zmena) as (keyof Settings)[]);
   if (!verze) throw new ApiChyba(409, { chyba: ZMENA_NASTAVENI });
@@ -454,8 +491,8 @@ export const api = {
   }, 15_000, () => new ApiChyba(408, { chyba: 'Centrum nepotvrdilo zápis. Zkontrolujte soubor ve složce firmwaru.' })),
   ulozitNastaveni,
   zkontrolovatNastaveni,
-  tajne: () => call<TajnaHodnota[]>('GET', '/api/tajne'),
-  zmenitTajne: (klic: string, hodnota: string) => call<TajnaHodnota>('PUT', `/api/tajne/${e(klic)}`, { hodnota }),
+  tajne,
+  zmenitTajne,
   historie: (zarizeni?: string) => call<HistoryEntry[]>('GET', `/api/historie${zarizeni ? `?zarizeni=${e(zarizeni)}` : ''}`),
   otevritSlozku: () => call<{ ok: true }>('POST', '/api/system/otevrit-slozku'),
 
