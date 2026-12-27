@@ -2,7 +2,7 @@
  * Jeden medvídek: u koho je, vyšetření krok za krokem, strach před a po, předání, zpráva dítěti a ovládání.
  * Hlavní akce (zahájit, další krok, vydat) je vždy dole pod palcem. Během vyšetření displej nezhasne.
  */
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, ChevronRight, Copy, LocateFixed, Minus, Play, Plus, RefreshCw, RotateCcw, Send, SkipForward, UserPlus } from 'lucide-react';
 import { JAZYKY, JAZYK_DO, JAZYK_POPIS, type Jazyk } from '@shared/protokol';
@@ -16,7 +16,8 @@ import { slozitVysetreni, type PohledVysetreni } from '@client/vysetreni/useVyse
 import { radkySouhrnu } from './predani';
 import { nativni } from '../lib/native';
 import { useTed } from '../lib/stav';
-import { Kruh, List, Tlacitko, Volby, useOznam } from '../ui/prvky';
+import { usePredani, type PredaniMedvidka } from '../lib/predani';
+import { Kruh, List, StavPredani, Tlacitko, Volby, useOznam } from '../ui/prvky';
 import { chybaMedvidka, diteText, stavKruhu } from './Oddeleni';
 import { VydatList } from './Vydat';
 import { Priprava } from './Priprava';
@@ -181,7 +182,7 @@ function Predani({ v }: { v: PohledVysetreni }) {
   );
 }
 
-function JazykAZprava({ v }: { v: PohledVysetreni }) {
+function JazykAZprava({ v, pripojeno }: { v: PohledVysetreni; pripojeno: boolean }) {
   const oznam = useOznam();
   const idZ = useId();
   const [text, setText] = useState('');
@@ -189,13 +190,15 @@ function JazykAZprava({ v }: { v: PohledVysetreni }) {
   const [busy, setBusy] = useState(false);
   const [menim, setMenim] = useState(false);
   const id = v.device.id;
+  const lzeJazyk = pripojeno && !v.spojeni?.nepotvrzeno && !menim && !busy;
+  const uprava = useRef(0);
 
   async function zmenitJazyk(j: Jazyk) {
-    if (j === v.jazyk) return;
+    if (!lzeJazyk || j === v.jazyk) return;
     setMenim(true);
     try {
       await api.jazyk(id, j, v.navsteva?.id ?? null);
-      oznam({ ton: 'ok', text: v.dostupny ? `Jazyk dítěte: ${JAZYK_POPIS[j]}.` : 'Jazyk je uložený. Medvídek ho dostane po připojení.' });
+      oznam({ ton: 'ok', text: `Centrum uložilo jazyk dítěte: ${JAZYK_POPIS[j]}.` });
     } catch (e) {
       oznam({ ton: 'danger', text: e instanceof ApiChyba ? e.message : 'Jazyk se nepodařilo změnit.' });
     } finally {
@@ -204,7 +207,8 @@ function JazykAZprava({ v }: { v: PohledVysetreni }) {
   }
 
   async function poslat() {
-    if (!text.trim() || busy || !v.dostupny) return;
+    if (!text.trim() || busy || menim || !v.dostupny) return;
+    const odeslanaUprava = uprava.current;
     setBusy(true);
     try {
       const r = await api.rict(id, text.trim(), hlas, v.navsteva?.id ?? null);
@@ -212,8 +216,8 @@ function JazykAZprava({ v }: { v: PohledVysetreni }) {
         oznam({ ton: 'danger', text: r.zprava || 'Medvídek zprávu nepřijal.' });
         return;
       }
-      setText('');
-      oznam({ ton: 'ok', text: r.odlozeno ? 'Zpráva se pošle, až se medvídek připojí.' : 'Medvídek zprávu řekne dítěti.' });
+      if (uprava.current === odeslanaUprava) setText('');
+      oznam({ ton: 'ok', text: 'Medvídek potvrdil přijetí zprávy.' });
     } catch (e) {
       oznam({ ton: 'danger', text: e instanceof ApiChyba ? e.message : 'Zprávu se nepodařilo poslat.' });
     } finally {
@@ -226,15 +230,15 @@ function JazykAZprava({ v }: { v: PohledVysetreni }) {
       <h2 id="h-zprava">Zpráva pro dítě</h2>
       <div className="pole">
         <label htmlFor={idZ} className="sr">Text zprávy</label>
-        <textarea id={idZ} className="vstup" rows={3} maxLength={500} value={text} onChange={(e) => setText(e.target.value)} placeholder="Co má Hugo dítěti říct?" />
+        <textarea id={idZ} className="vstup" rows={3} maxLength={500} value={text} onChange={(e) => { uprava.current++; setText(e.target.value); }} placeholder="Co má Hugo dítěti říct?" />
         <small>Napište česky, medvídek to dítěti řekne nahlas{v.jazyk !== 'cs' && v.jazyk !== 'auto' ? ` ${JAZYK_DO[v.jazyk]}` : ''}.</small>
       </div>
       <Volby nazev="Jak to řekne" hodnota={hlas} moznosti={[{ value: 'sestra', label: 'Vzkaz od sestřičky' }, { value: 'hugo', label: 'Po svém' }]} onZmena={setHlas} />
-      <Tlacitko varianta="primarni" nacita={busy} disabled={!text.trim() || !v.dostupny} ikona={<Send aria-hidden size={18} />} onClick={() => void poslat()}>
+      <Tlacitko varianta="primarni" nacita={busy} disabled={!text.trim() || !v.dostupny || menim} ikona={<Send aria-hidden size={18} />} onClick={() => void poslat()}>
         Poslat medvídkovi
       </Tlacitko>
       {!v.dostupny ? <p className="muted" style={{ fontSize: 'var(--t-s)' }}>Zprávu můžete poslat, až bude medvídek připravený.</p> : null}
-      <Volby nazev="Jazyk dítěte" hodnota={v.jazyk} moznosti={JAZYKY.map((j) => ({ value: j, label: j === 'auto' ? 'Poznat sám' : JAZYK_POPIS[j] }))} onZmena={(j) => void zmenitJazyk(j)} zakazano={menim || !!v.spojeni?.nepotvrzeno} />
+      <Volby nazev="Jazyk dítěte" hodnota={v.jazyk} moznosti={JAZYKY.map((j) => ({ value: j, label: j === 'auto' ? 'Poznat sám' : JAZYK_POPIS[j] }))} onZmena={(j) => void zmenitJazyk(j)} zakazano={!lzeJazyk} />
     </section>
   );
 }
@@ -244,9 +248,8 @@ function JazykAZprava({ v }: { v: PohledVysetreni }) {
 function Ovladani({ p, pripojeno }: { p: PohledZarizeni; pripojeno: boolean }) {
   const oznam = useOznam();
   const [hledam, setHledam] = useState(false);
-  const [odeslana, setOdeslana] = useState<{ cil: number; puvodni: number } | null>(null);
-  const hlasena = p.spojeni?.hlasitost ?? p.device.DEFAULT_VOLUME;
-  const hodnota = odeslana && odeslana.puvodni === hlasena ? odeslana.cil : hlasena;
+  const [nastavuji, setNastavuji] = useState<number | null>(null);
+  const hodnota = p.spojeni?.hlasitost ?? p.device.DEFAULT_VOLUME;
   const muze = pripojeno && dostupny(p);
 
   async function najit() {
@@ -262,58 +265,58 @@ function Ovladani({ p, pripojeno }: { p: PohledZarizeni; pripojeno: boolean }) {
   }
   async function hlasitost(delta: number) {
     const cil = omezitHlasitost(hodnota + delta);
-    if (cil === hodnota) return;
-    setOdeslana({ cil, puvodni: hlasena });
+    if (!muze || nastavuji !== null || cil === hodnota) return;
+    setNastavuji(cil);
     try {
       const v = vyhodnotit(await api.prikaz(p.device.id, { prikaz: 'hlasitost', hodnota: cil }, p.navstevaId ?? null), '');
       if (v.tone !== 'ok') oznam({ ton: v.tone, text: v.text });
-      if (!v.hotovo) setOdeslana(null);
     } catch (e) {
-      setOdeslana(null);
       oznam({ ton: 'danger', text: e instanceof ApiChyba ? e.message : 'Hlasitost se nepodařilo změnit.' });
+    } finally {
+      setNastavuji(null);
     }
   }
   return (
     <section className="karta" aria-labelledby="h-ovladani">
       <h2 id="h-ovladani">Medvídek {p.device.nazev}</h2>
-      <div className="hlasitost" role="group" aria-label="Hlasitost">
-        <span className="muted">Hlasitost</span>
+      <div className="hlasitost" style={{ flexWrap: 'wrap' }} role="group" aria-label="Hlasitost">
+        <span className="muted">{p.spojeni?.hlasitost == null ? 'Výchozí hlasitost' : 'Hlasitost'}</span>
         <span style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
-          <Tlacitko aria-label="Ztišit" disabled={!muze || hodnota <= 0} onClick={() => void hlasitost(-KROK_HLASITOSTI)} ikona={<Minus aria-hidden />} />
+          <Tlacitko aria-label="Ztišit" disabled={!muze || nastavuji !== null || hodnota <= 0} onClick={() => void hlasitost(-KROK_HLASITOSTI)} ikona={<Minus aria-hidden />} />
           <output aria-live="polite" className="num">{muze ? `${hodnota} %` : '–'}</output>
-          <Tlacitko aria-label="Zesílit" disabled={!muze || hodnota >= 100} onClick={() => void hlasitost(KROK_HLASITOSTI)} ikona={<Plus aria-hidden />} />
+          <Tlacitko aria-label="Zesílit" disabled={!muze || nastavuji !== null || hodnota >= 100} onClick={() => void hlasitost(KROK_HLASITOSTI)} ikona={<Plus aria-hidden />} />
         </span>
       </div>
+      {nastavuji !== null && <p className="muted" role="status">Nastavuji hlasitost na {nastavuji} %…</p>}
       <Tlacitko disabled={!muze} nacita={hledam} ikona={<LocateFixed aria-hidden />} onClick={() => void najit()}>Najít: zabliká a pípne</Tlacitko>
     </section>
   );
 }
 
-function VratitList({ p, navsteva, pripojeno, onZavrit }: {
+function VratitList({ p, navsteva, pripojeno, predat, onZavrit }: {
   p: PohledZarizeni;
   navsteva: string | null;
   pripojeno: boolean;
+  predat: PredaniMedvidka['predat'];
   onZavrit: () => void;
 }) {
   const oznam = useOznam();
   const [busy, setBusy] = useState(false);
   const [chyba, setChyba] = useState('');
+  const ceka = p.spojeni?.nepotvrzeno;
+  // Vrácení může nahradit čekající vydání či smazání, nikoli aktualizaci nebo odpárování.
+  const lzeVratit = pripojeno && (!ceka || ceka === 'vydat' || ceka === 'vratit');
   async function vratit() {
-    if (busy || !pripojeno) return;
+    if (busy || !lzeVratit) return;
     setBusy(true);
     setChyba('');
     try {
       // I původní stav bez návštěvy musí server porovnat s aktuálním přiřazením.
-      const v = vyhodnotit(await api.vratit(p.device.id, navsteva), 'Pacient je odepnutý. Medvídka nyní očistěte.');
-      if (!v.hotovo) {
-        setChyba(v.text);
-        return;
-      }
-      oznam({ ton: v.tone, text: v.text });
+      await predat(p.device.id, { vratit: navsteva });
       onZavrit();
     } catch (e) {
       if (e instanceof ApiChyba && e.status === 409) {
-        oznam({ ton: 'danger', text: 'Návštěva se změnila. Zkontrolujte medvídka na oddělení.' });
+        oznam({ ton: 'danger', text: e.message });
         onZavrit();
       } else {
         setChyba(e instanceof ApiChyba ? e.message : 'Pacienta se nepodařilo odepnout.');
@@ -327,17 +330,17 @@ function VratitList({ p, navsteva, pripojeno, onZavrit }: {
       otevreno
       onZavrit={() => { if (!busy) onZavrit(); }}
       nadpis={`Odepnout pacienta od medvídka ${p.device.nazev}?`}
-      popis="Smaže se jméno a věk dítěte, paměť medvídka, přepisy a souhrn. Nejde to vzít zpět."
+      popis="Návštěva se uzavře. Medvídek dostane pokyn smazat údaje dítěte. Nejde to vzít zpět."
       pata={
         <>
           <Tlacitko onClick={onZavrit} disabled={busy}>Nechat u dítěte</Tlacitko>
-          <Tlacitko varianta="nebezpecne plne" nacita={busy} disabled={!pripojeno} onClick={() => void vratit()}>Odepnout a smazat</Tlacitko>
+          <Tlacitko varianta="nebezpecne plne" nacita={busy} disabled={!lzeVratit} onClick={() => void vratit()}>Odepnout a smazat</Tlacitko>
         </>
       }
     >
       <p>Dítě: <b>{diteText(p.device)}</b></p>
-      <p>Po odepnutí pacienta medvídka očistěte.</p>
-      {!dostupny(p) ? <p className="muted">Medvídek není připojený. Údaje smaže, až se připojí.</p> : null}
+      <p>Po vrácení medvídka očistěte. Dokud nepotvrdí smazání údajů, nepředávejte ho dalšímu dítěti.</p>
+      {pripojeno && !dostupny(p) ? <p className="muted" role="status">{duvodNedostupnosti(p, true)}.</p> : null}
       {!pripojeno ? <p className="pruh spojeni" role="status">Čekám na spojení s Centrem.</p> : null}
       {chyba ? <p className="pruh spojeni" role="alert">{chyba}</p> : null}
     </List>
@@ -352,6 +355,7 @@ export default function MedvidekScreen() {
   const { snapshot, spojeni, pripojeno, medvidci } = useMedvidci();
   const p = medvidci.find((p) => p.device.id === id);
   const v = p && snapshot ? slozitVysetreni(snapshot, id) : null;
+  const predani = usePredani(p ? [p] : []);
 
   const zpet = () => (window.history.length > 1 ? navigate(-1) : navigate('/', { replace: true }));
   const hlava = (
@@ -380,22 +384,34 @@ export default function MedvidekScreen() {
     );
   }
 
+  if (predani.blokovane.has(id) && !p.spojeni?.nepotvrzeno) {
+    return (
+      <>
+        {hlava}
+        <main className="screen bez-tabu" id="obsah">
+          <StavPredani predani={predani} />
+          <p className="muted">Zkontrolujte aktuální stav medvídka v přehledu oddělení.</p>
+          <Link className="btn" to="/">Zpět na oddělení</Link>
+        </main>
+      </>
+    );
+  }
+
   // Při změně návštěvy ihned zahodit potvrzení, rozepsanou zprávu i rozpracovaný krok.
   // U starších záznamů bez návštěvy se může změnit jen jméno či věk u stejného medvídka.
-  const klic = JSON.stringify([id, p.device.oddeleni, p.vydan, v.navsteva?.id, p.device.CHILD_NAME, p.device.CHILD_AGE]);
-  return <>{hlava}<DetailMedvidka key={klic} p={p} v={pripojeno ? v : { ...v, dostupny: false }} pripojeno={pripojeno} /></>;
+  const klic = JSON.stringify([id, p.device.mac, p.device.oddeleni, p.vydan, v.navsteva?.id, p.device.CHILD_NAME, p.device.CHILD_AGE]);
+  return <>{hlava}<DetailMedvidka key={klic} p={p} v={pripojeno ? v : { ...v, dostupny: false }} pripojeno={pripojeno} predani={predani} /></>;
 }
 
-function DetailMedvidka({ p, v, pripojeno }: { p: PohledZarizeni; v: PohledVysetreni; pripojeno: boolean }) {
+function DetailMedvidka({ p, v, pripojeno, predani }: { p: PohledZarizeni; v: PohledVysetreni; pripojeno: boolean; predani: PredaniMedvidka }) {
   const id = p.device.id;
   const faze = v.faze;
   const { odesilam, chyba, poslat } = useKroky(id, faze, v.navsteva?.id ?? null);
-  const [zahajeno, setZahajeno] = useState(false);
   const [vydat, setVydat] = useState(false);
   const [vratit, setVratit] = useState<{ navsteva: string | null } | null>(null);
-  const bezi = p.vydan && (faze != null || odesilam != null || zahajeno);
+  const bezi = p.vydan && faze != null;
   const konec = faze != null && faze === v.kroky[v.kroky.length - 1];
-  const dalsi = dalsiKrok(v.kroky, odesilam ?? faze);
+  const dalsi = dalsiKrok(v.kroky, faze);
 
   // Během vyšetření displej nezhasne (sestra má ruce plné a telefon položený).
   const drzet = bezi && !konec;
@@ -412,6 +428,7 @@ function DetailMedvidka({ p, v, pripojeno }: { p: PohledZarizeni; v: PohledVyset
     <>
       <main className="screen bez-tabu" id="obsah" data-hugo-vysetreni={bezi ? '' : undefined}>
         <Hlava p={p} v={v} dychani={vychoziDech} pripojeno={pripojeno} />
+        <StavPredani predani={predani} />
 
         {vychoziDech ? <Dychani /> : null}
 
@@ -433,7 +450,7 @@ function DetailMedvidka({ p, v, pripojeno }: { p: PohledZarizeni; v: PohledVyset
                   {v.vysetreniText}
                   <small>{konec ? 'hotovo' : bezi ? 'probíhá' : 'nezačalo'}</small>
                 </h2>
-                {bezi ? (
+                {bezi || odesilam ? (
                   <Kroky v={v} odesilam={odesilam} />
                 ) : (
                   <p className="muted">Po zahájení povede Hugo dítě krok za krokem: {v.kroky.map((k) => KROK_POPIS[k]).join(', ')}. Další krok pošlete tlačítkem dole nebo tlačítkem na medvídkovi.</p>
@@ -454,7 +471,7 @@ function DetailMedvidka({ p, v, pripojeno }: { p: PohledZarizeni; v: PohledVyset
               <ChevronRight className="chevron" aria-hidden />
             </Link>
 
-            <JazykAZprava v={v} />
+            <JazykAZprava v={v} pripojeno={pripojeno} />
           </>
         )}
 
@@ -468,32 +485,31 @@ function DetailMedvidka({ p, v, pripojeno }: { p: PohledZarizeni; v: PohledVyset
       {(p.vydan ? v.kroky.length > 0 : lzeVydat) ? <div className="dole">
         {!p.vydan ? (
           <Tlacitko varianta="primarni" velke ikona={<UserPlus aria-hidden />} onClick={() => setVydat(true)}>Vydat dítěti</Tlacitko>
+        ) : odesilam ? (
+          <p role="status" className="muted">Čekám na potvrzení kroku „{KROK_POPIS[odesilam]}“.</p>
         ) : !bezi ? (
           <Tlacitko
             varianta="primarni"
             velke
             disabled={zakazano}
             ikona={<Play aria-hidden />}
-            onClick={() => {
-              setZahajeno(true);
-              void poslat(v.kroky[0]);
-            }}
+            onClick={() => void poslat(v.kroky[0])}
           >
             Zahájit vyšetření
           </Tlacitko>
         ) : dalsi ? (
-          <Tlacitko varianta="primarni" velke disabled={zakazano || odesilam != null} ikona={<SkipForward aria-hidden />} onClick={() => { nativni.hmat('potvrzeni'); void poslat(dalsi); }}>
+          <Tlacitko varianta="primarni" velke disabled={zakazano} ikona={<SkipForward aria-hidden />} onClick={() => void poslat(dalsi)}>
             {dalsi === v.kroky[v.kroky.length - 1] ? 'Hotovo' : `Další: ${KROK_POPIS[dalsi]}`}
           </Tlacitko>
-        ) : (
+        ) : konec ? (
           <p className="muted" style={{ textAlign: 'center', padding: '0.75rem 0' }}>
-            Vyšetření je hotové.{jeStrach(v.po) ? '' : ' Hugo se dítěte zeptá, jak se cítí.'}
+            Vyšetření je hotové.{jeStrach(v.po) ? '' : ' Čekáme na odpověď dítěte.'}
           </p>
-        )}
+        ) : null}
       </div> : null}
 
-      <VydatList otevreno={vydat} zarizeniId={id} oddeleni={p.device.oddeleni} onZavrit={() => setVydat(false)} />
-      {vratit ? <VratitList p={p} navsteva={vratit.navsteva} pripojeno={pripojeno} onZavrit={() => setVratit(null)} /> : null}
+      <VydatList otevreno={vydat} predani={predani} zarizeniId={id} oddeleni={p.device.oddeleni} onZavrit={() => setVydat(false)} />
+      {vratit ? <VratitList p={p} predat={predani.predat} navsteva={vratit.navsteva} pripojeno={pripojeno} onZavrit={() => setVratit(null)} /> : null}
     </>
   );
 }

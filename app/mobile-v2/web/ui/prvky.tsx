@@ -4,6 +4,7 @@ import { Delete } from 'lucide-react';
 import { usePriSkryti } from '@client/ucty/heslo';
 import { useUcet } from '@client/ucty/ucet';
 import { nativni } from '../lib/native';
+import type { PredaniMedvidka } from '../lib/predani';
 import { useZpet } from '../lib/stav';
 
 /* ------------------------------------------------------------------ kruh medvídka */
@@ -239,6 +240,23 @@ export function PinKlavesnice({ onHotovo, chyba, zaneprazdneno }: { onHotovo: (p
 }
 
 /* ------------------------------------------------------------------ oznámení */
+
+/** Výsledek předání zůstává čitelný i po zavření listu, bez časového limitu. */
+export function StavPredani({ predani }: { predani: PredaniMedvidka }) {
+  const posledni = useRef<HTMLDivElement>(null);
+  const zprava = predani.zpravy.at(-1);
+  useEffect(() => {
+    if (zprava && !document.querySelector('[aria-modal="true"]')) {
+      posledni.current?.scrollIntoView({ block: 'center' });
+    }
+  }, [zprava?.id, zprava?.text]);
+  return predani.zpravy.map(({ id, nazev, text, zavrit }) => (
+    <div key={id} className="pruh zvuk" ref={id === zprava?.id ? posledni : undefined}>
+      <p role="status" style={{ overflowWrap: 'anywhere' }}><strong>{nazev}</strong> · {text}</p>
+      {zavrit ? <Tlacitko male varianta="tiche" onClick={zavrit} aria-label={`Skrýt oznámení pro medvídka ${nazev}`}>Skrýt</Tlacitko> : null}
+    </div>
+  ));
+}
 
 export interface Toast {
   id: number;

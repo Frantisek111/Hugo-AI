@@ -14,7 +14,8 @@ import { kodJazyka, stitekStrachu, strachTon } from '@client/vysetreni/model';
 import { slozitVysetreni } from '@client/vysetreni/useVysetreni';
 import { let_, nastavitOddeleni, useTed, useVybraneOddeleni, useZpet } from '../lib/stav';
 import { duvodNedostupnosti, mluvi, porovnatMisto, useMedvidci, volny } from '../lib/medvidci';
-import { Kruh, List, Tlacitko } from '../ui/prvky';
+import { usePredani } from '../lib/predani';
+import { Kruh, List, StavPredani, Tlacitko } from '../ui/prvky';
 import { Pruhy } from './Volani';
 import { VydatList } from './Vydat';
 
@@ -50,7 +51,8 @@ function RadekUDitete({ p, misto, snapshot, ted }: { p: PohledZarizeni; misto: s
           {v?.faze ? <span className="stitek" data-ton={posledni ? 'go' : 'brand'}>{posledni ? 'Hotovo' : KROK_POPIS[v.faze]}</span> : null}
           {strach ? <span className="stitek" data-ton={v?.po != null ? (strachTon(v.po) === 'ok' ? 'go' : strachTon(v.po) === 'warn' ? 'ask' : 'err') : undefined}>{strach}</span> : null}
           {jazyk ? <span className="stitek">{jazyk}</span> : null}
-          {p.stav === 'offline' ? <span className="stitek" data-ton="err">Odpojený, naposledy {videnoText(p, ted)}</span> : null}
+          {p.spojeni?.nepotvrzeno ? <span className="stitek" data-ton="ask">{p.stavText}</span>
+            : p.stav === 'offline' ? <span className="stitek" data-ton="err">Odpojený, naposledy {videnoText(p, ted)}</span> : null}
           {chyba ? <span className="stitek" data-ton="ask">{chyba}</span> : null}
         </span>
       </span>
@@ -161,6 +163,7 @@ function Seznam({ seznam, snapshot, oddeleni, pripojeno, ted }: {
   seznam: PohledZarizeni[]; snapshot: Snapshot; oddeleni: string; pripojeno: boolean; ted: number;
 }) {
   const [vydat, setVydat] = useState<{ id: string | null } | null>(null);
+  const predani = usePredani(seznam);
   const [dotaz, setDotaz] = useState('');
   const pole = useRef<HTMLInputElement>(null);
   useZpet(!!dotaz, () => setDotaz(''));
@@ -176,12 +179,13 @@ function Seznam({ seznam, snapshot, oddeleni, pripojeno, ted }: {
     return slova.every((s) => text.includes(s));
   }) : seznam;
   const uDeti = vysledky.filter((p) => p.vydan);
-  const volni = pripojeno ? vysledky.filter(volny) : [];
+  const volni = pripojeno ? vysledky.filter((p) => volny(p) && !predani.blokovane.has(p.device.id)) : [];
   const nedostupni = vysledky.filter((p) => !p.vydan && (!pripojeno || !volny(p)));
   const misto = ({ device: d }: PohledZarizeni) => [d.umisteni, !oddeleni && d.oddeleni].filter(Boolean).join(', ');
 
   return (
     <>
+      <StavPredani predani={predani} />
       <div className="hledani-oddeleni">
         <div className="hledani-pole">
           <Search size={20} aria-hidden />
@@ -237,7 +241,7 @@ function Seznam({ seznam, snapshot, oddeleni, pripojeno, ted }: {
           </ul>
         </section>
       ) : null}
-      {vydat ? <VydatList otevreno zarizeniId={vydat.id} oddeleni={oddeleni} onZavrit={() => setVydat(null)} /> : null}
+      {vydat ? <VydatList otevreno predani={predani} zarizeniId={vydat.id} oddeleni={oddeleni} onZavrit={() => setVydat(null)} /> : null}
     </>
   );
 }
