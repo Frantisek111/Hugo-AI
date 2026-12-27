@@ -1,7 +1,7 @@
 /** Typovaný klient API. Kontrakt viz src/shared/api.ts. */
 import type { FhirOperace, HledaniPacientu, IrisStav, IrisTest, NabidkaPacientu, NavstevaFhir, ProfilHugo, ProfilRequest, UcinekHuga } from '@shared/iris';
 import { Diagnostika, type ApiError, type ExportNahled, type NewDeviceRequest, type UpravaZarizeni, type ZapisVysledek } from '@shared/api';
-import { Upozorneni, type Dnes, type FirmwareSoubor, type ParovaniRequest, type PrikazRequest, type PrikazVysledek, type SouhrnDne, type UlozenaUdalost, type VydatRequest } from '@shared/udalosti';
+import { Upozorneni, type Dnes, type FirmwareSoubor, type ParovaniRequest, type PrikazRequest, type PrikazVysledek, type PuvodniZarizeniParovani, type SouhrnDne, type UlozenaUdalost, type VydatRequest } from '@shared/udalosti';
 import type { Jazyk, Krok } from '@shared/protokol';
 import { SpravovanyUcet, UcetSHeslem, UcetStav, type NovyUzivatel, type PrvniSpravce, type UpravaUzivatele, type UzivatelVerejny, type ZaznamCinnosti } from '@shared/ucty';
 import type { NovaNavsteva, StavNavstevy } from '@shared/rodic';
@@ -299,6 +299,10 @@ async function potvrzenyZapis<T>(
   } catch (error) {
     if (error instanceof ApiChyba && error.status >= 400 && error.status < 500 && error.status !== 408) throw error;
     if (error instanceof ApiChyba && error.status === 503 && method === 'POST'
+      && (url === '/api/parovani' || url.endsWith('/odparovat'))
+      && (error.message === 'Přístup medvídka se nepodařilo zrušit. Zkontrolujte úložiště Centra a párování.'
+        || error.message === 'Původní přístup byl zrušen. Záznam zůstal bez párování. Obnovte seznam a ověřte medvídka i jeho umístění.')) throw error;
+    if (error instanceof ApiChyba && error.status === 503 && method === 'POST'
       && (url.endsWith('/rodic') || url.startsWith('/api/domov/ucty') || url.endsWith('/domov'))
       && (error.message === 'Přístup pro rodiče není nastavený. Požádejte správce Centra.'
         || error.message === 'Spojení s aplikací rodičů se přerušilo. Zkuste to po obnovení spojení.')) throw error;
@@ -357,6 +361,19 @@ function jenPotvrzeni(odpoved: unknown) {
     && Object.keys(odpoved).length === 1 ? true : null;
 }
 
+function sparovat(req: ParovaniRequest, existujiciId: readonly string[], signal?: AbortSignal) {
+  return potvrzenyZapis('POST', '/api/parovani', req, 12_000,
+    'Centrum nepotvrdilo spárování. Zkontrolujte adresu MAC a umístění v seznamu medvídků.', (raw) => {
+      const vysledek = Device.safeParse(raw);
+      if (!vysledek.success) return null;
+      const d = vysledek.data;
+      if (req.id ? d.id !== req.id : existujiciId.includes(d.id)) return null;
+      if (d.mac !== req.mac || d.nazev !== req.nazev || d.oddeleni !== req.oddeleni || d.umisteni !== req.umisteni
+        || d.CHILD_NAME || d.CHILD_AGE || d.pas || d.pamet.length) return null;
+      return d;
+    }, signal);
+}
+
 async function smazatPamet(id: string, navsteva: string | null, revize: string, index?: number): Promise<void> {
   if (!/^[a-f0-9]{64}$/.test(revize) || (index !== undefined && (!Number.isSafeInteger(index) || index < 0))) {
     throw new ApiChyba(409, { chyba: 'Paměť se mezitím změnila. Zkontrolujte aktuální seznam.' });
@@ -410,9 +427,13 @@ export const api = {
     call<SouhrnDne>('POST', `/api/dnes/${e(id)}/pregenerovat`, { navsteva }, signal),
 
   /* FÁZE 3 – párování, vydání dítěti, příkazy, firmware (správce) */
-  sparovat: (req: ParovaniRequest) => call<Device>('POST', '/api/parovani', req),
-  odmitnout: (mac: string, od: string) => call<{ ok: true }>('DELETE', `/api/parovani/${e(mac)}`, { od }),
-  odparovat: (id: string, mac: string) => call<{ ok: true }>('POST', `/api/zarizeni/${e(id)}/odparovat`, { mac }),
+  sparovat,
+  odmitnout: (mac: string, od: string, signal?: AbortSignal) =>
+    potvrzenyZapis('DELETE', `/api/parovani/${e(mac)}`, { od }, 12_000,
+      'Centrum nepotvrdilo odmítnutí. Zkontrolujte seznam žádostí o spárování.', jenPotvrzeni, signal),
+  odparovat: (id: string, mac: string, puvodni: PuvodniZarizeniParovani, signal?: AbortSignal) =>
+    potvrzenyZapis('POST', `/api/zarizeni/${e(id)}/odparovat`, { mac, puvodni }, 12_000,
+      'Centrum nepotvrdilo odpárování. Než medvídka předáte, zkontrolujte jeho přístup v seznamu medvídků.', jenPotvrzeni, signal),
   /** FÁZE 5: jazyk dítěte jde ve „vydat“ (výchozí cs) */
   vydat: (id: string, req: VydatRequest, { mac, oddeleni }: Pick<Device, 'mac' | 'oddeleni'>) =>
     prikazMedvidkovi(id, 'vydat', { ...req, cil: { mac, oddeleni } }),

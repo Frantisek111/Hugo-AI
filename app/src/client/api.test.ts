@@ -24,6 +24,80 @@ describe('uložení nastavení medvídka', () => {
   const uprava = upravaZarizeni(pred, { umisteni: 'Pokoj 2', DEFAULT_VOLUME: 0 }, navsteva);
   const po = { ...pred, umisteni: uprava.umisteni, DEFAULT_VOLUME: 0, poznamka: 'Nová poznámka' };
 
+  const puvodni = { nazev: pred.nazev, oddeleni: pred.oddeleni, umisteni: pred.umisteni };
+  const priradit = { mac: '02:48:55:47:4F:02', ceka_od: '2026-03-04T10:11:12.000Z', puvodni_mac: '',
+    nazev: 'Eda', oddeleni: 'Odběry', umisteni: 'Pokoj 3' };
+
+  it('uzná jen spárování správného zařízení na správném místě bez údajů dítěte', async () => {
+    const d = { ...pred, nazev: priradit.nazev, umisteni: priradit.umisteni, mac: priradit.mac, pamet: [] };
+    const vymena = { ...priradit, id: pred.id, puvodni, puvodni_mac: pred.mac };
+    const sit = vi.fn();
+    vi.stubGlobal('fetch', sit);
+    await expect(api.sparovat(vymena, [pred.id])).rejects.toMatchObject({ status: 401 });
+    expect(sit).not.toHaveBeenCalled();
+    nastavitPohled(pohled);
+    for (const zmena of [{ id: 'hugo-99' }, { mac: pred.mac }, { nazev: 'Jiný' }, { umisteni: '' },
+      { oddeleni: 'Jiné' }, { CHILD_NAME: 'Zorka' }, { CHILD_AGE: '0' }, { pas: true }, { pamet: ['Údaj'] }]) {
+      sit.mockResolvedValueOnce(Response.json({ ...d, ...zmena }));
+      await expect(api.sparovat(vymena, [pred.id])).rejects.toMatchObject({
+        status: 0, message: expect.stringMatching(/^Centrum nepotvrdilo spárování/),
+      });
+    }
+    sit.mockResolvedValueOnce(Response.json(d)).mockResolvedValueOnce(Response.json(d))
+      .mockResolvedValueOnce(Response.json({ ...d, id: 'hugo-99' }));
+    await expect(api.sparovat(vymena, [pred.id])).resolves.toEqual(d);
+    await expect(api.sparovat(priradit, [pred.id])).rejects.toMatchObject({ status: 0 });
+    await expect(api.sparovat(priradit, [pred.id])).resolves.toMatchObject({ id: 'hugo-99' });
+  });
+
+  it('při nedokončené výměně zachová pokyn k obnově seznamu a skryje technickou chybu', async () => {
+    nastavitPohled(pohled);
+    const chyba = 'Původní přístup byl zrušen. Záznam zůstal bez párování. Obnovte seznam a ověřte medvídka i jeho umístění.';
+    const sit = vi.fn().mockResolvedValueOnce(Response.json({ chyba }, { status: 503 }))
+      .mockResolvedValueOnce(Response.json({ chyba: 'Service Unavailable' }, { status: 503 }));
+    vi.stubGlobal('fetch', sit);
+    const vymena = { ...priradit, id: pred.id, puvodni, puvodni_mac: pred.mac };
+    await expect(api.sparovat(vymena, [pred.id])).rejects.toMatchObject({ status: 503, message: chyba });
+    await expect(api.sparovat(vymena, [pred.id])).rejects.toMatchObject({
+      status: 0, message: expect.stringMatching(/^Centrum nepotvrdilo spárování/),
+    });
+  });
+
+  it('bez úplného potvrzení nepovažuje odmítnutí ani odpárování za úspěšné', async () => {
+    nastavitPohled(pohled);
+    for (const odeslat of [() => api.odmitnout(priradit.mac, priradit.ceka_od), () => api.odparovat(pred.id, pred.mac, puvodni)]) {
+      const sit = vi.fn().mockResolvedValueOnce(new Response(null, { status: 204 }))
+        .mockResolvedValueOnce(Response.json({ ok: true }, { status: 202 }))
+        .mockResolvedValueOnce(Response.json({ ok: true, zprava: 'Zorka' }))
+        .mockResolvedValueOnce(Response.json({ ok: false }))
+        .mockResolvedValueOnce(Response.json({ ok: true }));
+      vi.stubGlobal('fetch', sit);
+      for (let i = 0; i < 4; i++) await expect(odeslat()).rejects.toMatchObject({ status: 0 });
+      await expect(odeslat()).resolves.toBe(true);
+      expect(sit).toHaveBeenCalledTimes(5);
+    }
+  });
+
+  it('párování, odmítnutí i odpárování mají lhůtu včetně těla odpovědi a neopakují se', async () => {
+    vi.useFakeTimers();
+    nastavitPohled(pohled);
+    const sit = vi.fn().mockResolvedValue({ status: 200, ok: true, json: () => new Promise(() => {}) });
+    vi.stubGlobal('fetch', sit);
+    for (const odeslat of [() => api.sparovat(priradit, []), () => api.odmitnout(priradit.mac, priradit.ceka_od),
+      () => api.odparovat(pred.id, pred.mac, puvodni)]) {
+      const chyba = expect(odeslat()).rejects.toMatchObject({ status: 0, message: expect.stringMatching(/^Centrum nepotvrdilo/) });
+      const { signal, headers } = sit.mock.calls.at(-1)![1];
+      expect(headers.get('X-Hugo-Pohled')).toBe(pohled);
+      await vi.advanceTimersByTimeAsync(11_999);
+      expect(signal.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await chyba;
+      expect(signal.aborted).toBe(true);
+    }
+    expect(sit).toHaveBeenCalledTimes(3);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it('při vydání pošle jen vybranou adresu a oddělení, cizí údaje z odpovědi nezobrazí', async () => {
     const req = { jmeno: 'Týna', vek: '7', vysetreni: 'odber', zacit: false } as const;
     const sit = vi.fn().mockResolvedValueOnce(Response.json({ ok: true, zprava: 'Tajný text', odlozeno: true }))

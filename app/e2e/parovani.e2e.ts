@@ -5,12 +5,13 @@ import { MEDVIDEK, ODDELENI, SPRAVCE, pripravit, prihlasitUI } from './pomocnici
 const nova = '02:48:55:47:4F:02';
 
 /** Pouze simulátor. Události i odpovědi na změny párování řídí test, aby šlo změnit stav i během potvrzení. */
-async function nastaveni(page: Page) {
+async function nastaveni(page: Page, odpoved: 'platna' | 'jinyPokoj' | 'prazdna' = 'platna') {
   const { medvidek: id } = await pripravit();
   await prihlasitUI(page, SPRAVCE);
   await expect(page.getByRole('heading', { name: 'Medvídci', level: 1 })).toBeVisible();
   const stav: Snapshot = await (await page.request.get('/api/stav')).json();
-  const bruno = stav.zarizeni.find((d) => d.id === id)!;
+  const bruno = { ...stav.zarizeni.find((d) => d.id === id)!, CHILD_NAME: '', CHILD_AGE: '', pamet: [], pas: false };
+  const puvodni = { nazev: bruno.nazev, oddeleni: bruno.oddeleni, umisteni: bruno.umisteni };
   const druha = { ...bruno, id: 'hugo-99', nazev: 'Běla', umisteni: 'Pokoj 2', mac: '02:48:55:47:4F:03' };
   const zadost = { mac: nova, od: new Date().toISOString(), ip: '192.0.2.1', fw: '1.0', rssi: -65 };
   const offline = { ...stav.spojeni![id], pripojeno: false, v_rozhovoru: false, stav: null };
@@ -48,7 +49,11 @@ async function nastaveni(page: Page) {
     const data = req.postData() ? req.postDataJSON() : undefined;
     pozadavky.push({ metoda: req.method(), cesta, data });
     await cekani;
-    await route.fulfill({ json: cesta === '/api/parovani' ? { ...bruno, ...data } : { ok: true } });
+    if (odpoved === 'prazdna') return route.fulfill({ status: 204 });
+    await route.fulfill({ json: cesta === '/api/parovani' ? {
+      ...bruno, id: data.id ?? 'hugo-03', mac: data.mac, nazev: data.nazev, oddeleni: data.oddeleni,
+      umisteni: odpoved === 'jinyPokoj' ? 'Pokoj 71' : data.umisteni,
+    } : { ok: true } });
   });
   await page.goto('/nastaveni#s-parovani');
   const sekce = page.getByRole('region', { name: 'Párování medvídků' });
@@ -59,7 +64,7 @@ async function nastaveni(page: Page) {
   const odparovat = sekce.getByRole('button', { name: 'Odpárovat medvídka ' + MEDVIDEK.nazev });
   const dialog = page.getByRole('dialog');
   const tlacitko = (name: string) => dialog.getByRole('button', { name, exact: true });
-  return { id, stav, zadost, offline, poslat, pozadavky, pokracovat, sekce, parovat, odparovat, dialog, tlacitko };
+  return { id, stav, puvodni, zadost, offline, poslat, pozadavky, pokracovat, sekce, parovat, odparovat, dialog, tlacitko };
 }
 
 test('nový medvídek vyžaduje oddělení a dvojí potvrzení odešle jedinou žádost', async ({ page }, info) => {
@@ -94,14 +99,16 @@ test('nový medvídek vyžaduje oddělení a dvojí potvrzení odešle jedinou �
   expect(pozadavky).toHaveLength(1);
   expect(pozadavky[0]).toMatchObject({ metoda: 'POST', cesta: '/api/parovani', data: { mac: nova, ceka_od: zadost.od, puvodni_mac: '', nazev: 'Medvídek Eda', oddeleni: ODDELENI } });
   expect(pozadavky[0].data).not.toHaveProperty('id');
+  expect(pozadavky[0].data).not.toHaveProperty('puvodni');
 });
 
 test('výměna ukáže obě adresy a vyžádá novou kontrolu po změně cíle nebo žádosti', async ({ page }, info) => {
-  const { id, stav, zadost, poslat, parovat, dialog, tlacitko, pokracovat, pozadavky } = await nastaveni(page);
+  const { id, stav, puvodni, zadost, poslat, parovat, dialog, tlacitko, pokracovat, pozadavky } = await nastaveni(page);
   pokracovat();
   const vymena = async () => {
     await parovat.click();
     await dialog.getByLabel('Záznam medvídka').selectOption(id);
+    await dialog.getByLabel('Místnost (nepovinné)').fill(' Pokoj 8 ');
     await tlacitko('Zkontrolovat výměnu').click();
     await expect(tlacitko('Zpět')).toBeFocused();
     await expect(dialog).toContainText(MEDVIDEK.mac);
@@ -135,11 +142,64 @@ test('výměna ukáže obě adresy a vyžádá novou kontrolu po změně cíle n
   await tlacitko('Nahradit párování').click();
   await expect(dialog).toBeHidden();
   expect(pozadavky).toHaveLength(1);
-  expect(pozadavky[0].data).toMatchObject({ id, mac: nova, ceka_od: obnovenyCas, puvodni_mac: MEDVIDEK.mac, oddeleni: ODDELENI });
+  expect(pozadavky[0].data).toEqual({ id, mac: nova, ceka_od: obnovenyCas, puvodni_mac: MEDVIDEK.mac, puvodni,
+    nazev: MEDVIDEK.nazev, oddeleni: ODDELENI, umisteni: 'Pokoj 8' });
+});
+
+test('volný záznam ukáže původní i novou místnost a jiné potvrzení nepřijme', async ({ page }, info) => {
+  const { zadost, parovat, dialog, tlacitko, pokracovat, pozadavky } = await nastaveni(page, 'jinyPokoj');
+  await page.setViewportSize({ width: 320, height: 750 });
+  await parovat.click();
+  await dialog.getByLabel('Záznam medvídka').selectOption('hugo-99');
+  await dialog.getByLabel('Místnost (nepovinné)').fill('Pokoj 3');
+  await tlacitko('Zkontrolovat párování').click();
+  await expect(tlacitko('Zpět')).toBeFocused();
+  await expect(dialog).toContainText('Pokoj 2');
+  await expect(dialog).toContainText('Pokoj 3');
+  await expect(dialog).toContainText(nova);
+  await expect(dialog).not.toContainText('02:48:55:47:4F:03');
+  await dialog.screenshot({ path: info.outputPath('mistnost-320.png'), animations: 'disabled' });
+  await tlacitko('Spárovat medvídka').click();
+  pokracovat();
+  await expect(dialog).toContainText('Centrum nepotvrdilo spárování.');
+  await expect(dialog).not.toContainText('Pokoj 71');
+  await expect(tlacitko('Zavřít')).toBeFocused();
+  await expect(tlacitko('Spárovat medvídka')).toHaveCount(0);
+  await expect(page.getByText('Párování dokončeno.', { exact: false })).toHaveCount(0);
+  await expect.poll(() => dialog.evaluate((d) => d.scrollWidth <= d.clientWidth && d.getBoundingClientRect().right <= innerWidth)).toBe(true);
+  await dialog.screenshot({ path: info.outputPath('nepotvrzeno-320.png'), animations: 'disabled' });
+  await page.keyboard.press('Enter');
+  await expect(dialog).toBeHidden();
+  expect(pozadavky).toEqual([{ metoda: 'POST', cesta: '/api/parovani', data: {
+    id: 'hugo-99', mac: nova, ceka_od: zadost.od, puvodni_mac: '',
+    puvodni: { nazev: 'Běla', oddeleni: ODDELENI, umisteni: 'Pokoj 2' },
+    nazev: 'Běla', oddeleni: ODDELENI, umisteni: 'Pokoj 3',
+  } }]);
+});
+
+test('prázdná odpověď nestačí k odmítnutí ani odpárování, návrat požadavek neopakuje', async ({ page }) => {
+  const { parovat, odparovat, dialog, tlacitko, pokracovat, pozadavky } = await nastaveni(page, 'prazdna');
+  pokracovat();
+  await parovat.click();
+  await tlacitko('Odmítnout').click();
+  await tlacitko('Odmítnout žádost').click();
+  await expect(dialog).toContainText('Centrum nepotvrdilo odmítnutí.');
+  await expect(tlacitko('Zavřít')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(dialog).toBeHidden();
+  await odparovat.click();
+  await tlacitko('Odpárovat').click();
+  await expect(dialog).toContainText('Centrum nepotvrdilo odpárování.');
+  await expect(tlacitko('Zavřít')).toBeFocused();
+  await expect(tlacitko('Odpárovat')).toHaveCount(0);
+  await page.keyboard.press('Enter');
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText(/už nemá přístup k Centru|nebude žádost z této adresy nabízet/)).toHaveCount(0);
+  expect(pozadavky.map((p) => p.metoda)).toEqual(['DELETE', 'POST']);
 });
 
 test('obnova vrácení patří stejnému medvídkovi a odpárování vyžaduje aktuální stav', async ({ page }, info) => {
-  const { id, zadost, offline, poslat, odparovat, sekce, dialog, tlacitko, pokracovat, pozadavky } = await nastaveni(page);
+  const { id, puvodni, zadost, offline, poslat, odparovat, sekce, dialog, tlacitko, pokracovat, pozadavky } = await nastaveni(page);
   await page.setViewportSize({ width: 320, height: 780 });
   pokracovat();
   await odparovat.click();
@@ -158,7 +218,7 @@ test('obnova vrácení patří stejnému medvídkovi a odpárování vyžaduje a
   expect(pozadavky).toHaveLength(0);
   await tlacitko('Obnovit párování').click();
   await expect(dialog).toBeHidden();
-  expect(pozadavky[0].data).toMatchObject({ id, mac: MEDVIDEK.mac, puvodni_mac: MEDVIDEK.mac, ceka_od: zadost.od });
+  expect(pozadavky[0].data).toMatchObject({ id, mac: MEDVIDEK.mac, puvodni_mac: MEDVIDEK.mac, ceka_od: zadost.od, puvodni });
   await poslat({});
   await odparovat.click();
   await page.evaluate(() => { window.dispatchEvent(new Event('vypadek')); });
@@ -170,7 +230,7 @@ test('obnova vrácení patří stejnému medvídkovi a odpárování vyžaduje a
   await tlacitko('Odpárovat').click();
   await expect(dialog).toBeHidden();
   expect(pozadavky).toHaveLength(2);
-  expect(pozadavky[1]).toMatchObject({ metoda: 'POST', cesta: '/api/zarizeni/' + id + '/odparovat', data: { mac: MEDVIDEK.mac } });
+  expect(pozadavky[1]).toEqual({ metoda: 'POST', cesta: '/api/zarizeni/' + id + '/odparovat', data: { mac: MEDVIDEK.mac, puvodni } });
 });
 
 test('na Přehledu nelze odmítnout novou žádost místo původní', async ({ page }) => {
@@ -194,7 +254,7 @@ test('na Přehledu nelze odmítnout novou žádost místo původní', async ({ p
 });
 
 test('obě cesty z panelu zobrazují adresu a nepřevezmou nově spárovaného medvídka', async ({ page }) => {
-  const { id, stav, poslat, pokracovat, pozadavky } = await nastaveni(page);
+  const { id, stav, puvodni, poslat, pokracovat, pozadavky } = await nastaveni(page);
   pokracovat();
   for (const tab of ['nastaveni', 'diagnostika']) {
     await page.goto('/zarizeni?zarizeni=' + id + '&tab=' + tab);
@@ -217,5 +277,5 @@ test('obě cesty z panelu zobrazují adresu a nepřevezmou nově spárovaného m
   await expect(page.getByRole('dialog', { name: 'Odpárovat medvídka?' })).toBeHidden();
   await expect(page.getByRole('dialog', { name: MEDVIDEK.nazev })).toBeHidden();
   await expect(page.getByRole('status').filter({ hasText: 'Smazání paměti není potvrzené.' })).toBeInViewport();
-  expect(pozadavky).toEqual([{ metoda: 'POST', cesta: '/api/zarizeni/' + id + '/odparovat', data: { mac: MEDVIDEK.mac } }]);
+  expect(pozadavky).toEqual([{ metoda: 'POST', cesta: '/api/zarizeni/' + id + '/odparovat', data: { mac: MEDVIDEK.mac, puvodni } }]);
 });
