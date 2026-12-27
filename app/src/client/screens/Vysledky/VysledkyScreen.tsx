@@ -17,13 +17,13 @@ import { useUcet } from '../../ucty/ucet';
 import { UcinekHuga } from './UcinekHuga';
 import { ExportVysledku } from './ExportVysledku';
 import { Graf, Legenda, nazevVysetreni } from './Graf';
-import { cislo, dataGrafu, jeObdobi, kdy, OBDOBI, overitVysledky, podpisNavstev, rozdeleni, snizeni, strankaVysledku, zmenaText, type Obdobi } from './model';
+import { cislo, dataGrafu, jeObdobi, kdy, OBDOBI, overitVysledky, platnyOdkazVysledku, podpisNavstev, rozdeleni, snizeni, strankaVysledku, zmenaText, type Obdobi } from './model';
 
 const VYCHOZI_OBDOBI: Obdobi = 'tyden';
 const VYSETRENI = Object.entries(PROCEDURA_POPIS).filter(([k]) => k !== '').map(([value, label]) => ({ value, label }));
 
 /** Načte výsledky pro filtr; výsledky předchozího filtru se nesmí ukázat pod novým výběrem. */
-function useVysledky({ obdobi, oddeleni, vysetreni }: FiltrVysledku) {
+function useVysledky({ obdobi, oddeleni, vysetreni }: FiltrVysledku, platnyVyber: boolean) {
   const { snapshot, spojeni } = useLive();
   const { zamceno, revizePohledu, uzivatel } = useUcet();
   const [pokus, setPokus] = useState(0);
@@ -33,10 +33,10 @@ function useVysledky({ obdobi, oddeleni, vysetreni }: FiltrVysledku) {
     && !!revizePohledu && snapshot.revize_pohledu === revizePohledu;
   // I návrat A → B → A je nové načtení. Dřívější odpověď ani otevřený export už neplatí.
   const rozsah = JSON.stringify([revizePohledu, uzivatel?.id, uzivatel?.role, uzivatel?.oddeleni]);
-  const dotaz = useMemo(() => pristup && uzivatel ? {
+  const dotaz = useMemo(() => pristup && platnyVyber && uzivatel ? {
     filtr: { obdobi, oddeleni, vysetreni },
     povolena: uzivatel.role === 'spravce' ? null : uzivatel.oddeleni,
-  } : null, [pristup, rozsah, obdobi, oddeleni, vysetreni, podpis, pokus]);
+  } : null, [pristup, platnyVyber, rozsah, obdobi, oddeleni, vysetreni, podpis, pokus]);
   const [vysledek, setVysledek] = useState<{ dotaz: typeof dotaz; v: Vysledky | null; chyba: string } | null>(null);
 
   useEffect(() => {
@@ -242,14 +242,28 @@ function JednotlivaVysetreni({ radky }: { radky: VysledkyRadek[] }) {
 
 export default function VysledkyScreen() {
   const [params, setParams] = useSearchParams();
-  const { oddeleni, nastavit } = useOddeleni();
+  const { oddeleni, nedostupneProVysledky, nastavit } = useOddeleni();
   const { spravce, oddeleni: svoje } = useRole();
   const { snapshot } = useLive();
+  const platnyVyber = !nedostupneProVysledky && platnyOdkazVysledku(params);
   const zAdresy = params.get('obdobi');
   const obdobi: Obdobi = jeObdobi(zAdresy) ? zAdresy : VYCHOZI_OBDOBI;
   const vysetreni = VYSETRENI.some((x) => x.value === params.get('vysetreni')) ? params.get('vysetreni')! : '';
   const filtr: FiltrVysledku = { obdobi, oddeleni, vysetreni };
-  const { v, chyba, obnovit, pristup } = useVysledky(filtr);
+  const { v, chyba, obnovit, pristup } = useVysledky(filtr, platnyVyber);
+
+  const filtry = useRef<HTMLDivElement>(null);
+  const vratitFokus = useRef(false);
+  const obnovitFiltry = () => {
+    vratitFokus.current = true;
+    nastavit('', new URLSearchParams());
+  };
+  useLayoutEffect(() => {
+    if (platnyVyber && vratitFokus.current) {
+      vratitFokus.current = false;
+      filtry.current?.querySelector<HTMLInputElement>('input:checked')?.focus();
+    }
+  }, [platnyVyber]);
 
   const nastavitParam = (klic: string, hodnota: string) => {
     const next = new URLSearchParams(params);
@@ -267,11 +281,8 @@ export default function VysledkyScreen() {
     const next = new URLSearchParams(params);
     next.set('obdobi', 'vse');
     next.delete('vysetreni');
-    if (oddeleni && !jedineOddeleni) {
-      nastavit('');
-      next.delete('oddeleni');
-    }
-    setParams(next, { replace: true });
+    if (oddeleni && !jedineOddeleni) nastavit('', next);
+    else setParams(next, { replace: true });
   };
 
   return (
@@ -282,34 +293,41 @@ export default function VysledkyScreen() {
         actions={v && v.radky.length > 0 ? <ExportVysledku filtr={filtr} pocet={v.pocet_vysetreni} /> : null}
       />
 
-      <div className="flex flex-wrap items-center gap-3">
-        <VyberObdobi hodnota={obdobi} onChange={(o) => nastavitParam('obdobi', o)} />
-        <div className="w-56 max-sm:w-full">
-          <Select
-            ariaLabel="Filtr oddělení"
-            value={jedineOddeleni ? svoje[0] : oddeleni}
-            onChange={nastavit}
-            options={oddeleniMoznosti}
-            placeholder={jedineOddeleni ? undefined : spravce ? 'Všechna oddělení' : 'Všechna moje oddělení'}
-            disabled={jedineOddeleni}
-          />
+      {!platnyVyber ? (
+        <Banner tone="warn" title="Výběr výsledků není platný"
+          action={<Button onClick={obnovitFiltry}>Obnovit výchozí filtry</Button>}>
+          Zkontrolujte odkaz. Po obnovení filtrů uvidíte výsledky za posledních 7 dní ze všech dostupných oddělení.
+        </Banner>
+      ) : (
+        <div ref={filtry} className="flex flex-wrap items-center gap-3">
+          <VyberObdobi hodnota={obdobi} onChange={(o) => nastavitParam('obdobi', o)} />
+          <div className="w-56 max-sm:w-full">
+            <Select
+              ariaLabel="Filtr oddělení"
+              value={jedineOddeleni ? svoje[0] : oddeleni}
+              onChange={nastavit}
+              options={oddeleniMoznosti}
+              placeholder={jedineOddeleni ? undefined : spravce ? 'Všechna oddělení' : 'Všechna moje oddělení'}
+              disabled={jedineOddeleni}
+            />
+          </div>
+          <div className="w-52 max-sm:w-full">
+            <Select ariaLabel="Filtr typu vyšetření" value={vysetreni} onChange={(x) => nastavitParam('vysetreni', x)} options={VYSETRENI} placeholder="Všechna vyšetření" />
+          </div>
+          <span role="status" className="sr-only">
+            {v ? `Obě hodnocení u ${v.pocet_s_merenim} z ${v.pocet_vysetreni} vyšetření.` : chyba ? '' : 'Načítám výsledky.'}
+          </span>
         </div>
-        <div className="w-52 max-sm:w-full">
-          <Select ariaLabel="Filtr typu vyšetření" value={vysetreni} onChange={(x) => nastavitParam('vysetreni', x)} options={VYSETRENI} placeholder="Všechna vyšetření" />
-        </div>
-        <span role="status" className="sr-only">
-          {v ? `Obě hodnocení u ${v.pocet_s_merenim} z ${v.pocet_vysetreni} vyšetření.` : chyba ? '' : 'Načítám výsledky.'}
-        </span>
-      </div>
+      )}
 
-      {chyba ? (
+      {platnyVyber && chyba ? (
         <Banner tone="danger" title="Výsledky se nenačetly" action={<Button onClick={obnovit}>Zkusit znovu</Button>}>
           {chyba}
         </Banner>
       ) : null}
 
       {!v ? (
-        chyba ? null : <SkeletonRows rows={5} columns={4} />
+        chyba || !platnyVyber ? null : <SkeletonRows rows={5} columns={4} />
       ) : (
         <div className="flex flex-col gap-5">
           {v.pocet_vysetreni === 0 ? (

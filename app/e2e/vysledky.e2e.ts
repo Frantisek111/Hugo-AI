@@ -333,3 +333,72 @@ for (const width of [320, 1280]) {
     await expect(csv).toBeVisible();
   });
 }
+
+test('chybný odkaz vyžaduje obnovení filtrů a neovlivní přehled z IRIS', async ({ page }, info) => {
+  await page.setViewportSize({ width: 320, height: 760 });
+  const dotazy: URL[] = [];
+  const data: Vysledky = {
+    obdobi: 'tyden', pocet_vysetreni: 1, pocet_s_merenim: 0, prumer_pred: null, prumer_po: null,
+    snizeni_body: null, snizeni_procent: null,
+    radky: [{
+      navsteva: 'n1', pred: null, po: 0, popisek: 'Zkušební výběr', cas: '2026-03-01T10:00:00Z',
+      oddeleni: ODDELENI, jazyk: 'cs', vysetreni: 'odber', souhrn: null,
+    }],
+  };
+  await page.route('**/api/vysledky*', (route) => {
+    dotazy.push(new URL(route.request().url()));
+    return route.fulfill({ json: data });
+  });
+  await page.route('**/api/iris/ucinek', (route) => route.fulfill({ json: {
+    zdroj: 'fhir', deti: 1, vyresene_prosby: 0,
+    podle_vysetreni: [{ vysetreni: 'ekg', pocet: 1, prumer_pred: 4, prumer_po: 1 }],
+  } }));
+  const obnovit = page.getByRole('button', { name: 'Obnovit výchozí filtry' });
+  const csv = page.getByRole('button', { name: 'Stáhnout CSV' });
+  const iris = page.getByRole('region', { name: /Přehled z IRIS podle druhu vyšetření/ });
+  for (const q of ['vysetreni=rtg', 'obdobi=den&obdobi=vse', 'vysetreni=ekg&oddelen=A', 'oddeleni=Nepristupne']) {
+    await page.goto('/vysledky?' + q);
+    await expect(iris).toBeVisible();
+    await expect(obnovit).toBeVisible();
+    await expect(csv).toHaveCount(0);
+    await expect(page.getByRole('table')).toHaveCount(0);
+    await expect(page.locator('body')).not.toContainText(/Zkušební výběr|Nepristupne/);
+    expect(new URL(page.url()).search).toBe('?' + q);
+    expect(dotazy).toHaveLength(0);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.screenshot({ path: info.outputPath('vysledky-odkaz-320.png'), animations: 'disabled' });
+  await obnovit.press('Enter');
+  await expect(page.getByRole('radio', { name: '7 dní' })).toBeFocused();
+  await expect(page.getByRole('table')).toContainText('Zkušební výběr');
+  await expect(csv).toBeVisible();
+  await expect(iris).toBeVisible();
+  expect(new URL(page.url()).search).toBe('');
+  expect(Object.fromEntries(dotazy[0].searchParams)).toEqual({ obdobi: 'tyden', oddeleni: ODDELENI });
+});
+
+test('správce obnoví smazané oddělení ve výsledcích výslovně, včetně uložené volby', async ({ page }) => {
+  const { osobni_cislo, heslo } = SPRAVCE;
+  expect((await page.request.post('/api/ucet/prihlasit', { data: { osobni_cislo, heslo } })).ok()).toBe(true);
+  let dotazy = 0;
+  await page.route('**/api/vysledky*', (route) => {
+    dotazy++;
+    return route.fulfill({ json: {
+      obdobi: 'tyden', pocet_vysetreni: 0, pocet_s_merenim: 0, prumer_pred: null, prumer_po: null,
+      snizeni_body: null, snizeni_procent: null, radky: [],
+    } });
+  });
+  const obnovit = page.getByRole('button', { name: 'Obnovit výchozí filtry' });
+  await page.goto('/vysledky?oddeleni=Odstraneno');
+  await expect(obnovit).toBeVisible();
+  await expect(page).toHaveURL(/oddeleni=Odstraneno/);
+  await page.evaluate(() => localStorage.setItem('hugo-oddeleni', 'Odstraneno'));
+  await page.goto('/vysledky');
+  await expect(obnovit).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('hugo-oddeleni'))).toBe('Odstraneno');
+  expect(dotazy).toBe(0);
+  await obnovit.click();
+  await expect(page.getByRole('heading', { name: 'Tomuto výběru neodpovídá žádné vyšetření' })).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('hugo-oddeleni'))).toBeNull();
+  expect(dotazy).toBeGreaterThan(0);
+});

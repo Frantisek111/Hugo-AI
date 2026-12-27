@@ -1,6 +1,6 @@
 /** Výsledky Centra. Zobrazíme jen úplnou odpověď pro právě vybraný rozsah. */
 import { z } from 'zod';
-import type { Snapshot } from '@shared/schema';
+import { Procedura, type Snapshot } from '@shared/schema';
 import { platneRadkyVysledku, souhrnVysledku, type Vysledky, type VysledkyRadek } from '@shared/vysetreni';
 import type { FiltrVysledku } from '../../api';
 import { bodu, jeStrach } from '../../vysetreni/model';
@@ -13,6 +13,20 @@ export const OBDOBI: { id: Obdobi; label: string }[] = [
   { id: 'vse', label: 'Vše' },
 ];
 export const jeObdobi = (v: string | null): v is Obdobi => OBDOBI.some((o) => o.id === v);
+
+/** Prázdná volba se v adrese vynechává. Odkaz nesmí tiše rozšířit výběr. */
+export function platnyOdkazVysledku(params: URLSearchParams): boolean {
+  const klice = new Set<string>();
+  for (const [klic, hodnota] of params) {
+    if (klice.has(klic) || !hodnota.trim()) return false;
+    klice.add(klic);
+    if (klic === 'obdobi' && jeObdobi(hodnota)) continue;
+    if (klic === 'vysetreni' && Procedura.safeParse(hodnota).success) continue;
+    if (klic === 'oddeleni' && hodnota.length <= 80) continue;
+    return false;
+  }
+  return true;
+}
 
 const Cislo = z.number().finite().nullable();
 const Odpoved = z.object({

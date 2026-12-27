@@ -1,9 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import { souhrnVysledku, type VysledkyRadek } from '@shared/vysetreni';
-import { bodyText, cestaSloupce, cislo, dataGrafu, dvaRadky, jeObdobi, MAX_SKUPINA, MIN_SKUPINA, overitVysledky, rozdeleni, sirkaSkupiny, snizeni, strankaVysledku, zmenaText } from './model';
+import { bodyText, cestaSloupce, cislo, dataGrafu, dvaRadky, jeObdobi, MAX_SKUPINA, MIN_SKUPINA, overitVysledky, platnyOdkazVysledku, rozdeleni, sirkaSkupiny, snizeni, strankaVysledku, zmenaText } from './model';
 
 const radek = (navsteva: string, cas: string, pred: number | null, po: number | null): VysledkyRadek => ({
   navsteva, popisek: 'Ema, 6 let', vysetreni: 'odber', oddeleni: 'A', jazyk: 'cs', cas, pred, po, souhrn: null,
+});
+
+describe('odkaz na výsledky', () => {
+  it('přijímá jen známé, neprázdné a jednoznačné filtry', () => {
+    for (const q of ['', 'obdobi=den', 'vysetreni=ekg&oddeleni=Odb%C4%9Bry&obdobi=vse']) {
+      expect(platnyOdkazVysledku(new URLSearchParams(q)), q).toBe(true);
+    }
+    for (const q of [
+      'obdobi=rok', 'obdobi=', 'vysetreni=rtg', 'vysetreni=', 'oddeleni=%20', 'oddeleni=' + 'a'.repeat(81),
+      'obdobi=den&obdobi=vse', 'vysetreni=ekg&vysetreni=ekg', 'oddeleni=A&oddelen%69=B',
+      'vysetren%69=ekg&navic=A', 'format=csv', 'oddelen=A', 'constructor=aaa', '__proto__=x',
+    ]) {
+      expect(platnyOdkazVysledku(new URLSearchParams(q)), q).toBe(false);
+    }
+  });
 });
 
 describe('ověření celého výběru před zobrazením', () => {
