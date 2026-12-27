@@ -4,6 +4,7 @@ import type { Device } from '@shared/schema';
 import { UROVEN_POPIS, type Upozorneni } from '@shared/udalosti';
 import { BEZ_SPOJENI, useLive, vypadek } from '../hooks/useLive';
 import { jenCas } from '../lib/format';
+import { usePriSkryti } from '../ucty/heslo';
 import { textChyby, ucet, useUcet } from '../ucty/ucet';
 import { Badge, Button, Dialog, Field, TextInput, cn } from '../ui';
 import { blokovatAplikaci } from '../ui/overlay';
@@ -37,6 +38,7 @@ function KartaPrivolani({ u, prvni }: { u: Upozorneni; prvni: boolean }) {
   const busy = overujiUcet || !!reakce?.ceka;
   const [overuji, setOveruji] = useState(false);
   const [kod, setKod] = useState('');
+  usePriSkryti(() => setKod(''));
   const [chyba, setChyba] = useState<string | undefined>();
   const popisId = useId();
 
@@ -69,16 +71,15 @@ function KartaPrivolani({ u, prvni }: { u: Upozorneni; prvni: boolean }) {
       return;
     }
     setOverujiUcet(true);
+    setKod('');
     setChyba(undefined);
     try {
       await ucet.odemknout(jePin ? { pin: kod } : { heslo: kod });
     } catch (err) {
-      setKod('');
       setChyba(textChyby(err, 'Odemknutí se nezdařilo. Přivolání zatím není převzaté.'));
       setOverujiUcet(false);
       return;
     }
-    setKod('');
     setOveruji(false);
     // po odemčení se nahraje plný snapshot; „Jdu tam“ se podepíše přihlášeným uživatelem
     setOverujiUcet(false);
@@ -132,6 +133,7 @@ function KartaPrivolani({ u, prvni }: { u: Upozorneni; prvni: boolean }) {
                 inputMode={jePin ? 'numeric' : undefined}
                 autoComplete={jePin ? 'one-time-code' : 'current-password'}
                 maxLength={jePin ? 4 : 200}
+                disabled={busy}
                 value={kod}
                 onChange={(e) => setKod(e.target.value)}
                 autoFocus

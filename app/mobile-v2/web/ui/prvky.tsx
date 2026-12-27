@@ -1,6 +1,7 @@
 /** Stavební prvky mobilní aplikace. Vzhled je v app.css, tady jen chování a přístupnost. */
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { Delete } from 'lucide-react';
+import { usePriSkryti } from '@client/ucty/heslo';
 import { useUcet } from '@client/ucty/ucet';
 import { nativni } from '../lib/native';
 import { useZpet } from '../lib/stav';
@@ -179,6 +180,7 @@ export function PinKlavesnice({ onHotovo, chyba, zaneprazdneno }: { onHotovo: (p
     pinRef.current = p;
     setPinStav(p);
   };
+  usePriSkryti(() => setPin(''));
   const [tres, setTres] = useState(0);
   useEffect(() => {
     if (chyba) {
@@ -191,7 +193,11 @@ export function PinKlavesnice({ onHotovo, chyba, zaneprazdneno }: { onHotovo: (p
   hotovoRef.current = onHotovo;
   useEffect(() => {
     if (pin.length !== 4) return;
-    const t = window.setTimeout(() => hotovoRef.current(pin), 80);
+    const t = window.setTimeout(() => {
+      if (pinRef.current !== pin || document.hidden) return;
+      setPin('');
+      hotovoRef.current(pin);
+    }, 80);
     return () => window.clearTimeout(t);
   }, [pin]);
   const pridat = useCallback(
@@ -220,11 +226,11 @@ export function PinKlavesnice({ onHotovo, chyba, zaneprazdneno }: { onHotovo: (p
       {chyba ? <p role="alert" style={{ textAlign: 'center', fontWeight: 600 }}>{chyba}</p> : null}
       <div className="klavesnice">
         {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((c) => (
-          <button key={c} type="button" onClick={() => pridat(c)}>{c}</button>
+          <button key={c} type="button" disabled={zaneprazdneno} onClick={() => pridat(c)}>{c}</button>
         ))}
         <span className="prazdna" />
-        <button type="button" onClick={() => pridat('0')}>0</button>
-        <button type="button" className="smazat" aria-label="Smazat číslici" onClick={smazat}>
+        <button type="button" disabled={zaneprazdneno} onClick={() => pridat('0')}>0</button>
+        <button type="button" className="smazat" aria-label="Smazat číslici" disabled={zaneprazdneno} onClick={smazat}>
           <Delete aria-hidden />
         </button>
       </div>

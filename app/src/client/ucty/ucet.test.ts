@@ -55,6 +55,122 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe('přerušené ověření na sdíleném zařízení', () => {
+  const klic = 'hugo-nepotvrzene-omezeni';
+  const bezUctu = { prvniSpusteni: false, uzivatel: null, zamceno: false };
+
+  it.each(['pagehide', 'visibilitychange'])('při %s pozdní přihlášení nepřevezme obrazovku ani po dotazu na stav', async (udalost) => {
+    vi.mocked(api.ucet.stav).mockResolvedValueOnce(bezUctu).mockResolvedValue(stav('B'));
+    await klient.obnovitUcet();
+    const prvni = odlozit<UcetStav>();
+    const prihlasit = vi.spyOn(api.ucet, 'prihlasit').mockReturnValueOnce(prvni.slib).mockResolvedValue(stav('B'));
+    const pokus = klient.ucet.prihlasit('B', 'prvni');
+    expect(sessionStorage.getItem(klic)).toBe('odhlasen');
+    await expect(klient.ucet.prihlasit('B', 'druhy')).rejects.toMatchObject({ status: 409 });
+    if (udalost === 'visibilitychange') Object.assign(document, { visibilityState: 'hidden', hidden: true });
+    posli(udalost);
+    Object.assign(document, { visibilityState: 'visible', hidden: false });
+    posli('visibilitychange');
+    prvni.vrat(stav('B'));
+    await expect(pokus).rejects.toMatchObject({ status: 408 });
+    await klient.obnovitUcet();
+    expect(klient.useUcet().uzivatel).toBeNull();
+    expect(prihlasit).toHaveBeenCalledOnce();
+    await klient.ucet.prihlasit('B', 'znovu');
+    expect(klient.useUcet().uzivatel?.id).toBe('B');
+    expect(sessionStorage.getItem(klic)).toBeNull();
+  });
+
+  it('nedovolí odeslat PIN bez účtu ani v již skryté kartě', async () => {
+    Object.assign(document, { hidden: true });
+    await expect(klient.ucet.odemknout({ pin: '1234' })).rejects.toMatchObject({ status: 408 });
+    Object.assign(document, { hidden: false });
+    vi.mocked(api.ucet.stav).mockResolvedValueOnce(bezUctu);
+    await klient.obnovitUcet();
+    await expect(klient.ucet.odemknout({ pin: '1234' })).rejects.toMatchObject({ status: 401 });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('obnovení stránky během ověřování PINu neotevře ani již odemčenou relaci', async () => {
+    vi.mocked(api.ucet.stav).mockResolvedValueOnce(stav('A', true));
+    await klient.obnovitUcet();
+    const dokonceni = odlozit<UcetStav>();
+    const overeni = vi.spyOn(api.ucet, 'odemknout').mockReturnValueOnce(dokonceni.slib);
+    const pokus = klient.ucet.odemknout({ pin: '1234' });
+    await expect(klient.ucet.odemknout({ pin: '1234' })).rejects.toMatchObject({ status: 409 });
+    expect(sessionStorage.getItem(klic)).toBe('zamceno');
+    posli('pagehide');
+    vi.resetModules();
+    const poNacteni = await import('./ucet');
+    const dalsi = (await import('../api')).api;
+    vi.spyOn(dalsi.ucet, 'stav').mockResolvedValue(stav('A'));
+    await poNacteni.obnovitUcet();
+    expect(poNacteni.useUcet().zamceno).toBe(true);
+    dokonceni.vrat(stav('A'));
+    await expect(pokus).rejects.toMatchObject({ status: 408 });
+    expect(klient.useUcet().zamceno).toBe(true);
+    expect(overeni).toHaveBeenCalledOnce();
+    vi.spyOn(dalsi.ucet, 'odemknout').mockResolvedValue(stav('A'));
+    await poNacteni.ucet.odemknout({ pin: '1234' });
+    expect(poNacteni.useUcet().zamceno).toBe(false);
+    expect(sessionStorage.getItem(klic)).toBeNull();
+  });
+
+  it('při vypršení lhůty jednou ověří stav a obnoví zamčený pohled bez opakování PINu', async () => {
+    vi.mocked(api.ucet.stav).mockResolvedValueOnce(stav('A', true)).mockResolvedValue(stav('A'));
+    await klient.obnovitUcet();
+    vi.mocked(fetch).mockReturnValueOnce(new Promise<never>(() => {}));
+    const zamknout = vi.spyOn(api.ucet, 'zamknout').mockResolvedValue(stav('A', true));
+    const pokus = expect(klient.ucet.odemknout({ pin: '1234' })).rejects.toMatchObject({ status: 408 });
+    await vi.advanceTimersByTimeAsync(10_000);
+    await pokus;
+    expect(klient.useUcet().zamceno).toBe(true);
+    expect(zamknout).toHaveBeenCalledOnce();
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(live.resetLive).toHaveBeenLastCalledWith('zamceno');
+  });
+
+  it('nepotvrzená výměna dočasného hesla nesmí otevřít oddělení', async () => {
+    const docasny = stav('A');
+    docasny.uzivatel!.musi_zmenit_heslo = true;
+    vi.mocked(api.ucet.stav).mockResolvedValueOnce(docasny).mockResolvedValue(stav('A'));
+    await klient.obnovitUcet();
+    const dokonceni = odlozit<UcetStav>();
+    vi.spyOn(api.ucet, 'zmenitHeslo').mockReturnValueOnce(dokonceni.slib);
+    vi.spyOn(api.ucet, 'zamknout').mockResolvedValue(stav('A', true));
+    const pokus = klient.ucet.zmenitHeslo('zkouska1', 'zkouska2');
+    posli('pagehide');
+    dokonceni.vrat(stav('A'));
+    await expect(pokus).rejects.toMatchObject({ status: 408 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(klient.useUcet().zamceno).toBe(true);
+    expect(live.resetLive).toHaveBeenLastCalledWith('zamceno');
+  });
+
+  it('zamítnutí hesla obnoví původní omezení, přerušení sítě jej zachová do úspěchu', async () => {
+    vi.mocked(api.ucet.stav).mockResolvedValueOnce(bezUctu);
+    await klient.obnovitUcet();
+    const spatne = () => Response.json({ chyba: 'Neplatné údaje.' }, { status: 401 });
+    vi.mocked(fetch).mockResolvedValueOnce(spatne()).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(spatne());
+    await expect(klient.ucet.prihlasit('B', 'test')).rejects.toMatchObject({ status: 401 });
+    expect(sessionStorage.getItem(klic)).toBeNull();
+    await expect(klient.ucet.prihlasit('B', 'test')).rejects.toMatchObject({ status: 0 });
+    expect(sessionStorage.getItem(klic)).toBe('odhlasen');
+    await expect(klient.ucet.prihlasit('B', 'test')).rejects.toMatchObject({ status: 401 });
+    expect(sessionStorage.getItem(klic)).toBe('odhlasen');
+  });
+
+  it('souběžné založení prvního účtu přejde na přihlášení a nepřevezme cizí relaci', async () => {
+    vi.mocked(api.ucet.stav).mockResolvedValueOnce({ ...bezUctu, prvniSpusteni: true }).mockResolvedValue(stav('B'));
+    await klient.obnovitUcet();
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({ chyba: 'První správce už existuje.' }, { status: 409 }));
+    const zadost = { jmeno: 'Test', osobni_cislo: 'AB', heslo: 'zkouska1', heslo2: 'zkouska1' };
+    await expect(klient.ucet.prvniSpravce(zadost)).rejects.toMatchObject({ status: 409 });
+    await klient.obnovitUcet();
+    expect(klient.useUcet()).toMatchObject({ prvniSpusteni: false, uzivatel: null, oznameni: 'První správce už existuje. Přihlaste se.' });
+  });
+});
+
 describe('platnost odpovědí účtu', () => {
   it('při jiné revizi skryje celý účet, odmítne starou odpověď a počká na nový pohled', async () => {
     const puvodni = { ...stav('A'), revize_pohledu: '00000000-0000-4000-8000-000000000001' };

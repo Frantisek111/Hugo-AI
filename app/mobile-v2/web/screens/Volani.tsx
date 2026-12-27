@@ -12,6 +12,7 @@ import { useReakce } from '@client/alerts/reakce';
 import { jakDlouho, mimoNavstevu, popisMedvidka } from '@client/alerts/privolani';
 import { BEZ_ZVUKU, zapnoutZvuk } from '@client/alerts/zvuk';
 import { BEZ_SPOJENI, useLive, vypadek } from '@client/hooks/useLive';
+import { usePriSkryti } from '@client/ucty/heslo';
 import { textChyby, ucet, useUcet } from '@client/ucty/ucet';
 import { nativni } from '../lib/native';
 import { hhmm, let_, useTed, useZpet } from '../lib/stav';
@@ -56,7 +57,7 @@ export function Volani() {
   }, [u?.id, u?.predchozi]);
 
   // zpět nesmí přivolání zavřít: jen ukončí zadávání PINu
-  useZpet(otevreno, () => setOveruji(false));
+  useZpet(otevreno, () => { if (!busy) setOveruji(false); });
 
   useEffect(() => {
     if (!otevreno) return;
@@ -196,10 +197,11 @@ export function Volani() {
 
 function HesloPotvrzeni({ prevzeti, jmeno, chyba, busy, onPotvrdit }: { prevzeti: boolean; jmeno: string; chyba?: string; busy: boolean; onPotvrdit: (h: string) => void }) {
   const [h, setH] = useState('');
+  usePriSkryti(() => setH(''));
   return (
-    <form className="volani-pin" onSubmit={(e) => { e.preventDefault(); if (h) onPotvrdit(h); }}>
+    <form className="volani-pin" onSubmit={(e) => { e.preventDefault(); if (h && !busy) { setH(''); onPotvrdit(h); } }}>
       <label htmlFor="volani-heslo" style={{ fontWeight: 600 }}>Heslo: {jmeno}</label>
-      <input id="volani-heslo" className="vstup" type="password" value={h} onChange={(e) => setH(e.target.value)} autoComplete="current-password" autoFocus style={{ color: 'var(--ink)' }} />
+      <input id="volani-heslo" disabled={busy} className="vstup" type="password" value={h} onChange={(e) => setH(e.target.value)} autoComplete="current-password" autoFocus style={{ color: 'var(--ink)' }} />
       {chyba ? <p role="alert" style={{ fontWeight: 600 }}>{chyba}</p> : null}
       <button type="submit" className="jdu" disabled={busy}>{prevzeti ? 'Potvrdit převzetí' : 'Potvrdit a jít'}</button>
     </form>

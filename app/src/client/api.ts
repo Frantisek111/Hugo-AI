@@ -97,13 +97,47 @@ async function nacistUcet(): Promise<UcetStav> {
   ));
 }
 
-async function zmenitUcet(cesta: 'prvni-spravce' | 'prihlasit' | 'odemknout' | 'zamknout' | 'zmenit-heslo' | 'pin', data?: unknown): Promise<UcetStav> {
-  const stav = overitUcet(await call<unknown>('POST', '/api/ucet/' + cesta, data));
-  if (!stav.uzivatel || (cesta === 'zamknout' && !stav.zamceno)) {
+const NEPOTVRZENY_UCET = {
+  'prvni-spravce': 'Centrum nepotvrdilo vytvoření správce. Zkontrolujte připojení a obnovte stránku.',
+  prihlasit: 'Centrum nepotvrdilo přihlášení. Zkontrolujte připojení a přihlaste se znovu.',
+  odemknout: 'Centrum nepotvrdilo odemknutí. Obrazovka zůstává zamčená.',
+  zamknout: 'Obrazovka je zamčená jen tady. Centrum zatím zamčení nepotvrdilo.',
+  'zmenit-heslo': 'Centrum nepotvrdilo změnu hesla. Při dalším přihlášení ověřte, zda platí nové heslo.',
+  pin: 'Centrum nepotvrdilo změnu PINu. K odemknutí použijte heslo.',
+  odhlasit: 'Centrum nepotvrdilo odhlášení. Přihlaste se znovu.',
+  aktivita: NEDOSTUPNE,
+};
+
+async function zapisUctu(cesta: keyof typeof NEPOTVRZENY_UCET, data?: unknown): Promise<unknown> {
+  const chyba = NEPOTVRZENY_UCET[cesta];
+  try {
+    return await sLhutou(
+      (signal) => call<unknown>('POST', '/api/ucet/' + cesta, data, signal),
+      10_000, () => new ApiChyba(408, { chyba }),
+    );
+  } catch (e) {
+    if (e instanceof ApiChyba && e.status === 0) throw new ApiChyba(0, { chyba });
+    throw e;
+  }
+}
+
+async function zmenitUcet(
+  cesta: Exclude<keyof typeof NEPOTVRZENY_UCET, 'aktivita' | 'odhlasit'>,
+  data?: unknown,
+  odpovida?: (u: UzivatelVerejny) => boolean,
+): Promise<UcetStav> {
+  const stav = overitUcet(await zapisUctu(cesta, data));
+  if (!stav.uzivatel || stav.zamceno !== (cesta === 'zamknout') || (odpovida && !odpovida(stav.uzivatel))) {
     throw new ApiChyba(200, { chyba: NEPLATNA_ODPOVED });
   }
   return stav;
 }
+
+async function potvrditBezObsahu(cesta: 'aktivita' | 'odhlasit'): Promise<void> {
+  if (await zapisUctu(cesta) !== undefined) throw new ApiChyba(200, { chyba: NEPLATNA_ODPOVED });
+}
+
+const stejneCislo = (u: UzivatelVerejny, cislo: string) => u.osobni_cislo.trim().toLowerCase() === cislo.trim().toLowerCase();
 
 const e = encodeURIComponent;
 
@@ -271,15 +305,17 @@ export const api = {
   /* FÁZE 4 – účty (viz src/shared/ucty.ts) */
   ucet: {
     stav: nacistUcet,
-    prvniSpravce: (b: PrvniSpravce) => zmenitUcet('prvni-spravce', b),
-    prihlasit: (osobni_cislo: string, heslo: string) => zmenitUcet('prihlasit', { osobni_cislo, heslo }),
+    prvniSpravce: (b: PrvniSpravce) => zmenitUcet('prvni-spravce', b,
+      (u) => u.role === 'spravce' && !u.musi_zmenit_heslo && stejneCislo(u, b.osobni_cislo)),
+    prihlasit: (osobni_cislo: string, heslo: string) => zmenitUcet('prihlasit', { osobni_cislo, heslo },
+      (u) => stejneCislo(u, osobni_cislo)),
     odemknout: (b: { pin?: string; heslo?: string }) => zmenitUcet('odemknout', b),
     /** ruční zamknutí obrazovky (odchod od sdíleného počítače) */
     zamknout: () => zmenitUcet('zamknout'),
-    aktivita: () => call<void>('POST', '/api/ucet/aktivita'),
-    odhlasit: () => call<void>('POST', '/api/ucet/odhlasit'),
-    zmenitHeslo: (stare: string, nove: string) => zmenitUcet('zmenit-heslo', { stare, nove }),
-    nastavitPin: (pin: string | null, heslo: string) => zmenitUcet('pin', { pin, heslo }),
+    aktivita: () => potvrditBezObsahu('aktivita'),
+    odhlasit: () => potvrditBezObsahu('odhlasit'),
+    zmenitHeslo: (stare: string, nove: string) => zmenitUcet('zmenit-heslo', { stare, nove }, (u) => !u.musi_zmenit_heslo),
+    nastavitPin: (pin: string | null, heslo: string) => zmenitUcet('pin', { pin, heslo }, (u) => u.ma_pin === (pin !== null)),
   },
   uzivatele: {
     seznam: (signal?: AbortSignal) => call<UzivatelVerejny[]>('GET', '/api/uzivatele', undefined, signal),

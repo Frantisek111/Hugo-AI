@@ -14,6 +14,7 @@ export function ZmenaHeslaForm({ onHotovo, potvrzeni = 'Změnit heslo', starePop
   const [busy, setBusy] = useState(false);
 
   async function odeslat() {
+    if (busy) return;
     const e: typeof chyby = {};
     if (!stare) e.stare = 'Zadejte současné heslo.';
     const v = Heslo.safeParse(nove);
@@ -23,6 +24,9 @@ export function ZmenaHeslaForm({ onHotovo, potvrzeni = 'Změnit heslo', starePop
     setChyby(e);
     if (Object.keys(e).length > 0) return;
     setBusy(true);
+    setStare('');
+    setNove('');
+    setNove2('');
     try {
       await ucet.zmenitHeslo(stare, nove);
       onHotovo?.();
@@ -41,9 +45,9 @@ export function ZmenaHeslaForm({ onHotovo, potvrzeni = 'Změnit heslo', starePop
         void odeslat();
       }}
     >
-      <HesloPole label={starePopisek} value={stare} onChange={setStare} autoComplete="current-password" error={chyby.stare} autoFocus />
-      <HesloPole label="Nové heslo" help="Aspoň 8 znaků." value={nove} onChange={setNove} autoComplete="new-password" error={chyby.nove} />
-      <HesloPole label="Nové heslo znovu" value={nove2} onChange={setNove2} autoComplete="new-password" error={chyby.nove2} />
+      <HesloPole disabled={busy} label={starePopisek} value={stare} onChange={setStare} autoComplete="current-password" error={chyby.stare} autoFocus />
+      <HesloPole disabled={busy} label="Nové heslo" help="Aspoň 8 znaků." value={nove} onChange={setNove} autoComplete="new-password" error={chyby.nove} />
+      <HesloPole disabled={busy} label="Nové heslo znovu" value={nove2} onChange={setNove2} autoComplete="new-password" error={chyby.nove2} />
       {chyby.server ? <p role="alert" className="font-medium text-danger-ink">{chyby.server}</p> : null}
       <div>
         <Button type="submit" variant="primary" size="lg" loading={busy} icon={<KeyRound className="h-4 w-4" />}>{potvrzeni}</Button>

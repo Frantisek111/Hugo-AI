@@ -1,7 +1,8 @@
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import type { ZodIssue } from 'zod';
 import { chybaPole } from '../ui/overeni';
 import { Eye, EyeOff } from 'lucide-react';
+import { useViditelnostHesla } from './heslo';
 import { Znacka } from '../components/Logo';
 import { Card, Field, TextInput, cn, type TextInputProps } from '../ui';
 
@@ -26,7 +27,7 @@ export function Stranka({ titulek, popis, children, siroka }: { titulek: string;
 }
 
 /** Heslo se dá na přání ukázat: u dočasných hesel z 12 znaků se jinak špatně opisuje. */
-export function HesloPole({ label, help, error, value, onChange, autoComplete, autoFocus, id }: {
+export function HesloPole({ label, help, error, value, onChange, autoComplete, autoFocus, disabled, id }: {
   label: string;
   help?: string;
   error?: string;
@@ -34,9 +35,10 @@ export function HesloPole({ label, help, error, value, onChange, autoComplete, a
   onChange: (v: string) => void;
   autoComplete: TextInputProps['autoComplete'];
   autoFocus?: boolean;
+  disabled?: boolean;
   id?: string;
 }) {
-  const [viditelne, setViditelne] = useState(false);
+  const [viditelne, setViditelne] = useViditelnostHesla(value, onChange);
   return (
     <Field
       label={label}
@@ -46,6 +48,8 @@ export function HesloPole({ label, help, error, value, onChange, autoComplete, a
       action={
         <button
           type="button"
+          disabled={disabled}
+          aria-pressed={viditelne}
           onClick={() => setViditelne((v) => !v)}
           aria-label={`${viditelne ? 'Skrýt' : 'Zobrazit'} – ${label}`}
           className="inline-flex min-h-9 items-center gap-1.5 rounded text-sm text-text-muted hover:text-text coarse:min-h-11"
@@ -55,7 +59,7 @@ export function HesloPole({ label, help, error, value, onChange, autoComplete, a
         </button>
       }
     >
-      <TextInput id={id} type={viditelne ? 'text' : 'password'} value={value} onChange={(e) => onChange(e.target.value)} autoComplete={autoComplete} autoFocus={autoFocus} maxLength={200} spellCheck={false} autoCapitalize="none" />
+      <TextInput id={id} disabled={disabled} type={viditelne ? 'text' : 'password'} value={value} onChange={(e) => onChange(e.target.value)} autoComplete={autoComplete} autoFocus={autoFocus} maxLength={200} spellCheck={false} autoCapitalize="none" />
     </Field>
   );
 }

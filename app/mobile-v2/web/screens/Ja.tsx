@@ -3,6 +3,7 @@ import { useEffect, useId, useState } from 'react';
 import { Bell, ChevronRight, KeyRound, Lock, LogOut, Monitor, Moon, Server, Sun, Volume2 } from 'lucide-react';
 import { ROLE_POPIS } from '@shared/ucty';
 import { BEZ_ZVUKU, pipnout, stavZvuku, zapnoutZvuk } from '@client/alerts/zvuk';
+import { usePriSkryti } from '@client/ucty/heslo';
 import { textChyby, ucet, useUcet } from '@client/ucty/ucet';
 import { nativni, type StavOznameni } from '../lib/native';
 import { nastavitTema, useTema, type VolbaTematu } from '../lib/stav';
@@ -30,12 +31,16 @@ function PinList({ otevreno, onZavrit }: { otevreno: boolean; onZavrit: () => vo
   const [heslo, setHeslo] = useState('');
   const [chyba, setChyba] = useState<string>();
   const [busy, setBusy] = useState(false);
+  usePriSkryti(() => { setPin(''); setHeslo(''); });
   useEffect(() => { if (otevreno) { setPin(''); setHeslo(''); setChyba(undefined); } }, [otevreno]);
 
   async function ulozit(novy: string | null) {
+    if (busy) return;
     if (novy !== null && !/^\d{4}$/.test(novy)) return setChyba('PIN jsou 4 číslice.');
     if (!heslo) return setChyba('Pro změnu PINu zadejte své heslo.');
     setBusy(true);
+    setPin('');
+    setHeslo('');
     setChyba(undefined);
     try {
       await ucet.nastavitPin(novy, heslo);
@@ -62,10 +67,10 @@ function PinList({ otevreno, onZavrit }: { otevreno: boolean; onZavrit: () => vo
       }
     >
       <Pole nazev="Nový PIN" htmlFor={idP} napoveda="Čtyři číslice.">
-        <input id={idP} className="vstup" type="password" inputMode="numeric" autoComplete="off" maxLength={4} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))} style={{ letterSpacing: '0.5em' }} />
+        <input id={idP} className="vstup" disabled={busy} type="password" inputMode="numeric" autoComplete="off" maxLength={4} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))} style={{ letterSpacing: '0.5em' }} />
       </Pole>
       <Pole nazev="Vaše heslo" htmlFor={idH} chyba={chyba}>
-        <input id={idH} className="vstup" type="password" autoComplete="current-password" value={heslo} onChange={(e) => setHeslo(e.target.value)} />
+        <input id={idH} className="vstup" disabled={busy} type="password" autoComplete="current-password" value={heslo} onChange={(e) => setHeslo(e.target.value)} />
       </Pole>
     </List>
   );

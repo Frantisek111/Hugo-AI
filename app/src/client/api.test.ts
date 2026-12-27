@@ -121,7 +121,7 @@ describe('obnovení účtu na sdíleném zařízení', () => {
     const sit = vi.fn().mockImplementation(async () => Response.json(platny));
     vi.stubGlobal('fetch', sit);
     await api.ucet.stav();
-    await api.ucet.prihlasit('test', 'test');
+    await api.ucet.prihlasit('sestra1', 'test');
     await api.ucet.odemknout({ pin: '1234' });
     await api.stav();
     const hlavicky = sit.mock.calls.map(([, volby]) => new Headers(volby.headers));
@@ -174,6 +174,66 @@ describe('obnovení účtu na sdíleném zařízení', () => {
     expect(fetch.mock.calls.map(([url, o]) => [url, o.method])).toEqual([
       ['/api/ucet/stav', 'GET'], ['/api/ucet/stav', 'GET'],
     ]);
+  });
+
+  const spravce = { jmeno: 'Eva', osobni_cislo: 'SESTRA1', heslo: 'zkouska1', heslo2: 'zkouska1' };
+  const zapisy = [
+    ['prvni-spravce', () => api.ucet.prvniSpravce(spravce)],
+    ['prihlasit', () => api.ucet.prihlasit('SESTRA1', 'zkouska1')],
+    ['odemknout', () => api.ucet.odemknout({ pin: '1234' })],
+    ['zamknout', () => api.ucet.zamknout()],
+    ['aktivita', () => api.ucet.aktivita()],
+    ['odhlasit', () => api.ucet.odhlasit()],
+    ['zmenit-heslo', () => api.ucet.zmenitHeslo('zkouska1', 'zkouska2')],
+    ['pin', () => api.ucet.nastavitPin(null, 'zkouska1')],
+  ] as const;
+
+  it.each(zapisy)('neopakuje POST %s po 10 s bez hlaviček ani při zpoždění těla', async (cesta, odeslat) => {
+    vi.useFakeTimers();
+    const ceka = new Promise<never>(() => {});
+    const sit = vi.fn()
+      .mockReturnValueOnce(ceka)
+      .mockResolvedValueOnce({ status: 200, ok: true, json: () => ceka });
+    vi.stubGlobal('fetch', sit);
+    for (const i of [0, 1]) {
+      const odmitnuto = expect(odeslat()).rejects.toMatchObject({ status: 408 });
+      const signal = sit.mock.calls[i][1].signal as AbortSignal;
+      expect(sit.mock.calls[i]).toMatchObject(['/api/ucet/' + cesta, { method: 'POST' }]);
+      await vi.advanceTimersByTimeAsync(9999);
+      expect(signal.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await odmitnuto;
+      expect(signal.aborted).toBe(true);
+    }
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(sit).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('účet, zámek, PIN a povinná změna hesla musí odpovídat žádosti', async () => {
+    const sit = vi.fn()
+      .mockResolvedValueOnce(Response.json(platny))
+      .mockResolvedValueOnce(Response.json(platny))
+      .mockResolvedValueOnce(Response.json({ ...platny, zamceno: true }))
+      .mockResolvedValueOnce(Response.json({ ...platny, zamceno: true }))
+      .mockResolvedValueOnce(Response.json(platny))
+      .mockResolvedValueOnce(Response.json({ ...platny, uzivatel: { ...sestra, musi_zmenit_heslo: true } }))
+      .mockResolvedValueOnce(Response.json(platny));
+    vi.stubGlobal('fetch', sit);
+    await expect(api.ucet.prvniSpravce(spravce)).rejects.toMatchObject({ status: 200 });
+    await expect(api.ucet.prihlasit('SESTRA2', 'test')).rejects.toMatchObject({ status: 200 });
+    await expect(api.ucet.prihlasit('SESTRA1', 'test')).rejects.toMatchObject({ status: 200 });
+    await expect(api.ucet.odemknout({ pin: '1234' })).rejects.toMatchObject({ status: 200 });
+    await expect(api.ucet.nastavitPin(null, 'test')).rejects.toMatchObject({ status: 200 });
+    await expect(api.ucet.zmenitHeslo('stare', 'nove')).rejects.toMatchObject({ status: 200 });
+    await expect(api.ucet.prihlasit('  sestra1  ', 'test')).resolves.toEqual(platny);
+  });
+
+  it.each(['aktivita', 'odhlasit'] as const)('přijme jako potvrzení %s pouze 204', async (akce) => {
+    const sit = vi.fn().mockResolvedValueOnce(Response.json({})).mockResolvedValueOnce(new Response(null, { status: 204 }));
+    vi.stubGlobal('fetch', sit);
+    await expect(api.ucet[akce]()).rejects.toMatchObject({ status: 200 });
+    await expect(api.ucet[akce]()).resolves.toBeUndefined();
   });
 
   it('přijímá úplné stavy pro přihlášení, první spuštění i zamčenou obrazovku', async () => {

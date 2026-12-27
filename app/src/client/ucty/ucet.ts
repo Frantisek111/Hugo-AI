@@ -62,16 +62,21 @@ function prijmout(stav: UcetStav, oznameni?: string | null, novaRelace = false) 
 }
 
 let nacitani: Promise<void> | null = null;
-let akce: symbol | null = null;
+type RezimAkce = 'prvni-spravce' | 'prihlasit' | 'odemknout' | 'povinne-heslo' | 'zmena';
+let akce: { rezim: RezimAkce; prerusena: boolean } | null = null;
 let neplatnyPohled: string | undefined;
 const BEZ_UCTU: UcetStav = { prvniSpusteni: false, uzivatel: null, zamceno: false };
 
 // Při výpadku sítě mohla cookie zůstat platná i po odchodu obsluhy. Příznak v kartě může
 // přístup jen omezit, nikdy ho nepřidá. Přežije i ruční obnovení stránky.
 const OMEZENI = 'hugo-nepotvrzene-omezeni';
-let omezeni: string | null = null;
-try { omezeni = sessionStorage.getItem(OMEZENI); } catch { /* soukromé okno */ }
-function omezit(hodnota: 'odhlasen' | 'zamceno' | null) {
+type Omezeni = 'odhlasen' | 'zamceno' | null;
+let omezeni: Omezeni = null;
+try {
+  const ulozene = sessionStorage.getItem(OMEZENI);
+  if (ulozene === 'odhlasen' || ulozene === 'zamceno') omezeni = ulozene;
+} catch { /* soukromé okno */ }
+function omezit(hodnota: Omezeni) {
   omezeni = hodnota;
   try {
     if (hodnota) sessionStorage.setItem(OMEZENI, hodnota);
@@ -97,7 +102,8 @@ export function obnovitUcet(): Promise<void> {
       neplatnyPohled = undefined;
       if (!s.uzivatel || (omezeni === 'zamceno' && s.zamceno)) omezit(null);
       // Po nezdařeném ručním zamčení si u stejného účtu vyžádáme zamčený pohled s přivoláními.
-      if (omezeni === 'zamceno' && s.uzivatel?.id === state.stav?.uzivatel?.id) return ucet.zamknout();
+      if (omezeni === 'zamceno' && s.uzivatel?.id === state.stav?.uzivatel?.id
+        && s.revize_pohledu === revizePohledu()) return ucet.zamknout();
       if (omezeni === 'odhlasen') prijmout(BEZ_UCTU, state.oznameni);
       else prijmout(omezeni === 'zamceno' ? { ...s, zamceno: true } : s);
     })
@@ -128,24 +134,53 @@ export function useObnoveniUctu(nedostupny: boolean) {
 /* ------------------------------------------------------------- akce */
 
 /** Starší čtení ani odpověď na předchozí akci nesmějí změnit uživatele pod novou obrazovkou. */
-async function zmenit(provest: () => Promise<UcetStav>, novaRelace = false) {
-  const pokus = Symbol();
+async function zmenit(provest: () => Promise<UcetStav>, rezim: RezimAkce = 'zmena') {
+  if (rezim !== 'zmena' && typeof document !== 'undefined' && document.hidden) {
+    throw new ApiChyba(408, { chyba: 'Vraťte se na obrazovku a ověřte se znovu.' });
+  }
+  if (rezim !== 'zmena' && akce?.rezim === rezim) {
+    throw new ApiChyba(409, { chyba: 'Ověření už probíhá. Počkejte na odpověď Centra.' });
+  }
+  const pokus = { rezim, prerusena: false };
+  const novaRelace = rezim === 'prihlasit' || rezim === 'prvni-spravce';
   const kdo = state.stav?.uzivatel?.id;
   const pohled = revizePohledu();
+  const predchoziOmezeni = omezeni;
+  let overitZamek = false;
   akce = pokus;
   nacitani = null;
+  // Cookie se může změnit už při přijetí hlaviček, ještě před dočtením odpovědi.
+  // Ani obnovení stránky během přihlašování nesmí samo otevřít přístup.
+  if (rezim !== 'zmena') omezit(kdo ? 'zamceno' : 'odhlasen');
   try {
     const stav = await provest();
     // Po odemčení navazuje i „Jdu tam“. Nesmí pokračovat pod cizím jménem.
     if (akce !== pokus) throw new Error('Přihlášení se mezitím změnilo.');
+    if (pokus.prerusena) throw new ApiChyba(408, { chyba: 'Ověřování se při odchodu z obrazovky přerušilo. Ověřte se znovu.' });
     if (!novaRelace && (stav.uzivatel?.id !== kdo || stav.revize_pohledu !== pohled)) {
       zmenenyPohled();
       throw new ApiChyba(409, { chyba: 'Přihlášení se mezitím změnilo. Zkontrolujte aktuální účet.' });
     }
     omezit(null);
     prijmout(stav, null, novaRelace);
+  } catch (e) {
+    if (akce === pokus && rezim !== 'zmena') {
+      if (rezim === 'prvni-spravce' && e instanceof ApiChyba && e.status === 409) {
+        prijmout(BEZ_UCTU, 'První správce už existuje. Přihlaste se.');
+      } else if (e instanceof ApiChyba && [400, 401, 403, 409, 423, 429].includes(e.status)) {
+        // Jednoznačné zamítnutí. Výpadek, neplatná odpověď nebo vypršení lhůty ponechají omezení.
+        omezit(predchoziOmezeni);
+      } else if (rezim === 'odemknout' || rezim === 'povinne-heslo') {
+        // Server už může posílat odemčený snímek. Vyžádáme si zamčený pohled s přivoláními.
+        overitZamek = true;
+      }
+    }
+    throw e;
   } finally {
-    if (akce === pokus) akce = null;
+    if (akce === pokus) {
+      akce = null;
+      if (overitZamek) void obnovitUcet();
+    }
   }
 }
 
@@ -171,18 +206,18 @@ function zmenenyPohled(zeSnimku = false) {
 
 export const ucet = {
   async prvniSpravce(b: Parameters<typeof api.ucet.prvniSpravce>[0]) {
-    await zmenit(() => api.ucet.prvniSpravce(b), true);
+    await zmenit(() => api.ucet.prvniSpravce(b), 'prvni-spravce');
   },
   async prihlasit(osobniCislo: string, heslo: string) {
-    await zmenit(() => api.ucet.prihlasit(osobniCislo.trim(), heslo), true);
-    zapamatovatCislo(osobniCislo.trim());
+    await zmenit(() => api.ucet.prihlasit(osobniCislo.trim(), heslo), 'prihlasit');
   },
   /** PIN nebo heslo přihlášeného; po úspěchu se nahraje plný snapshot */
   async odemknout(b: { pin?: string; heslo?: string }) {
     const kdo = state.stav?.uzivatel?.id;
     const pohled = revizePohledu();
-    await zmenit(() => api.ucet.odemknout(b));
-    if (!kdo || state.stav?.uzivatel?.id !== kdo || state.stav.zamceno || revizePohledu() !== pohled) {
+    if (!kdo) throw new ApiChyba(401, { chyba: 'Přihlaste se znovu.' });
+    await zmenit(() => api.ucet.odemknout(b), 'odemknout');
+    if (state.stav?.uzivatel?.id !== kdo || state.stav.zamceno || revizePohledu() !== pohled) {
       throw new Error('Přihlášení se mezitím změnilo.');
     }
   },
@@ -206,30 +241,16 @@ export const ucet = {
     }
   },
   async zmenitHeslo(stare: string, nove: string) {
-    await zmenit(() => api.ucet.zmenitHeslo(stare, nove));
+    const povinne = state.stav?.uzivatel?.musi_zmenit_heslo;
+    await zmenit(() => api.ucet.zmenitHeslo(stare, nove), povinne ? 'povinne-heslo' : 'zmena');
   },
   async nastavitPin(pin: string | null, heslo: string) {
     await zmenit(() => api.ucet.nastavitPin(pin, heslo));
   },
 };
 
-/* ------------------------------------------------------------- poslední osobní číslo */
-
-const CISLO_KEY = 'hugo-osobni-cislo';
-export function ulozeneCislo(): string {
-  try {
-    return localStorage.getItem(CISLO_KEY) ?? '';
-  } catch {
-    return '';
-  }
-}
-function zapamatovatCislo(c: string) {
-  try {
-    localStorage.setItem(CISLO_KEY, c);
-  } catch {
-    /* soukromé okno: číslo se jen nezapamatuje */
-  }
-}
+// Starší verze předvyplňovaly osobní číslo předchozího pracovníka i po odhlášení.
+try { localStorage.removeItem('hugo-osobni-cislo'); } catch { /* úložiště je nedostupné */ }
 
 /* ------------------------------------------------------------- aktivita a zámek */
 
@@ -286,9 +307,15 @@ function pripojitHlidani() {
     void obnovitUcet();
   };
   // karta se po delší době vrátí do popředí: stav mezitím mohl být jiný (zámek, deaktivace)
+  const prerusitOvereni = () => {
+    // Požadavek už mohl dojít na server. Do konce pokusu necháme platit místní omezení.
+    if (akce && akce.rezim !== 'zmena') akce.prerusena = true;
+  };
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') poNavratu();
+    else prerusitOvereni();
   });
+  window.addEventListener('pagehide', prerusitOvereni);
   window.addEventListener('pageshow', (e) => { if (e.persisted) poNavratu(); });
   window.addEventListener('online', poNavratu);
 
