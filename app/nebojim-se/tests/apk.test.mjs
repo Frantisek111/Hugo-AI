@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
-import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
-import { bezPodpisu, overOkno, prostredi, vydani, zpravaChyby } from '../scripts/apk.mjs';
+import { bezPodpisu, overOkno, pripravExpo, vydani, zpravaChyby } from '../scripts/apk.mjs';
 import ochrana from '../plugins/withSecureWindow.cjs';
 
 const projekt = resolve(import.meta.dirname, '..');
@@ -55,7 +54,7 @@ function priprav(t) {
   zapis(join(koren, plugin), readFileSync(join(projekt, plugin)));
   zapis(join(koren, 'plugins/soukrome.txt'));
   for (const cesta of ['package.json', 'package-lock.json', 'index.ts', 'App.tsx', 'tsconfig.json', 'src/a', 'assets/b',
-    'node_modules/expo/template.tgz', '.env', 'keystore/keystore.properties', 'android/soukrome', 'assets/.env.local']) {
+    'node_modules/expo/bin/cli', 'node_modules/expo/template.tgz', '.env', 'keystore/keystore.properties', 'android/soukrome', 'assets/.env.local']) {
     zapis(join(koren, cesta));
   }
   const env = {
@@ -97,6 +96,10 @@ function priprav(t) {
       assert.equal(expo.android.versionCode, 3);
       assert.ok(expo.plugins.includes(plugin));
       assert.deepEqual(readFileSync(join(cwd, plugin)), readFileSync(join(projekt, plugin)));
+      if (stav.chybaExpo) {
+        zapis(join(cwd, 'android/app/src/main/AndroidManifest.xml'), stav.manifest);
+        return stav.chybaExpo;
+      }
       if (stav.aktivita !== null) zapis(join(cwd, cestaAktivity), stav.aktivita);
       zapis(join(cwd, 'android/app/build.gradle'), stav.sablona);
       zapis(join(cwd, 'android/app/src/main/AndroidManifest.xml'), stav.manifest);
@@ -124,22 +127,79 @@ test('místní Expo vytvoří chráněnou aktivitu ještě před úvodní obrazo
   }
   // Použijeme jen místní závislosti a přibalenou šablonu. Expo zapisuje pouze do zkušebního projektu.
   symlinkSync(join(projekt, 'node_modules'), join(cwd, 'node_modules'), 'junction');
-  const expo = join(cwd, 'node_modules/expo');
-  const vysledek = spawnSync(process.execPath, [
-    join(expo, 'bin/cli'), 'prebuild', '-p', 'android', '--no-install', '--template', join(expo, 'template.tgz'),
-  ], { cwd, env: prostredi(process.env), stdio: 'ignore', timeout: 120_000 });
-  assert.equal(vysledek.status, 0, 'Ověřte místní šablonu Expo a doplněk pro MainActivity.kt.');
+  try {
+    pripravExpo(cwd);
+  } catch (chyba) {
+    assert.fail(zpravaChyby(chyba));
+  }
+  assert.ok(existsSync(join(cwd, cestaAktivity)), 'Expo nevytvořilo aktivitu pro očekávaný balíček.');
+  assert.ok(existsSync(join(cwd, 'android/app/src/main/AndroidManifest.xml')), 'Expo nevytvořilo manifest.');
   const kod = readFileSync(join(cwd, cestaAktivity), 'utf8').replaceAll('\r\n', '\n');
   assert.ok(kod.includes('  override fun onCreate(savedInstanceState: Bundle?) {\n' + podminka + '\n'));
   assert.equal(kod.match(/FLAG_SECURE/g)?.length, 1);
   assert.ok(kod.indexOf(podminka) < kod.indexOf('SplashScreenManager.registerOnActivity(this)'));
   assert.ok(kod.indexOf(podminka) < kod.indexOf('super.onCreate(null)'));
-  assert.equal(ochrana.zabezpecit(kod, 'kt'), kod);
+  assert.ok(ochrana.zabezpecit(kod, 'kt') === kod, 'Opakování doplňku změnilo chráněnou aktivitu.');
   overOkno(kod);
   const manifest = readFileSync(join(cwd, 'android/app/src/main/AndroidManifest.xml'), 'utf8');
   assert.equal(manifest.match(/<activity\s/g)?.length, 1);
-  assert.match(manifest, /android:name="\.MainActivity"/);
-  assert.doesNotMatch(manifest, /DETECT_SCREEN_CAPTURE|DETECT_SCREEN_RECORDING/);
+  assert.ok(manifest.includes('android:name=".MainActivity"'));
+  assert.ok(manifest.includes('android:allowBackup="false"'));
+  assert.ok(manifest.includes('android:usesCleartextTraffic="false"'));
+  assert.ok(!/DETECT_SCREEN_CAPTURE|DETECT_SCREEN_RECORDING|android:debuggable="true"/.test(manifest));
+});
+
+test('příprava spouští pouze místní Expo s časovým limitem a odděleným profilem', (t) => {
+  const { proved, volani, env } = priprav(t);
+  Object.assign(env, { Path: tajne, USERPROFILE: tajne, NODE_OPTIONS: tajne, NODE_PATH: tajne });
+  proved();
+  const spusteni = volani.filter(({ args }) => args.includes('prebuild'));
+  assert.equal(spusteni.length, 1);
+  const [{ program, args, nastaveni }] = spusteni;
+  assert.ok(program === process.execPath);
+  assert.ok(args[1] === join(nastaveni.cwd, 'node_modules/expo/bin/cli'));
+  assert.deepEqual([args[0], ...args.slice(2)], [
+    '--no-global-search-paths', 'prebuild', '-p', 'android', '--no-install', '--template', './node_modules/expo/template.tgz',
+  ]);
+  assert.equal(nastaveni.timeout, 120_000);
+  assert.equal(nastaveni.killSignal, 'SIGKILL');
+  assert.deepEqual(nastaveni.stdio, ['ignore', 'ignore', 'ignore']);
+  assert.equal(nastaveni.shell, false);
+  const ciste = nastaveni.env;
+  assert.ok(!JSON.stringify(ciste).includes(tajne));
+  assert.ok(ciste.HOME === ciste.USERPROFILE && ciste.PATH === ciste.HOME && !existsSync(ciste.HOME));
+  for (const klic of ['CI', 'EXPO_OFFLINE', 'EXPO_NO_DOTENV', 'EXPO_NO_TELEMETRY', 'EXPO_IMAGE_UTILS_NO_SHARP']) {
+    assert.equal(ciste[klic], '1');
+  }
+  assert.equal(ciste.npm_config_offline, 'true');
+});
+
+test('chybějící místní šablona zastaví přípravu bez náhradního stažení', (t) => {
+  const { proved, koren, volani } = priprav(t);
+  rmSync(join(koren, 'node_modules/expo/template.tgz'));
+  assert.throws(() => proved(), /Chybí místní šablona Expo/);
+  assert.ok(!volani.some(({ args }) => args.includes('prebuild') || args.includes(':app:assembleRelease') || args.includes('sign')));
+});
+
+test('po chybě Expo se pokus neopakuje a hlášení obsahuje jen bezpečnou fázi a důvod', (t) => {
+  const { proved, stav, volani, cil } = priprav(t);
+  for (const [vysledek, duvod] of [
+    [{ status: null, error: { code: 'ETIMEDOUT', message: tajne } }, /120 s \(ETIMEDOUT\)/],
+    [{ status: 7 }, /kódem 7/],
+    [{ status: null, error: { code: 'EPERM' } }, /EPERM/],
+    [{ status: null, signal: tajne, error: { code: tajne } }, /nedokončil/],
+  ]) {
+    volani.length = 0;
+    stav.chybaExpo = { ...vysledek, stdout: tajne, stderr: tajne };
+    assert.throws(() => proved(), (chyba) => {
+      const text = zpravaChyby(chyba);
+      return duvod.test(text) && text.includes('Manifest už vznikl') && !text.includes(tajne)
+        && !text.includes(stav.docasny) && !text.includes(process.execPath) && !text.includes('--template');
+    });
+    assert.equal(volani.filter(({ args }) => args.includes('prebuild')).length, 1);
+    assert.ok(!volani.some(({ args }) => args.includes(':app:assembleRelease') || args.includes('sign')));
+    assert.ok(!existsSync(stav.docasny) && !existsSync(cil));
+  }
 });
 
 test('ochrana se přidá jednou, zachová konce řádků a odmítne neznámou šablonu', () => {

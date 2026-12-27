@@ -169,7 +169,69 @@ export function overOkno(aktivita) {
   'Ochrana okna v MainActivity.kt chybí nebo se změnilo pořadí při spuštění. Zkontrolujte šablonu Expo.');
 }
 
-function pripravProjekt(koren, docasny, p, prikaz, env) {
+// Řetězec s tečkou zařadí Expo přímo mezi místní soubory i na disku s písmenem ve Windows.
+const sablonaExpo = './node_modules/expo/template.tgz';
+const limitExpo = 120_000;
+
+function fazeExpo(cwd) {
+  const hlavni = join(cwd, 'android/app/src/main');
+  if (existsSync(join(hlavni, 'java', ...balicek.split('.'), 'MainActivity.kt'))) return 'Aktivita aplikace už vznikla.';
+  if (!existsSync(join(hlavni, 'AndroidManifest.xml'))) return 'Manifest zatím chybí.';
+  // Expo po kopírování šablony nahrazuje výchozí název. Obsah souboru nikdy nevypisujeme.
+  const nazev = join(hlavni, 'res/values/strings.xml');
+  try {
+    const stat = lstatSync(nazev, { throwIfNoEntry: false });
+    if (stat?.isFile() && stat.size <= 16_384 && readFileSync(nazev, 'utf8').includes('HUGO')) {
+      return 'Název aplikace už je v šabloně, ale aktivita aplikace ještě chybí.';
+    }
+  } catch { /* Nedokončený soubor nesmí zakrýt původní chybu. */ }
+  return 'Manifest už vznikl, ale aktivita aplikace ještě chybí.';
+}
+
+function chybaExpo(cwd, vysledek) {
+  // Pouze předem známé mezníky. Chyba procesu může obsahovat příkaz, argumenty i místní cesty.
+  const kod = vysledek.error?.code;
+  const duvod = kod === 'ETIMEDOUT' ? `Příprava překročila limit ${limitExpo / 1000} s (ETIMEDOUT).`
+    : ['ENOENT', 'EACCES', 'EPERM', 'EAGAIN', 'EINVAL', 'ENOMEM', 'ENOSPC'].includes(kod) ? `Chyba procesu (${kod}).`
+    : Number.isInteger(vysledek.status) && vysledek.status > 0 && vysledek.status <= 255
+      ? `Proces skončil s kódem ${vysledek.status}.` : 'Proces se nedokončil.';
+  return new ChybaVydani(`Expo nepřipravilo projekt. ${duvod} ${fazeExpo(cwd)} Zkontrolujte místní závislosti a šablonu Expo.`);
+}
+
+/** Test i vydání používají stejný místní příkaz. Dočasný profil nečte nastavení správce. */
+export function pripravExpo(cwd, { env = process.env, spustit = spawnSync } = {}) {
+  const cli = soubor(join(cwd, 'node_modules/expo/bin/cli'), 'Chybí místní nástroj Expo.');
+  soubor(join(cwd, sablonaExpo), 'Chybí místní šablona Expo.');
+  const profil = mkdtempSync(join(tmpdir(), 'hugo-expo-'));
+  try {
+    const system = Object.fromEntries(Object.entries(env).filter(([k]) => /^(SystemRoot|ComSpec|PATHEXT)$/i.test(k)));
+    const nastaveni = {
+      cwd, shell: false, windowsHide: true, stdio: ['ignore', 'ignore', 'ignore'],
+      timeout: limitExpo, killSignal: 'SIGKILL',
+      env: {
+        ...prostredi(system),
+        HOME: profil, USERPROFILE: profil, LOCALAPPDATA: profil, APPDATA: profil,
+        TMPDIR: profil, TMP: profil, TEMP: profil, PATH: profil,
+        // Expo jinak při hledání globálního sharp-cli spouští i správce balíčků.
+        EXPO_IMAGE_UTILS_NO_SHARP: '1', npm_config_offline: 'true', npm_config_yes: 'false',
+        npm_config_fetch_retries: '0', COREPACK_ENABLE_NETWORK: '0',
+      },
+    };
+    let vysledek;
+    try {
+      vysledek = spustit(process.execPath, [
+        '--no-global-search-paths', cli, 'prebuild', '-p', 'android', '--no-install', '--template', sablonaExpo,
+      ], nastaveni);
+    } catch (error) {
+      throw chybaExpo(cwd, { error });
+    }
+    if (vysledek.error || vysledek.status !== 0) throw chybaExpo(cwd, vysledek);
+  } finally {
+    rmSync(profil, { recursive: true, force: true });
+  }
+}
+
+function pripravProjekt(koren, docasny, p, prikaz, { env, spustit }) {
   // Čistá kopie bez místního android/, .env, původních APK a keystore.properties.
   for (const soucast of ['package.json', 'package-lock.json', 'App.tsx', 'index.ts', 'tsconfig.json', ochranaOkna, 'src', 'assets', 'node_modules']) {
     cpSync(join(koren, soucast), join(docasny, soucast), {
@@ -178,10 +240,7 @@ function pripravProjekt(koren, docasny, p, prikaz, env) {
     });
   }
   writeFileSync(join(docasny, 'app.json'), JSON.stringify(p.config));
-  const expo = join(docasny, 'node_modules', 'expo');
-  prikaz(process.execPath, [
-    join(expo, 'bin', 'cli'), 'prebuild', '-p', 'android', '--no-install', '--template', join(expo, 'template.tgz'),
-  ], docasny, 'Expo nepřipravilo projekt. Zkontrolujte místní závislosti, šablonu a ochranu okna v MainActivity.kt.');
+  pripravExpo(docasny, { env, spustit });
   const android = join(docasny, 'android');
   const hlavni = join(android, 'app', 'src', 'main');
   const aktivita = soubor(join(hlavni, 'java', ...balicek.split('.'), 'MainActivity.kt'), 'Chybí MainActivity.kt pro ověření ochrany okna.');
@@ -243,7 +302,7 @@ export function vydani(args, { koren = projekt, env = process.env, spustit = spa
 
   const docasny = mkdtempSync(join(tmpdir(), 'hugo-apk-'));
   try {
-    const vstup = pripravProjekt(koren, docasny, p, prikaz, env);
+    const vstup = pripravProjekt(koren, docasny, p, prikaz, { env, spustit });
     podepis(p, prikaz, docasny, vstup);
     return 'Ověřené APK je ve výstupní složce pod názvem HUGO-Nebojim-se-' + p.verze + '-' + p.cislo + '.apk.';
   } finally {
