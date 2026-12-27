@@ -72,6 +72,7 @@ for (const sirka of [320, 1280]) {
       await expect(sestra.poznamka).toBeInViewport({ ratio: 1 });
       await page.screenshot({ path: info.outputPath(`spor-${sirka}.png`), animations: 'disabled' });
       await sestra.mistnost.press('Enter');
+      await expect(sestra.mistnost).toBeFocused();
       await expect(sestra.mistnost).toHaveValue('Ordinace 2');
       await expect(sestra.poznamka).toHaveValue('Zkontrolovat nabití');
       expect((await stav(page)).umisteni).toBe('Ordinace 3');
@@ -124,6 +125,19 @@ for (const sirka of [320, 1280]) {
       await druha.keyboard.press('Enter');
       await viditelnyFokus(spravce.udaje);
       await expect(sestra.poznamka).toHaveValue('Zkontrolovat nabití');
+
+      // Enter přímo z pole zakáže i toto pole. K vrácení musí vést až další Tab.
+      await page.bringToFront();
+      await sestra.mistnost.fill('Ordinace 4');
+      await expect(sestra.ulozit).toBeEnabled();
+      await sestra.mistnost.press('Enter');
+      await viditelnyFokus(sestra.ulozeno);
+      expect((await stav(page)).umisteni).toBe('Ordinace 4');
+      await page.keyboard.press('Tab');
+      await viditelnyFokus(sestra.zpet);
+      await page.keyboard.press('Enter');
+      await viditelnyFokus(sestra.panel.getByText('Změny jsou vrácené zpět.', { exact: true }));
+      expect((await stav(page)).umisteni).toBe('Ordinace 3');
     } finally {
       await druha.close();
       await zmenit(page, await stav(page), { umisteni: pred.umisteni, poznamka: pred.poznamka });

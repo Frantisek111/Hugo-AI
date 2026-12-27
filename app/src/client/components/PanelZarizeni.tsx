@@ -148,6 +148,7 @@ function ObsahPanelu({ pohled, now, volni, spoustec, onOdparovat }: Pick<PanelZa
     ? duvodOdparovani(cil, snapshot?.cekajiciNaParovani ?? []) : bezSpojeni;
   const [focusInvalid, setFocusInvalid] = useState(false);
   const content = useRef<HTMLDivElement>(null);
+  const odeslanePole = useRef<HTMLInputElement | null>(null);
   const prejitNaWifi = useRef(false);
   const orientation = useSectionOrientation();
   const tichaInfo = vsechna.some((u) => !mimoNavstevu(u) && u.zarizeni === device.id && u.stav === 'nove' && u.uroven === 'info' && jenVSeznamu(u));
@@ -235,13 +236,18 @@ function ObsahPanelu({ pohled, now, volni, spoustec, onOdparovat }: Pick<PanelZa
     setParams(next, { replace: true });
   }
 
-  async function ulozit() {
+  async function ulozit(zFormulare = false) {
     if (!draft.count || draft.saving || nelzeUlozit) return;
     if (draft.invalid) {
       setFocusInvalid(true);
       return;
     }
+    // Enter odešle formulář přímo z pole. Uložením se dočasně zakáže celý fieldset.
+    const pole = document.activeElement;
+    odeslanePole.current = zFormulare && pole instanceof HTMLInputElement && pole.type === 'text'
+      && pole.form && content.current?.contains(pole.form) ? pole : null;
     const zpet = await draft.save();
+    odeslanePole.current = null;
     if (!zpet) {
       // Během čekání mohl uživatel přejít jinam.
       if (document.activeElement === document.body || document.activeElement?.closest('[data-upravy-panelu]')) {
@@ -311,7 +317,7 @@ function ObsahPanelu({ pohled, now, volni, spoustec, onOdparovat }: Pick<PanelZa
                   </div>
                 ) : null}
                 {jeFormular(aktivni) && aktivni !== 'hlas' && !(aktivni === 'dite' && pohled.vydan) && snapshot ? (
-                  <PoleZalozka key={aktivni} zalozka={aktivni} nazev={nazevZalozky} draft={draft} settings={snapshot.nastaveni} technik={technik} onUlozit={() => void ulozit()} skryt={['CHILD_NAME', 'CHILD_AGE']} />
+                  <PoleZalozka key={aktivni} zalozka={aktivni} nazev={nazevZalozky} draft={draft} settings={snapshot.nastaveni} technik={technik} onUlozit={() => void ulozit(true)} skryt={['CHILD_NAME', 'CHILD_AGE']} />
                 ) : null}
                 {aktivni === 'hlas' && snapshot ? <HlasZalozka pohled={pohled} settings={snapshot.nastaveni} upravaHlasu={upravaHlasu} /> : null}
                 {aktivni === 'nastaveni' && snapshot ? (
@@ -322,7 +328,7 @@ function ObsahPanelu({ pohled, now, volni, spoustec, onOdparovat }: Pick<PanelZa
                     draft={draft}
                     upravaHlasu={upravaHlasu}
                     technik={technik}
-                    onUlozit={() => void ulozit()}
+                    onUlozit={() => void ulozit(true)}
                     duvodOdparovani={duvod}
                     spoustecOdparovani={spoustec}
                     onOdparovat={() => onOdparovat(cil)}
@@ -359,7 +365,8 @@ function ObsahPanelu({ pohled, now, volni, spoustec, onOdparovat }: Pick<PanelZa
             </div>
           </div>
 
-          <ToastPanel blokace={blokace || (draft.saving ? 'Počkejte na uložení změn.' : '')} />
+          <ToastPanel blokace={blokace || (draft.saving ? 'Počkejte na uložení změn.' : '')}
+            odeslanePole={draft.saving ? odeslanePole : undefined} />
           {draft.count > 0 || draft.saving || draft.saveError || skrytyHlas ? (
             <div data-upravy-panelu className="max-h-[42dvh] shrink-0 space-y-2 overflow-y-auto border-t border-border bg-surface-1 px-4 py-3 sm:px-5">
               {skrytyHlas ? (

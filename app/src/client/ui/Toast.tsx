@@ -1,4 +1,4 @@
-import { Component, createContext, createRef, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Component, createContext, createRef, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle, CheckCircle2, Info, OctagonAlert, X } from 'lucide-react';
 import { TONE_SOFT, type Tone } from './Badge';
@@ -43,11 +43,11 @@ const Aplikace = createContext<{ api: ToastApi; umistit: (el: HTMLDivElement | n
 const ZpravaPanelu = createContext<((blokace: string) => ReactNode) | null>(null);
 
 /** Akce z panelu musí být uvnitř jeho dialogu, kde funguje i přecházení klávesnicí. */
-export function ToastPanel({ blokace = '' }: { blokace?: string }) {
+export function ToastPanel({ blokace = '', odeslanePole }: { blokace?: string; odeslanePole?: RefObject<HTMLInputElement> }) {
   const oznameni = useContext(ZpravaPanelu);
   const aplikace = useContext(Aplikace);
   return (
-    <OznameniPanelu>
+    <OznameniPanelu odeslanePole={odeslanePole}>
       {oznameni?.(blokace)}
       <div ref={aplikace?.umistit} />
     </OznameniPanelu>
@@ -57,7 +57,7 @@ export function ToastPanel({ blokace = '' }: { blokace?: string }) {
 type FokusPanelu = { prvek: HTMLElement; oblast: HTMLElement; zprava: HTMLElement | null } | null;
 
 /** Před odebráním nebo zákazem tlačítka ještě víme, kde byl fokus. Po změně už by to bylo jen body. */
-class OznameniPanelu extends Component<{ children: ReactNode }, unknown, FokusPanelu> {
+class OznameniPanelu extends Component<{ children: ReactNode; odeslanePole?: RefObject<HTMLInputElement> }, unknown, FokusPanelu> {
   private misto = createRef<HTMLDivElement>();
 
   private zprava() {
@@ -66,13 +66,17 @@ class OznameniPanelu extends Component<{ children: ReactNode }, unknown, FokusPa
 
   getSnapshotBeforeUpdate(): FokusPanelu {
     const prvek = document.activeElement;
-    if (!(prvek instanceof HTMLElement) || !this.misto.current?.closest('[role="dialog"]')?.contains(prvek)) return null;
-    const oblast = prvek.closest<HTMLElement>('[data-upravy-panelu], [data-zprava-panelu]');
+    const panel = this.misto.current?.closest('[role="dialog"]');
+    if (!(prvek instanceof HTMLElement) || !panel?.contains(prvek)) return null;
+    const oblast = prvek === this.props.odeslanePole?.current
+      ? panel.querySelector<HTMLElement>('[data-upravy-panelu]')
+      : prvek.closest<HTMLElement>('[data-upravy-panelu], [data-zprava-panelu]');
     return oblast ? { prvek, oblast, zprava: this.zprava() } : null;
   }
 
   componentDidUpdate(_props: unknown, _state: unknown, pred?: FokusPanelu) {
     if (!pred || (pred.prvek.isConnected && !pred.prvek.matches(':disabled'))) return;
+    if (pred.prvek instanceof HTMLInputElement && !pred.prvek.isConnected) return;
     if (document.activeElement !== document.body && document.activeElement !== pred.prvek) return;
     const misto = this.misto.current;
     const panel = misto?.closest('[role="dialog"]');
