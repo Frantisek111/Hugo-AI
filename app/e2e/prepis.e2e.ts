@@ -2,6 +2,8 @@ import { expect, test, type Page } from '@playwright/test';
 import type { Snapshot } from '../src/shared/schema';
 import { SESTRA, pripravit, prihlasitUI } from './pomocnici';
 
+test.use({ locale: 'en-US', timezoneId: 'America/New_York' });
+
 test('přepis, poslední dvě věty, plátno i telefon při předání dvěma Emám', async ({ page, context }, info) => {
   const { medvidek: id } = await pripravit();
   const url = '/api/zarizeni/' + id;
@@ -34,6 +36,7 @@ test('přepis, poslední dvě věty, plátno i telefon při předání dvěma Em
   const pozadavky: (string | null)[] = [];
   let aktualni = '';
   let veta = 'Mám modrou mašinku.';
+  let cas = '2026-07-14T22:04:09.000Z';
   let vypadek = false;
   let bezPristupu = false;
   let pozdrzet = false;
@@ -51,7 +54,6 @@ test('přepis, poslední dvě věty, plátno i telefon při předání dvěma Em
       return route.fulfill({ status: 403, json: { chyba: 'Nemáte přístup.' } });
     }
     if (dotaz.has('jen_dulezite')) return route.fulfill({ json: [] });
-    const cas = new Date().toISOString();
     const json = [{ typ: 'replika', id: '1-1', zarizeni: id, kdo: 'dite', text: veta, cas, prijato: cas }];
     if (pozdrzet && route.request().frame().page() === platno) {
       ceka = true;
@@ -82,6 +84,17 @@ test('přepis, poslední dvě věty, plátno i telefon při předání dvěma Em
     const bubliny = telefon.getByRole('list', { name: 'Přepis rozhovoru' });
     await expect(zive).toContainText(veta);
     await expect(bubliny).toContainText(veta);
+    // Datum v New Yorku je ještě 14. července. Obě stanice mají ukazovat čas oddělení.
+    const overCas = async (hodiny: string, datum: RegExp) => {
+      for (const seznam of [prepis, bubliny]) {
+        const udaj = seznam.locator('time');
+        await expect(udaj).toHaveAttribute('datetime', cas);
+        await expect(udaj).toHaveText(hodiny);
+        await expect(udaj).toBeVisible();
+      }
+      await expect(prepis.locator('time')).toHaveAttribute('title', datum);
+    };
+    await overCas('00:04:09', /15\.\s*7\.\s*2026/);
     expect(new Set(pozadavky)).toEqual(new Set([prvni]));
 
     veta = 'Má červená kolečka.';
@@ -118,6 +131,7 @@ test('přepis, poslední dvě věty, plátno i telefon při předání dvěma Em
     pozdrzet = false;
     vypadek = false;
     veta = 'V lese jsme viděli lišku.';
+    cas = '2027-01-14T23:38:24.000Z';
     await page.getByRole('button', { name: 'Zkusit znovu' }).click();
     await obnovit(page);
     await obnovit(platno);
@@ -127,6 +141,7 @@ test('přepis, poslední dvě věty, plátno i telefon při předání dvěma Em
     await expect.poll(() => vyrizeno).toBe(true);
     await bezStarychVet();
     await expect(zive).toContainText(veta);
+    await overCas('00:38:24', /15\.\s*1\.\s*2027/);
     expect(new Set(pozadavky)).toEqual(new Set([prvni, '', druha]));
     await telefon.screenshot({ path: info.outputPath('prepis-telefon.png') });
     await page.screenshot({ path: info.outputPath('prepis.png') });

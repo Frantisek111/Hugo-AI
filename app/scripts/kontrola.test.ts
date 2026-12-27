@@ -59,7 +59,7 @@ function priprav(t: TestContext, prvni = false) {
       cwd: dir, encoding: 'utf8', timeout: 15_000,
       env: {
         ...Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(path|systemroot|windir|temp|tmp|tmpdir|home|userprofile)$/i.test(k))),
-        TSX_DISABLE_CACHE: '1', ...env,
+        TZ: 'Europe/Prague', TSX_DISABLE_CACHE: '1', ...env,
       },
     });
     const vystup = vysledek.stdout + vysledek.stderr;
@@ -78,6 +78,18 @@ test('první instalace načte vzory bez založení dat a účtů', (t) => {
   assert.match(vystup, /Volitelná připojení jsou vypnutá/);
   assert.ok(!fs.existsSync(cesta('nove')));
   assert.ok(!fs.existsSync(cesta('.env')));
+});
+
+test('ověří pásmo služby i mimo aktuální roční období bez požadavku na konkrétní název', (t) => {
+  const { spust } = priprav(t);
+  const upozorneni = /POZOR.*časové pásmo služby.*Praze/;
+  assert.doesNotMatch(spust(0, { TZ: 'Europe/Prague' }), upozorneni);
+  assert.doesNotMatch(spust(0, { TZ: 'Europe/Paris' }), upozorneni);
+  for (const TZ of ['Etc/UTC', 'Africa/Lagos', 'Africa/Johannesburg']) {
+    const zpravy = spust(0, { TZ });
+    assert.match(zpravy, upozorneni);
+    assert.ok(!zpravy.includes(TZ));
+  }
 });
 
 test('výslovné povolení firmwaru ohlásí riziko, jinou volbu odmítne bez výpisu hodnoty', (t) => {

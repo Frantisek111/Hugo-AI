@@ -14,6 +14,28 @@ const pozor: string[] = [];
 const informace: string[] = [];
 const sluzby: string[] = [];
 
+// Den pro ukládání záznamů vychází z místního času služby. Porovnáváme hodiny,
+// ne názvy pásem. Stejná pravidla může systém označit i jiným městem.
+function odpovidaCasOddeleni(): boolean {
+  try {
+    const praha = new Intl.DateTimeFormat('cs-CZ', {
+      timeZone: 'Europe/Prague', calendar: 'gregory', numberingSystem: 'latn',
+      day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    });
+    if (praha.resolvedOptions().timeZone !== 'Europe/Prague') return false;
+    const ted = new Date();
+    const vzorky = Array.from({ length: 12 }, (_, i) =>
+      new Date(Date.UTC(ted.getUTCFullYear(), ted.getUTCMonth() + i, 15, 23, 30)));
+    return [ted, ...vzorky].every((d) => {
+      const casti = praha.formatToParts(d);
+      const cislo = (typ: Intl.DateTimeFormatPartTypes) => Number(casti.find((c) => c.type === typ)?.value);
+      return d.getDate() === cislo('day') && d.getHours() === cislo('hour') && d.getMinutes() === cislo('minute');
+    });
+  } catch {
+    return false;
+  }
+}
+
 function nastaveni(app: string, data: string): Settings | undefined {
   const { ucty, zarizeni, existuje, cesta } = overInstalaci(app, data);
   if (!ucty) pozor.push('Chybí soubor účtů. Při první instalaci vytvořte správce přímo u počítače Centra. Při aktualizaci nejdřív ověřte složku dat a zálohu.');
@@ -87,6 +109,9 @@ async function kontrola() {
   const app = fs.realpathSync(fileURLToPath(new URL('../', import.meta.url)));
   const { dist, data, api, chybaPortu, chybiEnv, dvaSoubory, tajne } = await pripravProvoz(app);
   if (Number(process.versions.node.split('.')[0]) < 20) chyby.push('Použijte Node.js 20 nebo novější.');
+  if (!odpovidaCasOddeleni()) {
+    pozor.push('Zkontrolujte časové pásmo služby. Ověřte shodu s časem v Praze v zimě i v létě.');
+  }
   chyby.push(...chybyVydani(app, dist));
   if (chybiEnv) pozor.push('Chybí soubor .env. Ověřte cestu a volby služby. Bez souboru platí proměnné prostředí a výchozí hodnoty.');
   if (dvaSoubory) pozor.push('Centrum načítá dvě různá nastavení. Sjednoťte HUGO_ENV_FILE v prostředí služby.');

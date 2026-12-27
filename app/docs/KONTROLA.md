@@ -18,6 +18,12 @@ Kontrola běží bez připojení k síti. Nic neinstaluje, nespouští Centrum a
 
 Stejnou kontrolu spustíte přímo příkazem `node --import tsx scripts/kontrola.ts`. Příkaz potřebuje připravené závislosti včetně `tsx`. Pro provoz použijte podporované vydání Node.js LTS od verze 22 výše. Pokud se nástroj vůbec nespustí, ověřte instalaci podle [příručky pro spuštění](SPUSTENI.md).
 
+## Čas na oddělení
+
+Provozní záznamy se ukládají do dnů podle hodin počítače Centra. Personál vidí časy událostí v pásmu `Europe/Prague` i na telefonu nastaveném na jiné pásmo. Kontrola porovná místní den, hodinu a minutu služby s časem v Praze v okamžiku kontroly a na dvanácti měsíčních vzorcích. Zohlední tak i letní čas. Samotné názvy pásem se mohou lišit.
+
+Při upozornění **Zkontrolujte časové pásmo služby** požádejte správce, aby prověřil pásmo počítače i případnou proměnnou `TZ` účtu služby. Před nasazením kontrolu zopakujte ve stejném prostředí jako při spuštění Centra. Samostatně ověřte přesnost hodin podle nemocničního zdroje času. Kontrola žádné nastavení nemění a starší záznamy nepřesouvá.
+
 ## První instalace a aktualizace
 
 - **První instalace.** Chybějící soubory YAML doplní až Centrum ze vzorů. Po spuštění vytvořte osobní účet správce přímo u počítače Centra a ověřte seznam oddělení.
