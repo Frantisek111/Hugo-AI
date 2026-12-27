@@ -1,7 +1,6 @@
 /** Čistá logika obrazovky Zařízení (bez Reactu), testuje ji model.test.ts. */
-import { FIELDS } from '@shared/fields';
 import { ZIVA_POLE } from '@shared/protokol';
-import type { Device, DevicePatch } from '@shared/schema';
+import type { DevicePatch } from '@shared/schema';
 import type { PrikazVysledek } from '@shared/udalosti';
 import { detiText, lzeVydat, probihaRozhovor, vysetreniText, type PohledZarizeni } from '../../lib/zarizeni';
 
@@ -61,13 +60,6 @@ export const KROK_HLASITOSTI = 10;
 export const omezitHlasitost = (n: number) => Math.max(0, Math.min(100, n));
 
 export { duvodBezAktualizace } from '../../lib/firmware';
-
-/** Uložené hodnoty u všech polí, která má formulář rozpracovaná: tělo pro „Vrátit zpět“. */
-export function zpetnyPatch(ulozene: Device, rozpracovana: (klic: (typeof FIELDS)[number]['klic']) => unknown): DevicePatch {
-  const zpet: Record<string, unknown> = {};
-  for (const { klic } of FIELDS) if (rozpracovana(klic) !== ulozene[klic]) zpet[klic] = ulozene[klic];
-  return zpet as DevicePatch;
-}
 
 /** true, když změna obsahuje pole, které server posílá do běžícího medvídka */
 export function jdeDoMedvidka(patch: DevicePatch): boolean {

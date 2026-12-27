@@ -28,13 +28,19 @@ interface ToastApi {
   show: (t: ToastInput) => number;
   dismiss: (id: number) => void;
   /**
-   * Akce s možností vrácení: provede se hned, oznámení nabídne „Vrátit zpět“ po dobu 10 s.
+   * „Vrátit zpět“ zůstane v panelu do další zprávy nebo zavření, na stránce po dobu 10 s.
    * Místo potvrzovacího okna u vratných akcí.
    */
   undo: (text: string, vratit: () => void | Promise<void>) => void;
 }
 
 const Ctx = createContext<ToastApi | null>(null);
+const ZpravaPanelu = createContext<ReactNode>(null);
+
+/** Akce z panelu musí být uvnitř jeho dialogu, kde funguje i přecházení klávesnicí. */
+export function ToastPanel() {
+  return useContext(ZpravaPanelu);
+}
 
 const ICON: Record<Tone, ReactNode> = {
   neutral: <Info className="h-4 w-4" />,
@@ -48,7 +54,7 @@ const ICON: Record<Tone, ReactNode> = {
 const UNDO_MS = 10_000;
 
 /** Obal aplikace: vykresluje oznámení vpravo dole (na mobilu přes celou šířku). */
-export function ToastProvider({ children, pristup = '' }: { children: ReactNode; pristup?: string }) {
+export function ToastProvider({ children, pristup = '', vPanelu = false }: { children: ReactNode; pristup?: string; vPanelu?: boolean }) {
   const [items, setItems] = useState<ToastItem[]>([]);
   const nextId = useRef(1);
   const relace = useMemo(() => Symbol(pristup), [pristup]);
@@ -77,69 +83,85 @@ export function ToastProvider({ children, pristup = '' }: { children: ReactNode;
       if (platna.current !== relace) return 0;
       const id = nextId.current++;
       const trvani = durationMs ?? (action ? UNDO_MS : 5000);
-      setItems((l) => [...l.slice(-3), { id, tone, text, action }]);
+      setItems((l) => [...(vPanelu ? [] : l.slice(-3)), { id, tone, text, action }]);
       if (trvani > 0) lhuty.current.set(id, window.setTimeout(() => dismiss(id), trvani));
       return id;
     },
-    [dismiss, relace],
+    [dismiss, relace, vPanelu],
   );
 
   const undo = useCallback(
     (text: string, vratit: () => void | Promise<void>) => {
       let id = 0;
+      let pouzito = false;
       id = show({
         tone: 'neutral',
         text,
-        durationMs: UNDO_MS,
+        durationMs: vPanelu ? 0 : UNDO_MS,
         action: {
           label: 'Vrátit zpět',
           onClick: () => {
+            if (pouzito || platna.current !== relace) return;
+            pouzito = true;
             dismiss(id);
             void vratit();
           },
         },
       });
     },
-    [show, dismiss],
+    [show, dismiss, relace, vPanelu],
   );
 
   const api = useMemo(() => ({ show, dismiss, undo }), [show, dismiss, undo]);
 
-  return (
-    <Ctx.Provider value={api}>
-      {children}
-      <div className="pointer-events-none fixed inset-x-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-40 flex flex-col items-end gap-2 sm:left-auto sm:right-5 sm:w-[26rem] md:bottom-5">
-        {items.map((t) => (
-          <div
-            key={t.id}
-            role={t.tone === 'danger' ? 'alert' : 'status'}
-            className={cn(
-              'anim-slide-in pointer-events-auto flex w-full items-start gap-3 rounded-lg border bg-surface-1 py-2 pl-3.5 pr-1.5 shadow-float',
-              TONE_SOFT[t.tone].split(' ').filter((c) => c.startsWith('border-')).join(' '),
-            )}
-          >
-            <span aria-hidden className={cn('mt-2', TONE_SOFT[t.tone].split(' ').filter((c) => c.startsWith('text-')).join(' '))}>{ICON[t.tone]}</span>
-            <p className="min-w-0 flex-1 py-1.5 [overflow-wrap:anywhere]">{t.text}</p>
-            {t.action ? (
-              <button
-                type="button"
-                onClick={t.action.onClick}
-                className="inline-flex min-h-9 shrink-0 items-center rounded px-3 font-medium text-accent-ink underline underline-offset-4 hover:bg-surface-2 coarse:min-h-11"
-              >
-                {t.action.label}
-              </button>
-            ) : null}
+  const zpravy = items.length ? (
+    <div className={vPanelu ? 'max-h-[30dvh] shrink-0 overflow-y-auto' : 'pointer-events-none fixed inset-x-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-40 flex flex-col items-end gap-2 sm:left-auto sm:right-5 sm:w-[26rem] md:bottom-5'}>
+      {items.map((t) => (
+        <div
+          key={t.id}
+          role={t.tone === 'danger' ? 'alert' : 'status'}
+          className={cn(
+            'pointer-events-auto w-full items-start bg-surface-1 py-2 pl-3.5 pr-1.5',
+            vPanelu ? 'grid grid-cols-[auto_minmax(0,1fr)_auto] gap-x-3 border-t sm:grid-cols-[auto_minmax(0,1fr)_auto_auto]'
+              : 'anim-slide-in flex gap-3 rounded-lg border shadow-float',
+            TONE_SOFT[t.tone].split(' ').filter((c) => c.startsWith('border-')).join(' '),
+          )}
+        >
+          <span aria-hidden className={cn('mt-2', TONE_SOFT[t.tone].split(' ').filter((c) => c.startsWith('text-')).join(' '))}>{ICON[t.tone]}</span>
+          <p className="min-w-0 flex-1 py-1.5 [overflow-wrap:anywhere]">{t.text}</p>
+          {t.action ? (
             <button
               type="button"
-              aria-label="Zavřít oznámení"
-              onClick={() => dismiss(t.id)}
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded text-text-muted hover:bg-surface-2 hover:text-text coarse:h-11 coarse:w-11"
+              onClick={t.action.onClick}
+              className={cn(
+                'inline-flex min-h-9 shrink-0 items-center rounded px-3 font-medium text-accent-ink underline underline-offset-4 hover:bg-surface-2 coarse:min-h-11',
+                vPanelu && 'col-span-2 col-start-2 row-start-2 min-h-11 justify-self-start sm:col-span-1 sm:col-start-3 sm:row-start-1',
+              )}
             >
-              <X className="h-4 w-4" aria-hidden />
+              {t.action.label}
             </button>
-          </div>
-        ))}
-      </div>
+          ) : null}
+          <button
+            type="button"
+            aria-label="Zavřít oznámení"
+            onClick={() => dismiss(t.id)}
+            className={cn(
+              'inline-flex h-9 w-9 shrink-0 items-center justify-center rounded text-text-muted hover:bg-surface-2 hover:text-text coarse:h-11 coarse:w-11',
+              vPanelu && 'col-start-3 row-start-1 h-11 w-11 sm:col-start-4',
+            )}
+          >
+            <X className="h-4 w-4" aria-hidden />
+          </button>
+        </div>
+      ))}
+    </div>
+  ) : null;
+
+  return (
+    <Ctx.Provider value={api}>
+      {vPanelu
+        ? <ZpravaPanelu.Provider value={zpravy}>{children}</ZpravaPanelu.Provider>
+        : <>{children}{zpravy}</>}
     </Ctx.Provider>
   );
 }

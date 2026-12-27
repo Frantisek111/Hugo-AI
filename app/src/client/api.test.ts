@@ -1,11 +1,82 @@
+import { readFileSync } from 'node:fs';
+import YAML from 'yaml';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Device, Settings } from '@shared/schema';
 import { api, odebiratZmenyRelace } from './api';
+import { upravaZarizeni } from './lib/upravaZarizeni';
 import { nastavitPohled } from './ucty/pohled';
 
 afterEach(() => {
   nastavitPohled(undefined);
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+describe('uložení nastavení medvídka', () => {
+  const pred = Device.parse({
+    ...Settings.parse(YAML.parse(readFileSync('data/nastaveni.example.yaml', 'utf8'))).vychozi,
+    id: 'hugo-01', nazev: 'Medvídek Bruno', oddeleni: 'Odběry', umisteni: 'Pokoj 1', poznamka: 'Jiný údaj',
+    mac: '02:48:55:47:4F:01', stav: 'offline', aktivita: 'klid', firmware_verze: '', posledni_aktivita: '',
+    wifi_profil: '', pamet: ['Jen u návštěvy.'],
+  });
+  const pohled = '00000000-0000-4000-8000-000000000001';
+  const navsteva = '00000000-0000-4000-8000-000000000002';
+  const uprava = upravaZarizeni(pred, { umisteni: 'Pokoj 2', DEFAULT_VOLUME: 0 }, navsteva);
+  const po = { ...pred, umisteni: uprava.umisteni, DEFAULT_VOLUME: 0, poznamka: 'Nová poznámka' };
+
+  it('pošle původní hodnoty právě upravovaných polí, návštěvu a pohled, zachová cizí poznámku', async () => {
+    const sit = vi.fn().mockResolvedValueOnce(Response.json(po));
+    vi.stubGlobal('fetch', sit);
+    await expect(api.ulozit(pred.id, uprava)).rejects.toMatchObject({ status: 401 });
+    expect(sit).not.toHaveBeenCalled();
+    nastavitPohled(pohled);
+    await expect(api.ulozit(pred.id, uprava)).resolves.toEqual(po);
+    const [url, volby] = sit.mock.calls[0];
+    expect(url).toBe('/api/zarizeni/hugo-01');
+    expect(volby.method).toBe('PUT');
+    expect(volby.headers.get('X-Hugo-Pohled')).toBe(pohled);
+    expect(JSON.parse(volby.body)).toEqual({
+      navsteva, umisteni: 'Pokoj 2', DEFAULT_VOLUME: 0,
+      pred_zmenou: { mac: pred.mac, oddeleni: pred.oddeleni, hodnoty: {
+        umisteni: 'Pokoj 1', DEFAULT_VOLUME: pred.DEFAULT_VOLUME,
+      } },
+    });
+  });
+
+  it('neprůkaznou odpověď ani jiného medvídka nevydává za úspěch a zápis neopakuje', async () => {
+    nastavitPohled(pohled);
+    for (const odpoved of [
+      new Response(null, { status: 204 }), Response.json({ ok: true }), Response.json({ ...po, id: 'hugo-02' }),
+      Response.json({ ...po, DEFAULT_VOLUME: 10 }), Response.json({ ...po, mac: '' }),
+      Response.json({ ...po, umisteni: pred.umisteni }), Response.json({ ...po, oddeleni: 'EKG' }),
+      Response.json({ chyba: 'Neveřejný údaj' }, { status: 500 }),
+    ]) {
+      const sit = vi.fn().mockResolvedValueOnce(odpoved);
+      vi.stubGlobal('fetch', sit);
+      await expect(api.ulozit(pred.id, uprava)).rejects.toThrow(/^Centrum nepotvrdilo uložení\./);
+      expect(sit).toHaveBeenCalledTimes(1);
+    }
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(Response.json({ ...pred, VOICE_ID: null })));
+    await expect(api.ulozit(pred.id, upravaZarizeni(pred, { VOICE_ID: '' }, null))).rejects.toThrow(/nepotvrdilo/);
+  });
+
+  it('oddělí výslovný konflikt od přerušeného přenosu a po deseti sekundách přeruší i čtení odpovědi', async () => {
+    vi.useFakeTimers();
+    nastavitPohled(pohled);
+    const chyba = 'Nastavení medvídka se mezitím změnilo.';
+    const sit = vi.fn().mockResolvedValueOnce(Response.json({ chyba }, { status: 409 }))
+      .mockRejectedValueOnce(new Error('Neveřejný údaj'))
+      .mockResolvedValueOnce({ status: 200, ok: true, json: () => new Promise(() => {}) });
+    vi.stubGlobal('fetch', sit);
+    await expect(api.ulozit(pred.id, uprava)).rejects.toMatchObject({ message: chyba, status: 409 });
+    await expect(api.ulozit(pred.id, uprava)).rejects.toThrow(/nepotvrdilo/);
+    const vysledek = expect(api.ulozit(pred.id, uprava)).rejects.toMatchObject({ status: 408 });
+    await vi.advanceTimersByTimeAsync(10_000);
+    await vysledek;
+    expect(sit.mock.calls[2][1].signal.aborted).toBe(true);
+    expect(sit).toHaveBeenCalledTimes(3);
+    expect(vi.getTimerCount()).toBe(0);
+  });
 });
 
 describe('diagnostika medvídka', () => {

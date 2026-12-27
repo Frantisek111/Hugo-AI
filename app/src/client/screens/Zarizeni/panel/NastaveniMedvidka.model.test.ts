@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  TEXT_ODESILAM, TEXT_ODESLANO, TEXT_OFFLINE, TEXT_ULOZENO, duvodBezZkousky, jasDoMedvidka, jasProPosuvnik, signalText, stavZmeny,
+  TEXT_CEKAM, TEXT_ODESILAM, TEXT_ODESLANO, TEXT_OFFLINE, TEXT_ULOZENO, duvodBezZkousky, jasDoMedvidka, jasProPosuvnik, signalText, stavZmeny,
 } from './NastaveniMedvidka.model';
 
 const online = { pripojeno: true, hlasitost: 60, jas: 128, jazyk: 'cs' };
@@ -14,7 +14,7 @@ describe('stavZmeny: co napsat pod ovládací prvek', () => {
     expect(TEXT_OFFLINE).toBe('Medvídek není připojený. Změna se projeví po připojení.');
     for (const spojeni of [null, { ...online, pripojeno: false }]) {
       expect(stavZmeny('hlasitost', { hodnota: 70, put: 'ok' }, spojeni)).toEqual({ text: TEXT_OFFLINE, tone: 'muted' });
-      expect(stavZmeny('preruseni', { hodnota: 1, put: 'probiha' }, spojeni)?.text).toBe(TEXT_OFFLINE);
+      expect(stavZmeny('preruseni', { hodnota: 1, put: 'probiha' }, spojeni)?.text).toBe(TEXT_ODESILAM);
     }
   });
 
@@ -24,13 +24,13 @@ describe('stavZmeny: co napsat pod ovládací prvek', () => {
     expect(stavZmeny('jazyk', { hodnota: 'cs', put: 'ok' }, online)?.text).toBe(TEXT_ULOZENO);
   });
 
-  it('hlášená hodnota ještě jiná, nebo PUT běží: Odesílám…', () => {
-    expect(stavZmeny('hlasitost', { hodnota: 80, put: 'ok' }, online)).toEqual({ text: TEXT_ODESILAM, tone: 'muted' });
-    expect(stavZmeny('jazyk', { hodnota: 'en', put: 'ok' }, online)?.text).toBe(TEXT_ODESILAM);
+  it('rozliší jinou hodnotu hlášenou medvídkem od probíhajícího zápisu', () => {
+    expect(stavZmeny('hlasitost', { hodnota: 80, put: 'ok' }, online)).toEqual({ text: TEXT_CEKAM, tone: 'muted' });
+    expect(stavZmeny('jazyk', { hodnota: 'en', put: 'ok' }, online)?.text).toBe(TEXT_CEKAM);
     expect(stavZmeny('hlasitost', { hodnota: 60, put: 'probiha' }, online)?.text).toBe(TEXT_ODESILAM);
   });
 
-  it('nehlášený klíč (nebo starší firmware bez hodnoty): Odesláno medvídkovi.', () => {
+  it('u nehlášeného klíče nebo staršího firmwaru potvrdí jen uložení v Centru', () => {
     expect(stavZmeny('preruseni', { hodnota: 0, put: 'ok' }, online)).toEqual({ text: TEXT_ODESLANO, tone: 'muted' });
     expect(stavZmeny('rychlost', { hodnota: 0.9, put: 'ok' }, online)?.text).toBe(TEXT_ODESLANO);
     expect(stavZmeny('hlas', { hodnota: 'abc', put: 'ok' }, online)?.text).toBe(TEXT_ODESLANO);

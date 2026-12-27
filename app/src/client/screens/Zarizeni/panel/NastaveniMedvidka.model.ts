@@ -33,7 +33,8 @@ export interface StavZmeny {
 export const TEXT_OFFLINE = 'Medvídek není připojený. Změna se projeví po připojení.';
 export const TEXT_ULOZENO = 'Uloženo ✓';
 export const TEXT_ODESILAM = 'Odesílám…';
-export const TEXT_ODESLANO = 'Odesláno medvídkovi.';
+export const TEXT_ODESLANO = 'Uloženo v Centru. Medvídek tuto hodnotu nehlásí.';
+export const TEXT_CEKAM = 'Uloženo v Centru. Medvídek zatím hlásí jinou hodnotu.';
 
 type SpojeniStavu = Pick<SpojeniZarizeni, 'pripojeno' | 'hlasitost' | 'jas' | 'jazyk'>;
 
@@ -44,12 +45,12 @@ type SpojeniStavu = Pick<SpojeniZarizeni, 'pripojeno' | 'hlasitost' | 'jas' | 'j
 export function stavZmeny(klic: ZivyKlic, odeslani: Odeslani | null, spojeni: SpojeniStavu | null): StavZmeny | null {
   if (!odeslani) return null;
   if (odeslani.put === 'chyba') return { text: odeslani.chyba || 'Změnu se nepodařilo uložit.', tone: 'danger' };
-  if (!spojeni?.pripojeno) return { text: TEXT_OFFLINE, tone: 'muted' };
   if (odeslani.put === 'probiha') return { text: TEXT_ODESILAM, tone: 'muted' };
+  if (!spojeni?.pripojeno) return { text: TEXT_OFFLINE, tone: 'muted' };
   const hlasena = jeHlaseny(klic) ? spojeni[klic] : null;
   // starší firmware hodnotu nehlásí (null): víc než „odesláno“ říct nejde
   if (hlasena == null) return { text: TEXT_ODESLANO, tone: 'muted' };
-  return hlasena === odeslani.hodnota ? { text: TEXT_ULOZENO, tone: 'ok' } : { text: TEXT_ODESILAM, tone: 'muted' };
+  return hlasena === odeslani.hodnota ? { text: TEXT_ULOZENO, tone: 'ok' } : { text: TEXT_CEKAM, tone: 'muted' };
 }
 
 /** Síla Wi-Fi slovem i s číslem: „silný, -55 dBm“. Neznámá = „—“. */

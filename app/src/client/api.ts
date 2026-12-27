@@ -1,16 +1,17 @@
 /** Typovaný klient API. Kontrakt viz src/shared/api.ts. */
 import type { FhirOperace, HledaniPacientu, IrisStav, IrisTest, NabidkaPacientu, NavstevaFhir, ProfilHugo, ProfilRequest, UcinekHuga } from '@shared/iris';
-import { Diagnostika, type ApiError, type ExportNahled, type NewDeviceRequest, type ZapisVysledek } from '@shared/api';
+import { Diagnostika, type ApiError, type ExportNahled, type NewDeviceRequest, type UpravaZarizeni, type ZapisVysledek } from '@shared/api';
 import { Upozorneni, type Dnes, type FirmwareSoubor, type ParovaniRequest, type PrikazRequest, type PrikazVysledek, type SouhrnDne, type UlozenaUdalost, type VydatRequest } from '@shared/udalosti';
 import type { Jazyk, Krok } from '@shared/protokol';
 import { SpravovanyUcet, UcetSHeslem, UcetStav, type NovyUzivatel, type PrvniSpravce, type UpravaUzivatele, type UzivatelVerejny, type ZaznamCinnosti } from '@shared/ucty';
 import type { NovaNavsteva, PozvankaRodice, StavNavstevy } from '@shared/rodic';
 import type { Navsteva, Vysledky } from '@shared/vysetreni';
-import type { Device, DevicePatch, HistoryEntry, Settings, SettingsPatch, Snapshot, TajnaHodnota } from '@shared/schema';
+import type { Device, HistoryEntry, Settings, SettingsPatch, Snapshot, TajnaHodnota } from '@shared/schema';
 import type { StavUceni, VerzeLekci } from '@shared/uceni';
 import type { HlasOddeleni, SeznamHlasu } from '@shared/hlas';
 import type { AktivaceRodice, NovyUcetRodice, PrehledDomova, UcetRodiceSestra, Zapujcka } from '@shared/domov';
 import { hlavickyPohledu, jinyPohled, revizePohledu } from './ucty/pohled';
+import { potvrzenaUprava } from './lib/upravaZarizeni';
 
 export class ApiChyba extends Error {
   constructor(public status: number, public data: ApiError) {
@@ -253,10 +254,30 @@ async function potvrditUpozorneni(id: string, r: Reakce): Promise<Upozorneni> {
   return odpoved.data;
 }
 
+async function ulozitZarizeni(id: string, uprava: UpravaZarizeni): Promise<Device> {
+  if (!revizePohledu()) throw new ApiChyba(401, { chyba: 'Přihlaste se znovu.' });
+  const nejiste = (status: number) => new ApiChyba(status, {
+    chyba: 'Centrum nepotvrdilo uložení. Než změnu zopakujete, zkontrolujte aktuální nastavení medvídka.',
+  });
+  let odpoved: unknown;
+  try {
+    odpoved = await sLhutou(
+      (signal) => call<unknown>('PUT', `/api/zarizeni/${e(id)}`, uprava, signal),
+      10_000, () => nejiste(408),
+    );
+  } catch (error) {
+    if (error instanceof ApiChyba && error.status >= 400 && error.status < 500 && error.status !== 408) throw error;
+    throw nejiste(error instanceof ApiChyba ? error.status : 0);
+  }
+  const potvrzeni = potvrzenaUprava(id, uprava, odpoved);
+  if (!potvrzeni) throw nejiste(200);
+  return potvrzeni;
+}
+
 export const api = {
   stav: () => call<Snapshot>('GET', '/api/stav'),
   pridat: (req: NewDeviceRequest) => call<Device>('POST', '/api/zarizeni', req),
-  ulozit: (id: string, patch: DevicePatch, navsteva: string | null) => call<Device>('PUT', `/api/zarizeni/${e(id)}`, { ...patch, navsteva }),
+  ulozit: ulozitZarizeni,
   smazat: (id: string) => call<{ ok: true }>('DELETE', `/api/zarizeni/${e(id)}`),
   noveDite: (id: string, navsteva: string | null) => call<Device>('POST', `/api/zarizeni/${e(id)}/nove-dite`, { navsteva }),
   smazatFakt: (id: string, index: number, navsteva: string | null) => call<Device>('DELETE', `/api/zarizeni/${e(id)}/pamet/${index}`, { navsteva }),

@@ -22,6 +22,7 @@ Začněte na jednom oddělení s jedním medvídkem. Celou zkoušku proveďte v 
 | Založte dva jmenovce s různými osobními čísly. Na počítači Centra otevřete seznam ve dvou oknech vedle sebe. V prvním změňte účet. Ve druhém zkuste z původního seznamu [vystavit heslo](SPUSTENI.md#předání-účtu-zaměstnanci) pro stejnou osobu. | Staré okno heslo nezobrazí. Správce musí znovu zkontrolovat příjemce. |
 | Zamkněte sdílený počítač s rozepsanou zprávou. Z jiného okna prohlížeče přepněte účet. | Po návratu se neobjeví rozpracovaná zpráva ani údaje původního oddělení. Při výpadku ověření zůstávají údaje skryté. |
 | Ve dvojici zkuste převzít stejnou zkušební prosbu. Pak při další prosbě přerušte spojení před potvrzením. | Centrum eviduje prvního pracovníka. Bez potvrzení se domluvte přímo na oddělení, kdo se dítěti věnuje. Vyzkoušejte i postup při vypnutém zvuku. |
+| Na dvou stanicích otevřete u stejného medvídka **Údaje**. Na první upravte místnost i poznámku, na druhé uložte jinou místnost. | První stanice upozorní na změnu místnosti. Volba **Načíst aktuální hodnoty** zachová rozepsanou poznámku. Po uložení poznámky ji změňte i na druhé stanici. Volba **Vrátit zpět** na první stanici nesmí přepsat novější poznámku. |
 | Ve výsledcích změňte výběr, otevřete stažení a místo potvrzení zamkněte obrazovku. | Soubor se nestáhne. Po odemčení ověřte období, oddělení a vyšetření znovu. CSV zahrnuje celý výběr ze všech stránek a může obsahovat jména. |
 
 ## Připojte jen to, co pracoviště schválilo

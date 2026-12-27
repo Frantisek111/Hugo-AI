@@ -254,5 +254,11 @@ for (const sirka of [320, 1440]) {
     await page.screenshot({ path: info.outputPath(`prosba-${sirka}.png`), animations: 'disabled', fullPage: true });
     await zmenit(page, 'vyreseno');
     await expect(prosba).toHaveCount(0);
+    const ukoncit = page.getByRole('button', { name: 'Ukončit prezentaci', exact: true });
+    await ukoncit.scrollIntoViewIfNeeded();
+    await expect(ukoncit).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: info.outputPath(`konec-${sirka}.png`), animations: 'disabled' });
+    await ukoncit.click();
+    await expect(page.getByRole('heading', { name: 'Medvídci', level: 1 })).toBeVisible();
   });
 }

@@ -5,8 +5,9 @@ import type { SpojeniZarizeni } from '@shared/udalosti';
 import type { Navsteva } from '@shared/vysetreni';
 import { pohledZarizeni, stavVeVete, videnoText } from '../../lib/zarizeni';
 import {
-  FILTRY_STAVU, ODLOZENO, duvodBezAktualizace, jdeDoMedvidka, odpovidaHledani, odpovidaStavu, omezitHlasitost, vyhodnotit, zpetnyPatch,
+  FILTRY_STAVU, ODLOZENO, duvodBezAktualizace, jdeDoMedvidka, odpovidaHledani, odpovidaStavu, omezitHlasitost, vyhodnotit,
 } from './model';
+import { upravaZarizeni, zpetnaUprava } from '../../lib/upravaZarizeni';
 
 const zarizeni = (zmeny: Partial<Device> = {}) =>
   ({
@@ -140,11 +141,24 @@ describe('akce', () => {
 
 describe('vrácení úprav', () => {
   it('vrátí jen uložené hodnoty změněných polí', () => {
-    const d = zarizeni({ CHILD_NAME: 'Anička' });
-    const rozpracovane: Record<string, unknown> = { CHILD_NAME: 'Ema' };
-    const zpet = zpetnyPatch(d, (k) => (k in rozpracovane ? rozpracovane[k] : d[k]));
-    expect(zpet).toEqual({ CHILD_NAME: 'Anička' });
+    const d = zarizeni({ CHILD_NAME: 'Anička', pamet: ['Jen u návštěvy.'] });
+    const uprava = upravaZarizeni(d, { DEFAULT_VOLUME: 60, MIC_GAIN_DB: 36 }, 'navsteva');
+    expect(uprava.pred_zmenou.hodnoty).toEqual({ DEFAULT_VOLUME: 75, MIC_GAIN_DB: 36 });
+    const zpet = zpetnaUprava({ ...d, DEFAULT_VOLUME: 60, umisteni: 'Nová ordinace' }, uprava);
+    expect(zpet).toEqual({
+      DEFAULT_VOLUME: 75, navsteva: 'navsteva',
+      pred_zmenou: { mac: d.mac, oddeleni: d.oddeleni, hodnoty: { DEFAULT_VOLUME: 60 } },
+    });
     expect(jdeDoMedvidka(zpet)).toBe(true);
+  });
+  it('při vrácení oddělení očekává právě uložené oddělení', () => {
+    const d = zarizeni();
+    const uprava = upravaZarizeni(d, { oddeleni: 'EKG' }, null);
+    const zpet = zpetnaUprava({ ...d, oddeleni: 'EKG' }, uprava);
+    expect(zpet).toEqual({
+      oddeleni: d.oddeleni, navsteva: null,
+      pred_zmenou: { mac: d.mac, oddeleni: 'EKG', hodnoty: { oddeleni: 'EKG' } },
+    });
   });
   it('ladění mikrofonu se do běžícího medvídka neposílá', () => {
     expect(jdeDoMedvidka({ MIC_GAIN_DB: 30 })).toBe(false);

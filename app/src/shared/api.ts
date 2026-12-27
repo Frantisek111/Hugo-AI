@@ -7,7 +7,7 @@
  *                                             a po každé změně (soubor, uložení z UI, událost z medvídka).
  *                                             Každých 15 s událost "ping" (data {}); po 35 s ticha se klient připojí znovu.
  * POST   /api/zarizeni                     body NewDeviceRequest -> Device (201)
- * PUT    /api/zarizeni/:id                 body DevicePatch (jen změněná pole) -> Device
+ * PUT    /api/zarizeni/:id                 body UpravaZarizeni (změny, původní hodnoty, návštěva) -> Device
  * DELETE /api/zarizeni/:id                 -> { ok: true }
  * POST   /api/zarizeni/:id/nove-dite       -> Device   (CHILD_NAME="", CHILD_AGE="", pamet=[]; PROCEDURE zůstává)
  * DELETE /api/zarizeni/:id/pamet/:index    -> Device   (smaže jeden fakt)
@@ -59,7 +59,13 @@
  */
 import { z } from 'zod';
 import { overenyPopisChyby } from './diagnostika.js';
-import type { Device, FirmwareKey } from './schema';
+import type { Device, DevicePatch, FirmwareKey } from './schema';
+
+/** Původní stav patří jen ke kontrole zápisu. Nikdy se neposílá do medvídka. */
+export type UpravaZarizeni = DevicePatch & {
+  navsteva: string | null;
+  pred_zmenou: { mac: string; oddeleni: string; hodnoty: DevicePatch };
+};
 
 export interface ApiError {
   chyba: string;

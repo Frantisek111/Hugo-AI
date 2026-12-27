@@ -1,8 +1,9 @@
-import { useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { LocateFixed, Play, RotateCcw, Unlink } from 'lucide-react';
 import type { Device, DevicePatch, Settings } from '@shared/schema';
 import { JAZYK_POPIS, type Jazyk } from '@shared/protokol';
 import { api, ApiChyba } from '../../../api';
+import { upravaZarizeni } from '../../../lib/upravaZarizeni';
 import { useLive } from '../../../hooks/useLive';
 import type { useDeviceDraft } from '../../../hooks/useDeviceDraft';
 import { videnoText, type PohledZarizeni } from '../../../lib/zarizeni';
@@ -43,24 +44,39 @@ type ZivePole = 'DEFAULT_VOLUME' | 'LED_BRIGHTNESS' | 'jazyk' | 'BARGE_IN';
 function useZivePole<K extends ZivePole>(pohled: PohledZarizeni, pole: K) {
   const { device } = pohled;
   const ulozena = device[pole];
-  const [odeslani, setOdeslani] = useState<{ hodnota: Device[K]; pred: Device[K]; put: Odeslani['put']; chyba?: string } | null>(null);
-  const poradi = useRef(0);
-  const ceka = odeslani != null && odeslani.put !== 'chyba' && ulozena === odeslani.pred;
+  const [odeslani, setOdeslani] = useState<{ hodnota: Device[K]; pred: Device; put: Odeslani['put']; chyba?: string } | null>(null);
+  const tah = useRef<Device>();
+  const bezi = useRef(false);
+  const ceka = odeslani && odeslani.put !== 'chyba' && device === odeslani.pred;
   const hodnota = ceka ? odeslani.hodnota : ulozena;
 
+  // Oprava odjinud nesmí oživit dřívější úspěch, ani když se hodnota znovu vrátí na původní.
+  useEffect(() => {
+    if (odeslani?.put === 'ok' && !ceka && ulozena !== odeslani.hodnota) setOdeslani(null);
+  }, [odeslani, ceka, ulozena]);
+
+  function zacatekTahu() {
+    tah.current ??= device;
+  }
+
   async function poslat(nova: Device[K]) {
-    if (nova === hodnota) return;
-    const cislo = ++poradi.current;
-    setOdeslani({ hodnota: nova, pred: ulozena, put: 'probiha' });
+    const pred = tah.current ?? device;
+    tah.current = undefined;
+    if (bezi.current || nova === hodnota) return;
+    bezi.current = true;
+    setOdeslani({ hodnota: nova, pred, put: 'probiha' });
     try {
-      await api.ulozit(device.id, { [pole]: nova } as DevicePatch, pohled.navstevaId ?? null);
-      if (cislo === poradi.current) setOdeslani((o) => (o ? { ...o, put: 'ok' } : o));
+      const zmena = upravaZarizeni(pred, { [pole]: nova } as DevicePatch, pohled.navstevaId ?? null);
+      await api.ulozit(device.id, zmena);
+      setOdeslani({ hodnota: nova, pred, put: 'ok' });
     } catch (e) {
-      if (cislo === poradi.current) setOdeslani({ hodnota: nova, pred: ulozena, put: 'chyba', chyba: textChyby(e, 'Změnu se nepodařilo uložit.') });
+      setOdeslani({ hodnota: nova, pred, put: 'chyba', chyba: textChyby(e, 'Změnu se nepodařilo uložit.') });
+    } finally {
+      bezi.current = false;
     }
   }
 
-  return { hodnota, odeslani: odeslani as Odeslani | null, poslat };
+  return { hodnota, odeslani, zacatekTahu, poslat, probiha: odeslani?.put === 'probiha' };
 }
 
 function StavPole({ stav }: { stav: StavZmeny | null }) {
@@ -180,7 +196,8 @@ export function NastaveniMedvidka({ pohled, now, settings, draft, technik, onUlo
                 max={100}
                 step={1}
                 valueText={`${hlasitostNyni} %`}
-                onChange={setTahHlasitosti}
+                disabled={hlasitost.probiha}
+                onChange={(v) => { hlasitost.zacatekTahu(); setTahHlasitosti(v); }}
                 onCommit={(v) => {
                   setTahHlasitosti(null);
                   void hlasitost.poslat(v);
@@ -210,10 +227,11 @@ export function NastaveniMedvidka({ pohled, now, settings, draft, technik, onUlo
                 max={100}
                 step={1}
                 valueText={`${jasNyni} %`}
-                onChange={setTahJasu}
+                disabled={jas.probiha}
+                onChange={(p) => { jas.zacatekTahu(); setTahJasu(p); }}
                 onCommit={(p) => {
                   setTahJasu(null);
-                  if (p !== jasProPosuvnik(jas.hodnota)) void jas.poslat(jasDoMedvidka(p));
+                  void jas.poslat(p === jasProPosuvnik(jas.hodnota) ? jas.hodnota : jasDoMedvidka(p));
                 }}
               />
             </Field>
@@ -240,13 +258,13 @@ export function NastaveniMedvidka({ pohled, now, settings, draft, technik, onUlo
         <Card padding="lg" className="flex flex-col gap-5">
           <div className="flex flex-col gap-1">
             <Field label="Jazyk" help="Při vydání dítěti se jazyk nastaví podle dítěte.">
-              <Select value={jazyk.hodnota} options={moznostiJazyka} onChange={(v) => void jazyk.poslat(v as Jazyk)} />
+              <Select disabled={jazyk.probiha} value={jazyk.hodnota} options={moznostiJazyka} onChange={(v) => void jazyk.poslat(v as Jazyk)} />
             </Field>
             <StavPole stav={stav('jazyk', jazyk.odeslani)} />
           </div>
           <div className="flex flex-col gap-1 border-t border-border pt-4">
             <Field label="Přerušení hlasem" help="Dítě může Huga přerušit tím, že začne mluvit.">
-              <Switch checked={preruseni.hodnota === 1} onChange={(zap) => void preruseni.poslat(zap ? 1 : 0)} />
+              <Switch disabled={preruseni.probiha} checked={preruseni.hodnota === 1} onChange={(zap) => void preruseni.poslat(zap ? 1 : 0)} />
             </Field>
             <StavPole stav={stav('preruseni', preruseni.odeslani)} />
           </div>

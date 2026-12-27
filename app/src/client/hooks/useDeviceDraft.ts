@@ -1,7 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { FIELDS, type FieldMeta } from '@shared/fields';
 import { Device, DevicePatch } from '@shared/schema';
 import { api, ApiChyba } from '../api';
+import { upravaZarizeni, zpetnaUprava } from '../lib/upravaZarizeni';
+import { chybaPole } from '../ui/overeni';
 
 type Key = FieldMeta['klic'];
 type Value = Device[Key];
@@ -20,13 +22,31 @@ export function useDeviceDraft(device: Device, navsteva: string | null) {
   const [serverErrors, setServerErrors] = useState<Errors>({});
   const [saveError, setSaveError] = useState('');
   const [saving, setSaving] = useState(false);
+  const pending = useRef(false);
   const [saved, setSaved] = useState<{ before: Device; after: Device }>();
   const liveDevice = saved?.before === device ? saved.after : device;
+
+  // Stejná změna už přišla v živém snímku. Nesmí se znovu objevit jako návrh po další úpravě.
+  useEffect(() => {
+    setDraft((current) => {
+      let next = current;
+      for (const field of FIELDS) {
+        const key = field.klic;
+        const entry = current[key];
+        if (!entry || entry.original === liveDevice[key]) continue;
+        const value = parsedValue(field, entry.input);
+        if (value !== liveDevice[key] && value !== entry.original) continue;
+        if (next === current) next = { ...current };
+        delete next[key];
+      }
+      return next;
+    });
+  }, [liveDevice]);
 
   const errors: Errors = { ...serverErrors };
   const patch: Partial<Record<Key, Value>> = {};
   const dirtyKeys: Key[] = [];
-  let changedUnderneath = false;
+  const conflicts: FieldMeta[] = [];
   for (const field of FIELDS) {
     const key = field.klic;
     const entry = draft[key];
@@ -35,14 +55,11 @@ export function useDeviceDraft(device: Device, navsteva: string | null) {
     const result = Device.shape[key].safeParse(value);
     if (result.success && result.data === liveDevice[key]) continue;
     dirtyKeys.push(key);
-    changedUnderneath ||= entry.original !== liveDevice[key];
+    if (entry.original !== liveDevice[key]) conflicts.push(field);
     if (result.success) patch[key] = result.data;
     else {
       const issue = result.error.issues[0];
-      errors[key] = issue?.code === 'invalid_type' ? 'Zadejte číslo.'
-        : issue?.code === 'invalid_enum_value' ? 'Vyberte platnou možnost.'
-          : issue?.message ?? 'Zkontrolujte hodnotu pole.';
-      if (issue?.code === 'too_big' && issue.type === 'string') errors[key] = `Nejvýše ${issue.maximum} znaků.`;
+      errors[key] = issue ? chybaPole(issue) : 'Zkontrolujte hodnotu pole.';
     }
   }
 
@@ -64,6 +81,18 @@ export function useDeviceDraft(device: Device, navsteva: string | null) {
     setSaveError('');
   }
 
+  function loadConflicts() {
+    const next = { ...draft };
+    const errors = { ...serverErrors };
+    for (const { klic } of conflicts) {
+      delete next[klic];
+      delete errors[klic];
+    }
+    setDraft(next);
+    setServerErrors(errors);
+    setSaveError('');
+  }
+
   function finishEditing(field: FieldMeta) {
     const key = field.klic;
     setDraft((current) => {
@@ -76,21 +105,24 @@ export function useDeviceDraft(device: Device, navsteva: string | null) {
   }
 
   async function save() {
-    if (saving || !dirtyKeys.length || dirtyKeys.some((key) => errors[key])) return false;
+    if (pending.current || saving || conflicts.length || !dirtyKeys.length || dirtyKeys.some((key) => errors[key])) return false;
     const validated = DevicePatch.safeParse(patch);
     if (!validated.success) return false;
+    pending.current = true;
     setSaving(true);
     setSaveError('');
     try {
-      const after = await api.ulozit(device.id, validated.data, navsteva);
+      const request = upravaZarizeni(liveDevice, validated.data, navsteva);
+      const after = await api.ulozit(device.id, request);
       setSaved({ before: device, after });
       discard();
-      return true;
+      return zpetnaUprava(after, request);
     } catch (error) {
       setSaveError(error instanceof ApiChyba ? error.message : 'Změny se nepodařilo uložit.');
       if (error instanceof ApiChyba && error.data.pole) setServerErrors(error.data.pole);
       return false;
     } finally {
+      pending.current = false;
       setSaving(false);
     }
   }
@@ -100,7 +132,8 @@ export function useDeviceDraft(device: Device, navsteva: string | null) {
     errors,
     count: dirtyKeys.length,
     invalid: dirtyKeys.some((key) => errors[key]),
-    changedUnderneath,
+    conflicts,
+    loadConflicts,
     saving,
     saveError,
     change,
