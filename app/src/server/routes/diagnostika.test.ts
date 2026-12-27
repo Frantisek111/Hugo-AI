@@ -1,5 +1,6 @@
 import Fastify, { type FastifyInstance } from 'fastify';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { UlozenaUdalost } from '../../shared/udalosti.js';
 import { davka, START, testovaciFaze2, udalost } from '../events/testovaci-jadro.js';
 import { testovaciUcty } from '../ucty/testovaci.js';
 import { falesnyLink } from './testovaci-server.js';
@@ -58,10 +59,34 @@ describe('diagnostika', () => {
       posledni_restart: new Date(START - 600_000).toISOString(), wifi_signal_dbm: -58, ram_kb: 140,
       prumerna_odezva_ms: 1200, rozhovoru_dnes: 1,
       posledni_chyby: [
-        { cas: new Date(START).toISOString(), zprava: 'Hlas: timeout' },
-        { cas: new Date(START - 60_000).toISOString(), zprava: 'Odpověď AI: HTTP 529' },
+        { cas: new Date(START).toISOString(), zprava: 'Nepodařilo se převést text na řeč.' },
+        { cas: new Date(START - 60_000).toISOString(), zprava: 'Nepodařilo se připravit odpověď.' },
       ],
     });
+  });
+
+  it('z neošetřeného přepisu ukáže jen deset posledních chyb podle fáze bez textu zařízení', async () => {
+    const s = await server();
+    const tajne = 'NEVEREJNY-DETAIL-42';
+    const cas = (seq: number) => new Date(START + seq * 1000).toISOString();
+    const chyby = Array.from({ length: 12 }, (_, seq) => ({
+      typ: 'chyba', boot: 5, seq, ts: START + seq * 1000, uptime_ms: 1000,
+      id: '5-' + seq, zarizeni: 'hugo-01', cas: cas(seq), prijato: cas(seq),
+      faze: seq === 11 ? 'SONIOX' : seq === 10 ? 'constructor' : 'wifi', zprava: tajne, detail: tajne,
+    }));
+    // Starý přepis může obsahovat i původní názvy fází mimo dnešní schéma.
+    const prepis = [...chyby, {
+      typ: 'replika', kdo: 'hugo', text: tajne, claude_ms: 450, cas: cas(12),
+    }] as unknown as UlozenaUdalost[];
+    vi.spyOn(s.f2.prepisy, 'nacti').mockReturnValue(prepis);
+    const vysledek = await s.diag();
+    expect(vysledek.posledni_chyby).toEqual([
+      { cas: cas(11), zprava: 'Nepodařilo se rozpoznat řeč.' },
+      { cas: cas(10), zprava: 'Medvídek ohlásil chybu.' },
+      ...Array.from({ length: 8 }, (_, i) => ({ cas: cas(9 - i), zprava: 'Medvídek ohlásil chybu Wi-Fi.' })),
+    ]);
+    expect(vysledek.prumerna_odezva_ms).toBe(450);
+    expect(JSON.stringify(vysledek)).not.toContain(tajne);
   });
 
   it('odpojený medvídek: signál a restart jsou neznámé, poslední kontakt zůstane', async () => {

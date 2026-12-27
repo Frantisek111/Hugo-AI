@@ -5,6 +5,7 @@
 import { createHash } from 'node:crypto';
 import type { BearZprava } from '../../shared/protokol.js';
 import type { FirmwareUdalost } from '../../shared/udalosti.js';
+import { verejnaChyba } from './diagnostika.js';
 
 const zkrat = (s: string, max: number) => (s.length > max ? s.slice(0, max).replace(/[\uD800-\uDBFF]$/, '') : s);
 
@@ -27,7 +28,8 @@ const LIMITY: Record<string, Record<string, number>> = {
 export function zkratitPole(zprava: unknown): unknown {
   if (!zprava || typeof zprava !== 'object') return zprava;
   const kopie = { ...(zprava as Record<string, unknown>) };
-  const typ = String(kopie.typ);
+  const typ = kopie.typ;
+  if (typeof typ !== 'string') return kopie;
   for (const [pole, max] of Object.entries(Object.hasOwn(LIMITY, typ) ? LIMITY[typ] : {})) {
     const hodnota = kopie[pole];
     if (typeof hodnota === 'string') kopie[pole] = zkrat(hodnota, max);
@@ -44,7 +46,6 @@ export function klicUpozorneni(mac: string, id: string): Klic {
 }
 
 const DUVOD_KONCE = new Map([['ticho', 'ticho'], ['chyby', 'chyba']] as const);
-const FAZE = new Map([['stt', 'stt'], ['soniox', 'stt'], ['claude', 'llm'], ['llm', 'llm'], ['tts', 'tts'], ['wifi', 'wifi'], ['audio', 'audio']] as const);
 const ms = (n: number | undefined) => (n === undefined || n < 0 ? undefined : n);
 
 /** null = zpráva, která do přepisu nepatří (stav, ack, ota, smazání paměti; vyšetření jde do knihy návštěv) */
@@ -68,7 +69,7 @@ export function naUdalost(z: BearZprava, klic: Klic): FirmwareUdalost | null {
         ...(z.preklad_dite ? { preklad_dite: zkrat(z.preklad_dite, 2000) } : {}),
       };
     case 'chyba':
-      return { ...zaklad, typ: 'chyba', faze: FAZE.get(z.faze as 'stt') ?? 'jine', zprava: zkrat(z.zprava, 300) };
+      return { ...zaklad, typ: 'chyba', ...verejnaChyba(z.faze) };
     case 'pamet':
       return z.akce === 'pridano' ? { ...zaklad, typ: 'pamet', fakt: zkrat(z.fakt, 300) } : null;
     case 'upozorneni':

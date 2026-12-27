@@ -7,8 +7,10 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { vyssiUroven, type Uroven, type UlozenaUdalost } from '../../shared/udalosti.js';
+import { z } from 'zod';
+import { EvChyba, vyssiUroven, type Uroven, type UlozenaUdalost } from '../../shared/udalosti.js';
 import { klicVety } from '../alerts/engine.js';
+import { verejnaChyba } from '../link/diagnostika.js';
 import { denZ, JE_DEN, jakoRadky, nactiRadky, pridejRadek, vypisSlozku, zapisAtomicky } from './soubory.js';
 import type { Zive } from './zive.js';
 
@@ -22,19 +24,29 @@ const jeRadek = (r: unknown): r is Radek => {
 };
 const radkySouboru = (soubor: string) => nactiRadky(soubor).filter(jeRadek);
 
-function slozit(radky: Radek[]): UlozenaUdalost[] {
+// Starší záznamy mohou mít kromě zprávy i další diagnostická pole. Při čtení
+// a zápisu chyby propustíme pouze ověřené údaje události a veřejný popis.
+const cas = z.string().datetime({ offset: true });
+const ChybaVPrepisu = EvChyba.extend({
+  id: z.string(), zarizeni: z.string(), cas, prijato: cas,
+}).strip().refine((u) => u.id === `${u.boot}-${u.seq}`);
+
+function slozit(zarizeni: string, radky: Radek[]): UlozenaUdalost[] {
   const udalosti = new Map<string, UlozenaUdalost>();
   const oznaceni: Oznaceni[] = [];
   for (const r of radky) {
     if (r.typ === 'oznaceni') oznaceni.push(r);
-    else {
+    else if (r.typ === 'chyba') {
+      const chyba = ChybaVPrepisu.safeParse({ ...r, ...verejnaChyba(r.faze) });
+      if (chyba.success && chyba.data.zarizeni === zarizeni) udalosti.set(r.id, chyba.data);
+    } else {
       const { predani: _, ...udalost } = r;
       udalosti.set(r.id, udalost);
     }
   }
   for (const o of oznaceni) {
     const u = udalosti.get(o.replika_id);
-    if (u) u.uroven = u.uroven ? vyssiUroven(u.uroven, o.uroven) : o.uroven;
+    if (u && u.typ !== 'chyba') u.uroven = u.uroven ? vyssiUroven(u.uroven, o.uroven) : o.uroven;
   }
   return [...udalosti.values()];
 }
@@ -52,7 +64,7 @@ export class Prepisy {
       // Starý formát nemá pořadí. Hranice je v celých sekundách, v téže sekundě
       // proto nelze spolehlivě přiřadit ani řádek s přesným časem přijetí.
       if (r.typ === 'oznaceni') return puvodni.has(r.replika_id);
-      if (predani && !(Date.parse(r.prijato) >= od + 1000 && Date.parse(r.cas) >= od + 1000)) return false;
+      if (predani && !(typeof r.prijato === 'string' && Date.parse(r.prijato) >= od + 1000 && Date.parse(r.cas) >= od + 1000)) return false;
       puvodni.add(r.id);
       return true;
     });
@@ -68,18 +80,19 @@ export class Prepisy {
   }
 
   pridat(u: UlozenaUdalost): void {
-    pridejRadek(this.soubor(denZ(u.cas), u.zarizeni), { ...u, predani: this.zive.seq(u.zarizeni) });
+    const radek = u.typ === 'chyba' ? ChybaVPrepisu.parse({ ...u, ...verejnaChyba(u.faze) }) : u;
+    pridejRadek(this.soubor(denZ(u.cas), u.zarizeni), { ...radek, predani: this.zive.seq(u.zarizeni) });
   }
 
   /** události od posledního předání zařízení, čas vzestupně */
   nacti(zarizeni: string): UlozenaUdalost[] {
-    return slozit(this.soubory(zarizeni).flatMap((soubor) => this.aktualni(zarizeni, radkySouboru(soubor))))
+    return slozit(zarizeni, this.soubory(zarizeni).flatMap((soubor) => this.aktualni(zarizeni, radkySouboru(soubor))))
       .sort((a, b) => a.cas.localeCompare(b.cas) || a.boot - b.boot || a.seq - b.seq);
   }
 
   oznacit(zarizeni: string, replikaId: string, uroven: Uroven): void {
     for (const soubor of this.soubory(zarizeni)) {
-      const replika = slozit(this.aktualni(zarizeni, radkySouboru(soubor))).find((u) => u.id === replikaId);
+      const replika = slozit(zarizeni, this.aktualni(zarizeni, radkySouboru(soubor))).find((u) => u.id === replikaId);
       if (!replika) continue;
       if (!replika.uroven || vyssiUroven(replika.uroven, uroven) !== replika.uroven) {
         pridejRadek(soubor, { typ: 'oznaceni', replika_id: replikaId, uroven, predani: this.zive.seq(zarizeni) } satisfies Radek);
