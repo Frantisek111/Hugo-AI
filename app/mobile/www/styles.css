@@ -49,6 +49,14 @@ input[aria-invalid="true"] { border-color: var(--error); }
 #error { color: var(--error); padding: .5rem .75rem; background: var(--bg); border-inline-start: 3px solid; }
 #error:focus { outline: none; }
 #target { color: var(--text); background: var(--bg); padding: .5rem .75rem; border-inline-start: 3px solid var(--border); }
+#spousteni a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 3rem;
+  color: var(--accent);
+  font-weight: 600;
+  text-underline-offset: .2em;
+}
 #progress:empty { display: none; }
 .help { margin-top: .75rem; padding-block: 0; }
 .help summary { min-height: 2.75rem; align-content: center; font-weight: 600; cursor: pointer; }

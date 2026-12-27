@@ -45,8 +45,13 @@ async function nastavit() {
   pripojit.disabled = true;
   chyba.hidden = true;
   stav.textContent = 'Načítám adresu Centra…';
+  // Konfiguraci lze vyžádat znovu. Pozdní výsledek starého čtení už adresu nezmění.
+  let cas;
   try {
-    const config = await volat('configuration');
+    const limit = new Promise((_, odmitnout) => {
+      cas = setTimeout(() => odmitnout(new Error()), 8000);
+    });
+    const config = await Promise.race([volat('configuration'), limit]);
     povolena = config.origin;
     testovaci = config.localTest === true;
     if (!testovaci && (!povolena?.startsWith('https://') || !adresaCentra(povolena))) throw new Error();
@@ -74,6 +79,7 @@ async function nastavit() {
       : 'Otevřete aplikaci HUGO Centrum pro Android.');
     pripojit.textContent = 'Zkusit znovu';
   } finally {
+    clearTimeout(cas);
     pripojit.disabled = false;
   }
 }
@@ -122,6 +128,10 @@ async function pripojitK() {
   document.querySelectorAll('button').forEach((b) => { b.disabled = true; });
   pripojit.textContent = 'Ověřuji připojení…';
   stav.textContent = 'Ověřuji ' + adresa;
+  // Připojování mění uložené přihlášení. Dokud Android neodpoví, druhý pokus nepovolíme.
+  const cekani = setTimeout(() => {
+    stav.textContent = 'Ověřování trvá déle než obvykle. Zkontrolujte Wi-Fi oddělení. Pokud se Centrum neotevře, požádejte o pomoc správce.';
+  }, 15_000);
   try {
     await volat('connect', { address: adresa });
     // Po úspěchu MainActivity otevře centrum. Do té doby nelze poslat druhý požadavek.
@@ -133,8 +143,11 @@ async function pripojitK() {
     stav.textContent = '';
     ukazChybu('Připojení se nezdařilo. Zkontrolujte adresu a Wi-Fi oddělení a zkuste to znovu.');
   } finally {
+    clearTimeout(cekani);
     form.removeAttribute('aria-busy');
   }
 }
 
+document.querySelector('#spousteni').hidden = true;
+form.hidden = false;
 void nastavit();
