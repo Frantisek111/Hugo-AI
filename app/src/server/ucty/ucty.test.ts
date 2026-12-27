@@ -1031,6 +1031,62 @@ describe('zámek po 15 minutách', () => {
 });
 
 describe('záznam činností', () => {
+  it.each([
+    ['json', 'zamčení', 423], ['csv', 'zamčení', 423],
+    ['json', 'změna role', 409], ['csv', 'změna role', 409],
+    ['csv', 'zamčení a odemčení', 409], ['csv', 'odhlášení', 401],
+  ] as const)('před vydáním %s ověří přístup po čekání na záznam (%s)', async (format, zmena, kod) => {
+    const s = await server();
+    const cookie = await s.zalozitSpravce();
+    const p = s.sluzba.prihlaseny(tokenZCookie({ headers: { cookie } }))!;
+    const druhy = zmena === 'změna role' ? await s.zalozitSestru(cookie, { ...SESTRA, role: 'spravce', oddeleni: [] }) : undefined;
+    const audit = await import('../audit.js');
+    const cist = audit.nacistCinnosti;
+    const cteni = vi.spyOn(audit, 'nacistCinnosti').mockImplementationOnce(async (...args) => {
+      const data = await cist(...args);
+      if (druhy) {
+        const autor = s.sluzba.seznam().find((u) => u.id === druhy.id)!;
+        s.sluzba.upravit(autor, p.uzivatel.id, { role: 'sestra', oddeleni: ['EKG'] });
+      } else if (zmena === 'odhlášení') s.sluzba.relace.ukoncit(p.token);
+      else {
+        s.sluzba.relace.zamknout(p.relace);
+        if (zmena === 'zamčení a odemčení') s.sluzba.relace.odemknout(p.relace);
+      }
+      return data;
+    });
+    onTestFinished(() => { cteni.mockRestore(); });
+    const r = format === 'csv' ? await s.stahnoutZaznam(cookie) : await s.volat('GET', '/api/zaznam-cinnosti', cookie);
+    expect(cteni).toHaveBeenCalledOnce();
+    expect(r.statusCode).toBe(kod);
+    if (kod === 409) expect(r.headers['x-hugo-obnovit-ucet']).toBe('1');
+    expect(r.headers['content-disposition']).toBeUndefined();
+    expect(r.body).not.toMatch(/Marie|A100|Čas;Uživatel|prihlaseni/);
+    expect(s.zaznamy.some((z) => z.akce === 'export_zaznamu')).toBe(false);
+  });
+
+  it('odpojení klienta zruší čtení CSV před zápisem exportu', async () => {
+    const s = await server();
+    const cookie = await s.zalozitSpravce();
+    const revize = s.sluzba.stav(tokenZCookie({ headers: { cookie } })).revize_pohledu!;
+    const adresa = await s.app.listen({ host: '127.0.0.1', port: 0 });
+    const klient = new AbortController();
+    const audit = await import('../audit.js');
+    let zastaveno = false;
+    const cteni = vi.spyOn(audit, 'nacistCinnosti').mockImplementationOnce(async (_filtr, _limit, _soubor, signal) => {
+      klient.abort();
+      await vi.waitFor(() => expect(signal?.aborted).toBe(true), { timeout: 2000 });
+      zastaveno = true;
+      return []; // I kdyby se čtení stihlo dokončit, zrušená odpověď nesmí vyvolat export.
+    });
+    onTestFinished(() => { cteni.mockRestore(); });
+    const pozadavek = fetch(adresa + '/api/zaznam-cinnosti?format=csv', {
+      headers: { cookie, 'X-Hugo-Pohled': revize }, signal: klient.signal,
+    });
+    await expect(pozadavek).rejects.toMatchObject({ name: 'AbortError' });
+    await vi.waitFor(() => expect(zastaveno).toBe(true), { timeout: 2500 });
+    expect(s.zaznamy.some((z) => z.akce === 'export_zaznamu')).toBe(false);
+  });
+
   it('neplatný, obrácený nebo zdvojený filtr nevrátí širší seznam ani soubor', async () => {
     const s = await server();
     const cookie = await s.zalozitSpravce();

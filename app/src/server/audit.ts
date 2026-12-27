@@ -4,7 +4,8 @@
  * Starší soubory a zálohy mohou obsahovat údaje pacientů. Při nasazení omezit přístup
  * k datům na účet služby a pověřené správce, včetně kopií pro obnovu.
  */
-import { appendFileSync, readFileSync } from 'node:fs';
+import { appendFileSync } from 'node:fs';
+import fs, { type FileHandle } from 'node:fs/promises';
 import path from 'node:path';
 import { fieldByKey } from '../shared/fields.js';
 import { LIMIT_ZAZNAMU, ZaznamCinnosti } from '../shared/ucty.js';
@@ -73,33 +74,83 @@ function verejnyPopis({ akce, popis, zarizeni, reakce_s }: ZaznamCinnosti): stri
   }
 }
 
-/** Nejnovější první, max `limit`. Poškozené řádky se přeskočí. */
-export function nacistCinnosti(filtr: FiltrCinnosti = {}, limit = LIMIT_ZAZNAMU, soubor = AUDIT_SOUBOR): ZaznamCinnosti[] {
+const BAJTU_V_BLOKU = 8 * 1024;
+const MAX_BAJTU_NA_RADEK = 16 * 1024;
+
+/** I krátké čtení může být úspěšné. Chybějící část původního souboru ale nesmí vypadat jako konec výběru. */
+async function nacistBlok(soubor: FileHandle, blok: Buffer, od: number, delka: number, signal?: AbortSignal) {
+  let hotovo = 0;
+  while (hotovo < delka) {
+    signal?.throwIfAborted();
+    const { bytesRead } = await soubor.read(blok, hotovo, delka - hotovo, od + hotovo);
+    signal?.throwIfAborted();
+    if (!bytesRead) throw new Error('Záznam činností se během čtení zkrátil.');
+    hotovo += bytesRead;
+  }
+}
+
+/** Od původního konce souboru zpět, nejvýše 5 000 shod. Poškozené a příliš dlouhé řádky přeskočíme. */
+export async function nacistCinnosti(
+  filtr: FiltrCinnosti = {}, limit = LIMIT_ZAZNAMU, soubor = AUDIT_SOUBOR, signal?: AbortSignal,
+): Promise<ZaznamCinnosti[]> {
+  signal?.throwIfAborted();
   // Starší řádky mohou mít jiný posun než hranice období nebo postrádat milisekundy.
   const od = filtr.od === undefined ? -Infinity : Date.parse(filtr.od);
   const doCasu = filtr.do === undefined ? Infinity : Date.parse(filtr.do);
   if (!(od <= doCasu)) throw new RangeError('Neplatné období záznamu činností.');
-  let text = '';
-  try {
-    text = readFileSync(soubor, 'utf8');
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return [];
-    throw e; // nedostupný soubor nesmí vypadat jako prázdný záznam
-  }
   const out: ZaznamCinnosti[] = [];
-  const radky = text.split('\n');
-  for (let i = radky.length - 1; i >= 0 && out.length < limit; i--) {
-    if (!radky[i]) continue;
-    let radek: unknown;
-    try { radek = JSON.parse(radky[i]); } catch { continue; }
-    const parsed = ZaznamCinnosti.safeParse(radek);
-    if (!parsed.success) continue;
+  const maximum = Math.min(Math.trunc(limit), LIMIT_ZAZNAMU);
+  const utf8 = new TextDecoder('utf-8', { fatal: true });
+  function pridat(radek: Buffer) {
+    let data: unknown;
+    try { data = JSON.parse(utf8.decode(radek)); } catch { return; }
+    const parsed = ZaznamCinnosti.safeParse(data);
+    if (!parsed.success) return;
     const z = parsed.data;
     const cas = Date.parse(z.cas);
-    if (cas < od || cas > doCasu) continue;
-    if (filtr.uzivatel !== undefined && z.uzivatel?.id !== filtr.uzivatel) continue;
+    if (cas < od || cas > doCasu) return;
+    if (filtr.uzivatel !== undefined && z.uzivatel?.id !== filtr.uzivatel) return;
     out.push({ ...z, popis: verejnyPopis(z) });
   }
+
+  let log: FileHandle;
+  try {
+    log = await fs.open(soubor, 'r');
+  } catch (e) {
+    signal?.throwIfAborted();
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw e;
+  }
+  try {
+    signal?.throwIfAborted();
+    const stav = await log.stat();
+    if (!stav.isFile() || !Number.isSafeInteger(stav.size)) throw new Error('Neplatný soubor záznamu činností.');
+    const blok = Buffer.alloc(BAJTU_V_BLOKU);
+    const radek = Buffer.alloc(MAX_BAJTU_NA_RADEK);
+    let delkaRadku = 0;
+    let pozice = stav.size;
+    while (pozice > 0 && out.length < maximum) {
+      const delka = Math.min(pozice, blok.length);
+      pozice -= delka;
+      await nacistBlok(log, blok, pozice, delka, signal);
+      // Hranice bloku může rozdělit znak. UTF-8 převedeme až po sestavení celého řádku.
+      for (let konec = delka; konec > 0 && out.length < maximum;) {
+        const oddelovac = blok.lastIndexOf(0x0a, konec - 1);
+        delkaRadku += konec - (oddelovac + 1);
+        // Příliš dlouhý řádek už jen počítáme do dalšího oddělovače. Jeho části nečteme samostatně.
+        if (delkaRadku <= radek.length) blok.copy(radek, radek.length - delkaRadku, oddelovac + 1, konec);
+        if (oddelovac < 0 && pozice > 0) break;
+        if (delkaRadku > 0 && delkaRadku <= radek.length) pridat(radek.subarray(radek.length - delkaRadku));
+        delkaRadku = 0;
+        konec = oddelovac;
+      }
+    }
+    signal?.throwIfAborted();
+    if ((await log.stat()).size < stav.size) throw new Error('Záznam činností se během čtení zkrátil.');
+  } finally {
+    await log.close();
+  }
+  signal?.throwIfAborted();
   return out;
 }
 

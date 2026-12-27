@@ -8,7 +8,7 @@ import {
   COOKIE, naPocitaciCentra, NEPRIHLASEN, odmitnoutZmenuPohledu, overitPohledExportu,
   prihlasenyZPozadavku, requireSpravce, tokenZCookie, ZAMCENO, zaznamenatPovinne,
 } from './pristup.js';
-import { ZmenaPohledu, type NovePrihlaseni, type Prihlaseny, type SluzbaUctu } from './sluzba.js';
+import { zachytitPristup, ZmenaPohledu, type NovePrihlaseni, type Prihlaseny, type SluzbaUctu } from './sluzba.js';
 import { ChybaUctu } from './uloziste.js';
 
 // u přihlášení záměrně jen meze délky: tvar neprozradí, jestli účet existuje
@@ -157,8 +157,29 @@ export const uctyRoutes = (sluzba: SluzbaUctu, volby: { auditSoubor?: string } =
     if (q.uzivatel !== undefined && !sluzba.uloziste.podleId(q.uzivatel)) {
       throw new ChybaUctu(400, 'Vyberte uživatele ze seznamu.');
     }
-    const zaznamy = nacistCinnosti(filtr, LIMIT_ZAZNAMU, volby.auditSoubor ?? AUDIT_SOUBOR);
+    const overit = zachytitPristup(vlastniRelace(request));
+    const rizeni = new AbortController();
+    const zrusit = () => rizeni.abort();
+    request.raw.once('aborted', zrusit);
+    reply.raw.once('close', zrusit);
+    let zaznamy;
+    try {
+      if (request.raw.aborted || reply.raw.destroyed) zrusit();
+      zaznamy = await nacistCinnosti(filtr, LIMIT_ZAZNAMU, volby.auditSoubor ?? AUDIT_SOUBOR, rizeni.signal);
+      if (request.raw.aborted || reply.raw.destroyed) zrusit();
+      rizeni.signal.throwIfAborted();
+    } catch (e) {
+      if (!rizeni.signal.aborted) throw e;
+      reply.hijack(); // Klient odešel, nic neposílat ani nezapisovat jako export.
+      return;
+    } finally {
+      request.raw.off('aborted', zrusit);
+      reply.raw.off('close', zrusit);
+    }
+    // Mezi bloky mohl správce odejít, zamknout obrazovku nebo přijít o oprávnění.
+    overit(prihlasenyZPozadavku(request));
     if (q.format !== 'csv') return zaznamy;
+    if (!overitPohledExportu(request, reply)) return reply;
     // Událost patří až do dalšího čtení. Pokud ji nelze uložit, soubor nevydáme.
     zaznamenatPovinne(request, {
       akce: 'export_zaznamu', popis: `Export záznamu činností do CSV (počet řádků ${zaznamy.length})`,
