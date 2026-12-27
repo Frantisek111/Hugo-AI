@@ -27,7 +27,7 @@ Příkaz `npm run dev` spouští vývojový server. Při zapnutém `HUGO_MOBIL` 
 
 1. Na počítači Centra otevřete **Nastavení → Uživatelé**. Vyhledejte osobní číslo. U jmenovců porovnejte i oddělení a roli. Nový účet vytvořte přes **Přidat uživatele**. Správce vidí všechna oddělení.
 2. Ověřte příjemce osobně a v soukromí zvolte **Zobrazit heslo**. Centrum před zobrazením znovu zkontroluje účet. Heslo nikam neposílejte ani neukládejte. Po předání zvolte **Hotovo**. Uživatel si při prvním přihlášení nastaví vlastní heslo.
-3. Okno se zavře i při přepnutí jinam nebo po dvou minutách od vystavení. **Zavření okna neruší vydané heslo.** Pokud jste ho nepředali, ověřte příjemce a použijte **Vystavit dočasné heslo**. Tím zneplatníte předchozí heslo i PIN a ukončíte přihlášení uživatele na všech zařízeních.
+3. Okno se zavře i při přepnutí jinam nebo po dvou minutách od otevření okna. **Zavření okna neruší vydané heslo.** Pokud jste ho nepředali, ověřte příjemce a použijte **Vystavit dočasné heslo**. Tím zneplatníte předchozí heslo i PIN a ukončíte přihlášení uživatele na všech zařízeních.
 4. Při přerušení zápisu nechte načíst aktuální seznam. Ověřte stav účtu a záznam činností, než provedete další změnu. Při podezření na předání nesprávné osobě účet deaktivujte a postupujte podle pravidel pracoviště.
 
 Ponechte `HUGO_OTA=0`. Bezdrátový přenos obrazu ve starším protokolu používá HTTP. Před případnou údržbou prostudujte [přípravu firmwaru a ověření medvídka](FIRMWARE.md).
