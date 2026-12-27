@@ -110,6 +110,12 @@ function pouzitZmenu(u: Upozorneni, zmena: Partial<Upozorneni>): Upozorneni {
   return nove;
 }
 
+// Opakování vrací dobu původní reakce. Starší záznamy mohou postrádat její čas.
+function dobaReakce(u: Upozorneni, odpoved: string | undefined): number {
+  const ms = odpoved ? Date.parse(odpoved) - Date.parse(u.cas) : 0;
+  return Number.isFinite(ms) ? Math.max(0, Math.round(ms / 1000)) : 0;
+}
+
 export class KnihaUpozorneni {
   private mapa = new Map<string, Upozorneni>();
   /** Jen pro server. Opakování po ztrátě potvrzení musí poznat i po smazání přepisu a restartu. */
@@ -382,21 +388,23 @@ export class KnihaUpozorneni {
   jdu(id: string, kdo: string): { u: Upozorneni; reakce_s: number; uz: boolean } | undefined {
     const u = this.mapa.get(id);
     if (!u) return undefined;
-    const reakce_s = Math.max(0, Math.round((this.now() - Date.parse(u.cas)) / 1000));
-    if (u.stav === 'jde' || u.stav === 'vyreseno') return { u: { ...u }, reakce_s, uz: true };
-    const nove = this.zmenit(id, { stav: 'jde', jde_kdo: kdo, jde_cas: new Date(this.now()).toISOString() });
-    return { u: nove, reakce_s, uz: false };
+    if (u.stav !== 'nove') {
+      return { u: { ...u }, reakce_s: dobaReakce(u, u.jde_cas ?? u.prevzato_cas ?? u.vyreseno_cas), uz: true };
+    }
+    const kdy = new Date(this.now()).toISOString();
+    const nove = this.zmenit(id, { stav: 'jde', jde_kdo: kdo, jde_cas: kdy });
+    return { u: nove, reakce_s: dobaReakce(u, kdy), uz: false };
   }
 
   /** „Vyřešeno“ (+ volitelná poznámka). Funguje i bez „Jdu tam“ (tichá upozornění). */
   vyreseno(id: string, kdo: string, poznamka?: string): { u: Upozorneni; reakce_s: number; uz: boolean } | undefined {
     const u = this.mapa.get(id);
     if (!u) return undefined;
-    const reakce_s = Math.max(0, Math.round((this.now() - Date.parse(u.cas)) / 1000));
-    if (u.stav === 'vyreseno') return { u: { ...u }, reakce_s, uz: true };
-    const zmena: Partial<Upozorneni> = { stav: 'vyreseno', vyreseno_kdo: kdo, vyreseno_cas: new Date(this.now()).toISOString() };
+    if (u.stav === 'vyreseno') return { u: { ...u }, reakce_s: dobaReakce(u, u.vyreseno_cas), uz: true };
+    const kdy = new Date(this.now()).toISOString();
+    const zmena: Partial<Upozorneni> = { stav: 'vyreseno', vyreseno_kdo: kdo, vyreseno_cas: kdy };
     if (poznamka?.trim()) zmena.poznamka = poznamka.trim().slice(0, 300);
-    return { u: this.zmenit(id, zmena), reakce_s, uz: false };
+    return { u: this.zmenit(id, zmena), reakce_s: dobaReakce(u, kdy), uz: false };
   }
 
   /** FÁZE 4: přivolání bez „Jdu tam“ déle než ESKALACE_VOLANI_S → eskalace (vidí všichni). Vrací nově eskalovaná. */
