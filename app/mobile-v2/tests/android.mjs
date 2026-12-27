@@ -14,8 +14,8 @@ before(async () => {
 });
 after(async () => { await browser?.close(); });
 
-async function telefon(t) {
-  const page = await browser.newPage({ viewport: { width: 320, height: 680 }, hasTouch: true, locale: 'cs-CZ' });
+async function telefon(t, timezoneId) {
+  const page = await browser.newPage({ viewport: { width: 320, height: 680 }, hasTouch: true, locale: 'cs-CZ', timezoneId });
   t.after(() => page.close());
   const chyby = [];
   page.on('pageerror', e => chyby.push(e.message));
@@ -207,7 +207,7 @@ async function pozastavit(page, cesta, akce) {
   };
 }
 
-async function oddeleni(t) {
+async function oddeleni(t, timezoneId) {
   if (!vite) {
     const { createServer } = await import('vite');
     vite = await createServer({
@@ -216,7 +216,7 @@ async function oddeleni(t) {
     });
     await vite.listen();
   }
-  const page = await telefon(t);
+  const page = await telefon(t, timezoneId);
   const api = {
     zamceno: false, role: 'sestra', vydani: [], vraceni: [], chybaVydani: 0, chybaSeznamu: false,
     cekajici: [navsteva, { ...navsteva, id: '6bd25045-476f-46a1-8352-74dc8c08f712', dite_jmeno: 'Klára', oddeleni: 'Ambulance' },
@@ -791,6 +791,50 @@ test('Výběr z IRIS a přechod na jiné dítě zahodí původní vazbu', async 
   assert.equal(api.vydani[0].fhir_patient, navsteva.fhir_patient);
   assert.equal(Object.hasOwn(api.vydani[0], 'fhir_vyber'), false);
   assert.doesNotMatch(JSON.stringify(api.vydani[0]), /test-333|Tereza|2019|narozeni/);
+});
+
+test('Přivolání a přepis na telefonu v New Yorku ukazují čas oddělení i přes půlnoc', async t => {
+  for (const [cas, hodiny, snimek] of [
+    ['2026-07-14T22:04:09Z', '00:04:09', 'cas-oddeleni-320'],
+    ['2026-01-14T22:04:09+00:00', '23:04:09'],
+  ]) {
+    const { page, api, snapshot, otevrit } = await oddeleni(t, 'America/New_York');
+    // Po obnovení má i hlídač nečinnosti stejný začátek jako čekání na sestru.
+    await page.clock.setFixedTime(new Date(Date.parse(cas) + 5000));
+    await page.reload();
+    await expect(otevrit).toBeVisible();
+    assert.equal(await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone), 'America/New_York');
+    const aktivni = {
+      ...vydano.navstevy.b1, zacatek: new Date(Date.parse(cas) - 60_000).toISOString(),
+      planovano: null, plan: null, priprava: [],
+    };
+    const stav = { ...vydano, navstevy: { b1: aktivni } };
+    await snapshot({ ...stav, upozorneni: [{ ...zkusebniVolani('a'), cas }] });
+    const vyzva = page.getByRole('alertdialog');
+    await expect(vyzva).toContainText(aktivni.dite_jmeno);
+    await expect(vyzva.getByText('od ' + hodiny.slice(0, 5), { exact: true })).toBeInViewport({ ratio: 1 });
+    await expect(vyzva.getByText('čeká 5 s', { exact: true })).toBeVisible();
+    if (snimek) await obrazovka(page, snimek + '-volani', false);
+
+    await snapshot(stav);
+    await expect(vyzva).toHaveCount(0);
+    api.prepis = [
+      { typ: 'replika', id: '1', zarizeni: 'b1', kdo: 'dite', text: 'Můžeš zavolat sestřičku?', cas, prijato: cas },
+      { typ: 'replika', id: '2', zarizeni: 'b1', kdo: 'hugo', text: 'Jsem tu s tebou.', cas: 'neplatný čas', prijato: cas },
+    ];
+    await page.getByRole('link', { name: /Tobiáš/ }).click();
+    const cteni = page.waitForRequest(req => new URL(req.url()).pathname === '/api/zarizeni/b1/rozhovory');
+    await page.getByRole('link', { name: /Přepis rozhovoru/ }).click();
+    assert.equal(new URL((await cteni).url()).searchParams.get('navsteva'), aktivni.id);
+    const prepis = page.getByRole('list', { name: 'Přepis rozhovoru' });
+    const udaj = prepis.getByRole('listitem').filter({ hasText: 'Můžeš zavolat sestřičku?' }).locator('time');
+    await expect(udaj).toHaveText(hodiny);
+    await expect(udaj).toHaveAttribute('datetime', cas);
+    await expect(udaj).toBeInViewport({ ratio: 1 });
+    await expect(prepis.getByRole('listitem').filter({ hasText: 'Jsem tu s tebou.' }).locator('header')).toHaveText('Hugo');
+    assert.ok(await prepis.locator('header, time').evaluateAll(prvky => prvky.every(p => p.scrollWidth <= p.clientWidth + 1)));
+    if (snimek) await obrazovka(page, snimek);
+  }
 });
 
 test('Detail používá poslední větu ze snapshotu. Předání ani odebrání neotevře další přepis', async t => {

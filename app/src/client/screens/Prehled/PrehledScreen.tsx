@@ -14,7 +14,7 @@ import { useOddeleni } from '../../hooks/useOddeleni';
 import { usePohledy } from '../../hooks/usePohledy';
 import { useRole } from '../../hooks/useRole';
 import { detiText, duvodNedostupnosti, lzeVydat, videnoText, vysetreniText, type PohledZarizeni } from '../../lib/zarizeni';
-import { jenCas, relativniCas } from '../../lib/format';
+import { datumCas, jenCas, relativniCas } from '../../lib/format';
 import { Badge, Banner, Button, EmptyState, PageHeader, SkeletonRows, StatusDot, Table, seraditRadky, type SortState, type Tone } from '../../ui';
 import { PripravaDitete, TichaInformace } from '../../vysetreni/PripravaDitete';
 import { useVydani } from '../Zarizeni/useVydani';
@@ -204,6 +204,7 @@ export default function PrehledScreen() {
           <ul className="flex flex-col divide-y divide-border rounded-lg border border-border bg-surface-1">
             {nepreverzata.map((u) => {
               const Ikona = ikonaKomponenta(u);
+              const cas = jenCas(u.cas);
               return (
               <li key={u.id}>
                 <Link to="/upozorneni" className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2.5 hover:bg-surface-2 coarse:py-3">
@@ -213,9 +214,11 @@ export default function PrehledScreen() {
                     {Ikona ? <Ikona aria-hidden className="h-4 w-4 shrink-0 text-text-muted" /> : null}
                     <span className="truncate">{textUpozorneni(u)}</span>
                   </span>
-                  <time dateTime={u.cas} className="text-text-muted" title={new Date(u.cas).toLocaleString('cs-CZ')}>
-                    {jenCas(u.cas)} ({relativniCas(u.cas, now)})
-                  </time>
+                  {cas ? (
+                    <time dateTime={u.cas} className="text-text-muted" title={datumCas(u.cas)}>
+                      {cas} ({relativniCas(u.cas, now)})
+                    </time>
+                  ) : <span className="text-text-muted">{datumCas(u.cas)}</span>}
                 </Link>
               </li>
               );

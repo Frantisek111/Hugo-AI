@@ -6,11 +6,10 @@ import { api, ApiChyba } from '../../api';
 import { diteSVekem } from '../../components/vydat/model';
 import { useCekarna } from '../../hooks/useCekajiciNavstevy';
 import { useLive } from '../../hooks/useLive';
+import { datumCasKratce } from '../../lib/format';
 import { Button, Dialog, type ButtonVariant } from '../../ui';
 import { usePredaniKodu } from '../../ui/predaniKodu';
 import { vysetreniText } from './model';
-
-const formatVyprsi = new Intl.DateTimeFormat('cs-CZ', { dateStyle: 'medium', timeStyle: 'short' });
 
 /** Platnost kódu, který rodič ještě může použít; jinak null. */
 export function platnyKodDo(rodic: Navsteva['rodic'], ted: number = Date.now()): string | null {
@@ -191,7 +190,7 @@ function Pozvanka({ navsteva, variant, className, ukazatPlatnost }: PozvatRodice
       <Button variant={variant} className={className} aria-haspopup="dialog" disabled={!dostupne}
         icon={<QrCode className="h-4 w-4" aria-hidden />} onClick={otevrit}>Pozvat rodiče</Button>
       {ukazatPlatnost && platnost && dostupne && <span className="text-sm text-text-muted">
-        Kód platí do <time dateTime={platnost} className="num">{formatVyprsi.format(new Date(platnost))}</time>
+        Kód platí do <time dateTime={platnost} className="num">{datumCasKratce(platnost)}</time>
       </span>}
       <Dialog skrytPozadi open={otevreno} onClose={zavrit} title="Pozvat rodiče" size="sm"
         description={diteSVekem(navsteva.dite_jmeno, navsteva.dite_vek) + ' · ' + vysetreniText(navsteva)}
@@ -233,7 +232,7 @@ function Pozvanka({ navsteva, variant, className, ukazatPlatnost }: PozvatRodice
               <p className="text-sm">Kód ukažte jen rodiči tohoto dítěte. Za pět minut se skryje. Před připojením porovnejte adresu s telefonem. Rodič uvidí průběh návštěvy bez přepisu rozhovoru.</p>
             </div> : platnost && <p>{navsteva.rodic?.pripojen
               ? 'Rodič už má přístup k návštěvě.' : 'Pozvánka už byla vytvořena.'} Původní kód nelze znovu zobrazit.</p>}
-            {platnost && <p className="text-sm text-text-muted">Kód platí nejdéle do <time dateTime={platnost}>{formatVyprsi.format(new Date(platnost))}</time>.</p>}
+            {platnost && <p className="text-sm text-text-muted">Kód platí nejdéle do <time dateTime={platnost}>{datumCasKratce(platnost)}</time>.</p>}
           </>}
         {busy && <p role="status" className="text-text-muted">Ověřuji přístup…</p>}
         {pristup && oznameni && <p role="status">{oznameni}</p>}

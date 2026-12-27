@@ -6,6 +6,7 @@ import { UROVEN_POPIS, type UlozenaUdalost } from '@shared/udalosti';
 import type { Snapshot } from '@shared/schema';
 import { useLive } from '@client/hooks/useLive';
 import { usePrepisNavstevy } from '@client/hooks/usePrepisNavstevy';
+import { jenCas as hodiny } from '@client/lib/format';
 import { prekladyDitete } from '@client/screens/Detail/Rozhovory/preklad';
 import { Prepinac, Tlacitko } from '../ui/prvky';
 
@@ -14,10 +15,6 @@ const doPrepisu = (e: UlozenaUdalost): e is Radek =>
   e.typ === 'replika' || e.typ === 'rozhovor_start' || e.typ === 'rozhovor_konec' || (e.typ === 'upozorneni' && e.prosba === true);
 
 const KDO = { dite: 'Dítě', hugo: 'Hugo', system: 'Systém', sestra: 'Sestra' } as const;
-const hodiny = (iso: string) => {
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString('cs-CZ', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-};
 
 export default function PrepisScreen() {
   const { id = '' } = useParams();

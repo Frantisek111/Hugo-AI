@@ -8,7 +8,7 @@ import { seraditUpozorneni, useAlerts } from '../../alerts/AlertsProvider';
 import { useSeznamUpozorneni } from '../../alerts/useSeznamUpozorneni';
 import { cekaNaPrevzeti, mimoNavstevu, popisMedvidka, jeMekkaProsba, jeVCesta, jePrivolani, jenVSeznamu } from '../../alerts/privolani';
 import { ikonaKomponenta, textUpozorneni } from '../../alerts/text';
-import { jenCas, relativniCas } from '../../lib/format';
+import { datumCas, jenCas, relativniCas } from '../../lib/format';
 import { Badge, Banner, Button, EmptyState, PageHeader, Switch, cn, useToast, type Tone } from '../../ui';
 
 const TON: Record<Uroven, Tone> = { nalehave: 'danger', dulezite: 'warn', info: 'info' };
@@ -30,7 +30,10 @@ function vzhled(u: Upozorneni): string {
 
 const ZDROJ = { medvidek: 'Zachytil medvídek', klasifikator: 'Zachytila kontrola na serveru', oba: 'Zachytil medvídek i kontrola na serveru' } as const;
 
-const hodiny = (iso: string) => jenCas(iso).slice(0, 5);
+function casZaJmenem(iso?: string) {
+  const cas = iso && jenCas(iso).slice(0, 5);
+  return cas ? ', ' + cas : '';
+}
 
 function Polozka({ u, onZmena, onVyresit }: { u: Upozorneni; onZmena: () => void; onVyresit: (u: Upozorneni) => void }) {
   const { jduTam, vyresit } = useAlerts();
@@ -40,6 +43,7 @@ function Polozka({ u, onZmena, onVyresit }: { u: Upozorneni; onZmena: () => void
   const jde = jeVCesta(u);
   const Prevzeti = mimoNavstevu(u) ? Hand : DoorOpen;
   const jdeCas = u.jde_cas ?? u.prevzato_cas;
+  const cas = jenCas(u.cas);
   // krátký text velkým, plné znění (popis, vzkaz, citace) pod ním: nic se nemaže
   const text = textUpozorneni(u);
   const Ikona = ikonaKomponenta(u) ?? UROVEN_IKONA[u.uroven];
@@ -83,9 +87,11 @@ function Polozka({ u, onZmena, onVyresit }: { u: Upozorneni; onZmena: () => void
           {u.predchozi ? popisMedvidka(u) : u.nazev_zarizeni}
           {!mimoNavstevu(u) && u.umisteni ? <span className="font-normal text-text-muted">, {u.umisteni}</span> : null}
         </h3>
-        <time dateTime={u.cas} title={new Date(u.cas).toLocaleString('cs-CZ')} className="ml-auto text-sm text-text-muted">
-          {jenCas(u.cas)} ({relativniCas(u.cas)})
-        </time>
+        {cas ? (
+          <time dateTime={u.cas} title={datumCas(u.cas)} className="ml-auto text-sm text-text-muted">
+            {cas} ({relativniCas(u.cas)})
+          </time>
+        ) : <span className="ml-auto text-sm text-text-muted">{datumCas(u.cas)}</span>}
       </div>
 
       <p className="mt-3 flex items-start gap-2 text-xl font-semibold leading-snug text-text">
@@ -111,7 +117,7 @@ function Polozka({ u, onZmena, onVyresit }: { u: Upozorneni; onZmena: () => void
             <p className="inline-flex items-center gap-2 text-ok-ink">
               <Prevzeti className="h-5 w-5" aria-hidden />
               {mimoNavstevu(u) ? 'Převzal/a' : 'Jde'}: <strong>{u.jde_kdo ?? u.prevzal ?? 'někdo ze sester'}</strong>
-              {jdeCas ? `, ${hodiny(jdeCas)}` : ''}
+              {casZaJmenem(jdeCas)}
             </p>
             <Button variant="primary" icon={<Check className="h-4 w-4" />} onClick={() => onVyresit(u)}>Vyřešeno</Button>
           </>
@@ -119,7 +125,7 @@ function Polozka({ u, onZmena, onVyresit }: { u: Upozorneni; onZmena: () => void
           <p className="inline-flex flex-wrap items-center gap-x-2 text-ok-ink">
             <Check className="h-5 w-5" aria-hidden />
             {privolani ? 'Vyřešil(a)' : 'Přečetl(a)'} <strong>{u.vyreseno_kdo ?? 'někdo ze sester'}</strong>
-            {u.vyreseno_cas ? `, ${hodiny(u.vyreseno_cas)}` : ''}
+            {casZaJmenem(u.vyreseno_cas)}
             {u.jde_kdo ? <span className="text-text-muted">({mimoNavstevu(u) ? 'převzal/a' : 'šel(a)'}: {u.jde_kdo})</span> : null}
             {u.poznamka ? <span className="basis-full text-text">Poznámka: {u.poznamka}</span> : null}
           </p>
