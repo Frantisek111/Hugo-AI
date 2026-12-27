@@ -27,8 +27,10 @@ async function vycistitTelefon() {
     Promise.resolve().then(() => Notifications.cancelAllScheduledNotificationsAsync()),
     Promise.resolve().then(() => Notifications.dismissAllNotificationsAsync()),
   ]);
-  if (disk.status !== 'fulfilled' || ostatni.some((r) => r.status !== 'fulfilled' || r.value === false)) return null;
-  return disk.value;
+  if (stav !== 'mazani' || disk.status !== 'fulfilled' || ostatni.some((r) => r.status !== 'fulfilled' || r.value === false)) return null;
+  // Po vypršení limitu bez nového pokynu značka zůstane i pro příští spuštění.
+  await disk.value.odstranitZnacku();
+  return disk.value.potvrdit;
 }
 
 let uklid: ReturnType<typeof vycistitTelefon> | undefined;

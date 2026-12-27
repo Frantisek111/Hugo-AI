@@ -9,6 +9,7 @@ export function nahradit(nazev: string, exports: unknown) {
 }
 
 export const klic = 'hugo-nebojim-se/v1';
+export const klicMazani = 'hugo-nebojim-se/mazani';
 export const disk = new Map<string, string>();
 export const uloziste = {
   async getItem(k: string) { return disk.get(k) ?? null; },
@@ -49,6 +50,26 @@ export const pristupKOznameni = {
   async cancelAllScheduledNotificationsAsync() {},
 };
 nahradit('expo-notifications', pristupKOznameni);
+
+/** Nový proces nemá původní zámky ani přísliby. Nativní úložiště telefonu mu zůstávají. */
+export function studenyStart() {
+  const moduly = ['store/store', 'net/api', 'net/zive', 'net/domov', 'net/soukromi'];
+  const puvodni = moduly.map((nazev) => {
+    const id = nacti.resolve(`../src/${nazev}.ts`);
+    return { id, modul: nacti.cache[id] };
+  });
+  try {
+    for (const { id } of puvodni) delete nacti.cache[id];
+    const postup = nacti('../src/store/store.ts') as typeof import('../src/store/store');
+    const soukromi = nacti('../src/net/soukromi.ts') as typeof import('../src/net/soukromi');
+    return { ...postup, smazatTelefon: soukromi.smazatTelefon };
+  } finally {
+    for (const { id, modul } of puvodni) {
+      if (modul) nacti.cache[id] = modul;
+      else delete nacti.cache[id];
+    }
+  }
+}
 
 export class TestSocket {
   static vsechny: TestSocket[] = [];
