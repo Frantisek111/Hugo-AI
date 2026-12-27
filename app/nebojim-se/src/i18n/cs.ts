@@ -18,10 +18,10 @@ export const cs = {
     navrat: 'Vrať se k Hugovi. Uložené lekce a nálepky ti zůstanou.',
     zpetKHugovi: 'Zpátky k Hugovi',
     mazu: 'Mažu data z telefonu…',
-    smazaniSelhalo: 'Smazání se nezdařilo',
+    smazaniSelhalo: 'Smazání se nepodařilo potvrdit',
     smazatZnovu: 'Zkusit smazat znovu',
     chybaZapisu: 'Postup se neuložil. Zkus to znovu, než zavřeš aplikaci.',
-    chybaSmazani: 'Některá data zůstala v telefonu. Zkuste je prosím smazat znovu.',
+    chybaSmazani: 'Některé údaje mohou být ještě v telefonu.',
   },
   uvod: {
     max: 'Ahoj, já jsem Hugo! Pomůžu ti připravit se do nemocnice.',

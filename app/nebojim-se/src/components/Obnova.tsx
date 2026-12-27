@@ -87,6 +87,6 @@ const styl = StyleSheet.create({
     minHeight: rozmer.dotyk, padding: 12, justifyContent: 'center',
     borderRadius: rozmer.radiusTlacitko, borderWidth: 2, borderColor: 'transparent',
   },
-  fokus: { borderColor: barvy.plum },
+  fokus: { borderColor: barvy.plumLip },
   text: { fontSize: 18, fontWeight: '600', textAlign: 'center' },
 });

@@ -168,7 +168,8 @@ export function nacist(): Promise<void> {
   return pokus;
 }
 
-export async function smazatVse() {
+/** Zamkneme postup ihned. Odemknout ho smí až volající po potvrzení všech částí smazání. */
+export async function zahajitSmazani() {
   const cislo = ++revize;
   cteni = undefined;
   mazani = true;
@@ -176,13 +177,19 @@ export async function smazatVse() {
   const smazani = zapis.then(() => AsyncStorage.removeItem(KLIC));
   zapis = smazani.catch(() => {});
   oznamit();
-  // Ani po vypršení limitu nesmí nepovedené smazání odemknout prázdný profil.
-  await sLimitem(smazani);
-  if (revize === cislo) {
+  await smazani;
+  return function potvrdit() {
+    if (!mazani || revize !== cislo) return false;
     mazani = false;
     stav = { ...stav, nacteno: true };
     oznamit();
-  }
+    return true;
+  };
+}
+
+export async function smazatVse() {
+  const potvrdit = await sLimitem(zahajitSmazani());
+  if (!potvrdit()) throw new Error('Smazání už není aktuální');
 }
 
 function odebirat(p: () => void) {
