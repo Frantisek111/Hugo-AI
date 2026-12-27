@@ -11,7 +11,7 @@ export function VratitDialog({ pohled, onClose }: { pohled: PohledZarizeni | nul
 }
 
 function Potvrzeni({ puvodni, onClose }: { puvodni: PohledZarizeni; onClose: () => void }) {
-  const toast = useToast();
+  const toast = useToast({ mimoPanel: true });
   const { snapshot, spojeni } = useLive();
   const [pohled] = useState(puvodni);
   const [busy, setBusy] = useState(false);

@@ -98,6 +98,12 @@ function Detail({ device, navsteva, settings, currentTab }: { device: Device; na
         {tab.id === 'export' && <ExportPanel device={device} settings={settings} dirty={Boolean(draft.count)} />}
       </TabPanel>
 
+      {draft.saveError && !draft.count && (
+        <div className="flex flex-wrap items-center gap-2">
+          <p role="alert" className="text-danger-ink">{draft.saveError}</p>
+          <Button onClick={draft.discard}>Zavřít upozornění</Button>
+        </div>
+      )}
       {draft.count > 0 && (
         <div className="sticky bottom-0 z-10 space-y-2 rounded-t-lg border border-border bg-surface-1 p-3 sm:rounded-lg">
           {draft.saveError && <p role="alert" className="text-sm text-danger-ink">{draft.saveError}</p>}
