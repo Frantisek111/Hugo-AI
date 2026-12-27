@@ -28,12 +28,19 @@ function useResource<T>(id: string, read: (id: string, signal: AbortSignal) => P
       controller.abort();
       setResult({ id, retry, error: 'Centrum neodpovědělo včas. Načtěte data znovu.' });
     }, timeoutMs);
-    void read(id, controller.signal).then(
-      (data) => { if (!controller.signal.aborted) setResult({ id, retry, data }); },
-      (error: unknown) => {
+    // Po okamžitém odpojení panelu nemá vzniknout ani požadavek na jednorázový náhled.
+    async function load() {
+      if (controller.signal.aborted) return;
+      try {
+        const data = await read(id, controller.signal);
+        if (!controller.signal.aborted) setResult({ id, retry, data });
+      } catch (error) {
         if (!controller.signal.aborted) setResult({ id, retry, error: errorMessage(error, 'Data se nepodařilo načíst.') });
-      },
-    ).finally(() => window.clearTimeout(timer));
+      } finally {
+        window.clearTimeout(timer);
+      }
+    }
+    queueMicrotask(() => { void load(); });
     return () => {
       controller.abort();
       window.clearTimeout(timer);
