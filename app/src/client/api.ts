@@ -161,7 +161,7 @@ type ZmenaPristupu = { akce: 'upravit'; cil: SpravovanyUcet; data: UpravaUzivate
   | { akce: 'aktivovat' | 'deaktivovat'; cil: SpravovanyUcet };
 type ZmenaUzivatele = VystaveniHesla | ZmenaPristupu;
 
-function odpovidaZmena(u: SpravovanyUcet, z: ZmenaUzivatele): boolean {
+function odpovidaZmenaUzivatele(u: SpravovanyUcet, z: ZmenaUzivatele): boolean {
   const pred = z.akce === 'pridat' ? z.data : z.cil;
   const uprava = z.akce === 'upravit' ? z.data : undefined;
   const role = uprava?.role ?? pred.role;
@@ -200,10 +200,10 @@ async function zmenitUzivatele(z: ZmenaUzivatele, signal?: AbortSignal) {
   }
   if (z.akce === 'pridat' || z.akce === 'reset-hesla') {
     const r = UcetSHeslem.safeParse(data);
-    if (r.success && odpovidaZmena(r.data.uzivatel, z)) return r.data;
+    if (r.success && odpovidaZmenaUzivatele(r.data.uzivatel, z)) return r.data;
   } else {
     const r = SpravovanyUcet.safeParse(data);
-    if (r.success && odpovidaZmena(r.data, z)) return r.data;
+    if (r.success && odpovidaZmenaUzivatele(r.data, z)) return r.data;
   }
   throw new ApiChyba(200, { chyba });
 }

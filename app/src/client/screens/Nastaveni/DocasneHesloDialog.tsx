@@ -87,7 +87,7 @@ export function DocasneHesloDialog({ vysledek, onClose }: Props) {
         </code>
       ) : null}
       <p className="text-sm text-text-muted">
-        Okno se zavře po dvou minutách nebo při přepnutí do jiného okna. Potom už heslo nezobrazíte.
+        Okno se zavře po dvou minutách nebo při přepnutí jinam. Zavření okna neruší vydané heslo.
       </p>
     </Dialog>
   );

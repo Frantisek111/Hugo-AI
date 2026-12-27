@@ -377,6 +377,9 @@ export class SluzbaUctu {
   async resetHesla(spravce: Prihlaseny, id: string, revize?: string): Promise<{ docasne_heslo: string } | UcetSHeslem> {
     const predZapisem = this.kontrolaSpravce(spravce);
     const puvodni = this.najit(id, revize);
+    if (revize !== undefined && !puvodni.aktivni) {
+      throw new ChybaUctu(409, 'Deaktivovanému účtu nelze vystavit dočasné heslo.');
+    }
     // jinak by se jediný správce mohl odhlásit dřív, než si nové heslo opíše
     if (id === spravce.uzivatel.id) throw new ChybaUctu(409, 'Své heslo změníte v nabídce Změnit heslo.');
     const docasne_heslo = docasneHeslo();

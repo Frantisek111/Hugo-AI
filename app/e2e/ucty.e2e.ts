@@ -164,3 +164,70 @@ test('obnovení přístupu uživatele vyžaduje kontrolu role a oddělení', asy
   await dotaz.getByRole('button', { name: 'Aktivovat', exact: true }).click();
   await expect(radek.getByRole('button', { name: /^Deaktivovat/ })).toBeVisible();
 });
+
+test('při návratu z předání se zaměří původní řádek po dokončení, Escape i změně okna', async ({ page }) => {
+  const { cislo } = await zalozit(page);
+  await page.goto(cesta);
+  const tlacitko = page.getByRole('button', { name: `Vystavit dočasné heslo: ${jmeno} (${cislo})`, exact: true });
+  for (const akce of ['hotovo', 'escape', 'okno']) {
+    await reset(page, cislo);
+    const okno = predani(page);
+    await expect(okno).toBeVisible();
+    const seznam = page.waitForResponse((r) => r.url().endsWith('/api/uzivatele') && r.request().method() === 'GET');
+    if (akce === 'hotovo') {
+      await okno.getByRole('button', { name: 'Zobrazit heslo' }).click();
+      await okno.getByRole('button', { name: 'Hotovo' }).click();
+    } else if (akce === 'escape') {
+      await page.keyboard.press('Escape');
+    } else {
+      await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    }
+    await expect(okno).toHaveCount(0);
+    await (await seznam).finished();
+    await expect(tlacitko).toBeFocused();
+    await expect(kod(page)).toHaveCount(0);
+  }
+});
+
+test('zápis dokončený až po návratu do seznamu lze ověřit bez opakování', async ({ page }) => {
+  const cislo = noveCislo();
+  let povolit!: () => void;
+  let zastavit!: () => void;
+  const cekani = new Promise<void>((ok) => { povolit = ok; });
+  const zachyceno = new Promise<void>((ok) => { zastavit = ok; });
+  let pocet = 0;
+  await page.addInitScript(() => {
+    const puvodni = window.fetch;
+    window.fetch = (url, init) => url === '/api/uzivatele' && init?.method === 'POST'
+      ? puvodni(url, { ...init, signal: undefined }) : puvodni(url, init);
+  });
+  await page.route('**/api/uzivatele', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    pocet++;
+    zastavit();
+    await cekani;
+    await route.continue();
+  });
+  await page.goto(cesta);
+  const pridat = page.getByRole('button', { name: 'Přidat uživatele' });
+  await pridat.click();
+  const okno = page.getByRole('dialog', { name: 'Přidat uživatele' });
+  await okno.getByLabel('Jméno a příjmení').fill(jmeno);
+  await okno.getByLabel('Osobní číslo', { exact: true }).fill(cislo);
+  await okno.getByRole('checkbox', { name: ODDELENI }).check();
+  await okno.getByRole('button', { name: 'Vytvořit uživatele' }).click();
+  await zachyceno;
+  const cteni = page.waitForResponse((r) => r.url().endsWith('/api/uzivatele') && r.request().method() === 'GET');
+  await okno.getByRole('button', { name: 'Zavřít' }).click();
+  await (await cteni).finished();
+  await expect(pridat).toBeFocused();
+  const radek = page.getByRole('row').filter({ hasText: cislo });
+  await expect(radek).toHaveCount(0);
+  const zapis = page.waitForResponse((r) => r.url().endsWith('/api/uzivatele') && r.request().method() === 'POST');
+  povolit();
+  expect((await zapis).status()).toBe(200);
+  await page.getByRole('button', { name: 'Načíst seznam znovu' }).click();
+  await expect(radek).toContainText('Čeká na změnu dočasného hesla');
+  await expect(predani(page)).toHaveCount(0);
+  expect(pocet).toBe(1);
+});

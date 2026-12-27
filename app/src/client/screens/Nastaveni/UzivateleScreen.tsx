@@ -165,6 +165,9 @@ function UzivateleSeznam() {
   const [busy, setBusy] = useState(false);
   const [heslo, setHeslo] = useState<UcetSHeslem | null>(null);
   const [upozorneni, setUpozorneni] = useState('');
+  const [obnovuji, setObnovuji] = useState(false);
+  const spoustec = useRef<HTMLButtonElement | null>(null);
+  const hledani = useRef<HTMLInputElement>(null);
   const cteni = useRef<AbortController | null>(null);
   const zapis = useRef<AbortController | null>(null);
 
@@ -172,6 +175,7 @@ function UzivateleSeznam() {
     cteni.current?.abort();
     const rizeni = new AbortController();
     cteni.current = rizeni;
+    setObnovuji(true);
     setChyba(null);
     try {
       const ucty = await api.uzivatele.seznam(rizeni.signal);
@@ -180,6 +184,8 @@ function UzivateleSeznam() {
       if (rizeni.signal.aborted) return;
       setSeznam(null);
       setChyba(e instanceof ApiChyba ? e.message : 'Uživatele se nepodařilo načíst.');
+    } finally {
+      if (cteni.current === rizeni && !rizeni.signal.aborted) setObnovuji(false);
     }
   }, []);
   useLayoutEffect(() => {
@@ -203,26 +209,41 @@ function UzivateleSeznam() {
     );
   }, [seznam, hledat, filtrOdd]);
 
+  function otevrit(tlacitko: HTMLButtonElement, nova: Volba) {
+    spoustec.current = tlacitko;
+    setVolba(nova);
+  }
+
+  // Při předání hesla se střídají dvě různá okna, ale pracovník se vrací na stejné tlačítko.
+  useLayoutEffect(() => {
+    if (volba || heslo || !spoustec.current) return;
+    const cil = spoustec.current;
+    spoustec.current = null;
+    if (document.querySelector('[role="alertdialog"]') || cil.closest('[inert]')) return;
+    if (cil.isConnected && !cil.disabled && cil.getClientRects().length) cil.focus();
+    else hledani.current?.focus();
+  }, [volba, heslo]);
+
   const akceUctu = (u: SpravovanyUcet) => (
     <div className="flex flex-wrap gap-1.5 [overflow-wrap:anywhere]">
-      <Button icon={<Pencil className="h-4 w-4" />} onClick={() => setVolba({ druh: 'upravit', u })} aria-label={`Upravit: ${popisOsoby(u)}`}>Upravit</Button>
+      <Button icon={<Pencil className="h-4 w-4" />} onClick={(e) => otevrit(e.currentTarget, { druh: 'upravit', u })} aria-label={`Upravit: ${popisOsoby(u)}`}>Upravit</Button>
       {u.aktivni ? (
         <>
           {/* vlastní heslo správce mění sám v menu; server reset sebe sama odmítá (409) */}
-          {u.id !== ja?.id ? <Button icon={<KeyRound className="h-4 w-4" />} onClick={() => setVolba({ druh: 'reset', u })} aria-label={`Vystavit dočasné heslo: ${popisOsoby(u)}`}>Vystavit dočasné heslo</Button> : null}
+          {u.id !== ja?.id ? <Button icon={<KeyRound className="h-4 w-4" />} onClick={(e) => otevrit(e.currentTarget, { druh: 'reset', u })} aria-label={`Vystavit dočasné heslo: ${popisOsoby(u)}`}>Vystavit dočasné heslo</Button> : null}
           <Button
             variant="ghost"
             icon={<UserMinus className="h-4 w-4" />}
             disabled={posledniSpravce(u)}
             title={posledniSpravce(u) ? 'Poslední aktivní správce se nedá deaktivovat.' : undefined}
-            onClick={() => setVolba({ druh: 'deaktivovat', u })}
+            onClick={(e) => otevrit(e.currentTarget, { druh: 'deaktivovat', u })}
             aria-label={`Deaktivovat: ${popisOsoby(u)}`}
           >
             Deaktivovat
           </Button>
         </>
       ) : (
-        <Button icon={<UserCheck className="h-4 w-4" />} onClick={() => setVolba({ druh: 'aktivovat', u })} aria-label={`Znovu aktivovat: ${popisOsoby(u)}`}>Aktivovat</Button>
+        <Button icon={<UserCheck className="h-4 w-4" />} onClick={(e) => otevrit(e.currentTarget, { druh: 'aktivovat', u })} aria-label={`Znovu aktivovat: ${popisOsoby(u)}`}>Aktivovat</Button>
       )}
     </div>
   );
@@ -283,6 +304,10 @@ function UzivateleSeznam() {
       const vysledek = await operace(rizeni.signal);
       if (rizeni.signal.aborted || document.hidden) return;
       if ('docasne_heslo' in vysledek) {
+        // Předání může skončit dřív, než dorazí nový seznam. Nepoužít znovu původní revizi.
+        const ucet = vysledek.uzivatel;
+        cteni.current?.abort();
+        setSeznam((ucty) => ucty?.map((u) => u.id === ucet.id ? ucet : u) ?? null);
         predavam = document.hasFocus();
         if (predavam) setHeslo(vysledek);
         else setUpozorneni('Předání hesla se přerušilo. Ověřte totožnost uživatele a vystavte nové heslo.');
@@ -310,15 +335,20 @@ function UzivateleSeznam() {
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3">
         <div className="min-w-[14rem] flex-1">
-          <TextInput type="search" aria-label="Hledat uživatele" placeholder="Hledat podle jména nebo osobního čísla" value={hledat} onChange={(e) => setHledat(e.target.value)} icon={<Search className="h-4 w-4" />} />
+          <TextInput ref={hledani} type="search" aria-label="Hledat uživatele" placeholder="Hledat podle jména nebo osobního čísla" value={hledat} onChange={(e) => setHledat(e.target.value)} icon={<Search className="h-4 w-4" />} />
         </div>
         <div className="w-56 max-w-full">
           <Select ariaLabel="Filtrovat podle oddělení" value={filtrOdd} onChange={setFiltrOdd} options={oddeleni.map((o) => ({ value: o, label: o }))} placeholder="Všechna oddělení" />
         </div>
-        <Button variant="primary" icon={<UserPlus className="h-4 w-4" />} disabled={!seznam} onClick={() => setVolba({ druh: 'upravit', u: null })}>Přidat uživatele</Button>
+        <Button variant="primary" icon={<UserPlus className="h-4 w-4" />} disabled={!seznam} onClick={(e) => otevrit(e.currentTarget, { druh: 'upravit', u: null })}>Přidat uživatele</Button>
       </div>
 
-      {upozorneni ? <Banner tone="warn" onDismiss={() => setUpozorneni('')}>{upozorneni}</Banner> : null}
+      {upozorneni ? (
+        <Banner tone="warn" onDismiss={() => setUpozorneni('')}
+          action={<Button loading={obnovuji} onClick={() => void nacist()}>Načíst seznam znovu</Button>}>
+          {upozorneni}
+        </Banner>
+      ) : null}
       {chyba ? (
         <Banner tone="danger" title="Seznam se nenačetl" action={<Button onClick={() => void nacist()}>Zkusit znovu</Button>}>{chyba}</Banner>
       ) : !seznam ? (
