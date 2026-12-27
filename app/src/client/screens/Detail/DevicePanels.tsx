@@ -18,18 +18,27 @@ function formatTime(value: string) {
   return Number.isNaN(date.getTime()) ? 'Neznámý čas' : date.toLocaleString('cs-CZ');
 }
 
-function useResource<T>(id: string, read: (id: string) => Promise<T>, revision = '') {
+function useResource<T>(id: string, read: (id: string, signal: AbortSignal) => Promise<T>, timeoutMs?: number) {
   const [retry, setRetry] = useState(0);
-  const [result, setResult] = useState<{ revision: string; retry: number; data?: T; error?: string }>();
+  const [result, setResult] = useState<{ id: string; retry: number; data?: T; error?: string }>();
   useEffect(() => {
-    let active = true;
-    void read(id).then(
-      (data) => { if (active) setResult({ revision, retry, data }); },
-      (error: unknown) => { if (active) setResult({ revision, retry, error: errorMessage(error, 'Data se nepodařilo načíst.') }); },
-    );
-    return () => { active = false; };
-  }, [id, read, retry, revision]);
-  const current = result?.revision === revision && result.retry === retry ? result : undefined;
+    const controller = new AbortController();
+    const timer = timeoutMs === undefined ? undefined : window.setTimeout(() => {
+      controller.abort();
+      setResult({ id, retry, error: 'Centrum neodpovědělo včas. Načtěte data znovu.' });
+    }, timeoutMs);
+    void read(id, controller.signal).then(
+      (data) => { if (!controller.signal.aborted) setResult({ id, retry, data }); },
+      (error: unknown) => {
+        if (!controller.signal.aborted) setResult({ id, retry, error: errorMessage(error, 'Data se nepodařilo načíst.') });
+      },
+    ).finally(() => window.clearTimeout(timer));
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [id, read, retry, timeoutMs]);
+  const current = result?.id === id && result.retry === retry ? result : undefined;
   return { ...current, retry: () => setRetry((value) => value + 1) };
 }
 
@@ -135,9 +144,9 @@ export function DiagnosticsPanel({ id, mac }: { id: string; mac?: string }) {
   );
 }
 
-async function readPreview(id: string) {
+async function readPreview(id: string, signal: AbortSignal) {
   const expiresAt = Date.now() + PLATNOST_EXPORTU_MS;
-  const data = await api.exportNahled(id);
+  const data = await api.exportNahled(id, signal);
   if (!data || typeof data.revize_exportu !== 'string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(data.revize_exportu)
     || typeof data.nahled !== 'string' || !data.nahled || !Array.isArray(data.chybejiciTajne)
     || !data.chybejiciTajne.every((name) => typeof name === 'string') || typeof data.cilExistuje !== 'boolean'
@@ -179,7 +188,7 @@ export function ExportPanel({ device, settings, dirty }: { device: Device; setti
 }
 
 function SavedExport({ id, name, dirty }: { id: string; name: string; dirty: boolean }) {
-  const { data, error, retry } = useResource(id, readPreview);
+  const { data, error, retry } = useResource(id, readPreview, 15_000);
   const [confirmation, setConfirmation] = useState<{ action: 'download' | 'write'; revision: string }>();
   const submitted = useRef<string>();
   const [writing, setWriting] = useState(false);

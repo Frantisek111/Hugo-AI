@@ -105,6 +105,35 @@ for (const width of [320, 1280]) {
   });
 }
 
+test('po pomalé obnově nezpřístupní starý náhled ani pozdní odpověď', async ({ page }) => {
+  await page.clock.install();
+  const s = await otevrit(page);
+  const pred = s.revize.length;
+  let uvolnit!: () => void;
+  const cekani = new Promise<void>((resolve) => { uvolnit = resolve; });
+  let ceka = false;
+  await page.route('**/api/zarizeni/*/export', async (route) => {
+    ceka = true;
+    await cekani;
+    await route.fulfill({ json: {
+      nahled: 'Opožděný náhled', revize_exportu: randomUUID(), chybejiciTajne: [], prepsanaPole: [], cilovaCesta, cilExistuje: true,
+    } });
+  }, { times: 1 });
+  await page.getByRole('button', { name: 'Obnovit náhled' }).click();
+  await expect.poll(() => ceka).toBe(true);
+  await page.clock.fastForward(16_000);
+  await expect(page.getByText(/Centrum neodpovědělo včas\. Načtěte data znovu/)).toBeVisible();
+  await expect(s.nahled).toHaveCount(0);
+  await expect(s.stahnout).toHaveCount(0);
+  await expect(s.zapsat).toHaveCount(0);
+  uvolnit();
+  await page.getByRole('button', { name: 'Zkusit znovu', exact: true }).click();
+  await s.novyNahled(pred);
+  await expect(page.getByText('Opožděný náhled')).toHaveCount(0);
+  expect(s.primeCteni).toEqual([]);
+  expect(s.zapisy).toEqual([]);
+});
+
 test('po pěti minutách zavře potvrzení a nabídne nový náhled', async ({ page }) => {
   await page.clock.install();
   const s = await otevrit(page);
