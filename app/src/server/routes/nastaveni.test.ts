@@ -7,7 +7,11 @@ import { revizeNastaveni } from '../storage/revizeNastaveni.js';
 import { pouzitUcty } from '../ucty/pristup.js';
 import { testovaciServer, type TestovaciServer } from './testovaci-server.js';
 
-const test = vi.hoisted(() => ({ historie: '' }));
+const test = vi.hoisted(() => ({ historie: '', tajne: {} as Record<string, string> }));
+vi.mock('../secrets.js', async (puvodni) => ({
+  ...await puvodni<typeof import('../secrets.js')>(),
+  readSecrets: () => test.tajne,
+}));
 vi.mock('../paths.js', async (puvodni) => ({
   ...await puvodni<typeof import('../paths.js')>(),
   get HISTORIE_LOG() { return test.historie; },
@@ -16,6 +20,7 @@ vi.mock('../paths.js', async (puvodni) => ({
 let s: TestovaciServer;
 beforeEach(async () => {
   vi.stubEnv('NODE_ENV', 'production');
+  test.tajne = {};
   s = await testovaciServer({ volny: true });
   test.historie = path.join(s.dir, 'historie.log');
 });
@@ -96,6 +101,42 @@ it('ze dvou souběžných zápisů jedné části uspěje jen první, jinou čá
   expect(jina.json()).toEqual(s.store.getSettings());
   expect(jina.json()).toMatchObject({ firmware_slozka: ulozenaSlozka, wifi_profily });
   expect(JSON.stringify([s.historie, s.ucty.zaznamy])).not.toMatch(/SOUKROME|[a-f0-9]{64}/);
+});
+
+it('heslo nepřipojí k jiné síti, kolizi ani znovu použitému názvu, při odebrání ho ponechá', async () => {
+  const sit = { nazev: 'Odběr', ssid: ' Testovací síť ' };
+  const jina = { nazev: 'Jiná', ssid: 'Jiná síť' };
+  s.store.patchSettings({ wifi_profily: [sit, jina] });
+  test.tajne = { WIFI_PASS_ODBER: 'SOUKROME' };
+  const pred = fs.readFileSync(s.soubory.settings, 'utf8');
+  const zmeny = s.historie.length;
+  for (const wifi_profily of [
+    [{ ...sit, ssid: sit.ssid.trim() }], [{ ...sit, nazev: 'Odber' }], [sit, { ...sit, nazev: 'Odber' }], [sit, sit],
+  ]) {
+    const r = await ulozit({ wifi_profily, firmware_slozka: 'jinde' });
+    expect(r.statusCode).toBe(409);
+    expect(r.json().chyba).toContain('heslo');
+    expect(r.body).not.toMatch(/SOUKROME|Odběr|WIFI_PASS|Testovací/);
+  }
+  expect(fs.readFileSync(s.soubory.settings, 'utf8')).toBe(pred);
+  expect(s.historie).toHaveLength(zmeny);
+  expect(s.ucty.zaznamy).toEqual([]);
+  expect((await ulozit({ wifi_profily: [{ ...jina, ssid: 'Změna' }, sit] })).statusCode).toBe(200);
+  expect((await ulozit({ wifi_profily: [] })).statusCode).toBe(200);
+  expect((await ulozit({ wifi_profily: [sit] })).statusCode).toBe(409);
+  expect((await ulozit({ wifi_profily: [{ ...sit, nazev: 'Odber' }] })).statusCode).toBe(409);
+  expect(test.tajne).toEqual({ WIFI_PASS_ODBER: 'SOUKROME' });
+  expect((await ulozit({ firmware_slozka: 'jiná část' })).statusCode).toBe(200);
+  test.tajne.WIFI_PASS_ODBER = '';
+  expect((await ulozit({ wifi_profily: [sit] })).statusCode).toBe(200);
+});
+
+it('neaktivuje uložené heslo výběrem jednoho ze dvou kolidujících profilů', async () => {
+  const sit = { nazev: 'Odběr', ssid: 'A' };
+  s.store.patchSettings({ wifi_profily: [sit, { nazev: 'Odber', ssid: 'B' }] });
+  test.tajne = { WIFI_PASS_ODBER: 'SOUKROME' };
+  expect((await ulozit({ wifi_profily: [sit] })).statusCode).toBe(409);
+  expect((await ulozit({ wifi_profily: [] })).statusCode).toBe(200);
 });
 
 it('před kontrolou načte ruční změnu YAML a odmítne celou zastaralou úpravu', async () => {

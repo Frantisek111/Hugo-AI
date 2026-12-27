@@ -1,6 +1,11 @@
+import { createHmac, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
 import { parse } from 'dotenv';
-import { maskSecret, PEVNE_TAJNE, wifiPassEnvKey, type Settings, type TajnaHodnota } from '../shared/schema.js';
+import {
+  maskSecret, PEVNE_TAJNE, wifiPassEnvKey, type Settings, type StavTajne, type TajnaHodnota, type WifiProfil,
+} from '../shared/schema.js';
+import { wifiProExport } from '../shared/wifi.js';
 import { ENV_FILE } from './paths.js';
 import { proSluzby } from './podminky.js';
 import { writeAtomic } from './storage/atomic.js';
@@ -22,8 +27,47 @@ export function getSecret(key: string): string {
   return proSluzby(readSecrets())[key] ?? '';
 }
 
+export function profilyTajnych(settings: Settings): Map<string, WifiProfil | null> {
+  const profily = new Map<string, WifiProfil | null>();
+  for (const klic of PEVNE_TAJNE) profily.set(klic, null);
+  for (const { nazev } of settings.wifi_profily) {
+    const wifi = wifiProExport(nazev, settings.wifi_profily);
+    if (wifi.stav === 'vybrany') profily.set(wifi.klic, wifi.profil);
+  }
+  return profily;
+}
+
 export function secretKeys(settings: Settings): string[] {
-  return [...new Set([...PEVNE_TAJNE, ...settings.wifi_profily.map((profile) => wifiPassEnvKey(profile.nazev))])];
+  return [...profilyTajnych(settings).keys()];
+}
+
+const klicRevize = randomBytes(32);
+
+export function stavTajne(klic: string, hodnota: string | undefined, profil: WifiProfil | null): StavTajne {
+  const revize = createHmac('sha256', klicRevize)
+    .update(JSON.stringify([klic, hodnota ?? '', profil?.nazev, profil?.ssid]))
+    .digest('hex');
+  return { klic, nastaveno: !!hodnota, maska: hodnota ? '•••••' : '', revize, profil };
+}
+
+/** Zrušení profilu ponechá heslo na místě. Existující heslo nelze přiřadit nové síti ani vyřešením kolize. */
+export function zachovanaHesla(pred: WifiProfil[], po: WifiProfil[], tajne: Record<string, string | undefined>): boolean {
+  const vazby = (profily: WifiProfil[]) => {
+    const podleKlice = new Map<string, string[]>();
+    for (const { nazev, ssid } of profily) {
+      const klic = wifiPassEnvKey(nazev);
+      if (!tajne[klic]) continue;
+      const site = podleKlice.get(klic) ?? [];
+      site.push(JSON.stringify([nazev, ssid]));
+      podleKlice.set(klic, site);
+    }
+    return podleKlice;
+  };
+  const puvodni = vazby(pred);
+  for (const [klic, site] of vazby(po)) {
+    if (!isDeepStrictEqual(puvodni.get(klic)?.sort(), site.sort())) return false;
+  }
+  return true;
 }
 
 export function describeSecret(klic: string, value: string | undefined): TajnaHodnota {
@@ -37,15 +81,21 @@ export function describeSecret(klic: string, value: string | undefined): TajnaHo
 }
 
 function encodeValue(value: string): string | undefined {
-  if (/[\r\n\0]/.test(value)) return undefined;
+  if (/[\r\n\0]/.test(value) || Buffer.from(value, 'utf8').toString('utf8') !== value) return undefined;
   return ["'", '"', '`'].map((quote) => `${quote}${value}${quote}`).find((encoded) => parse(`VALUE=${encoded}`).VALUE === value);
 }
 
-export function writeSecret(key: string, value: string, file = ENV_FILE): boolean {
+export class ZmenaTajnych extends Error {}
+
+export function writeSecret(key: string, value: string, file = ENV_FILE, overit?: (pred: string) => void): boolean {
   if (!/^[A-Z][A-Z0-9_]*$/.test(key)) return false;
+  const oldText = readEnv(file);
+  const puvodni = parse(oldText);
+  // Stejná přednost souboru před prostředím jako při čtení přehledu.
+  const overitHodnotu = () => overit?.(puvodni[key] ?? process.env[key] ?? '');
+  overitHodnotu();
   const encoded = encodeValue(value);
   if (encoded === undefined) return false;
-  const oldText = readEnv(file);
   const newline = oldText.includes('\r\n') ? '\r\n' : '\n';
   // Stejný tvar přiřazení jako v dotenv, včetně export, uvozovek a komentářů.
   const assignment = /^([ \t]*(?:export[ \t]+)?([\w.-]+)(?:[ \t]*=[ \t]*|:[ \t]+))(?:(?:'(?:\\'|[^'])*'|"(?:\\"|[^"])*"|`(?:\\`|[^`])*`)|[^#\r\n]*?)([ \t]*(?:#[^\r\n]*)?)(?=\r?$)/gm;
@@ -59,8 +109,11 @@ export function writeSecret(key: string, value: string, file = ENV_FILE): boolea
     if (text && !text.endsWith('\n')) text += newline;
     text += `${key}=${encoded}${newline}`;
   }
+  // Nejednoznačné uvozovky ani víceřádkový zápis nesmějí změnit jinou položku.
+  if (!isDeepStrictEqual({ ...parse(text) }, { ...puvodni, [key]: value })) return false;
   if (text !== oldText) writeAtomic(file, text, () => {
-    if (readEnv(file) !== oldText) throw new Error('Soubor .env se mezitím změnil.');
+    overitHodnotu();
+    if (readEnv(file) !== oldText) throw new ZmenaTajnych('Soubor se mezitím změnil.');
   });
   if (file === ENV_FILE) process.env[key] = value;
   return true;

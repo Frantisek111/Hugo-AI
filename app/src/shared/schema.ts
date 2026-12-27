@@ -188,6 +188,21 @@ export const TajnaHodnota = z.object({
 });
 export type TajnaHodnota = z.infer<typeof TajnaHodnota>;
 
+/** Stav pro správce neobsahuje ani část uložené hodnoty. Profil je součástí ověřované volby. */
+export const StavTajne = z.object({
+  klic: TajnyKlic,
+  nastaveno: z.boolean(),
+  maska: z.string(),
+  revize: z.string().regex(/^[a-f0-9]{64}$/),
+  profil: WifiProfil.strict().nullable(),
+}).strict()
+  .refine((t) => t.maska === (t.nastaveno ? '•••••' : ''), 'Neplatný stav uložené hodnoty.')
+  .refine(({ klic, profil }) => {
+    if (profil === null) return PEVNE_TAJNE.some((k) => k === klic);
+    return !!profil.nazev.trim() && !!profil.ssid.trim() && wifiPassEnvKey(profil.nazev) === klic;
+  }, 'Zkontrolujte vybraný profil Wi-Fi.');
+export type StavTajne = z.infer<typeof StavTajne>;
+
 /* ------------------------------------------------------------ historie */
 
 export const HistoryEntry = z.object({
