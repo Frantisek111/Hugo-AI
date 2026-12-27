@@ -19,6 +19,7 @@ Zkoušky proběhly na Windows se smyšlenými údaji v oddělené pracovní kopi
 
 **Před předáním zopakujte dotčené zkoušky na stejné revizi.** Na společné ověření čekají tyto změny.
 
+- V `e2e/nacitani.mjs` porovnejte obě stránky, všechny skripty, styly, písma a obrázky poskytnuté přes HTTP s ověřeným soupisem. V `src/server/provoz/web.test.ts` ověřte, že změna zkušební složky po spuštění nezmění poskytovaný web. Starší verzi soupisu musí kontrola před spuštěním odmítnout.
 - Zkontrolujte přihlášení personálu, zadávání kódu rodičem, schránku rodiče, ovládání medvídka, práci s klávesnicí a záložky na úzkých obrazovkách.
 - Ověřte novou verzi spouštěče a chování odkazů ve Windows. V `e2e/provoz.mjs` ověřte, že spuštěné Centrum zabrání druhému spuštění i záloze stejných dat, po vypnutí záloha i obnova projdou a správce se přihlásí k obnovené kopii. Soubor `e2e/ukazka.mjs` ověřuje i obsazenou složku a zákaz spuštění vývojového API v provozním režimu.
 - Zkontrolujte shodu časů přepisu mezi telefonem a počítačem v `e2e/prepis.e2e.ts` a upozornění na odlišné časové pásmo služby v `scripts/kontrola.test.ts`.

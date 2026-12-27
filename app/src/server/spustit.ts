@@ -1,7 +1,11 @@
 import { ChybaProvozu, produkce } from './podminky.js';
+import type { OverenyWeb } from './provoz/vydani.js';
 
 /** Volat až po rezervaci dat. Už import cest API může otevřít úložiště. */
-export async function spustitCentrum(): Promise<void> {
+export async function spustitCentrum(web?: OverenyWeb): Promise<void> {
+  if (produkce() !== Boolean(web)) {
+    throw new ChybaProvozu('Ověřte sestavení webu a režim spuštění Centra. Pro provoz použijte npm start.');
+  }
   const { default: Fastify } = await import('fastify');
   const { sendApiError, stavRoutes } = await import('./routes/stav.js');
   const { zarizeniRoutes } = await import('./routes/zarizeni.js');
@@ -10,7 +14,6 @@ export async function spustitCentrum(): Promise<void> {
   const { hlasRoutes } = await import('./hlas/routes.js');
   const { spustitFazi2 } = await import('./events/start.js');
   const { spustitUcty } = await import('./ucty/index.js');
-  const { webCentra } = await import('./provoz/web.js');
 
   const PORT = Number(process.env.HUGO_API_PORT ?? 8787);
   // Správa zůstává na tomto počítači. Případný přístup sester z telefonů jde přes HTTPS.
@@ -29,7 +32,11 @@ export async function spustitCentrum(): Promise<void> {
   await app.register(nastaveniRoutes);
   await app.register(hlasRoutes);
   await app.register(exportRoutes);
-  if (produkce()) await app.register(webCentra);
+  if (web) {
+    // Po celou dobu služby používáme přesně ty soubory, které prošly kontrolou při spuštění.
+    const { webCentra } = await import('./provoz/web.js');
+    await app.register(webCentra, { web });
+  }
 
   try {
     await app.listen({ port: PORT, host: HOST });

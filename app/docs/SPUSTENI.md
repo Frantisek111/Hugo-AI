@@ -19,6 +19,8 @@ Zkontrolujte, že oba příkazy uspěly. Pod účtem služby a se stejnými prom
 
 Ve Windows spusťte `app\start.bat`. Na ostatních systémech nebo v příkazovém řádku spusťte ve složce `app` příkaz `npm start`. Spouštěč nastaví provozní režim a použije připravené soubory. Pokud sestavení chybí, dokončete přípravu výše. Okno ponechte otevřené. K ukončení použijte Ctrl+C.
 
+**Po aktualizaci** ověřte, že zdrojové soubory a [webové sestavení](KONTROLA.md#když-web-centra-není-úplný-nebo-se-změnil) pocházejí ze stejného vydání. Web se načítá do paměti při spuštění služby. Za provozu soubory nenahrazujte. Po restartu znovu otevřete Centrum na všech stanicích a služebních telefonech. Přihlaste se a ověřte správné oddělení, připojené přístroje a otevřená přivolání.
+
 Pro jednu datovou složku spusťte Centrum jen jednou. Před otevřením záznamů si aplikace na tomto počítači rezervuje skutečnou cestu ke složce. Další spuštění nad stejnými daty se zastaví i při jiné hodnotě `HUGO_API_PORT`. Pro více uživatelů otevřete tutéž službu v prohlížeči. Před [zálohou nebo obnovou](ZALOHY.md) vyčkejte, až se služba úplně ukončí. Pokud rezervace selže, postupujte podle [návodu pro správce](KONTROLA.md#když-se-centrum-zastaví-před-spuštěním).
 
 Na počítači Centra otevřete [HUGO Centrum](http://127.0.0.1:8787/). Pokud jste změnili `HUGO_API_PORT`, použijte port uvedený při spuštění. Vytvořte prvního správce přímo na počítači Centra. Založte samostatné účty pro personál a přidělte jim oddělení. Správa zůstává dostupná pouze na tomto počítači.
