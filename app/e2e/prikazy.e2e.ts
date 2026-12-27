@@ -288,12 +288,21 @@ test('při přesunu do jiné místnosti potvrdí sestra původní i nové místo
   const dialog = page.getByRole('dialog');
   const souhrn = dialog.locator('p').filter({ hasText: 'Po vydání bude medvídek' });
   for (const udaj of [id, nazev, umisteni, oddeleni, misto]) await expect(souhrn).toContainText(udaj);
-  await souhrn.scrollIntoViewIfNeeded();
+  // Kontrolujeme první pohled sestry po přechodu z dlouhého druhého kroku, bez ručního posunu.
+  const postup = dialog.getByRole('navigation', { name: 'Postup vydání' });
+  await expect(dialog.getByRole('heading', { name: /Krok 3 ze 3/ })).toBeFocused();
+  await expect(postup).toBeInViewport({ ratio: 0.99 });
+  await expect(souhrn).toBeInViewport({ ratio: 0.99 });
+  await expect(vydat).toBeInViewport({ ratio: 0.99 });
+  const profil = dialog.getByLabel('Co má Hugo o dítěti vědět');
+  await expect(profil).toHaveValue('');
+  await expect(profil).toHaveAttribute('placeholder', 'Co dítě baví a co mu pomáhá?');
   expect(await souhrn.evaluate((e) => e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight)).toBe(true);
   await page.screenshot({ path: info.outputPath('vydani-mistnost-320.png'), animations: 'disabled' });
   await vydat.click();
   await expect.poll(() => pokusy).toHaveLength(1);
   expect(pokusy[0]).toMatchObject({ cil: { mac, nazev, oddeleni, umisteni }, umisteni: misto });
+  expect(pokusy[0]).not.toHaveProperty('kontext');
   await dorucitSnimek(page, {
     ...vydany, navstevy: { [id]: { ...n, umisteni: misto } },
     zarizeni: [{ ...vydany.zarizeni[0], umisteni: misto }],

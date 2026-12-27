@@ -11,6 +11,8 @@ HUGO propojuje přípravu dítěte doma, návštěvu na oddělení a práci pers
 | Vyzkoušet přípravu dítěte nebo připojit rodiče | [HUGO – Nebojím se](app/nebojim-se/README.md) a [přístup rodičů](app/docs/RODIC-API.md) |
 | Ověřit konkrétního medvídka před předáním | [Zkouška na dvou smyšlených návštěvách](app/docs/TEST-SE-SKUTECNYM-MEDVIDKEM.md) |
 
+**Na telefony neinstalujte archivní APK ze složek `release/`.** Obě starší verze Centra mají povolené ladění. Archiv aplikace Nebojím se slouží ke kontrole původního podpisu. Nové balíčky připraví a ověří správce podle návodu pro zvolenou aplikaci.
+
 První zkoušku proveďte v oddělené instalaci se smyšlenými údaji. Připojení fyzického zařízení, služeb nemocnice a telefonů vyžaduje samostatnou přípravu. Součástí repozitáře je vzor konfigurace medvídka. Úplný firmware dodává výrobce.
 
 O nasazení s pacienty rozhoduje pracoviště po ověření konkrétního vydání, zařízení, přenosů dat a náhradního postupu při výpadku. Pro přivolání pomoci zachovejte zavedený postup nemocnice.

@@ -11,7 +11,7 @@ import { VyhledatDite } from '../../iris/VyhledatDite';
 import { cn, Field, Select, TextInput } from '../../ui';
 import { CONTROL_BASE, controlBorder } from '../../ui/Field';
 import {
-  KROKY, diteSVekem, filtrovatDeti, klicZdroje, pacientIris, rekapitulace, textKroku, udajeZamcene, zastupnyProfil,
+  KROKY, diteSVekem, filtrovatDeti, klicZdroje, pacientIris, rekapitulace, textKroku, udajeZamcene,
   type Chyby, type Formular, type Krok, type PolozkaDitete,
 } from './model';
 
@@ -291,8 +291,8 @@ export function KrokProfil({ f, chyby, medvidek, onProfil, onSchvaleni, onZacit 
   const zarizeniId = medvidek?.id;
   const noveMisto = f.umisteni.trim();
   return (
-    <div className="flex min-w-0 flex-col gap-4">
-      <p className="min-w-0 rounded-lg border border-border bg-surface-2 px-3 py-2 [overflow-wrap:anywhere]">
+    <div className="flex min-w-0 flex-col gap-3 sm:gap-4">
+      <p className="min-w-0 rounded-lg border border-border bg-surface-2 px-3 py-2 [overflow-wrap:anywhere] max-[429px]:leading-snug">
         <span className="font-medium">{rekapitulace(f)}.</span>
         {medvidek && <>
           <span className="mt-1 block">{medvidek.nazev} · {medvidek.id}</span>
@@ -318,19 +318,19 @@ export function KrokProfil({ f, chyby, medvidek, onProfil, onSchvaleni, onZacit 
       ) : (
         <div className="flex flex-col gap-1.5">
           <label htmlFor={`${id}-profil`} className="font-medium">Co má Hugo o dítěti vědět</label>
-          <p id={`${id}-napoveda`} className="-mt-0.5 text-sm text-text-muted">Nepovinné. Sestra profil vždy schvaluje. Žádné diagnózy, léky ani výsledky.</p>
+          <p id={`${id}-napoveda`} className="-mt-0.5 text-sm text-text-muted">Nepovinné. Nepište diagnózy, léky ani výsledky.</p>
           <textarea
             id={`${id}-profil`}
-            rows={5}
+            rows={3}
             maxLength={KONTEXT_MAX}
             value={f.profil}
             autoComplete="off"
             spellCheck={false}
             onChange={(e) => onProfil(e.target.value)}
-            placeholder={zastupnyProfil(f.jmeno, f.vek, f.vysetreni)}
+            placeholder="Co dítě baví a co mu pomáhá?"
             aria-describedby={`${id}-napoveda ${id}-pocet${chyby.profil ? ` ${id}-chyba` : ''}`}
             aria-invalid={chyby.profil ? true : undefined}
-            className={`${CONTROL_BASE} ${controlBorder(Boolean(chyby.profil))} resize-y py-2 leading-relaxed`}
+            className={`${CONTROL_BASE} ${controlBorder(Boolean(chyby.profil))} resize-y py-2 leading-snug sm:min-h-32 sm:leading-relaxed`}
           />
           <p id={`${id}-pocet`} className="num text-right text-xs text-text-muted">{f.profil.length} z {KONTEXT_MAX} znaků</p>
         </div>
