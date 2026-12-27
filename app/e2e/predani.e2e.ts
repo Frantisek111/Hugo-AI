@@ -5,6 +5,46 @@ import { MEDVIDEK, SESTRA, SPRAVCE, pripravit, prihlasitUI } from './pomocnici';
 let id: string;
 test.beforeAll(async () => { id = (await pripravit()).medvidek; });
 
+for (const mobil of [false, true]) {
+  test(`při výměně účtu v jiné kartě počká na ověřený pohled (${mobil ? 'telefon' : 'počítač'})`, async ({ page }) => {
+    if (mobil) await page.setViewportSize({ width: 320, height: 640 });
+    const prihlasit = ({ osobni_cislo, heslo }: typeof SESTRA) =>
+      page.request.post('/api/ucet/prihlasit', { data: { osobni_cislo, heslo } });
+    const puvodni = await prihlasit(SESTRA);
+    expect(puvodni.status()).toBe(200);
+    const revize = (await puvodni.json()).revize_pohledu;
+    expect(revize).toEqual(expect.any(String));
+    await page.goto(mobil ? '/mobile-v2/web/' : '/');
+    await expect(page.getByRole('status').filter({ hasText: mobil ? 'Živě' : 'Server připojen' }).first()).toBeVisible();
+    if (mobil) {
+      await page.getByRole('link', { name: 'Já' }).click();
+      await expect(page.getByText(SESTRA.jmeno, { exact: true })).toBeVisible();
+    } else {
+      await page.getByRole('button', { name: 'Vydat: ' + MEDVIDEK.nazev }).click();
+      await page.getByLabel('Křestní jméno dítěte').fill('Rozpracováno');
+    }
+
+    // Další přihlášení sdílí cookie s otevřenou stránkou. Nový proud běží, dotaz na účet selže.
+    const adresa = '**/api/ucet/stav';
+    await page.route(adresa, (route) => route.fulfill({ status: 503, json: { chyba: 'Mimo provoz.' } }));
+    const zmena = await prihlasit(SPRAVCE);
+    expect(zmena.status()).toBe(200);
+    expect((await zmena.json()).revize_pohledu).not.toBe(revize);
+    const odmitnuti = await page.request.get('/api/stav', { headers: { 'X-Hugo-Pohled': revize } });
+    expect(odmitnuti.status()).toBe(409);
+    expect(odmitnuti.headers()['x-hugo-obnovit-ucet']).toBe('1');
+    await expect(page.getByRole('heading', { name: 'Centrum neodpovídá' })).toBeVisible();
+    await expect(page.locator('[data-hugo-volani], [role="dialog"]')).toHaveCount(0);
+    for (const text of [SESTRA.jmeno, SPRAVCE.jmeno, MEDVIDEK.nazev]) await expect(page.locator('body')).not.toContainText(text);
+    expect(await page.evaluate(() => Array.from(document.querySelectorAll('input'), (pole) => pole.value))).not.toContain('Rozpracováno');
+    await page.unroute(adresa);
+    await page.getByRole('button', { name: 'Zkusit znovu' }).click();
+    if (mobil) await expect(page.getByText(SPRAVCE.jmeno, { exact: true })).toBeVisible();
+    else await expect(page.getByRole('button', { name: SPRAVCE.jmeno })).toBeVisible();
+    await expect(page.getByLabel('Křestní jméno dítěte')).toHaveCount(0);
+  });
+}
+
 test('zámek z jiné karty zruší i otevřené formuláře a potvrzení', async ({ page }) => {
   await prihlasitUI(page, SESTRA);
   await page.getByRole('button', { name: 'Vydat: ' + MEDVIDEK.nazev }).click();

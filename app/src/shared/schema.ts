@@ -217,6 +217,8 @@ export type FileError = z.infer<typeof FileError>;
 
 /** Celý stav aplikace. GET /api/stav a každá SSE událost "snapshot" posílá přesně tohle. */
 export interface Snapshot {
+  /** V prohlížeči se musí shodovat s posledním ověřeným stavem účtu. */
+  revize_pohledu?: string;
   zarizeni: Device[];
   nastaveni: Settings;
   /** prázdné pole = soubory jsou v pořádku */

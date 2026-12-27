@@ -5,9 +5,9 @@ import { Heslo, NovyUzivatel, Pin, PrihlasovaciCislo, PrvniSpravce, UpravaUzivat
 import { AUDIT_SOUBOR, cinnostiCsv, nacistCinnosti, type FiltrCinnosti } from '../audit.js';
 import { requireLocalRequest, sendApiError } from '../routes/stav.js';
 import {
-  COOKIE, naPocitaciCentra, NEPRIHLASEN, prihlasenyZPozadavku, requireSpravce, tokenZCookie, ZAMCENO,
+  COOKIE, naPocitaciCentra, NEPRIHLASEN, odmitnoutZmenuPohledu, prihlasenyZPozadavku, requireSpravce, tokenZCookie, ZAMCENO,
 } from './pristup.js';
-import type { NovePrihlaseni, Prihlaseny, SluzbaUctu } from './sluzba.js';
+import { ZmenaPohledu, type NovePrihlaseni, type Prihlaseny, type SluzbaUctu } from './sluzba.js';
 import { ChybaUctu } from './uloziste.js';
 
 // u přihlášení záměrně jen meze délky: tvar neprozradí, jestli účet existuje
@@ -60,6 +60,7 @@ function mez(hodnota: string | undefined, konecDne: boolean): string | undefined
 
 export const uctyRoutes = (sluzba: SluzbaUctu, volby: { auditSoubor?: string } = {}): FastifyPluginAsync => async (app) => {
   app.setErrorHandler((error, _request, reply) => {
+    if (error instanceof ZmenaPohledu) return void odmitnoutZmenuPohledu(reply, error);
     if (error instanceof ChybaUctu) return void reply.code(error.statusCode).send({ chyba: error.message, pole: error.pole });
     return sendApiError(error, reply);
   });
@@ -122,13 +123,13 @@ export const uctyRoutes = (sluzba: SluzbaUctu, volby: { auditSoubor?: string } =
 
   app.get('/api/uzivatele', spravce, async () => sluzba.seznam());
 
-  app.post('/api/uzivatele', spravce, async (request) => sluzba.vytvorit(request.uzivatel!, telo(NovyUzivatel, request.body)));
+  app.post('/api/uzivatele', spravce, async (request) => sluzba.vytvorit(vlastniRelace(request), telo(NovyUzivatel, request.body)));
 
   app.put<PodleId>('/api/uzivatele/:id', spravce, async (request) =>
     sluzba.upravit(request.uzivatel!, request.params.id, telo(UpravaUzivatele.strict(), request.body)));
 
   app.post<PodleId>('/api/uzivatele/:id/reset-hesla', spravce, async (request) =>
-    sluzba.resetHesla(request.uzivatel!, request.params.id));
+    sluzba.resetHesla(vlastniRelace(request), request.params.id));
 
   app.post<PodleId>('/api/uzivatele/:id/deaktivovat', spravce, async (request) =>
     sluzba.deaktivovat(request.uzivatel!, request.params.id));

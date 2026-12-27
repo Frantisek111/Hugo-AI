@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, odebiratZmenyRelace } from './api';
+import { nastavitPohled } from './ucty/pohled';
 
 afterEach(() => {
+  nastavitPohled(undefined);
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -11,7 +13,46 @@ describe('obnovení účtu na sdíleném zařízení', () => {
     id: 's1', osobni_cislo: 'SESTRA1', role: 'sestra', jmeno: 'Eva', oddeleni: ['Odběry'],
     aktivni: true, ma_pin: true, musi_zmenit_heslo: false, vytvoreno: '2025-01-01', posledni_prihlaseni: null,
   };
-  const platny = { prvniSpusteni: false, uzivatel: sestra, zamceno: false };
+  const platny = { prvniSpusteni: false, uzivatel: sestra, zamceno: false, revize_pohledu: '00000000-0000-4000-8000-000000000001' };
+
+  it('přenáší označení otevřené stránky jen v hlavičce chráněných dotazů', async () => {
+    const revize = '00000000-0000-4000-8000-000000000001';
+    nastavitPohled(revize);
+    const sit = vi.fn().mockImplementation(async () => Response.json(platny));
+    vi.stubGlobal('fetch', sit);
+    await api.ucet.stav();
+    await api.ucet.prihlasit('test', 'test');
+    await api.ucet.odemknout({ pin: '1234' });
+    await api.stav();
+    const hlavicky = sit.mock.calls.map(([, volby]) => new Headers(volby.headers));
+    expect(hlavicky.map((h) => h.get('X-Hugo-Pohled'))).toEqual([null, null, revize, revize]);
+    expect(hlavicky[2].get('Content-Type')).toBe('application/json');
+    for (const [url, volby] of sit.mock.calls) expect(JSON.stringify([url, volby.body])).not.toContain(revize);
+  });
+
+  it('odliší změnu účtu od běžného konfliktu a od opožděné odpovědi jiné relace', async () => {
+    const zmena = vi.fn();
+    const konec = odebiratZmenyRelace(zmena);
+    const nesoulad = () => Response.json({ chyba: 'Přihlášení se změnilo.' }, { status: 409, headers: { 'X-Hugo-Obnovit-Ucet': '1' } });
+    try {
+      nastavitPohled('00000000-0000-4000-8000-000000000001');
+      vi.stubGlobal('fetch', vi.fn()
+        .mockResolvedValueOnce(Response.json({ chyba: 'Změna návštěvy.' }, { status: 409 }))
+        .mockResolvedValueOnce(nesoulad())
+        .mockResolvedValueOnce(nesoulad())
+        .mockResolvedValueOnce(Response.json({ soukrome: 'jiná relace' })));
+      await expect(api.stav()).rejects.toMatchObject({ status: 409 });
+      expect(zmena).not.toHaveBeenCalled();
+      await expect(api.stav()).rejects.toMatchObject({ status: 409 });
+      expect(zmena).toHaveBeenCalledWith('jinyPohled');
+      const staraChyba = api.stav();
+      const staraData = api.stav();
+      nastavitPohled('00000000-0000-4000-8000-000000000002');
+      await expect(staraChyba).rejects.toMatchObject({ status: 409 });
+      await expect(staraData).rejects.toMatchObject({ status: 409 });
+      expect(zmena).toHaveBeenCalledTimes(1);
+    } finally { konec(); }
+  });
 
   it.each(['hlavičky', 'tělo'])('přeruší neúplné čtení po 10 s (%s) a další čtení může pokračovat', async (kde) => {
     vi.useFakeTimers();
@@ -48,7 +89,8 @@ describe('obnovení účtu na sdíleném zařízení', () => {
 
   it('nepřijme neúplnou odpověď, rozporný stav účtu ani prázdnou odpověď', async () => {
     for (const data of [
-      null, {}, { prvniSpusteni: true }, { ...platny, zamceno: undefined }, { ...platny, prvniSpusteni: true },
+      null, {}, { prvniSpusteni: true }, { ...platny, revize_pohledu: undefined }, { ...platny, revize_pohledu: 'cizí' },
+      { ...platny, uzivatel: null }, { ...platny, zamceno: undefined }, { ...platny, prvniSpusteni: true },
       { ...platny, uzivatel: { ...sestra, aktivni: false } }, { ...platny, uzivatel: { ...sestra, oddeleni: 'Odběry' } },
       { ...platny, uzivatel: null, zamceno: true }, { ...platny, uzivatel: { ...sestra, role: 'neznama' } },
     ]) {

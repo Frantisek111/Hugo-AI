@@ -3,7 +3,7 @@ import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { DATA_DIR } from '../paths.js';
 import { getSettings, storage } from '../storage/index.js';
-import { pouzitUcty, strazceApi } from './pristup.js';
+import { overitPredZpracovanim, pouzitUcty, strazceApi } from './pristup.js';
 import { uctyRoutes } from './routes.js';
 import { SluzbaUctu } from './sluzba.js';
 
@@ -26,6 +26,7 @@ export async function spustitUcty(app: FastifyInstance, sluzba = new SluzbaUctu(
 })): Promise<SluzbaUctu> {
   pouzitUcty(sluzba);
   app.addHook('onRequest', strazceApi);
+  app.addHook('preHandler', overitPredZpracovanim);
   const zastavit = sluzba.spustit();
   app.addHook('onClose', async () => zastavit());
   await app.register(uctyRoutes(sluzba));

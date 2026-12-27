@@ -21,10 +21,12 @@ for (const [zarizeni, url, prepnout] of [
         if (req.method() !== 'GET') zapisy.push(cesta);
         if (cesta === '/api/ucet/stav') return route.fulfill({ json: {
           prvniSpusteni: false, zamceno, uzivatel: zamceno ? ucet : null,
+          revize_pohledu: zamceno ? '00000000-0000-4000-8000-000000000001' : undefined,
         } });
         if (cesta === '/api/ucet/prihlasit' && req.postDataJSON().osobni_cislo === cislo) {
           return route.fulfill({ json: {
-            prvniSpusteni: false, zamceno: false, uzivatel: { ...ucet, id: 'obnoveny', osobni_cislo: cislo },
+            prvniSpusteni: false, zamceno: false, revize_pohledu: '00000000-0000-4000-8000-000000000002',
+            uzivatel: { ...ucet, id: 'obnoveny', osobni_cislo: cislo },
           } });
         }
         return route.fulfill({ status: 400, json: { chyba: 'Neplatný požadavek.' } });

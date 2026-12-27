@@ -56,6 +56,55 @@ afterEach(() => {
 });
 
 describe('platnost odpovědí účtu', () => {
+  it('při jiné revizi skryje celý účet, odmítne starou odpověď a počká na nový pohled', async () => {
+    const puvodni = { ...stav('A'), revize_pohledu: '00000000-0000-4000-8000-000000000001' };
+    const jiny = { ...stav('B'), revize_pohledu: '00000000-0000-4000-8000-000000000002' };
+    const cekani = odlozit<UcetStav>();
+    vi.mocked(api.ucet.stav)
+      .mockResolvedValueOnce(puvodni)
+      .mockReturnValueOnce(cekani.slib)
+      .mockRejectedValueOnce(new Error('nedostupné'))
+      .mockResolvedValueOnce(jiny);
+    await klient.obnovitUcet();
+    vi.mocked(live.nastavitNaKonecSpojeni).mock.calls.at(-1)![0]!('jinyPohled');
+    expect(klient.useUcet()).toMatchObject({ nacteno: false, uzivatel: null });
+    cekani.vrat(puvodni);
+    await klient.obnovitUcet();
+    expect(klient.useUcet()).toMatchObject({ nedostupny: true, uzivatel: null });
+    await klient.obnovitUcet();
+    expect(klient.useUcet()).toMatchObject({ nedostupny: true, uzivatel: null });
+    await klient.obnovitUcet();
+    expect(klient.useUcet()).toMatchObject({ nedostupny: false, revizePohledu: jiny.revize_pohledu, uzivatel: { id: 'B' } });
+    expect(live.resetLive).toHaveBeenLastCalledWith('plny');
+  });
+
+  it('po přerušení zápisu zámkem může čerstvý dotaz potvrdit stejnou veřejnou revizi', async () => {
+    const puvodni = { ...stav('A'), revize_pohledu: '00000000-0000-4000-8000-000000000001' };
+    vi.mocked(api.ucet.stav).mockResolvedValue(puvodni);
+    await klient.obnovitUcet();
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({ chyba: 'Přihlášení se změnilo.' }, {
+      status: 409, headers: { 'X-Hugo-Obnovit-Ucet': '1' },
+    }));
+    await expect(api.stav()).rejects.toMatchObject({ status: 409 });
+    await klient.obnovitUcet();
+    expect(klient.useUcet()).toMatchObject({ nedostupny: false, revizePohledu: puvodni.revize_pohledu, uzivatel: { id: 'A' } });
+  });
+
+  it.each(['A', 'B'])('nepřijme cizí pohled z odpovědi na odemčení ani na okamžik (účet %s)', async (id) => {
+    const puvodni = { ...stav('A', true), revize_pohledu: '00000000-0000-4000-8000-000000000001' };
+    const novy = { ...stav(id), revize_pohledu: '00000000-0000-4000-8000-000000000002' };
+    const cekani = odlozit<UcetStav>();
+    vi.mocked(api.ucet.stav).mockResolvedValueOnce(puvodni).mockReturnValueOnce(cekani.slib);
+    await klient.obnovitUcet();
+    vi.spyOn(api.ucet, 'odemknout').mockResolvedValueOnce(novy);
+    await expect(klient.ucet.odemknout({ pin: '1234' })).rejects.toMatchObject({ status: 409 });
+    expect(klient.useUcet()).toMatchObject({ nacteno: false, uzivatel: null });
+    expect(live.resetLive).toHaveBeenLastCalledWith('odhlasen');
+    cekani.vrat(puvodni);
+    await klient.obnovitUcet();
+    expect(klient.useUcet()).toMatchObject({ zamceno: true, revizePohledu: puvodni.revize_pohledu });
+  });
+
   it('staré čtení nepřepíše nový účet ani neuvolní novější dotaz', async () => {
     const stare = odlozit<UcetStav>();
     const nove = odlozit<UcetStav>();
@@ -145,7 +194,7 @@ describe('platnost odpovědí účtu', () => {
     vi.mocked(api.ucet.stav).mockReturnValueOnce(stare.slib).mockReturnValueOnce(nove.slib);
     const prvni = klient.obnovitUcet();
     if (signal === 'snapshot') klient.snapshotRekl(true);
-    else if (signal === 'neúplný zamčený snímek') vi.mocked(live.nastavitNaKonecSpojeni).mock.calls.at(-1)![0]!(true);
+    else if (signal === 'neúplný zamčený snímek') vi.mocked(live.nastavitNaKonecSpojeni).mock.calls.at(-1)![0]!('zamceno');
     else {
       vi.mocked(fetch).mockResolvedValueOnce(Response.json({ chyba: 'Odmítnuto' }, { status: Number(signal) }));
       await expect(api.stav()).rejects.toMatchObject({ status: Number(signal) });

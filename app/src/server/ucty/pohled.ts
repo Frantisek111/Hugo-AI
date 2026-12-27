@@ -10,6 +10,7 @@ import { vidiOddeleni, vidiUpozorneni } from './pristup.js';
 export interface Pohled {
   uzivatel: UzivatelVerejny;
   zamceno: boolean;
+  revize_pohledu?: string;
 }
 
 /** přivolání (někdo musí jít); starší záznamy bez pole `volat`: naléhavé raději ano */
@@ -48,6 +49,7 @@ export function snapshotProPohled(s: Snapshot, pohled: Pohled): Snapshot {
   }
   return {
     ...s,
+    revize_pohledu: pohled.revize_pohledu,
     zarizeni: zamceno ? zarizeni.map(proZamek) : zarizeni,
     upozorneni: s.upozorneni.flatMap((u) => upozorneniProPohled(u, pohled, oddeleni.get(u.zarizeni)) ?? []),
     // Zamčená obrazovka přijímá přivolání. Nepotřebuje návštěvy (plán, FHIR), diagnostiku ani přepisy.

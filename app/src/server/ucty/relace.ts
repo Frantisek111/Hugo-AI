@@ -2,7 +2,7 @@
  * Relace přihlášených (jen v paměti, restart serveru všechny odhlásí).
  * Zámek po 15 min nečinnosti je trvalý, dokud ho neodemkne PIN nebo heslo; nejvýš 12 h celkem.
  */
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 
 export const ZAMEK_MS = 15 * 60_000;
 export const MAX_RELACE_MS = 12 * 3_600_000;
@@ -17,6 +17,8 @@ export interface Odberatel {
 export interface Relace {
   /** Neveřejný klíč pro požadavky v jednom odemčení. Přihlašovací cookie má vlastní token. */
   id: string;
+  /** Veřejná revize pro porovnání účtu na stránce s účtem v cookie. Sama nic neopravňuje. */
+  revizePohledu: string;
   readonly uzivatelId: string;
   readonly vytvoreno: number;
   posledniAktivita: number;
@@ -39,7 +41,7 @@ export class SpravaRelaci {
     const ted = this.now();
     const relace: Relace = {
       id: randomBytes(9).toString('base64url'), uzivatelId, vytvoreno: ted, posledniAktivita: ted,
-      zamceno: false, spatnePiny: 0, odberatele: new Set(),
+      revizePohledu: randomUUID(), zamceno: false, spatnePiny: 0, odberatele: new Set(),
     };
     this.relace.set(token, relace);
     return { token, relace };
@@ -86,7 +88,11 @@ export class SpravaRelaci {
   }
 
   obnovitUzivatele(uzivatelId: string): void {
-    for (const r of this.relace.values()) if (r.uzivatelId === uzivatelId) this.obnovit(r);
+    for (const r of this.relace.values()) {
+      if (r.uzivatelId !== uzivatelId) continue;
+      r.revizePohledu = randomUUID();
+      this.obnovit(r);
+    }
   }
 
   ukoncit(token: string): void {
