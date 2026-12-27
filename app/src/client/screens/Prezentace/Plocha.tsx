@@ -76,6 +76,7 @@ export function stavPrezentace({ device, spojeni }: Pick<PohledVysetreni, 'devic
 export function Plocha({ pohled, celaObrazovka, onCelaObrazovka, onZmenit, onUkoncit }: PlochaProps) {
   const { snapshot, spojeni: server } = useLive();
   const { vsechna, privolani, prosby, zvuk } = useAlerts();
+  const vola = privolani.length > 0;
   const { zamceno } = useUcet();
   const { device, spojeni, navsteva, kroky, faze, dychani, osa, jazyk, pred, po, dostupny } = pohled;
   const id = device.id;
@@ -89,7 +90,7 @@ export function Plocha({ pohled, celaObrazovka, onCelaObrazovka, onZmenit, onUko
     () => vetyPrepisu(prepis.data ?? [], zacatek ? { zacatek, dite_jmeno: jmenoVNavsteve } : null, ted),
     [prepis.data, zacatek, jmenoVNavsteve, ted],
   );
-  const karta = kartaUpozorneni(vsechna, privolani, id, jmenoVNavsteve ? (zacatek ?? null) : null, prosby);
+  const karta = kartaUpozorneni(vsechna, id, zacatek ?? null, prosby);
 
   const jmeno = jmenoVNavsteve || device.CHILD_NAME;
   const stav = stavPrezentace(pohled);
@@ -132,9 +133,9 @@ export function Plocha({ pohled, celaObrazovka, onCelaObrazovka, onZmenit, onUko
                   osa={osa}
                   odesilam={prikazy.odesilam}
                   onKrok={(k) => void prikazy.poslat(k)}
-                  zakazano={!dostupny || server !== 'pripojeno'}
+                  zakazano={vola || !dostupny || server !== 'pripojeno'}
                   velikost="xl"
-                  mezernik={!zamceno}
+                  mezernik={!zamceno && !vola}
                 />
               </div>
               {prikazy.chyba ? (
@@ -157,7 +158,7 @@ export function Plocha({ pohled, celaObrazovka, onCelaObrazovka, onZmenit, onUko
             </div>
           </section>
 
-          <KartaDole karta={karta} zarizeni={snapshot?.zarizeni ?? []} />
+          {!vola && <KartaDole karta={karta} zarizeni={snapshot?.zarizeni ?? []} />}
         </div>
       </main>
 
@@ -177,14 +178,14 @@ export function Plocha({ pohled, celaObrazovka, onCelaObrazovka, onZmenit, onUko
         ) : null}
         <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center gap-[0.8rem] [&_button]:max-w-full">
           {!celaObrazovka ? (
-            <Button variant="ghost" icon={<Maximize className="h-[1.4rem] w-[1.4rem]" />} className="min-h-[3rem] px-[1rem]" onClick={pustit(onCelaObrazovka)}>
+            <Button disabled={vola} variant="ghost" icon={<Maximize className="h-[1.4rem] w-[1.4rem]" />} className="min-h-[3rem] px-[1rem]" onClick={pustit(onCelaObrazovka)}>
               Celá obrazovka
             </Button>
           ) : null}
-          <Button variant="ghost" icon={<ArrowLeftRight className="h-[1.4rem] w-[1.4rem]" />} className="min-h-[3rem] px-[1rem]" onClick={onZmenit}>
+          <Button disabled={vola} variant="ghost" icon={<ArrowLeftRight className="h-[1.4rem] w-[1.4rem]" />} className="min-h-[3rem] px-[1rem]" onClick={onZmenit}>
             Jiný medvídek
           </Button>
-          <Button icon={<X className="h-[1.4rem] w-[1.4rem]" />} className="min-h-[3rem] px-[1.2rem]" onClick={onUkoncit}>
+          <Button disabled={vola} icon={<X className="h-[1.4rem] w-[1.4rem]" />} className="min-h-[3rem] px-[1.2rem]" onClick={onUkoncit}>
             Ukončit prezentaci
           </Button>
         </div>

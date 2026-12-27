@@ -1,7 +1,7 @@
 /**
  * Režim prezentace pro porotu: celá obrazovka bez menu, jeden medvídek, písmo čitelné ze 4 metrů.
  * Adresa /prezentace?medvidek=<id>. Esc nebo „Ukončit prezentaci“ vrátí do aplikace.
- * Route běží bez AppShell i bez celoobrazovkového přivolání (to kreslí tato obrazovka sama, viz Volani.tsx).
+ * Route běží bez AppShell. Všechna čekající přivolání obsluhuje stejné okno jako na oddělení.
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -9,16 +9,16 @@ import { Cpu, MonitorPlay } from 'lucide-react';
 import type { Snapshot } from '@shared/schema';
 import { useAlerts } from '../../alerts/AlertsProvider';
 import { PrivolaniOverlay } from '../../alerts/PrivolaniOverlay';
-import { mimoNavstevu, popisMedvidka } from '../../alerts/privolani';
+import { mimoNavstevu } from '../../alerts/privolani';
 import { BEZ_SPOJENI, useLive, vypadek } from '../../hooks/useLive';
 import { useRole } from '../../hooks/useRole';
 import { detiText, pohledZarizeni } from '../../lib/zarizeni';
 import { useUcet } from '../../ucty/ucet';
 import { Button, EmptyState, Select, SkeletonRows, StatusDot } from '../../ui';
 import { slozitVysetreni } from '../../vysetreni/useVysetreni';
-import { kartaUpozorneni, novaPrivolani } from './model';
+import { kartaUpozorneni } from './model';
 import { Plocha, stavPrezentace } from './Plocha';
-import { KartaDole, Zablesk } from './Volani';
+import { KartaDole } from './Volani';
 
 const PARAM = 'medvidek';
 /**
@@ -43,49 +43,49 @@ function vychozi(snapshot: Snapshot, idcka: string[]): string {
 }
 
 export default function PrezentaceScreen() {
+  // Přivolání blokuje stále tentýž kontejner i při odemčení nebo změně návštěvy.
+  return (
+    <>
+      <div id="aplikace"><ObsahPrezentace /></div>
+      <PrivolaniOverlay />
+    </>
+  );
+}
+
+function ObsahPrezentace() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const zive = useLive();
   const { snapshot } = zive;
   const { vsechna, privolani, probihajici, prosby } = useAlerts();
+  const vola = privolani.length > 0;
   const [skrytePrevzeti, setSkrytePrevzeti] = useState<string>();
-  const { zamceno } = useUcet();
+  const zamceno = useUcet().zamceno || !!snapshot?.zamceno;
   const zarizeni = useZarizeni(snapshot);
   const zvolene = params.get(PARAM) ?? '';
   const pohled = zvolene && zarizeni.some((d) => d.id === zvolene) ? slozitVysetreni(snapshot, zvolene) : null;
 
   useLayoutEffect(() => {
-    const html = document.documentElement;
-    const puvodni = html.style.fontSize;
     const titulek = document.title;
-    html.style.fontSize = MERITKO;
     document.title = 'Prezentace, HUGO Centrum';
-    return () => {
-      html.style.fontSize = puvodni;
-      document.title = titulek;
-    };
+    return () => { document.title = titulek; };
   }, []);
 
-  /* ---------- červené bliknutí při novém přivolání ---------- */
-  const [zablesk, setZablesk] = useState<{ id: string; kdo: string } | null>(null);
-  const videne = useRef<Set<string> | null>(null);
-  useEffect(() => {
-    if (!snapshot) return;
-    const r = novaPrivolani(snapshot.upozorneni, videne.current);
-    videne.current = r.videne;
-    const u = r.nova.find((nova) => !mimoNavstevu(nova));
-    if (u) {
-      // jen medvídek a místnost: dítě na červené ploše být nemusí a na zamčené obrazovce nesmí
-      setZablesk({ id: u.id, kdo: popisMedvidka(u) });
-    }
-  }, [snapshot]);
+  // Dialog i PIN mají mít běžnou velikost ovládacích prvků i na úzkém displeji.
+  useLayoutEffect(() => {
+    if (vola || zamceno) return;
+    const html = document.documentElement;
+    const puvodni = html.style.fontSize;
+    html.style.fontSize = MERITKO;
+    return () => { html.style.fontSize = puvodni; };
+  }, [vola, zamceno]);
 
   /* ---------- celá obrazovka a ukončení ---------- */
   const [cela, setCela] = useState(() => Boolean(document.fullscreenElement));
   const bylaCela = useRef(Boolean(document.fullscreenElement));
   const konci = useRef(false);
-  const zamcenoRef = useRef(zamceno);
-  zamcenoRef.current = zamceno;
+  const blokovano = useRef(zamceno || vola);
+  blokovano.current = zamceno || vola;
 
   const celaObrazovka = useCallback(() => {
     // prohlížeč ji povolí jen po kliknutí; když odmítne, prezentace běží v okně
@@ -107,11 +107,11 @@ export default function PrezentaceScreen() {
       const ted = Boolean(document.fullscreenElement);
       setCela(ted);
       // v celé obrazovce prohlížeč klávesu Esc spotřebuje sám: opuštění celé obrazovky proto ukončí prezentaci
-      if (!ted && bylaCela.current && !zamcenoRef.current && !document.querySelector('[role="dialog"], [role="alertdialog"]')) ukoncit();
+      if (!ted && bylaCela.current && !blokovano.current && !document.querySelector('[role="dialog"], [role="alertdialog"]')) ukoncit();
       bylaCela.current = ted;
     };
     const klavesa = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented || zamcenoRef.current) return;
+      if (e.key !== 'Escape' || e.defaultPrevented || blokovano.current) return;
       if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
       ukoncit();
     };
@@ -139,61 +139,62 @@ export default function PrezentaceScreen() {
     setParams(next, { replace: true, state: window.history.state?.usr });
   };
 
-  // Hlášení ze zápůjčky ani dřívější návštěvy nikdy nepromítáme vedle údajů o současném dítěti. Při souběhu
-  // s oddělením zůstávají na obrazovce všechna čekající přivolání se samostatnými tlačítky.
-  if (zamceno || privolani.some(mimoNavstevu)) return <PrivolaniOverlay />;
-  const prevzate = probihajici.find(mimoNavstevu);
-  const prosba = prosby.find((u) => mimoNavstevu(u) && u.stav === 'nove');
-  const mimo = prosba ?? prevzate;
-  if (mimo && mimo.id !== skrytePrevzeti && !privolani.length) {
+  // Na zamčenou obrazovku ani k přivolání z jiné návštěvy nepatří údaje právě vybraného dítěte.
+  if (zamceno || privolani.some(mimoNavstevu)) return null;
+  const cekajiciProsby = prosby.filter((u) => u.stav === 'nove');
+  const prosba = cekajiciProsby.find(mimoNavstevu);
+  const mimo = prosba ?? probihajici.find(mimoNavstevu) ?? prosby.find(mimoNavstevu);
+  if (mimo && mimo.id !== skrytePrevzeti) {
+    if (vola) return null;
     return (
-      <main id="aplikace" className="flex min-h-dvh items-center justify-center bg-bg p-4 text-text">
+      <main className="flex min-h-dvh items-center justify-center bg-bg p-4 text-text">
         <div className="flex w-full max-w-[52rem] flex-col gap-4">
           {vypadek(zive) && <p role="alert" className="font-semibold text-danger-ink">{BEZ_SPOJENI}</p>}
-          <KartaDole karta={prosba ? { typ: 'prosba', u: prosba, dalsich: prosby.length - 1 } : { typ: 'jde', u: mimo }} zarizeni={[]} />
+          <KartaDole karta={prosba ? { typ: 'prosba', u: prosba, dalsich: cekajiciProsby.length - 1 } : { typ: 'jde', u: mimo }} zarizeni={[]} />
           <Button size="lg" onClick={() => setSkrytePrevzeti(mimo.id)}>Zpět k prezentaci</Button>
         </div>
       </main>
     );
   }
 
+  // Běžné přivolání ponechá plátno i ruční výběr na místě. Ovládání převezme PrivolaniOverlay.
+  if (pohled) {
+    return (
+      <Plocha key={pohled.navsteva?.id ?? pohled.device.id} pohled={pohled} celaObrazovka={cela}
+        onCelaObrazovka={celaObrazovka} onZmenit={() => vybrat('')} onUkoncit={ukoncit} />
+    );
+  }
+
+  const karta = kartaUpozorneni(vsechna, null, null, prosby);
   return (
-    <>
-      {/* id „aplikace“: okna, zámek i přivolání tuto vrstvu zablokují (inert), stejně jako zbytek aplikace */}
-      <div id="aplikace">
-        {pohled ? (
-          <Plocha key={pohled.navsteva?.id ?? pohled.device.id} pohled={pohled} celaObrazovka={cela} onCelaObrazovka={celaObrazovka} onZmenit={() => vybrat('')} onUkoncit={ukoncit} />
-        ) : (
-          <Vyber
-            snapshot={snapshot}
-            idcka={zarizeni.map((d) => d.id)}
-            onSpustit={(id) => {
-              celaObrazovka();
-              vybrat(id);
-            }}
-            onZpet={ukoncit}
-          >
-            {vypadek(zive) && <p role="alert" className="font-semibold text-danger-ink">{BEZ_SPOJENI}</p>}
-            {privolani.length > 0 ? <KartaDole karta={kartaUpozorneni(vsechna, privolani, '', null)} zarizeni={snapshot?.zarizeni ?? []} /> : null}
-          </Vyber>
-        )}
-      </div>
-      {zablesk ? <Zablesk key={zablesk.id} kdo={zablesk.kdo} onKonec={() => setZablesk(null)} /> : null}
-    </>
+    <Vyber
+      snapshot={snapshot}
+      idcka={zarizeni.map((d) => d.id)}
+      blokovano={vola}
+      onSpustit={(id) => {
+        celaObrazovka();
+        vybrat(id);
+      }}
+      onZpet={ukoncit}
+    >
+      {vypadek(zive) && <p role="alert" className="font-semibold text-danger-ink">{BEZ_SPOJENI}</p>}
+      {!vola && karta.typ === 'prosba' && <KartaDole karta={karta} zarizeni={snapshot?.zarizeni ?? []} />}
+    </Vyber>
   );
 }
 
 interface VyberProps {
   snapshot: Snapshot | null;
   idcka: string[];
+  blokovano: boolean;
   onSpustit: (id: string) => void;
   onZpet: () => void;
-  /** karta čekajícího přivolání: nesmí zapadnout ani před spuštěním */
+  /** Spojení s Centrem a běžné prosby ještě před spuštěním. */
   children: React.ReactNode;
 }
 
 /** Úvod: vybere se jeden medvídek a prezentace se otevře přes celou obrazovku. */
-function Vyber({ snapshot, idcka, onSpustit, onZpet, children }: VyberProps) {
+function Vyber({ snapshot, idcka, blokovano, onSpustit, onZpet, children }: VyberProps) {
   const [volba, setVolba] = useState('');
   const platna = idcka.includes(volba) ? volba : snapshot ? vychozi(snapshot, idcka) : '';
   const moznosti = idcka.map((id) => {
@@ -219,7 +220,7 @@ function Vyber({ snapshot, idcka, onSpustit, onZpet, children }: VyberProps) {
             className="flex flex-col gap-[1.2rem]"
             onSubmit={(e) => {
               e.preventDefault();
-              if (platna) onSpustit(platna);
+              if (platna && !blokovano) onSpustit(platna);
             }}
           >
             <div className="flex min-w-0 flex-col gap-[0.5rem]">
@@ -232,18 +233,18 @@ function Vyber({ snapshot, idcka, onSpustit, onZpet, children }: VyberProps) {
                   </span>
                 )}
               </div>
-              <Select id="prezentace-medvidek" value={platna} onChange={setVolba} options={moznosti} className="min-w-0 [&_select]:min-h-[3.8rem] [&_select]:text-ellipsis [&_select]:text-[1.4rem] [&_select]:font-normal" />
+              <Select id="prezentace-medvidek" disabled={blokovano} value={platna} onChange={setVolba} options={moznosti} className="min-w-0 [&_select]:min-h-[3.8rem] [&_select]:text-ellipsis [&_select]:text-[1.4rem] [&_select]:font-normal" />
             </div>
             <div className="flex flex-wrap gap-[1rem]">
-              <Button type="submit" variant="primary" icon={<MonitorPlay className="h-[1.6rem] w-[1.6rem]" />} className="min-h-[3.8rem] px-[1.5rem] text-[1.6rem]">
+              <Button type="submit" disabled={blokovano} variant="primary" icon={<MonitorPlay className="h-[1.6rem] w-[1.6rem]" />} className="min-h-[3.8rem] px-[1.5rem] text-[1.6rem]">
                 Spustit prezentaci
               </Button>
-              <Button className="min-h-[3.8rem] px-[1.5rem]" onClick={onZpet}>Zpět do aplikace</Button>
+              <Button disabled={blokovano} className="min-h-[3.8rem] px-[1.5rem]" onClick={onZpet}>Zpět do aplikace</Button>
             </div>
           </form>
         )}
         {!snapshot || idcka.length === 0 ? (
-          <div><Button className="min-h-[3.8rem] px-[1.5rem]" onClick={onZpet}>Zpět do aplikace</Button></div>
+          <div><Button disabled={blokovano} className="min-h-[3.8rem] px-[1.5rem]" onClick={onZpet}>Zpět do aplikace</Button></div>
         ) : null}
         <p className="text-text-muted">Mezerník posune vyšetření na další krok, klávesa Esc prezentaci ukončí.</p>
         {children}
