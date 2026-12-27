@@ -25,6 +25,23 @@ function nova(soubor = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'hugo-nav
 }
 const za = (t: ReturnType<typeof nova>, ms: number) => { t.hodiny.ted += ms; return t.hodiny.ted; };
 
+it('před doplněním údajů rodiče omezí stav, čas a oddělení a vrátí nezávislou kopii', () => {
+  const t = nova();
+  const { kniha } = t;
+  kniha.vydat(EMA);
+  za(t, MIN);
+  const druha = kniha.vydat({ ...EMA, zarizeni: 'hugo-02' });
+  kniha.vydat({ ...EMA, zarizeni: 'hugo-03', oddeleni: 'EKG' });
+  kniha.naplanovat({ jmeno: 'Iva', vek: '8', vysetreni: 'odber', oddeleni: 'Odběry' });
+  const doplneno: string[] = [];
+  kniha.nastavInfoRodic((id) => { doplneno.push(id); return undefined; });
+  const vyber = kniha.vse('probiha', (n) => n.oddeleni === 'Odběry' && Date.parse(n.zacatek) >= START + MIN);
+  expect(vyber.map((n) => n.id)).toEqual([druha.id]);
+  expect(doplneno).toEqual([druha.id]);
+  vyber[0].strach.pred = 5;
+  expect(kniha.podleId(druha.id)?.strach.pred).toBeNull();
+});
+
 describe('Soukromá vazba návštěvy na pacienta', () => {
   const plan = { jmeno: 'Ema', vek: '6', vysetreni: 'odber', oddeleni: 'Odběry' } as const;
   const pacient = { ...EMA, fhir_patient: 'p-123' };

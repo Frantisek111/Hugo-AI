@@ -7,7 +7,7 @@ import path from 'node:path';
 import bcrypt from 'bcryptjs';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { NovyUzivatel, PrvniSpravce, type ZaznamCinnosti } from '../../shared/ucty.js';
+import { NovyUzivatel, PrvniSpravce, SpravovanyUcet, UcetSHeslem, type ZaznamCinnosti } from '../../shared/ucty.js';
 import { zapsatCinnost } from '../audit.js';
 import { registerFaze2 } from '../events/hooks.js';
 import { davka, START, testovaciFaze2, udalost } from '../events/testovaci-jadro.js';
@@ -63,6 +63,18 @@ afterEach(async () => {
 
 const SPRAVCE = { jmeno: 'Marie Správná', osobni_cislo: 'A100', heslo: 'spravcovo-heslo', heslo2: 'spravcovo-heslo' };
 const SESTRA = { jmeno: 'Jana Nováková', osobni_cislo: 'S200', role: 'sestra', oddeleni: ['Dětská chirurgie'] };
+
+function sPohledem(sluzba: SluzbaUctu, cookie: string) {
+  const revize = sluzba.stav(tokenZCookie({ headers: { cookie } })).revize_pohledu!;
+  return { cookie, 'x-hugo-pohled': revize };
+}
+
+async function seznamUctu(app: FastifyInstance, headers: Record<string, string>) {
+  const r = await app.inject({ url: '/api/uzivatele', headers });
+  expect(r.statusCode).toBe(200);
+  expect(r.headers['cache-control']).toBe('no-store');
+  return SpravovanyUcet.array().parse(r.json());
+}
 
 async function server() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hugo-ucty-e2e-'));
@@ -611,7 +623,10 @@ describe('pohled přihlášeného účtu', () => {
     });
     onTestFinished(() => { spy.mockRestore(); });
     const url = cesta.replace(':id', cil.id);
-    const headers = { cookie: 'hugo_relace=' + token, 'x-hugo-pohled': relace.revizePohledu };
+    const headers: Record<string, string> = { cookie: 'hugo_relace=' + token, 'x-hugo-pohled': relace.revizePohledu };
+    if (akce === 'reset') {
+      headers['x-hugo-ucet'] = (await seznamUctu(app, headers)).find((u) => u.id === cil.id)!.revize_uctu;
+    }
     const r = await app.inject({ method: 'POST', url, headers, payload });
     expect(spy).toHaveBeenCalledOnce();
     expect(r.statusCode).toBe(kod);
@@ -624,15 +639,23 @@ describe('pohled přihlášeného účtu', () => {
     expect(s.zaznamy.map((z) => z.akce)).toEqual(akce === 'vytvoření' ? ['uzivatel_upraven'] : []);
   });
 
-  it('souběžný reset nepřepíše první dokončenou změnu a nevyžádá obnovu účtu správce', async () => {
+  it.each([false, true])('souběžný reset nepřepíše první dokončenou změnu a nevyžádá obnovu účtu správce (revize %s)', async (sRevizi) => {
     const s = testovaciUcty();
-    const prvni = s.hlavicky();
+    const prvni: Record<string, string> = s.hlavicky();
     const druhy = s.uzivatel();
     const cil = s.uzivatel('sestra', ['EKG']);
     const app = Fastify();
     apps.push(app);
     await spustitUcty(app, s.sluzba);
     const url = `/api/uzivatele/${cil.id}/reset-hesla`;
+    const dalsi: Record<string, string> = s.relaceZa(druhy);
+    if (sRevizi) {
+      for (const h of [prvni, dalsi]) {
+        Object.assign(h, sPohledem(s.sluzba, h.cookie));
+        h['x-hugo-ucet'] = (await seznamUctu(app, h)).find((u) => u.id === cil.id)!.revize_uctu;
+      }
+      expect(prvni['x-hugo-ucet']).toBe(dalsi['x-hugo-ucet']);
+    }
     const hesla = await import('./hesla.js');
     const hashovat = hesla.hashovat;
     let uspesneHeslo = '';
@@ -640,8 +663,13 @@ describe('pohled přihlášeného účtu', () => {
     // Druhý správce dokončí reset, zatímco první ještě čeká na výsledek výpočtu.
     const spy = vi.spyOn(hesla, 'hashovat').mockImplementationOnce(async (vstup, cena) => {
       const vysledek = await hashovat(vstup, cena);
-      const hotovo = await app.inject({ method: 'POST', url, headers: s.relaceZa(druhy) });
+      const hotovo = await app.inject({ method: 'POST', url, headers: dalsi });
       expect(hotovo.statusCode).toBe(200);
+      if (sRevizi) {
+        const { uzivatel } = UcetSHeslem.parse(hotovo.json());
+        expect(uzivatel.id).toBe(cil.id);
+        expect(uzivatel.revize_uctu).not.toBe(dalsi['x-hugo-ucet']);
+      }
       uspesneHeslo = hotovo.json().docasne_heslo;
       ulozeno = fs.readFileSync(s.soubor);
       return vysledek;
@@ -683,12 +711,159 @@ describe('pohled přihlášeného účtu', () => {
   });
 });
 
+describe('revize spravovaného účtu', () => {
+  it('předá heslo s přesným příjemcem a revizi jen do správy účtů', async () => {
+    const s = await server();
+    const cookie = await s.zalozitSpravce();
+    const headers = sPohledem(s.sluzba, cookie);
+    const [spravce] = await seznamUctu(s.app, headers);
+    const r = await s.app.inject({ method: 'POST', url: '/api/uzivatele', headers, payload: SESTRA });
+    expect(r.statusCode).toBe(200);
+    const { uzivatel, docasne_heslo } = UcetSHeslem.parse(r.json());
+    expect(uzivatel).toMatchObject({ ...SESTRA, musi_zmenit_heslo: true });
+    expect(uzivatel.revize_uctu).not.toBe(spravce.revize_uctu);
+    expect(uzivatel.revize_uctu).not.toBe(headers['x-hugo-pohled']);
+    const seznam = await seznamUctu(s.app, headers);
+    expect(seznam).toEqual(expect.arrayContaining([spravce, uzivatel]));
+    expect(SpravovanyUcet.safeParse({ ...uzivatel, revize_uctu: '1' }).success).toBe(false);
+    expect(SpravovanyUcet.safeParse({ ...uzivatel, heslo_hash: 'x' }).success).toBe(false);
+    for (const heslo of ['a'.repeat(11), 'b'.repeat(13), 'c'.repeat(11) + '!']) {
+      expect(UcetSHeslem.safeParse({ uzivatel, docasne_heslo: heslo }).success).toBe(false);
+    }
+
+    const snimek = await (await s.sledovat(cookie)).dalsi('snapshot');
+    expect(snimek).not.toBeNull();
+    const mimoSpravu = [
+      (await s.volat('GET', '/api/uzivatele', cookie)).body,
+      (await s.volat('GET', '/api/ucet/stav', cookie)).body,
+      (await s.volat('GET', '/api/stav', cookie)).body,
+      JSON.stringify(snimek), JSON.stringify(s.zaznamy),
+      fs.readFileSync(s.soubor, 'utf8'), fs.readFileSync(s.auditSoubor, 'utf8'),
+    ].join('\n');
+    for (const hodnota of ['revize_uctu', uzivatel.revize_uctu, spravce.revize_uctu, docasne_heslo]) {
+      expect(mimoSpravu.includes(hodnota)).toBe(false);
+    }
+  });
+
+  it('při resetu vrátí příjemce z vlastního zápisu i po další změně před odpovědí', async () => {
+    const s = await server();
+    const cookie = await s.zalozitSpravce();
+    const pohled = sPohledem(s.sluzba, cookie);
+    const vytvoreni = await s.app.inject({ method: 'POST', url: '/api/uzivatele', headers: pohled, payload: SESTRA });
+    const { uzivatel: pred } = UcetSHeslem.parse(vytvoreni.json());
+    const upravit = s.sluzba.uloziste.upravit.bind(s.sluzba.uloziste);
+    const zapis = vi.spyOn(s.sluzba.uloziste, 'upravit').mockImplementationOnce((id, zmena) => {
+      const ulozeny = upravit(id, zmena);
+      upravit(id, { jmeno: 'Pozdější úprava' });
+      return ulozeny;
+    });
+    onTestFinished(() => { zapis.mockRestore(); });
+    const url = `/api/uzivatele/${pred.id}/reset-hesla`;
+    const headers = { ...pohled, 'x-hugo-ucet': pred.revize_uctu };
+    const r = await s.app.inject({ method: 'POST', url, headers });
+    expect(r.statusCode).toBe(200);
+    const { uzivatel } = UcetSHeslem.parse(r.json());
+    // Změnilo se jen heslo. I při totožných veřejných údajích jde o jinou revizi.
+    expect(uzivatel.revize_uctu).not.toBe(pred.revize_uctu);
+    expect(uzivatel).toEqual({ ...pred, revize_uctu: uzivatel.revize_uctu });
+    const nyni = (await seznamUctu(s.app, pohled)).find((u) => u.id === pred.id)!;
+    expect(nyni.jmeno).toBe('Pozdější úprava');
+    expect(nyni.revize_uctu).not.toBe(uzivatel.revize_uctu);
+  });
+
+  it('po změně jiným správcem odmítne starou i chybějící revizi před zápisem a výpočtem hesla', async () => {
+    const s = await server();
+    const prvni = await s.zalozitSpravce();
+    const druhy = await s.zalozitSestru(prvni, { ...SESTRA, osobni_cislo: 'A2', role: 'spravce', oddeleni: [] });
+    const cil = await s.zalozitSestru(prvni);
+    const pohled = sPohledem(s.sluzba, prvni);
+    const pred = await seznamUctu(s.app, pohled);
+    const revize = pred.find((u) => u.id === cil.id)!.revize_uctu;
+    const jiny = pred.find((u) => u.id === druhy.id)!;
+    const url = `/api/uzivatele/${cil.id}`;
+    const zmena = await s.app.inject({
+      method: 'PUT', url, payload: { jmeno: 'Jana Nová' },
+      headers: { ...sPohledem(s.sluzba, druhy.cookie), 'x-hugo-ucet': revize },
+    });
+    expect(zmena.statusCode).toBe(200);
+    const nyni = SpravovanyUcet.parse(zmena.json());
+    expect(nyni).toMatchObject({ id: cil.id, jmeno: 'Jana Nová' });
+    expect(nyni.revize_uctu).not.toBe(revize);
+    const ulozeno = fs.readFileSync(s.soubor);
+    const audit = fs.readFileSync(s.auditSoubor);
+    const hash = vi.spyOn(await import('./hesla.js'), 'hashovat');
+    onTestFinished(() => { hash.mockRestore(); });
+    const stare = { ...pohled, 'x-hugo-ucet': revize };
+    const reset = { method: 'POST', url: url + '/reset-hesla' } as const;
+    for (const odpoved of [
+      await s.app.inject({ method: 'PUT', url, headers: stare, payload: { jmeno: 'Zastaralá změna' } }),
+      await s.app.inject({ method: 'POST', url: url + '/deaktivovat', headers: stare }),
+      await s.app.inject({ method: 'POST', url: url + '/aktivovat', headers: stare }),
+      await s.app.inject({ ...reset, headers: stare }),
+      await s.app.inject({ ...reset, headers: pohled }),
+      await s.app.inject({ ...reset, headers: { cookie: prvni, 'x-hugo-ucet': jiny.revize_uctu } }),
+      await s.app.inject({ ...reset, headers: { ...pohled, 'x-hugo-ucet': [nyni.revize_uctu, revize] } }),
+    ]) {
+      expect(odpoved.statusCode).toBe(409);
+      expect(odpoved.headers['x-hugo-obnovit-ucet']).toBeUndefined();
+      expect(odpoved.json()).toEqual({ chyba: 'Účet se mezitím změnil. Před dalším pokusem zkontrolujte jeho stav.' });
+    }
+    expect(hash).not.toHaveBeenCalled();
+    expect(ulozeno.equals(fs.readFileSync(s.soubor))).toBe(true);
+    expect(audit.equals(fs.readFileSync(s.auditSoubor))).toBe(true);
+    expect((await s.volat('GET', '/api/ucet/stav', cil.cookie)).json().uzivatel.id).toBe(cil.id);
+    expect(await seznamUctu(s.app, pohled)).toEqual(expect.arrayContaining([jiny, nyni]));
+    const uprava = await s.app.inject({
+      method: 'PUT', url: `/api/uzivatele/${jiny.id}`, headers: { ...pohled, 'x-hugo-ucet': jiny.revize_uctu },
+      payload: { jmeno: 'Druhý správce' },
+    });
+    expect(uprava.statusCode).toBe(200);
+  });
+
+  it('po deaktivaci odmítne starou revizi i se samotnou hlavičkou účtu, opakování beze změny revizi zachová', async () => {
+    const s = await server();
+    const cookie = await s.zalozitSpravce();
+    const cil = await s.zalozitSestru(cookie);
+    const ucet = (await seznamUctu(s.app, sPohledem(s.sluzba, cookie))).find((u) => u.id === cil.id)!;
+    const provest = (akce: string, u: SpravovanyUcet) => s.app.inject({
+      method: 'POST', url: `/api/uzivatele/${cil.id}/${akce}`, headers: { cookie, 'x-hugo-ucet': u.revize_uctu },
+    });
+    const vypnuty = SpravovanyUcet.parse((await provest('deaktivovat', ucet)).json());
+    expect(vypnuty.aktivni).toBe(false);
+    expect(vypnuty.revize_uctu).not.toBe(ucet.revize_uctu);
+    expect((await s.volat('GET', '/api/ucet/stav', cil.cookie)).json().uzivatel).toBeNull();
+    expect((await provest('aktivovat', ucet)).statusCode).toBe(409);
+    expect((await provest('reset-hesla', ucet)).statusCode).toBe(409);
+    expect((await provest('deaktivovat', vypnuty)).json()).toEqual(vypnuty);
+    const zapnuty = SpravovanyUcet.parse((await provest('aktivovat', vypnuty)).json());
+    expect(zapnuty.aktivni).toBe(true);
+    expect(zapnuty.revize_uctu).not.toBe(vypnuty.revize_uctu);
+  });
+
+  it('ani platná revize nenahradí odemčenou relaci místního správce', async () => {
+    const s = await server();
+    const cookie = await s.zalozitSpravce();
+    const cil = await s.zalozitSestru(cookie);
+    const ucet = (await seznamUctu(s.app, sPohledem(s.sluzba, cookie))).find((u) => u.id === cil.id)!;
+    const reset = { method: 'POST', url: `/api/uzivatele/${cil.id}/reset-hesla` } as const;
+    const revize = { 'x-hugo-ucet': ucet.revize_uctu };
+    const headers = { ...revize, cookie };
+    expect((await s.app.inject({ ...reset, headers: revize })).statusCode).toBe(401);
+    expect((await s.app.inject({ ...reset, headers: { ...revize, cookie: cil.cookie } })).statusCode).toBe(403);
+    expect((await s.app.inject({ ...reset, headers, remoteAddress: '192.0.2.9' })).statusCode).toBe(403);
+    await s.volat('POST', '/api/ucet/zamknout', cookie);
+    expect((await s.app.inject({ ...reset, headers })).statusCode).toBe(423);
+    expect(s.zaznamy.some((z) => z.akce === 'heslo_reset')).toBe(false);
+  });
+});
+
 describe('dočasné heslo a povinná změna', () => {
   it('12 jednoznačných znaků jen v odpovědi na vytvoření; do změny jen /api/ucet/*', async () => {
     const s = await server();
     const spravce = await s.zalozitSpravce();
     const r = await s.volat('POST', '/api/uzivatele', spravce, SESTRA);
     const { docasne_heslo, uzivatel } = r.json();
+    expect(uzivatel).not.toHaveProperty('revize_uctu');
     expect(docasne_heslo).toHaveLength(12);
     expect([...docasne_heslo].every((z: string) => ZNAKY_HESLA.includes(z))).toBe(true);
     expect(ZNAKY_HESLA).not.toMatch(/[0O1lI]/);

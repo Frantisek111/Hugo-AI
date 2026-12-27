@@ -1,8 +1,8 @@
 /** Účty: první správce, přihlášení, zámek, hesla, PINy a správa uživatelů (kontrakt shared/ucty.ts). */
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { zapsatCinnost } from '../audit.js';
 import {
-  ROLE_POPIS, type NovyUzivatel, type PrvniSpravce, type RoleUctu, type UcetStav, type UpravaUzivatele,
+  ROLE_POPIS, type NovyUzivatel, type PrvniSpravce, type RoleUctu, type SpravovanyUcet, type UcetSHeslem, type UcetStav, type UpravaUzivatele,
   type UzivatelVerejny, type ZaznamCinnosti,
 } from '../../shared/ucty.js';
 import { COST, docasneHeslo, hashovat, overitDelkuHesla, sedi } from './hesla.js';
@@ -15,6 +15,7 @@ export const MOC_POKUSU = 'Příliš mnoho pokusů. Zkuste to za 5 minut.';
 export const POSLEDNI_SPRAVCE = 'Musí zůstat aspoň jeden aktivní správce. Nejdřív přidejte nebo aktivujte dalšího.';
 const BEZ_ODDELENI = 'Sestra musí mít aspoň jedno oddělení';
 const NEPLATNE_ODDELENI = 'Vybrané oddělení není v aktuálním seznamu. Zkontrolujte přiřazení účtu.';
+const ZMENA_UCTU = 'Účet se mezitím změnil. Před dalším pokusem zkontrolujte jeho stav.';
 const KONTROLA_RELACI_MS = 5_000;
 
 export type Zapis = (z: Omit<ZaznamCinnosti, 'cas'>) => unknown;
@@ -276,8 +277,33 @@ export class SluzbaUctu {
 
   /* ----------------------------------------------------- správa (správce) */
 
-  seznam(): UzivatelVerejny[] {
-    return this.uloziste.vsichni().map(verejny).sort((a, b) => a.jmeno.localeCompare(b.jmeno, 'cs'));
+  // Úložiště po úspěšném zápisu nahradí právě změněný objekt. Revize se do něj nikdy nezapisuje.
+  private readonly revizeUctu = new WeakMap<Uzivatel, string>();
+
+  private revize(u: Uzivatel): string {
+    let hodnota = this.revizeUctu.get(u);
+    if (!hodnota) {
+      hodnota = randomUUID();
+      this.revizeUctu.set(u, hodnota);
+    }
+    return hodnota;
+  }
+
+  private spravovany(u: Uzivatel): SpravovanyUcet {
+    return { ...verejny(u), revize_uctu: this.revize(u) };
+  }
+
+  private vysledekZmeny(u: Uzivatel, revize: string | undefined) {
+    return revize === undefined ? verejny(u) : this.spravovany(u);
+  }
+
+  private sHeslem(u: Uzivatel, docasne_heslo: string): UcetSHeslem {
+    return { uzivatel: this.spravovany(u), docasne_heslo };
+  }
+
+  seznam(sRevizi = false): UzivatelVerejny[] {
+    return this.uloziste.vsichni().map((u) => sRevizi ? this.spravovany(u) : verejny(u))
+      .sort((a, b) => a.jmeno.localeCompare(b.jmeno, 'cs'));
   }
 
   private overitOddeleni(role: RoleUctu, oddeleni: string[]): void {
@@ -309,7 +335,7 @@ export class SluzbaUctu {
     };
   }
 
-  async vytvorit(spravce: Prihlaseny | UzivatelVerejny, data: NovyUzivatel): Promise<{ uzivatel: UzivatelVerejny; docasne_heslo: string }> {
+  async vytvorit(spravce: Prihlaseny | UzivatelVerejny, data: NovyUzivatel, sRevizi = false) {
     const predZapisem = this.kontrolaSpravce(spravce);
     const volne = () => {
       if (this.uloziste.podleLoginu(data.osobni_cislo)) {
@@ -329,11 +355,11 @@ export class SluzbaUctu {
     volne();
     const u = this.zalozit({ jmeno: data.jmeno, osobni_cislo: data.osobni_cislo, role: data.role, oddeleni, heslo_hash, pin_hash, musi_zmenit_heslo: true });
     this.zaznam({ uzivatel: kdo(autor), akce: 'uzivatel_vytvoren', popis: `Vytvořen účet ${osoba(u)}: ${this.popisRole(u)}` });
-    return { uzivatel: verejny(u), docasne_heslo };
+    return sRevizi ? this.sHeslem(u, docasne_heslo) : { uzivatel: verejny(u), docasne_heslo };
   }
 
-  upravit(spravce: UzivatelVerejny, id: string, data: UpravaUzivatele): UzivatelVerejny {
-    const puvodni = this.najit(id);
+  upravit(spravce: UzivatelVerejny, id: string, data: UpravaUzivatele, revize?: string): UzivatelVerejny {
+    const puvodni = this.najit(id, revize);
     const role = data.role ?? puvodni.role;
     const oddeleni = cistaOddeleni(role, data.oddeleni ?? puvodni.oddeleni);
     this.overitOddeleni(role, oddeleni);
@@ -345,50 +371,49 @@ export class SluzbaUctu {
       this.popisRole(u) !== this.popisRole(puvodni) ? `${this.popisRole(puvodni)} → ${this.popisRole(u)}` : '',
     ].filter(Boolean);
     if (zmeny.length) this.zaznam({ uzivatel: kdo(spravce), akce: 'uzivatel_upraven', popis: `Upraven účet ${osoba(u)}: ${zmeny.join('; ')}` });
-    return verejny(u);
+    return this.vysledekZmeny(u, revize);
   }
 
-  async resetHesla(spravce: Prihlaseny, id: string): Promise<{ docasne_heslo: string }> {
+  async resetHesla(spravce: Prihlaseny, id: string, revize?: string): Promise<{ docasne_heslo: string } | UcetSHeslem> {
     const predZapisem = this.kontrolaSpravce(spravce);
+    const puvodni = this.najit(id, revize);
     // jinak by se jediný správce mohl odhlásit dřív, než si nové heslo opíše
     if (id === spravce.uzivatel.id) throw new ChybaUctu(409, 'Své heslo změníte v nabídce Změnit heslo.');
-    const puvodni = this.najit(id);
     const docasne_heslo = docasneHeslo();
     const heslo_hash = await hashovat(docasne_heslo, this.cost);
     const autor = predZapisem();
     // Úložiště při zápisu nahradí právě měněný záznam. Nepřepsat mezitím dokončený reset ani jinou úpravu účtu.
-    if (this.uloziste.podleId(id) !== puvodni) {
-      throw new ChybaUctu(409, 'Účet se mezitím změnil. Před dalším pokusem zkontrolujte jeho stav.');
-    }
+    if (this.uloziste.podleId(id) !== puvodni) throw new ChybaUctu(409, ZMENA_UCTU);
     const u = this.uloziste.upravit(id, { heslo_hash, pin_hash: null, musi_zmenit_heslo: true });
     this.relace.ukoncitUzivatele(id);
     this.pokusy.smazat(klicLoginu(u.osobni_cislo));
     this.zaznam({ uzivatel: kdo(autor), akce: 'heslo_reset', popis: `Reset hesla: ${osoba(u)}` });
-    return { docasne_heslo };
+    return revize === undefined ? { docasne_heslo } : this.sHeslem(u, docasne_heslo);
   }
 
-  deaktivovat(spravce: UzivatelVerejny, id: string): UzivatelVerejny {
-    const puvodni = this.najit(id);
-    if (!puvodni.aktivni) return verejny(puvodni);
+  deaktivovat(spravce: UzivatelVerejny, id: string, revize?: string): UzivatelVerejny {
+    const puvodni = this.najit(id, revize);
+    if (!puvodni.aktivni) return this.vysledekZmeny(puvodni, revize);
     this.hlidatPoslednihoSpravce(puvodni);
     const u = this.uloziste.upravit(id, { aktivni: false });
     this.relace.ukoncitUzivatele(id);
     this.zaznam({ uzivatel: kdo(spravce), akce: 'uzivatel_deaktivovan', popis: `Deaktivován účet ${osoba(u)}` });
-    return verejny(u);
+    return this.vysledekZmeny(u, revize);
   }
 
-  aktivovat(spravce: UzivatelVerejny, id: string): UzivatelVerejny {
-    const puvodni = this.najit(id);
-    if (puvodni.aktivni) return verejny(puvodni);
+  aktivovat(spravce: UzivatelVerejny, id: string, revize?: string): UzivatelVerejny {
+    const puvodni = this.najit(id, revize);
+    if (puvodni.aktivni) return this.vysledekZmeny(puvodni, revize);
     this.overitOddeleni(puvodni.role, puvodni.oddeleni);
     const u = this.uloziste.upravit(id, { aktivni: true });
     this.pokusy.smazat(klicLoginu(u.osobni_cislo));
     this.zaznam({ uzivatel: kdo(spravce), akce: 'uzivatel_aktivovan', popis: `Aktivován účet ${osoba(u)}` });
-    return verejny(u);
+    return this.vysledekZmeny(u, revize);
   }
 
-  private najit(id: string): Uzivatel {
+  private najit(id: string, revize?: string): Uzivatel {
     const u = this.uloziste.podleId(id);
+    if (revize !== undefined && (!u || this.revize(u) !== revize)) throw new ChybaUctu(409, ZMENA_UCTU);
     if (!u) throw new ChybaUctu(404, 'Uživatel nebyl nalezen.');
     return u;
   }

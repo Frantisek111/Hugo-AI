@@ -1,6 +1,8 @@
-/** Stránka Výsledky: popisky, počty vyšetření a data grafu. Průměry počítá server. */
-import type { Snapshot } from '@shared/schema';
-import type { Vysledky, VysledkyRadek } from '@shared/vysetreni';
+/** Výsledky Centra. Zobrazíme jen úplnou odpověď pro právě vybraný rozsah. */
+import { z } from 'zod';
+import { Procedura, type Snapshot } from '@shared/schema';
+import { platneRadkyVysledku, souhrnVysledku, type Vysledky, type VysledkyRadek } from '@shared/vysetreni';
+import type { FiltrVysledku } from '../../api';
 import { bodu, jeStrach } from '../../vysetreni/model';
 
 export type Obdobi = Vysledky['obdobi'];
@@ -11,6 +13,61 @@ export const OBDOBI: { id: Obdobi; label: string }[] = [
   { id: 'vse', label: 'Vše' },
 ];
 export const jeObdobi = (v: string | null): v is Obdobi => OBDOBI.some((o) => o.id === v);
+
+/** Prázdná volba se v adrese vynechává. Odkaz nesmí tiše rozšířit výběr. */
+export function platnyOdkazVysledku(params: URLSearchParams): boolean {
+  const klice = new Set<string>();
+  for (const [klic, hodnota] of params) {
+    if (klice.has(klic) || !hodnota.trim()) return false;
+    klice.add(klic);
+    if (klic === 'obdobi' && jeObdobi(hodnota)) continue;
+    if (klic === 'vysetreni' && Procedura.safeParse(hodnota).success) continue;
+    if (klic === 'oddeleni' && hodnota.length <= 80) continue;
+    return false;
+  }
+  return true;
+}
+
+const Cislo = z.number().finite().nullable();
+const Odpoved = z.object({
+  obdobi: z.enum(['den', 'tyden', 'mesic', 'vse']),
+  pocet_vysetreni: z.number().int().nonnegative(),
+  pocet_s_merenim: z.number().int().nonnegative(),
+  prumer_pred: Cislo, prumer_po: Cislo, snizeni_body: Cislo, snizeni_procent: Cislo,
+  radky: z.custom<VysledkyRadek[]>(platneRadkyVysledku),
+}).strict();
+
+/** Období určuje čas Centra. Jen správce smí číst všechna oddělení (null). */
+export function overitVysledky(data: unknown, filtr: FiltrVysledku, povolena: readonly string[] | null): Vysledky | null {
+  const odpoved = Odpoved.safeParse(data);
+  if (!odpoved.success) return null;
+  const v = odpoved.data;
+  if (v.obdobi !== filtr.obdobi || v.radky.some((r) =>
+    (povolena !== null && (!r.oddeleni || !povolena.includes(r.oddeleni))) || (filtr.oddeleni && r.oddeleni !== filtr.oddeleni)
+    || (filtr.vysetreni && r.vysetreni !== filtr.vysetreni))) return null;
+
+  const souhrn = souhrnVysledku(v.radky);
+  for (const klic of Object.keys(souhrn) as (keyof typeof souhrn)[]) {
+    if (v[klic] !== souhrn[klic]) return null;
+  }
+  // Rozdílné časové posuny v ISO nelze porovnávat jako text.
+  return { ...v, radky: [...v.radky].sort((a, b) => Date.parse(b.cas) - Date.parse(a.cas)) };
+}
+
+export const NA_STRANKU = 40;
+
+/** Tabulka i graf používají tentýž výřez. Souhrn a CSV mají vždy celý výběr. */
+export function strankaVysledku(radky: readonly VysledkyRadek[], strana: number) {
+  const zacatek = strana * NA_STRANKU;
+  const vyrez = radky.slice(zacatek, zacatek + NA_STRANKU);
+  return {
+    radky: vyrez,
+    od: vyrez.length ? zacatek + 1 : 0,
+    do: zacatek + vyrez.length,
+    predchozi: strana > 0,
+    dalsi: zacatek + vyrez.length < radky.length,
+  };
+}
 
 const jednoMisto = new Intl.NumberFormat('cs-CZ', { maximumFractionDigits: 1 });
 export const cislo = (n: number | null) => (n == null ? '—' : jednoMisto.format(n));
@@ -52,7 +109,7 @@ export function zmenaText(pred: number | null, po: number | null): string {
 
 /** Do grafu jdou návštěvy s aspoň jednou hodnotou, od nejstaršího vyšetření. */
 export function dataGrafu(radky: VysledkyRadek[]): VysledkyRadek[] {
-  return radky.filter((r) => jeStrach(r.pred) || jeStrach(r.po)).sort((a, b) => a.cas.localeCompare(b.cas));
+  return radky.filter((r) => jeStrach(r.pred) || jeStrach(r.po)).sort((a, b) => Date.parse(a.cas) - Date.parse(b.cas));
 }
 
 const zkratit = (s: string, max: number) => (s.length > max ? `${s.slice(0, Math.max(1, max - 1)).trimEnd()}…` : s);

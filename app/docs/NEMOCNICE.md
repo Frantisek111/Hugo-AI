@@ -15,6 +15,15 @@ Začněte na jednom oddělení s jedním medvídkem. Celou zkoušku proveďte v 
 | Pověřená osoba pracoviště a IT | Posuďte zamýšlené použití, informace pro rodinu a podmínky zpracování. Zmapujte příjemce hlasu, přepisů, plánů, výsledků a hlášení. Určete přístup a dobu uložení včetně záznamů, kopií v telefonech, exportů a záloh. Zapište kontakt a postup pro hlášení incidentu. |
 | Správce záloh | Při vypnutém zkušebním Centru proveďte [zálohu, ověření a obnovu do nové složky](ZALOHY.md). Na izolované kopii ověřte přihlášení, návštěvy i párování. Zaznamenejte trvání obnovy a způsob návratu k ověřenému vydání. |
 
+## Nácvik předání směny na zkušebních účtech
+
+| Zkouška | Očekávaný výsledek |
+| --- | --- |
+| Založte dva jmenovce s různými osobními čísly. Ve druhém okně změňte vybraný účet ještě před [předáním hesla](SPUSTENI.md#předání-účtu-zaměstnanci). | Staré okno heslo nezobrazí. Správce musí znovu zkontrolovat příjemce. |
+| Zamkněte sdílený počítač s rozepsanou zprávou. Z jiného okna prohlížeče přepněte účet. | Po návratu se neobjeví rozpracovaná zpráva ani údaje původního oddělení. Při výpadku ověření zůstávají údaje skryté. |
+| Ve dvojici zkuste převzít stejnou zkušební prosbu. Pak při další prosbě přerušte spojení před potvrzením. | Centrum eviduje prvního pracovníka. Bez potvrzení se domluvte přímo na oddělení, kdo se dítěti věnuje. Vyzkoušejte i postup při vypnutém zvuku. |
+| Ve výsledcích změňte výběr, otevřete stažení a místo potvrzení zamkněte obrazovku. | Soubor se nestáhne. Po odemčení ověřte období, oddělení a vyšetření znovu. CSV zahrnuje celý výběr ze všech stránek a může obsahovat jména. |
+
 ## Připojte jen to, co pracoviště schválilo
 
 Při prvním spuštění ponechte výchozí místní nastavení. Každou další funkci prověřte samostatně. V provozu se nepoužívá `npm run dev`, ukázková databáze ani ladicí APK.

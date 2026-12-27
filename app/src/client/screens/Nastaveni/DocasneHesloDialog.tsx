@@ -1,60 +1,94 @@
-import { useEffect, useRef, useState } from 'react';
-import { Check, Copy } from 'lucide-react';
-import { Banner, Button, Dialog } from '../../ui';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { ROLE_POPIS, type UcetSHeslem } from '@shared/ucty';
+import { api } from '../../api';
+import { Button, Dialog } from '../../ui';
 
-/** Zkopíruje text do schránky; když to prohlížeč nedovolí (http bez https), vybere text, ať ho jde zkopírovat ručně. */
-async function kopirovat(text: string, vyber: () => void): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    vyber();
-    return false;
-  }
+const DOBA_ZOBRAZENI = 120_000;
+const SKONCILO = 'Okno pro předání hesla se zavřelo. Pokud jste heslo nepředali, ověřte totožnost uživatele a vystavte nové.';
+
+interface Props {
+  vysledek: UcetSHeslem;
+  onClose: (zprava?: string) => void;
 }
 
-/**
- * Dočasné heslo se ukáže JEDNOU: server si pamatuje jen hash, takže ho nikdo nedohledá.
- * Po zavření okna zmizí z paměti stránky. Uživatel si ho při prvním přihlášení musí změnit.
- */
-export function DocasneHesloDialog({ heslo, jmeno, onClose }: { heslo: string | null; jmeno: string; onClose: () => void }) {
-  const [zkopirovano, setZkopirovano] = useState<'ano' | 'rucne' | null>(null);
-  const pole = useRef<HTMLInputElement>(null);
+/** Limit od přijetí odpovědi se týká pouze zobrazení. Platnost hesla spravuje Centrum. */
+export function DocasneHesloDialog({ vysledek, onClose }: Props) {
+  const { uzivatel: u } = vysledek;
+  const [konec] = useState(() => Date.now() + DOBA_ZOBRAZENI);
+  const [stav, setStav] = useState<'skryto' | 'overuji' | 'zobrazeno'>('skryto');
+  const overeni = useRef<AbortController | null>(null);
+  const hotovo = useRef<HTMLButtonElement>(null);
 
-  useEffect(() => setZkopirovano(null), [heslo]);
+  const zavrit = useCallback((zprava?: string) => {
+    overeni.current?.abort();
+    onClose(zprava);
+  }, [onClose]);
 
+  useLayoutEffect(() => {
+    const skryt = () => zavrit(SKONCILO);
+    const casovac = window.setTimeout(skryt, Math.max(0, konec - Date.now()));
+    window.addEventListener('blur', skryt);
+    return () => {
+      clearTimeout(casovac);
+      window.removeEventListener('blur', skryt);
+      overeni.current?.abort();
+    };
+  }, [konec, zavrit]);
+
+  async function zobrazit() {
+    if (overeni.current) return;
+    if (document.hidden || Date.now() >= konec) return zavrit(SKONCILO);
+    const rizeni = new AbortController();
+    overeni.current = rizeni;
+    setStav('overuji');
+    try {
+      const seznam = await api.uzivatele.seznam(rizeni.signal);
+      if (rizeni.signal.aborted) return;
+      if (document.hidden || Date.now() >= konec) return zavrit(SKONCILO);
+      const nyni = seznam.find((r) => r.id === u.id);
+      if (!nyni?.aktivni || !nyni.musi_zmenit_heslo || nyni.revize_uctu !== u.revize_uctu ||
+        nyni.osobni_cislo !== u.osobni_cislo || nyni.jmeno !== u.jmeno || nyni.role !== u.role) {
+        return zavrit('Účet se mezitím změnil. Heslo nelze zobrazit. Zkontrolujte uživatele v seznamu.');
+      }
+      setStav('zobrazeno');
+      hotovo.current?.focus();
+    } catch {
+      if (!rizeni.signal.aborted) zavrit('Příjemce hesla se nepodařilo ověřit. Zkontrolujte účet a podle potřeby vystavte nové heslo.');
+    }
+  }
+
+  const videt = stav === 'zobrazeno';
   return (
     <Dialog
-      open={heslo != null}
-      onClose={onClose}
+      open
+      onClose={() => zavrit()}
       title="Dočasné heslo"
-      description={`Heslo pro ${jmeno}. Předejte ho osobně. Zobrazí se jen teď, potom už ho nikdo nezjistí.`}
+      description={videt ? 'Předejte heslo osobně. Při prvním přihlášení si uživatel zvolí vlastní.' : 'Před zobrazením hesla ověřte jméno a osobní číslo příjemce.'}
       size="sm"
-      footer={<Button variant="primary" onClick={onClose}>Hotovo</Button>}
+      className="print:hidden"
+      footer={(
+        <>
+          <Button autoFocus ref={hotovo} onClick={() => zavrit()}>{videt ? 'Hotovo' : 'Zavřít'}</Button>
+          {!videt ? (
+            <Button variant="primary" loading={stav === 'overuji'} onClick={() => void zobrazit()}>
+              {stav === 'overuji' ? 'Ověřuji účet…' : 'Zobrazit heslo'}
+            </Button>
+          ) : null}
+        </>
+      )}
     >
-      <div className="flex flex-col gap-3">
-        <input
-          ref={pole}
-          readOnly
-          value={heslo ?? ''}
-          aria-label="Dočasné heslo"
-          onFocus={(e) => e.currentTarget.select()}
-          spellCheck={false}
-          className="min-h-12 w-full select-all rounded border border-border-strong bg-surface-2 px-3 text-center font-mono text-xl tracking-wider"
-        />
-        <div className="flex flex-wrap items-center gap-3">
-          <Button
-            icon={zkopirovano === 'ano' ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-            onClick={() => void kopirovat(heslo ?? '', () => pole.current?.select()).then((ok) => setZkopirovano(ok ? 'ano' : 'rucne'))}
-          >
-            Kopírovat
-          </Button>
-          <span role="status" className="text-text-muted">
-            {zkopirovano === 'ano' ? 'Zkopírováno.' : zkopirovano === 'rucne' ? 'Prohlížeč kopírování nedovolil. Text je vybraný, zkopírujte ho Ctrl+C.' : ''}
-          </span>
-        </div>
-        <Banner tone="info">Při prvním přihlášení si uživatel musí zvolit vlastní heslo.</Banner>
+      <div className="min-w-0 border-y border-border py-3 [overflow-wrap:anywhere]">
+        <p className="text-lg font-medium">{u.jmeno}</p>
+        <p>Osobní číslo <strong className="num">{u.osobni_cislo}</strong> · {ROLE_POPIS[u.role]}</p>
       </div>
+      {videt ? (
+        <code aria-label="Dočasné heslo" className="rounded border border-border-strong bg-surface-2 px-2 py-3 text-center font-mono text-xl tracking-wider [overflow-wrap:anywhere]">
+          {vysledek.docasne_heslo}
+        </code>
+      ) : null}
+      <p className="text-sm text-text-muted">
+        Okno se zavře po dvou minutách nebo při přepnutí do jiného okna. Potom už heslo nezobrazíte.
+      </p>
     </Dialog>
   );
 }

@@ -33,6 +33,17 @@ describe('výsledky', () => {
     expect(v.radky).toHaveLength(6);
   });
 
+  it('odečítá zobrazené průměry, procenta počítá před zaokrouhlením a řadí podle okamžiku', () => {
+    const v = sestavitVysledky([
+      navsteva({ pred: 4, po: 1, zacatek: '2026-03-01T10:00:00+02:00' }),
+      navsteva({ pred: 2, po: 2, zacatek: '2026-03-01T09:00:00Z' }),
+      navsteva({ pred: 1, po: 2, zacatek: '2026-03-01T07:00:00Z' }),
+      navsteva({ pred: null, po: 0, zacatek: '2026-03-01T06:00:00Z' }),
+    ], 'vse');
+    expect(v).toMatchObject({ pocet_vysetreni: 4, pocet_s_merenim: 3, prumer_pred: 2.3, prumer_po: 1.7, snizeni_body: 0.6, snizeni_procent: 29 });
+    expect(v.radky.map((r) => r.pred)).toEqual([2, 4, 1, null]);
+  });
+
   it('procenta jsou null, když byl strach před nulový; zhoršení je záporné', () => {
     expect(sestavitVysledky([navsteva({ pred: 0, po: 0 })], 'vse')).toMatchObject({ snizeni_body: 0, snizeni_procent: null });
     expect(sestavitVysledky([navsteva({ pred: 2, po: 3 })], 'vse')).toMatchObject({ snizeni_body: -1, snizeni_procent: -50 });

@@ -29,7 +29,9 @@
  *        CSV vyžaduje X-Hugo-Pohled z aktuálního účtu a úspěšný zápis export_vysledku do záznamu činností.
  * SSE „snapshot“ nese v navstevy pouze aktivní návštěvy podle oddělení, na zámku prázdný objekt.
  */
-import type { Jazyk, Krok } from './protokol';
+import { z } from 'zod';
+import { JAZYKY, type Jazyk, type Krok } from './protokol.js';
+import { Procedura } from './schema.js';
 
 export interface KrokCas { krok: Krok; cas: string }
 
@@ -98,4 +100,49 @@ export interface Vysledky {
   /** (pred − po) / pred × 100, zaokrouhleno; null když pred = 0 nebo chybí data */
   snizeni_procent: number | null;
   radky: VysledkyRadek[];
+}
+
+const Skore = z.number().int().min(0).max(5).nullable();
+const Radek = z.object({
+  // Starší návštěvy mohou mít krátká textová ID místo UUID.
+  navsteva: z.string().min(1).refine((id) => id === id.trim() && !/[\x00-\x1f\x7f]/.test(id)),
+  popisek: z.string().refine((s) => !!s.trim()),
+  vysetreni: Procedura.exclude(['']),
+  oddeleni: z.string(),
+  jazyk: z.enum(JAZYKY),
+  cas: z.string().max(40).datetime({ offset: true, local: true }).refine((s) => Number.isFinite(Date.parse(s))),
+  pred: Skore, po: Skore, souhrn: z.string().nullable(),
+}).strict();
+
+/** Selhání jediného řádku zneplatní i souhrn. Žádné tiché vynechání při zobrazení nebo exportu. */
+export function platneRadkyVysledku(radky: unknown): radky is VysledkyRadek[] {
+  if (!Array.isArray(radky)) return false;
+  const ids = new Set<string>();
+  for (const radek of radky) {
+    if (!Radek.safeParse(radek).success || ids.has(radek.navsteva)) return false;
+    ids.add(radek.navsteva);
+  }
+  return true;
+}
+
+const na1 = (x: number) => Math.round(x * 10) / 10;
+
+/** Nula je měření. Do obou průměrů patří pouze návštěvy s oběma odpověďmi. */
+export function souhrnVysledku(radky: readonly VysledkyRadek[]): Omit<Vysledky, 'obdobi' | 'radky'> {
+  let pocet = 0, predCelkem = 0, poCelkem = 0;
+  for (const { pred, po } of radky) {
+    if (pred === null || po === null) continue;
+    pocet++;
+    predCelkem += pred;
+    poCelkem += po;
+  }
+  const pocty = { pocet_vysetreni: radky.length, pocet_s_merenim: pocet };
+  if (!pocet) return { ...pocty, prumer_pred: null, prumer_po: null, snizeni_body: null, snizeni_procent: null };
+  const pred = predCelkem / pocet, po = poCelkem / pocet;
+  return {
+    ...pocty, prumer_pred: na1(pred), prumer_po: na1(po),
+    // Rozdíl odpovídá zobrazeným číslům. Procenta vycházejí z nezaokrouhlených průměrů.
+    snizeni_body: na1(na1(pred) - na1(po)),
+    snizeni_procent: pred === 0 ? null : Math.round(((pred - po) / pred) * 100),
+  };
 }

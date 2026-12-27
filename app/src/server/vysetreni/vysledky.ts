@@ -1,7 +1,7 @@
 /** Výsledky vyšetření s medvídkem. Oba průměry počítáme ze stejných návštěv. */
 import { JAZYK_POPIS } from '../../shared/protokol.js';
 import { PROCEDURA_POPIS, type Procedura } from '../../shared/schema.js';
-import type { Navsteva, Vysledky, VysledkyRadek } from '../../shared/vysetreni.js';
+import { souhrnVysledku, type Navsteva, type Vysledky, type VysledkyRadek } from '../../shared/vysetreni.js';
 import { csvTabulka } from '../csv.js';
 
 export type Obdobi = Vysledky['obdobi'];
@@ -18,13 +18,16 @@ export function zacatekObdobi(obdobi: Obdobi, ted: number): number | undefined {
 
 export interface Filtr { od?: number; do?: number; oddeleni?: string; vysetreni?: string; zarizeni?: string }
 
+export function odpovidaFiltru(n: Readonly<Navsteva>, f: Filtr): boolean {
+  if ((f.oddeleni && n.oddeleni !== f.oddeleni) || (f.vysetreni && n.vysetreni !== f.vysetreni)
+    || (f.zarizeni && n.zarizeni !== f.zarizeni)) return false;
+  if (f.od === undefined && f.do === undefined) return true;
+  const cas = Date.parse(n.zacatek);
+  return (f.od === undefined || cas >= f.od) && (f.do === undefined || cas <= f.do);
+}
+
 export function filtrovat(navstevy: Navsteva[], f: Filtr): Navsteva[] {
-  return navstevy.filter((n) => {
-    const cas = Date.parse(n.zacatek);
-    return (f.od === undefined || cas >= f.od) && (f.do === undefined || cas <= f.do)
-      && (!f.oddeleni || n.oddeleni === f.oddeleni) && (!f.vysetreni || n.vysetreni === f.vysetreni)
-      && (!f.zarizeni || n.zarizeni === f.zarizeni);
-  });
+  return navstevy.filter((n) => odpovidaFiltru(n, f));
 }
 
 const dve = (n: number) => String(n).padStart(2, '0');
@@ -48,26 +51,11 @@ const radek = (n: Navsteva): VysledkyRadek => ({
   pred: hodnoceni(n.strach?.pred), po: hodnoceni(n.strach?.po), souhrn: n.anonymizovano ? null : n.souhrn?.text ?? null,
 });
 
-const na1 = (x: number) => Math.round(x * 10) / 10;
-const prumer = (cisla: number[]) => cisla.reduce((a, b) => a + b, 0) / cisla.length;
-
 export function sestavitVysledky(navstevy: Navsteva[], obdobi: Obdobi): Vysledky {
   // Návštěvy bez výkonu zůstávají v knize, do srovnání vyšetření ani do CSV nepatří.
   const radky = navstevy.filter((n) => n.vysetreni && Object.hasOwn(PROCEDURA_POPIS, n.vysetreni))
-    .sort((a, b) => b.zacatek.localeCompare(a.zacatek)).map(radek);
-  const merene = radky.filter((r): r is VysledkyRadek & { pred: number; po: number } => r.pred !== null && r.po !== null);
-  const zaklad = { obdobi, pocet_vysetreni: radky.length, pocet_s_merenim: merene.length, radky };
-  if (!merene.length) return { ...zaklad, prumer_pred: null, prumer_po: null, snizeni_body: null, snizeni_procent: null };
-  const pred = prumer(merene.map((r) => r.pred));
-  const po = prumer(merene.map((r) => r.po));
-  return {
-    ...zaklad,
-    prumer_pred: na1(pred),
-    prumer_po: na1(po),
-    // z čísel, která jsou vidět, ať „před minus po" na obrazovce sedí
-    snizeni_body: na1(na1(pred) - na1(po)),
-    snizeni_procent: pred === 0 ? null : Math.round(((pred - po) / pred) * 100),
-  };
+    .sort((a, b) => Date.parse(b.zacatek) - Date.parse(a.zacatek)).map(radek);
+  return { obdobi, radky, ...souhrnVysledku(radky) };
 }
 
 export function vysledkyCsv(radky: VysledkyRadek[]): string {
