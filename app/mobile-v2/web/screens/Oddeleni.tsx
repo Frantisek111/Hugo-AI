@@ -8,13 +8,14 @@ import { CalendarDays, Check, ChevronDown, ChevronRight, Search, X } from 'lucid
 import type { Device, Snapshot } from '@shared/schema';
 import { KROK_POPIS } from '@shared/protokol';
 import type { Spojeni } from '@client/hooks/useLive';
+import { usePredani } from '@client/hooks/usePredani';
 import { videnoText, type PohledZarizeni } from '@client/lib/zarizeni';
 import { bezDiakritiky } from '@client/screens/Zarizeni/model';
 import { kodJazyka, stitekStrachu, strachTon } from '@client/vysetreni/model';
 import { slozitVysetreni } from '@client/vysetreni/useVysetreni';
 import { let_, nastavitOddeleni, useTed, useVybraneOddeleni, useZpet } from '../lib/stav';
 import { duvodNedostupnosti, mluvi, porovnatMisto, useMedvidci, volny } from '../lib/medvidci';
-import { Kruh, List, Tlacitko } from '../ui/prvky';
+import { Kruh, List, StavPredani, Tlacitko } from '../ui/prvky';
 import { Pruhy } from './Volani';
 import { VydatList } from './Vydat';
 
@@ -50,7 +51,8 @@ function RadekUDitete({ p, misto, snapshot, ted }: { p: PohledZarizeni; misto: s
           {v?.faze ? <span className="stitek" data-ton={posledni ? 'go' : 'brand'}>{posledni ? 'Hotovo' : KROK_POPIS[v.faze]}</span> : null}
           {strach ? <span className="stitek" data-ton={v?.po != null ? (strachTon(v.po) === 'ok' ? 'go' : strachTon(v.po) === 'warn' ? 'ask' : 'err') : undefined}>{strach}</span> : null}
           {jazyk ? <span className="stitek">{jazyk}</span> : null}
-          {p.stav === 'offline' ? <span className="stitek" data-ton="err">Odpojený, naposledy {videnoText(p, ted)}</span> : null}
+          {p.spojeni?.nepotvrzeno ? <span className="stitek" data-ton="ask">{p.stavText}</span>
+            : p.stav === 'offline' ? <span className="stitek" data-ton="err">Odpojený, naposledy {videnoText(p, ted)}</span> : null}
           {chyba ? <span className="stitek" data-ton="ask">{chyba}</span> : null}
         </span>
       </span>
@@ -76,7 +78,19 @@ function RadekVolny({ p, misto, onVydat }: { p: PohledZarizeni; misto: string; o
   );
 }
 
-function RadekNedostupny({ p, misto, ted, pripojeno }: { p: PohledZarizeni; misto: string; ted: number; pripojeno: boolean }) {
+function RadekNedostupny({ p, misto, ted, pripojeno, ceka }: {
+  p: PohledZarizeni; misto: string; ted: number; pripojeno: boolean; ceka: boolean;
+}) {
+  if (ceka) return (
+    <div className="medvidek">
+      <Kruh nazev={p.device.nazev} stav={pripojeno ? stavKruhu(p) : 'offline'} />
+      <span className="medvidek-text">
+        <b>{p.device.nazev}</b>
+        <span>{pripojeno ? 'Čekáme na aktuální přehled' : 'Čekám na spojení s Centrem'}</span>
+        {misto ? <span>{misto}</span> : null}
+      </span>
+    </div>
+  );
   return (
     <Link className="medvidek" to={`/medvidek/${encodeURIComponent(p.device.id)}`}>
       <Kruh nazev={p.device.nazev} stav={pripojeno ? stavKruhu(p) : 'offline'} mluvi={pripojeno && mluvi(p)} />
@@ -161,6 +175,7 @@ function Seznam({ seznam, snapshot, oddeleni, pripojeno, ted }: {
   seznam: PohledZarizeni[]; snapshot: Snapshot; oddeleni: string; pripojeno: boolean; ted: number;
 }) {
   const [vydat, setVydat] = useState<{ id: string | null } | null>(null);
+  const predani = usePredani(seznam);
   const [dotaz, setDotaz] = useState('');
   const pole = useRef<HTMLInputElement>(null);
   useZpet(!!dotaz, () => setDotaz(''));
@@ -175,13 +190,15 @@ function Seznam({ seznam, snapshot, oddeleni, pripojeno, ted }: {
     const text = bezDiakritiky([d.nazev, d.CHILD_NAME, d.umisteni, d.oddeleni].join(' '));
     return slova.every((s) => text.includes(s));
   }) : seznam;
-  const uDeti = vysledky.filter((p) => p.vydan);
-  const volni = pripojeno ? vysledky.filter(volny) : [];
-  const nedostupni = vysledky.filter((p) => !p.vydan && (!pripojeno || !volny(p)));
+  const ceka = (p: PohledZarizeni) => predani.blokovane.has(p.device.id);
+  const uDeti = vysledky.filter((p) => p.vydan && !ceka(p));
+  const volni = pripojeno ? vysledky.filter((p) => volny(p) && !ceka(p)) : [];
+  const nedostupni = vysledky.filter((p) => ceka(p) || (!p.vydan && (!pripojeno || !volny(p))));
   const misto = ({ device: d }: PohledZarizeni) => [d.umisteni, !oddeleni && d.oddeleni].filter(Boolean).join(', ');
 
   return (
     <>
+      <StavPredani predani={predani} />
       <div className="hledani-oddeleni">
         <div className="hledani-pole">
           <Search size={20} aria-hidden />
@@ -233,11 +250,11 @@ function Seznam({ seznam, snapshot, oddeleni, pripojeno, ted }: {
         <section className="sekce" aria-labelledby="s-nedostupni">
           <h2 id="s-nedostupni">Nedostupní <span className="num">{nedostupni.length}</span></h2>
           <ul className="seznam">
-            {nedostupni.map((p) => <li key={p.device.id}><RadekNedostupny p={p} misto={misto(p)} ted={ted} pripojeno={pripojeno} /></li>)}
+            {nedostupni.map((p) => <li key={p.device.id}><RadekNedostupny p={p} misto={misto(p)} ted={ted} pripojeno={pripojeno} ceka={ceka(p)} /></li>)}
           </ul>
         </section>
       ) : null}
-      {vydat ? <VydatList otevreno zarizeniId={vydat.id} oddeleni={oddeleni} onZavrit={() => setVydat(null)} /> : null}
+      {vydat ? <VydatList otevreno predani={predani} zarizeniId={vydat.id} oddeleni={oddeleni} onZavrit={() => setVydat(null)} /> : null}
     </>
   );
 }
