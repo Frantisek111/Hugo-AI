@@ -2,12 +2,21 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { ChybaProvozu } from './podminky.js';
 import { chybyVydani, overInstalaci, pripravProvoz } from './provoz/predStartem.js';
+import { CHYBA_REZERVACE, rezervovatData } from './provoz/rezervaceDat.mjs';
 
 try {
   // Úložiště při prvním načtení kopíruje vzory. Před jeho importem odlišíme
   // prázdnou instalaci od neúplné obnovy dat a ověříme skutečný režim po dotenv.
   const app = fs.realpathSync(fileURLToPath(new URL('../../', import.meta.url)));
   const { dist, data, chybaPortu } = await pripravProvoz(app);
+  // Jiný port nechrání společná data. Rezervace platí i během ukončování serveru.
+  try {
+    await rezervovatData(data);
+  } catch {
+    throw new ChybaProvozu(CHYBA_REZERVACE);
+  }
+  // paths.ts musí i po přesměrování původního odkazu otevřít rezervovanou složku.
+  process.env.HUGO_DATA_DIR = data;
   overInstalaci(app, data);
   const [chyba] = chybyVydani(app, dist);
   if (chyba || chybaPortu) throw new ChybaProvozu(chyba || chybaPortu);

@@ -2,17 +2,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ChybaProvozu } from '../podminky.js';
+import { umisteni } from './rezervaceDat.mjs';
 import { platneVydani } from './vydani.js';
-
-// Také pro dosud neexistující cestu ověříme skutečné umístění nejbližšího rodiče.
-function umisteni(cesta: string): string {
-  if (/^[\\/]{2}/.test(cesta)) throw new Error();
-  const jmeno = path.resolve(cesta);
-  if (fs.lstatSync(jmeno, { throwIfNoEntry: false })) return fs.realpathSync(jmeno);
-  const rodic = path.dirname(jmeno);
-  if (rodic === jmeno) throw new Error();
-  return path.join(umisteni(rodic), path.basename(jmeno));
-}
 
 function uvnitr(koren: string, cesta: string) {
   const cast = path.relative(koren, cesta);
