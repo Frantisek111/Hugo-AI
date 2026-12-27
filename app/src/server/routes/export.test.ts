@@ -1,4 +1,4 @@
-import { appendFileSync, linkSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, linkSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import Fastify from 'fastify';
@@ -448,11 +448,33 @@ describe('produkční export firmwaru', () => {
     expect(appendHistory).not.toHaveBeenCalled();
   });
 
-  it.skipIf(process.platform === 'win32')('nečte ani nenahradí symbolický odkaz', async () => {
-    symlinkSync('zarizeni.yaml', s.target);
-    for (const route of ['export', 'config.h?stahnout=1', 'zapsat-firmware']) {
-      expect((await s.call(route)).statusCode).toBe(409);
+  it('nečte ani nenahradí symbolický odkaz vytvořený po náhledu', async ({ skip }) => {
+    const download = await s.revision();
+    const write = await s.revision();
+    const obsah = readFileSync(s.devices);
+    try { symlinkSync(s.devices, s.target, 'file'); } catch (e) {
+      if (process.platform === 'win32' && (e as NodeJS.ErrnoException).code === 'EPERM') return skip();
+      throw e;
     }
+    await refusedFile('bez symbolického odkazu', download, write);
+    expect(readFileSync(s.devices)).toEqual(obsah);
+  });
+
+  it('stejná cesta k jiné složce po náhledu neumožní stažení ani zápis', async () => {
+    const cil = mkdtempSync(path.join(s.folder, 'arduino-'));
+    const puvodni = path.join(s.folder, 'puvodni');
+    const nova = mkdtempSync(path.join(s.folder, 'jina-'));
+    env.FIRMWARE_DIR = cil;
+    const download = await s.revision();
+    const write = await s.revision();
+    // Text cesty a neexistující config.h se nezměnily. Změnil se pouze cíl odkazu.
+    renameSync(cil, puvodni);
+    symlinkSync(nova, cil, 'junction');
+    rejected(await s.download(download));
+    rejected(await s.write(write));
+    expect(readdirSync(puvodni)).toEqual([]);
+    expect(readdirSync(nova)).toEqual([]);
+    noExport();
   });
 
   it('odmítne i zamčeného správce a požadavky z jiné stránky', async () => {
