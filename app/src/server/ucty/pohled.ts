@@ -5,6 +5,7 @@
 import type { Device, Snapshot } from '../../shared/schema.js';
 import type { Upozorneni } from '../../shared/udalosti.js';
 import type { UzivatelVerejny } from '../../shared/ucty.js';
+import { revizePameti } from './pamet.js';
 import { vidiOddeleni, vidiUpozorneni } from './pristup.js';
 
 export interface Pohled {
@@ -50,6 +51,9 @@ export function snapshotProPohled(s: Snapshot, pohled: Pohled): Snapshot {
   return {
     ...s,
     revize_pohledu: pohled.revize_pohledu,
+    revize_pameti: zamceno ? {} : Object.fromEntries(zarizeni
+      .filter((d) => d.pamet.length)
+      .map((d) => [d.id, revizePameti(d, s.navstevy?.[d.id]?.id ?? null)])),
     zarizeni: zamceno ? zarizeni.map(proZamek) : zarizeni,
     upozorneni: s.upozorneni.flatMap((u) => upozorneniProPohled(u, pohled, oddeleni.get(u.zarizeni)) ?? []),
     // Zamčená obrazovka přijímá přivolání. Nepotřebuje návštěvy (plán, FHIR), diagnostiku ani přepisy.

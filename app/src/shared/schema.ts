@@ -219,6 +219,8 @@ export type FileError = z.infer<typeof FileError>;
 export interface Snapshot {
   /** V prohlížeči se musí shodovat s posledním ověřeným stavem účtu. */
   revize_pohledu?: string;
+  /** Verze neprázdných seznamů vzpomínek podle id viditelného medvídka. Při zamčení vždy prázdné. */
+  revize_pameti?: Record<string, string>;
   zarizeni: Device[];
   nastaveni: Settings;
   /** prázdné pole = soubory jsou v pořádku */
