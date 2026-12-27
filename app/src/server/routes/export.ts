@@ -5,6 +5,7 @@ import {
 import path from 'node:path';
 import type { FastifyPluginAsync } from 'fastify';
 import type { ExportNahled, ZapisVysledek } from '../../shared/api.js';
+import { wifiProExport } from '../../shared/wifi.js';
 import { firmwareConfig, firmwareSecrets, generateConfigH, safeForBackup, sketchOverrides } from '../export/configh.js';
 import { NahledyExportu, neplatnyNahled, otisk } from '../export/nahled.js';
 import { appendHistory } from '../history.js';
@@ -20,8 +21,15 @@ const MAX_CONFIG_BYTES = 1024 * 1024;
 const FILE_CHANGED = 'Soubor config.h se mezitím změnil. Obnovte náhled a zkontrolujte nastavení.';
 
 function configContext(store: YamlStorage, id: string) {
+  // I samostatný maskovaný config.h musí zachytit změnu dřív než hlídač YAML.
+  store.reload();
+  if (store.getSnapshot().chybySouboru.length) throw neplatnyNahled();
   const device = store.requireDevice(id);
   const settings = store.getSettings();
+  const wifi = wifiProExport(device.wifi_profil, settings.wifi_profily);
+  if (wifi.stav === 'chybi' || wifi.stav === 'kolize') {
+    throw new StorageError(409, 'Zkontrolujte profil Wi-Fi v Nastavení. Vyberte jednoznačný profil s názvem sítě nebo provoz bez Wi-Fi.');
+  }
   const secrets = readSecrets();
   const folder = path.resolve(APP_DIR, secrets.FIRMWARE_DIR || settings.firmware_slozka);
   const target = path.join(folder, 'config.h');
@@ -31,9 +39,6 @@ function configContext(store: YamlStorage, id: string) {
 }
 
 function pripravitExport(store: YamlStorage, id: string) {
-  // Na změnu YAML mimo aplikaci ještě nemusel zareagovat hlídač souborů.
-  store.reload();
-  if (store.getSnapshot().chybySouboru.length) throw neplatnyNahled();
   const context = configContext(store, id);
   const { device, settings, secrets, target, folderExists, previous, template } = context;
   const obsah = generateConfigH(device, settings, secrets, { mask: false, template });
@@ -138,6 +143,7 @@ export const exportRoutes: FastifyPluginAsync<{ store?: YamlStorage }> = async (
   app.get<{ Params: { id: string } }>('/api/zarizeni/:id/export', async (request): Promise<ExportNahled> => {
     const { device, settings, secrets, target, folderExists, template, tajne, vstupy } = pripravitExport(store, request.params.id);
     return {
+      cil: { id: device.id, wifi_profil: device.wifi_profil, ssid: tajne.ssid },
       nahled: generateConfigH(device, settings, secrets, { mask: true, template }),
       revize_exportu: nahledy.vydat(request, request.params.id, vstupy),
       sluzbyPovoleny: !produkce() || secrets.HUGO_AI_ALLOWED === '1',

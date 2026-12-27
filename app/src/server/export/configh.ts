@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { FirmwareConfig, wifiPassEnvKey, type Device, type FirmwareKey, type Settings } from '../../shared/schema.js';
+import { FirmwareConfig, type Device, type FirmwareKey, type Settings } from '../../shared/schema.js';
+import { wifiProExport } from '../../shared/wifi.js';
 import { produkce, proSluzby } from '../podminky.js';
 import { describeSecret } from '../secrets.js';
 
@@ -42,17 +43,21 @@ export function firmwareConfig(device: Device): FirmwareConfig {
 }
 
 export function firmwareSecrets(device: Device, settings: Settings, env: Secrets) {
-  const secrets = proSluzby(env);
-  const profile = settings.wifi_profily.find((entry) => entry.nazev === device.wifi_profil);
+  const wifi = wifiProExport(device.wifi_profil, settings.wifi_profily);
   const apiKeys = ['ANTHROPIC_API_KEY', 'SONIOX_API_KEY', 'ELEVENLABS_API_KEY'] as const;
-  const pairs: [string, string][] = [
-    ['WIFI_PASS', wifiPassEnvKey(profile?.nazev ?? device.wifi_profil)],
-    ...apiKeys.map((key): [string, string] => [key, key]),
-  ];
+  const pairs: [string, string][] = [];
+  if (wifi.stav === 'vybrany') pairs.push(['WIFI_PASS', wifi.klic]);
+  for (const key of apiKeys) pairs.push([key, key]);
   pairs.push(['DEVICE_TOKEN', 'DEVICE_TOKEN']);
+  // proSluzby v produkci kopíruje vstup. Nečteme proto ani hodnoty jiných profilů.
+  const vybrane: Secrets = { HUGO_AI_ALLOWED: env.HUGO_AI_ALLOWED };
+  for (const [, key] of pairs) vybrane[key] = env[key];
+  const secrets = proSluzby(vybrane);
+  const values: Record<string, string> = { WIFI_PASS: '' };
+  for (const [define, key] of pairs) values[define] = secrets[key] ?? '';
   return {
-    ssid: profile?.ssid ?? '',
-    values: Object.fromEntries(pairs.map(([define, key]) => [define, secrets[key] ?? ''])),
+    ssid: wifi.stav === 'vybrany' ? wifi.profil.ssid : '',
+    values,
     missing: pairs.filter(([, key]) => !secrets[key] && (key !== 'DEVICE_TOKEN' || settings.brana.app_url)).map(([, key]) => key),
   };
 }

@@ -4,6 +4,7 @@ import path from 'node:path';
 import Fastify from 'fastify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import YAML from 'yaml';
+import { NahledyExportu } from '../export/nahled.js';
 import { appendHistory } from '../history.js';
 import { NASTAVENI_VZOR } from '../paths.js';
 import { YamlStorage } from '../storage/index.js';
@@ -13,10 +14,12 @@ import { exportRoutes } from './export.js';
 const env = vi.hoisted(() => ({
   FIRMWARE_DIR: '', HUGO_AI_ALLOWED: '',
   ANTHROPIC_API_KEY: 'synthetic-llm', ELEVENLABS_API_KEY: 'synthetic-voice', SONIOX_API_KEY: 'synthetic-stt',
-  WIFI_PASS_DOMOV: 'synthetic-"wifi"\\', DEVICE_TOKEN: 'synthetic-device-token',
+  WIFI_PASS_DOMOV: 'synthetic-"wifi"\\', WIFI_PASS_PROFIL: 'synthetic-offline',
+  WIFI_PASS_ODBER: 'synthetic-second', DEVICE_TOKEN: 'synthetic-device-token',
 }));
+const cteniTajnych = vi.hoisted(() => vi.fn());
 vi.mock('../secrets.js', async (original) => ({
-  ...await original<typeof import('../secrets.js')>(), readSecrets: () => env,
+  ...await original<typeof import('../secrets.js')>(), readSecrets: () => { cteniTajnych(); return env; },
 }));
 vi.mock('../history.js', () => ({ appendHistory: vi.fn() }));
 const base = '/api/zarizeni/hugo-01/';
@@ -99,6 +102,95 @@ describe('produkční export firmwaru', () => {
     expect(s.accounts.zaznamy.filter((entry) => entry.akce === 'nastaveni_zmeneno')).toEqual([]);
     expect(readdirSync(s.folder).filter((file) => file.startsWith('config.h.'))).toEqual([]);
   }
+
+  it('bez vybrané sítě povolí správci náhled, stažení a zápis s prázdnými údaji Wi-Fi', async () => {
+    s.store.patch('hugo-01', { wifi_profil: '' });
+    const nahled = await s.call('export');
+    expect(nahled.statusCode).toBe(200);
+    const { cil, chybejiciTajne, revize_exportu } = nahled.json();
+    expect(cil).toEqual({ id: 'hugo-01', wifi_profil: '', ssid: '' });
+    expect(chybejiciTajne).toEqual(['ANTHROPIC_API_KEY', 'SONIOX_API_KEY', 'ELEVENLABS_API_KEY']);
+    const soubor = await s.download(revize_exportu);
+    expect(soubor.statusCode).toBe(200);
+    expect((await s.write(await s.revision())).statusCode).toBe(200);
+    for (const text of [nahled.json().nahled, (await s.call('config.h')).body, soubor.body, readFileSync(s.target, 'utf8')]) {
+      expect(text).toMatch(/^#define WIFI_SSID\s+""$/m);
+      expect(text).toMatch(/^#define WIFI_PASS\s+""$/m);
+      expect(text).not.toContain(env.WIFI_PASS_PROFIL);
+    }
+  });
+
+  it.each([
+    { popis: 'odstraněný', profily: [] },
+    { popis: 'prázdná síť', profily: [{ nazev: 'Domov', ssid: '   ' }] },
+    { popis: 'duplicitní název', profily: [{ nazev: 'Domov', ssid: 'Test A' }, { nazev: 'Domov', ssid: 'Test B' }] },
+    { popis: 'shodný klíč', profily: [{ nazev: 'Domov', ssid: 'Test A' }, { nazev: 'Dómov', ssid: 'Test B' }] },
+  ])('po změně profilu na disku zastaví každý export před čtením hesel – $popis', async ({ profily }) => {
+    const stahnout = await s.revision();
+    const zapsat = await s.revision();
+    const vydat = vi.spyOn(NahledyExportu.prototype, 'vydat');
+    cteniTajnych.mockClear();
+    const puvodni = readFileSync(s.settings, 'utf8');
+    const nastaveni = YAML.parse(puvodni);
+    nastaveni.wifi_profily = profily;
+    writeFileSync(s.settings, YAML.stringify(nastaveni));
+    // Samostatný náhled musí sám načíst změnu, aniž by mu pomohl předchozí požadavek.
+    for (const cesta of ['config.h', 'export']) {
+      const r = await s.call(cesta);
+      expect(r.statusCode).toBe(409);
+      expect(r.json()).toEqual({ chyba: 'Zkontrolujte profil Wi-Fi v Nastavení. Vyberte jednoznačný profil s názvem sítě nebo provoz bez Wi-Fi.' });
+      expect(r.headers['content-disposition']).toBeUndefined();
+      expect(r.headers['cache-control']).toBe('no-store');
+    }
+    rejected(await s.download(stahnout));
+    rejected(await s.write(zapsat));
+    expect(vydat).not.toHaveBeenCalled();
+    expect(cteniTajnych).not.toHaveBeenCalled();
+    writeFileSync(s.settings, puvodni);
+    rejected(await s.download(stahnout));
+    rejected(await s.write(zapsat));
+    expect(readdirSync(s.folder)).not.toContain('config.h');
+    noExport();
+  });
+
+  it('po poškození profilu na disku nepoužije poslední čitelné nastavení', async () => {
+    const stahnout = await s.revision();
+    const zapsat = await s.revision();
+    const nastaveni = YAML.parse(readFileSync(s.settings, 'utf8'));
+    nastaveni.wifi_profily = [{ nazev: 'Domov', ssid: null }];
+    writeFileSync(s.settings, YAML.stringify(nastaveni));
+    cteniTajnych.mockClear();
+    rejected(await s.download(stahnout));
+    rejected(await s.write(zapsat));
+    rejected(await s.call('config.h'));
+    rejected(await s.call('export'));
+    expect(cteniTajnych).not.toHaveBeenCalled();
+    expect(readdirSync(s.folder)).not.toContain('config.h');
+    noExport();
+  });
+
+  it('potvrdí jen uložený cíl a zachová i krajní mezery SSID po změně platného profilu', async () => {
+    const stary = await s.revision();
+    const ssid = '  Testovací síť  ';
+    const nastaveni = YAML.parse(readFileSync(s.settings, 'utf8'));
+    nastaveni.wifi_profily = [{ nazev: 'Odběr', ssid }];
+    writeFileSync(s.settings, YAML.stringify(nastaveni));
+    const data = YAML.parse(readFileSync(s.devices, 'utf8'));
+    data.zarizeni[0].wifi_profil = 'Odběr';
+    writeFileSync(s.devices, YAML.stringify(data));
+    const nahled = await s.call('export');
+    expect(nahled.statusCode).toBe(200);
+    expect(nahled.json().cil).toEqual({ id: 'hugo-01', wifi_profil: 'Odběr', ssid });
+    expect(nahled.body).not.toContain(env.WIFI_PASS_ODBER);
+    expect(nahled.body).not.toContain(profile.CHILD_NAME);
+    rejected(await s.download(stary));
+    const r = await s.download(nahled.json().revize_exportu);
+    expect(r.statusCode).toBe(200);
+    expect(r.body).toMatch(/^#define WIFI_SSID\s+"  Testovací síť  "$/m);
+    expect(r.body).toMatch(/^#define WIFI_PASS\s+"synthetic-second"$/m);
+    expect(r.body).not.toContain('synthetic-\\"wifi');
+    expect(r.body).not.toContain(env.WIFI_PASS_PROFIL);
+  });
 
   it('bez jedné platné revize nevydá přílohu ani nezapíše soubor', async () => {
     rejected(await s.call('config.h?stahnout=1'));
@@ -239,7 +331,7 @@ describe('produkční export firmwaru', () => {
     expect(config.json()).toMatchObject({ CHILD_NAME: '', CHILD_AGE: '', DEFAULT_VOLUME: 42 });
     expect(config.json()).not.toHaveProperty('nazev');
     expect(Object.keys(preview.json()).sort()).toEqual([
-      'chybejiciTajne', 'cilExistuje', 'cilovaCesta', 'nahled', 'prepsanaPole', 'revize_exportu', 'sluzbyPovoleny',
+      'chybejiciTajne', 'cil', 'cilExistuje', 'cilovaCesta', 'nahled', 'prepsanaPole', 'revize_exportu', 'sluzbyPovoleny',
     ]);
     expect(preview.body).not.toContain(env.DEVICE_TOKEN);
     expect(preview.json().nahled).toBe(inline.body);
