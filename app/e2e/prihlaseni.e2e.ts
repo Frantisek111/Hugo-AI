@@ -13,6 +13,10 @@ for (const [zarizeni, url, prepnout] of [
   for (const zamceno of [false, true]) {
     test(`${zarizeni} přijme starší číslo při ${zamceno ? 'přepnutí uživatele' : 'přihlášení'} bez zkrácení`, async ({ page }, info) => {
       if (zarizeni === 'telefon') await page.setViewportSize({ width: 320, height: 680 });
+      await page.addInitScript(() => {
+        localStorage.setItem('hugo-osobni-cislo', 'Predchozi');
+        localStorage.setItem('jina-volba', 'zachovat');
+      });
       const cislo = zamceno ? 'Archiv/'.padEnd(60, 'X') : 'A';
       const zapisy: string[] = [];
       await page.route('**/api/**', (route) => {
@@ -35,6 +39,8 @@ for (const [zarizeni, url, prepnout] of [
       await page.goto(url);
       if (zamceno) await page.getByRole('button', { name: prepnout, exact: true }).click();
       const pole = page.getByLabel('Osobní číslo', { exact: true });
+      await expect(pole).toBeFocused();
+      await expect(pole).toHaveValue('');
       await page.getByLabel('Heslo', { exact: true }).fill('zkusebni-heslo');
       await pole.fill('   ');
       await pole.press('Enter');
@@ -51,6 +57,77 @@ for (const [zarizeni, url, prepnout] of [
       await page.getByRole('button', { name: 'Přihlásit', exact: true }).click();
       await expect(page.getByRole('heading', { name: 'Nastavte si vlastní heslo' })).toBeVisible();
       expect(zapisy).toEqual(['/api/ucet/prihlasit']);
+      expect(await page.evaluate(() => [localStorage.getItem('hugo-osobni-cislo'), localStorage.getItem('jina-volba')])).toEqual([null, 'zachovat']);
+    });
+
+    test(`${zarizeni} zůstane po přerušeném ${zamceno ? 'odemknutí' : 'přihlášení'} chráněný i po obnovení`, async ({ page }, info) => {
+      if (zarizeni === 'telefon') await page.setViewportSize({ width: 320, height: 680 });
+      await page.clock.install();
+      let overeno = false;
+      let uzamceno = zamceno;
+      let pokusy = 0;
+      let uvolnit!: () => void;
+      const zpozdeni = new Promise<void>((hotovo) => { uvolnit = hotovo; });
+      const ocekavanaCesta = zamceno ? '/api/ucet/odemknout' : '/api/ucet/prihlasit';
+      const stav = () => ({
+        prvniSpusteni: false, zamceno: uzamceno,
+        uzivatel: overeno || uzamceno ? ucet : null,
+        revize_pohledu: overeno || uzamceno ? '00000000-0000-4000-8000-000000000001' : undefined,
+      });
+      await page.route('**/api/**', async (route) => {
+        const cesta = new URL(route.request().url()).pathname;
+        if (cesta === '/api/ucet/stav') return route.fulfill({ json: stav() });
+        if (cesta === '/api/ucet/zamknout') {
+          uzamceno = true;
+          return route.fulfill({ json: stav() });
+        }
+        if (cesta !== ocekavanaCesta) return route.fulfill({ status: 400, json: { chyba: 'Neplatný požadavek.' } });
+        overeno = true;
+        uzamceno = false;
+        const odpoved = stav();
+        if (++pokusy === 1) await zpozdeni;
+        return route.fulfill({ json: odpoved });
+      });
+      await page.goto(url);
+      const cislo = page.getByLabel('Osobní číslo', { exact: true });
+      const heslo = page.getByLabel('Heslo', { exact: true });
+      const potvrdit = page.getByRole('button', { name: zamceno ? 'Odemknout' : 'Přihlásit', exact: true });
+      const poPrihlaseni = page.getByRole('heading', { name: 'Nastavte si vlastní heslo' });
+      if (!zamceno) await cislo.fill('Predchozi');
+      await heslo.fill('rozepsano');
+      await page.getByRole('button', { name: /^(Zobrazit – Heslo|Ukázat heslo)$/ }).click();
+      await expect(heslo).toHaveAttribute('type', 'text');
+      await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+      await expect(heslo).toHaveValue('');
+      await expect(heslo).toHaveAttribute('type', 'password');
+      if (!zamceno) {
+        await expect(cislo).toHaveValue('');
+        await cislo.fill(ucet.osobni_cislo);
+      }
+      await heslo.fill('zkusebni-heslo');
+      try {
+        await potvrdit.click();
+        await expect.poll(() => pokusy).toBe(1);
+        await expect(heslo).toBeDisabled();
+        await expect(heslo).toHaveValue('');
+        if (zamceno) await expect(page.getByRole('button', { name: prepnout, exact: true })).toBeDisabled();
+        await page.clock.fastForward(11_000);
+        await expect(page.getByRole('alert').filter({ hasText: 'Centrum nepotvrdilo' })).toBeVisible();
+        await expect(heslo).toBeEnabled();
+        await expect(poPrihlaseni).toHaveCount(0);
+        await page.screenshot({ path: info.outputPath('overeni-preruseno.png'), fullPage: true });
+      } finally {
+        uvolnit();
+      }
+      await page.reload();
+      await expect(heslo).toBeVisible();
+      await expect(poPrihlaseni).toHaveCount(0);
+      expect(pokusy).toBe(1);
+      if (!zamceno) await cislo.fill(ucet.osobni_cislo);
+      await heslo.fill('zkusebni-heslo');
+      await potvrdit.click();
+      await expect(poPrihlaseni).toBeVisible();
+      expect(pokusy).toBe(2);
     });
   }
 }

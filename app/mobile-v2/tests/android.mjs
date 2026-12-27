@@ -817,3 +817,44 @@ test('Po PINu zůstane nepotvrzené převzetí u správného přivolání', asyn
   await expect(chyba).toHaveCount(0);
   assert.equal(odeslano, 1);
 });
+
+test('Odchod od rozepsaného PINu ani opožděné ověření po skrytí nepřevezmou přivolání', async t => {
+  const { page, api, snapshot } = await oddeleni(t);
+  const vyzva = page.getByRole('alertdialog');
+  const pokusy = [];
+  page.on('request', req => {
+    const cesta = new URL(req.url()).pathname;
+    if (cesta === '/api/ucet/odemknout' || cesta === '/api/upozorneni/a/jdu') pokusy.push(cesta);
+  });
+  api.zamceno = true;
+  await snapshot({ ...zive, zarizeni: [], zamceno: true, upozorneni: [zkusebniVolani('a')] });
+  await expect(vyzva.getByText('Podrobnosti se zobrazí po odemknutí.')).toBeVisible();
+  await page.waitForTimeout(850);
+  await tlacitko(vyzva, 'Jdu tam').click();
+  for (const cislo of '935') await tlacitko(vyzva, cislo).click();
+  await expect(vyzva.getByRole('status', { name: 'Zadáno 3 ze 4 číslic' })).toBeVisible();
+  // Odchod ve stejné úloze jako poslední číslice, ještě před krátkou prodlevou klávesnice.
+  await tlacitko(vyzva, '6').evaluate(el => {
+    el.click();
+    window.dispatchEvent(new Event('pagehide'));
+  });
+  await expect(vyzva.getByRole('status', { name: 'Zadáno 0 ze 4 číslic' })).toBeVisible();
+  await page.waitForTimeout(150);
+  assert.deepEqual(pokusy, []);
+  const dokoncit = await pozastavit(page, '**/api/ucet/odemknout', async () => {
+    for (const cislo of '9356') await tlacitko(vyzva, cislo).click();
+  });
+  await expect(tlacitko(vyzva, '6')).toBeDisabled();
+  await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+  api.zamceno = false;
+  await dokoncit({ json: {
+    prvniSpusteni: false, revize_pohledu: zive.revize_pohledu, zamceno: false,
+    uzivatel: { ...sestra, id: 'demo', role: 'sestra', oddeleni: zive.nastaveni.oddeleni },
+  } });
+  await expect(vyzva.getByRole('alert')).toContainText('Ověřte se znovu.');
+  await expect.poll(() => api.zamceno).toBe(true);
+  await expect(tlacitko(vyzva, '6')).toBeEnabled();
+  await expect(page.locator('body')).not.toContainText(/Tobiáš|držet/);
+  assert.deepEqual(pokusy, ['/api/ucet/odemknout']);
+  await obrazovka(page, 'prerusene-overeni');
+});

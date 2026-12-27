@@ -4,8 +4,9 @@ import { PrihlasovaciCislo, ROLE_POPIS } from '@shared/ucty';
 import { BEZ_SPOJENI, useLive, vypadek } from '../hooks/useLive';
 import { Banner, Button, Field, TextInput } from '../ui';
 import { blokovatAplikaci } from '../ui/overlay';
+import { usePriSkryti } from './heslo';
 import { HesloPole, Stranka } from './prvky';
-import { textChyby, ucet, ulozeneCislo, useUcet } from './ucet';
+import { textChyby, ucet, useUcet } from './ucet';
 
 /**
  * Zámek obrazovky po 15 minutách nečinnosti. Zakrývá aplikaci (server zamčené relaci stejně neposílá údaje o dětech)
@@ -56,14 +57,16 @@ function Odemknout({ onPrepnout }: { onPrepnout: () => void }) {
   const [chyba, setChyba] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
 
+  usePriSkryti(() => setKod(''));
+
   async function odeslat(hodnota: string) {
     if (!hodnota || busy) return;
     setBusy(true);
     setChyba(undefined);
+    setKod('');
     try {
       await ucet.odemknout(heslem ? { heslo: hodnota } : { pin: hodnota });
     } catch (e) {
-      setKod('');
       setChyba(textChyby(e, 'Odemknutí se nezdařilo. Zkuste to znovu.'));
       setBusy(false);
     }
@@ -95,10 +98,11 @@ function Odemknout({ onPrepnout }: { onPrepnout: () => void }) {
         </p>
       </div>
       {heslem ? (
-        <HesloPole label="Heslo" value={kod} onChange={zmenaKodu} autoComplete="current-password" error={chyba} autoFocus />
+        <HesloPole disabled={busy} label="Heslo" value={kod} onChange={zmenaKodu} autoComplete="current-password" error={chyba} autoFocus />
       ) : (
         <Field label="PIN" help="Čtyři číslice." error={chyba}>
           <TextInput
+            disabled={busy}
             type="password"
             inputMode="numeric"
             pattern="[0-9]*"
@@ -113,11 +117,12 @@ function Odemknout({ onPrepnout }: { onPrepnout: () => void }) {
       )}
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" variant="primary" size="lg" loading={busy} icon={<LockKeyholeOpen className="h-4 w-4" />}>Odemknout</Button>
-        <Button size="lg" icon={<ArrowLeftRight className="h-4 w-4" />} onClick={onPrepnout}>Přepnout uživatele</Button>
+        <Button size="lg" disabled={busy} icon={<ArrowLeftRight className="h-4 w-4" />} onClick={onPrepnout}>Přepnout uživatele</Button>
       </div>
       {maPin ? (
         <button
           type="button"
+          disabled={busy}
           onClick={() => {
             setHeslem((v) => !v);
             setKod('');
@@ -133,7 +138,8 @@ function Odemknout({ onPrepnout }: { onPrepnout: () => void }) {
 }
 
 function Prepnout({ onZpet }: { onZpet: () => void }) {
-  const [cislo, setCislo] = useState(ulozeneCislo);
+  const [cislo, setCislo] = useState('');
+  usePriSkryti(() => setCislo(''));
   const [chybaCisla, setChybaCisla] = useState<string>();
   const [heslo, setHeslo] = useState('');
   const [chyba, setChyba] = useState<string | undefined>();
@@ -149,6 +155,7 @@ function Prepnout({ onZpet }: { onZpet: () => void }) {
     }
     setBusy(true);
     setChyba(undefined);
+    setHeslo('');
     try {
       await ucet.prihlasit(vstup.data, heslo);
     } catch (e) {
@@ -167,14 +174,14 @@ function Prepnout({ onZpet }: { onZpet: () => void }) {
       }}
     >
       <Field label="Osobní číslo" error={chybaCisla}>
-        <TextInput value={cislo} onChange={(e) => { setCislo(e.target.value); setChybaCisla(undefined); }}
+        <TextInput disabled={busy} value={cislo} onChange={(e) => { setCislo(e.target.value); setChybaCisla(undefined); }}
           autoComplete="username" autoCapitalize="none" spellCheck={false} autoFocus />
       </Field>
-      <HesloPole label="Heslo" value={heslo} onChange={setHeslo} autoComplete="current-password" />
+      <HesloPole disabled={busy} label="Heslo" value={heslo} onChange={setHeslo} autoComplete="current-password" />
       {chyba ? <p role="alert" className="font-medium text-danger-ink">{chyba}</p> : null}
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" variant="primary" size="lg" loading={busy} icon={<LockKeyhole className="h-4 w-4" />}>Přihlásit</Button>
-        <Button size="lg" onClick={onZpet}>Zpět</Button>
+        <Button size="lg" disabled={busy} onClick={onZpet}>Zpět</Button>
       </div>
     </form>
   );
