@@ -8,13 +8,13 @@ import { CalendarDays, Check, ChevronDown, ChevronRight, Search, X } from 'lucid
 import type { Device, Snapshot } from '@shared/schema';
 import { KROK_POPIS } from '@shared/protokol';
 import type { Spojeni } from '@client/hooks/useLive';
+import { usePredani } from '@client/hooks/usePredani';
 import { videnoText, type PohledZarizeni } from '@client/lib/zarizeni';
 import { bezDiakritiky } from '@client/screens/Zarizeni/model';
 import { kodJazyka, stitekStrachu, strachTon } from '@client/vysetreni/model';
 import { slozitVysetreni } from '@client/vysetreni/useVysetreni';
 import { let_, nastavitOddeleni, useTed, useVybraneOddeleni, useZpet } from '../lib/stav';
 import { duvodNedostupnosti, mluvi, porovnatMisto, useMedvidci, volny } from '../lib/medvidci';
-import { usePredani } from '../lib/predani';
 import { Kruh, List, StavPredani, Tlacitko } from '../ui/prvky';
 import { Pruhy } from './Volani';
 import { VydatList } from './Vydat';

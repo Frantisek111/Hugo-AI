@@ -7,6 +7,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, ChevronRight, Copy, LocateFixed, Minus, Play, Plus, RefreshCw, RotateCcw, Send, SkipForward, UserPlus } from 'lucide-react';
 import { JAZYKY, JAZYK_DO, JAZYK_POPIS, type Jazyk } from '@shared/protokol';
 import { api, ApiChyba } from '@client/api';
+import { usePredani, type PredaniMedvidka } from '@client/hooks/usePredani';
 import { videnoText, type PohledZarizeni } from '@client/lib/zarizeni';
 import { duvodNedostupnosti, mluvi, useMedvidci, volny } from '../lib/medvidci';
 import { KROK_HLASITOSTI, omezitHlasitost, vyhodnotit } from '@client/screens/Zarizeni/model';
@@ -16,7 +17,6 @@ import { slozitVysetreni, type PohledVysetreni } from '@client/vysetreni/useVyse
 import { radkySouhrnu } from './predani';
 import { nativni } from '../lib/native';
 import { useTed } from '../lib/stav';
-import { usePredani, type PredaniMedvidka } from '../lib/predani';
 import { Kruh, List, StavPredani, Tlacitko, Volby, useOznam } from '../ui/prvky';
 import { chybaMedvidka, diteText, stavKruhu } from './Oddeleni';
 import { VydatList } from './Vydat';

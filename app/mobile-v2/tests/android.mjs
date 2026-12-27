@@ -761,6 +761,27 @@ test('Vydání na oddělení čeká na potvrzení i po změně snímku, hlášen
   await expect(zprava).toHaveCount(0);
 });
 
+test('Znovu otevřený list neodešle druhé vydání a nezahodí původní odpověď', async t => {
+  const { page, list, odeslat, snapshot, api } = await oddeleni(t);
+  const vybrat = async () => {
+    await tlacitko(page, 'Vydat dítěti: Bruno').click();
+    await list.getByRole('button', { name: /Tobiáš/ }).click();
+  };
+  await vybrat();
+  const odpoved = await pozastavit(page, '**/api/zarizeni/b1/vydat', () => odeslat.click());
+  await snapshot(spojeniBruna(zive, { v_rozhovoru: true }));
+  await expect(list).toHaveCount(0);
+  await snapshot(zive);
+  await vybrat();
+  await odeslat.click();
+  await expect(list.getByRole('alert')).toContainText('Příkaz už byl odeslán');
+  await snapshot(vydano);
+  await expect(list).toHaveCount(0);
+  await odpoved({ json: predano });
+  await expect(page.getByText(/Medvídek potvrdil vydání/)).toBeVisible();
+  assert.equal(api.vydani.length, 0); // jediný požadavek zachytila pozastavená trasa
+});
+
 test('Jiná návštěva se stejnými údaji nepřevezme oznámení z rozpracovaného vydání', async t => {
   const { page, list, odeslat, snapshot } = await oddeleni(t);
   await tlacitko(page, 'Vydat dítěti: Bruno').click();

@@ -1,11 +1,25 @@
-import { useLayoutEffect, useState } from 'react';
-import { api, ApiChyba } from '@client/api';
-import type { PohledZarizeni } from '@client/lib/zarizeni';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { api, ApiChyba } from '../api';
+import type { PohledZarizeni } from '../lib/zarizeni';
 import type { Device } from '@shared/schema';
 import type { VydatRequest } from '@shared/udalosti';
 
 type Pokyn = { vydat: VydatRequest } | { vratit: string | null };
 type Stav = 'ceka' | 'potvrzeno' | 'odlozeno' | 'nejiste';
+export interface PredaniMedvidka {
+  predat: (vybrany: Device, pokyn: Pokyn) => Promise<void>;
+  zpravy: {
+    id: string;
+    nazev: string;
+    text: string;
+    zaostava: boolean;
+    stav: Stav | 'prehled';
+    pokus: symbol;
+    zavrit?: () => void;
+  }[];
+  blokovane: Set<string>;
+}
+
 type Snimek =
   | { faze: 'pred' | 'cast'; navsteva: string | null; jmeno: string; vek: string; vysetreni?: string }
   | { faze: 'po'; navsteva: string | null };
@@ -69,11 +83,12 @@ const VRACENI: Record<Stav | 'prehled', string> = {
   nejiste: 'Centrum nepotvrdilo vrácení. Smazání údajů není potvrzené. Zkontrolujte medvídka a nepředávejte ho dalšímu dítěti.',
 };
 
-/** Zůstává u obrazovky oddělení nebo detailu, zatímco se původní formulář zavře. */
-export function usePredani(seznam: PohledZarizeni[]) {
+/** Patří nad formuláře předání, ale dovnitř přihlášeného pohledu oddělení. */
+export function usePredani(seznam: PohledZarizeni[]): PredaniMedvidka {
   const [pokusy, setPokusy] = useState<Predani[]>([]);
+  const odesilane = useRef(new Set<string>());
   const platne: Predani[] = [];
-  const zpravy = [];
+  const zpravy: PredaniMedvidka['zpravy'] = [];
   const blokovane = new Set<string>();
   for (const puvodni of pokusy) {
     const p = seznam.find((m) => cil(m.device) === puvodni.cil);
@@ -91,6 +106,8 @@ export function usePredani(seznam: PohledZarizeni[]) {
       nazev: p.device.nazev,
       text: (zmena.vydani ? VYDANI : VRACENI)[stav],
       zaostava,
+      stav,
+      pokus: zmena.pokus,
       zavrit: zmena.stav === 'ceka' || zaostava ? undefined : () => setPokusy((s) => s.filter((a) => a.pokus !== zmena.pokus)),
     });
   }
@@ -111,6 +128,12 @@ export function usePredani(seznam: PohledZarizeni[]) {
         ? { faze: 'pred', navsteva: pokyn.vydat.navsteva ?? null, jmeno: pokyn.vydat.jmeno, vek: pokyn.vydat.vek, vysetreni: pokyn.vydat.vysetreni }
         : { faze: 'pred', navsteva: pokyn.vratit, jmeno: p.device.CHILD_NAME, vek: p.device.CHILD_AGE },
     };
+    // Dvojí kliknutí může předběhnout překreslení. Vrácení jiné návštěvy je samostatný pokyn.
+    const klic = JSON.stringify([novy.cil, novy.vydani, 'vratit' in pokyn ? pokyn.vratit : null]);
+    if (odesilane.current.has(klic)) {
+      throw new ApiChyba(429, { chyba: 'Příkaz už byl odeslán. Počkejte na odpověď Centra.' });
+    }
+    odesilane.current.add(klic);
     setPokusy((s) => [...s.filter((a) => a.cil !== novy.cil), novy]);
     // Opožděný výsledek nesmí obnovit zahozený pokus ani přepsat novější.
     function dokoncit(stav: Stav) {
@@ -126,10 +149,10 @@ export function usePredani(seznam: PohledZarizeni[]) {
       }
       dokoncit('nejiste');
       throw new ApiChyba(0, { chyba: (novy.vydani ? VYDANI : VRACENI).nejiste });
+    } finally {
+      odesilane.current.delete(klic);
     }
   }
 
   return { zpravy, predat, blokovane };
 }
-
-export type PredaniMedvidka = ReturnType<typeof usePredani>;

@@ -1,10 +1,10 @@
 /** Stavební prvky mobilní aplikace. Vzhled je v app.css, tady jen chování a přístupnost. */
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { Delete } from 'lucide-react';
+import type { PredaniMedvidka } from '@client/hooks/usePredani';
 import { usePriSkryti } from '@client/ucty/heslo';
 import { useUcet } from '@client/ucty/ucet';
 import { nativni } from '../lib/native';
-import type { PredaniMedvidka } from '../lib/predani';
 import { useZpet } from '../lib/stav';
 
 /* ------------------------------------------------------------------ kruh medvídka */

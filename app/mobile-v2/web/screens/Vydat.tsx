@@ -7,12 +7,12 @@ import { datumNarozeni } from '@client/iris/pacient';
 import { usePacienti, type HledaniDitete } from '@client/iris/usePacienti';
 import type { Navsteva } from '@shared/vysetreni';
 import { api, ApiChyba } from '@client/api';
+import type { PredaniMedvidka } from '@client/hooks/usePredani';
 import {
   casNavstevy, chybyKroku, filtrovatDeti, novyFormular, polozkyDeti, teloVydani, zNavstevy, zNoveho, zPacienta,
   type Chyby, type Formular, type Zdroj,
 } from '@client/components/vydat/model';
 import { porovnatMisto, useMedvidci, volny } from '../lib/medvidci';
-import type { PredaniMedvidka } from '../lib/predani';
 import { List, Pole, Prepinac, Tlacitko, Volby, useOznam } from '../ui/prvky';
 import { let_ } from '../lib/stav';
 import { Priprava } from './Priprava';
