@@ -38,6 +38,9 @@
  *   POST   /api/uzivatele/:id/reset-hesla       -> { docasne_heslo: string }              (spravce)
  *   POST   /api/uzivatele/:id/deaktivovat       -> UzivatelVerejny                        (spravce; nesmí odstranit posledního aktivního správce)
  *   POST   /api/uzivatele/:id/aktivovat         -> UzivatelVerejny                        (spravce)
+ *   S X-Hugo-Pohled nebo X-Hugo-Ucet vrací správa místo UzivatelVerejny typ SpravovanyUcet,
+ *   při vytvoření a resetu UcetSHeslem. Změny existujícího účtu vyžadují jeho X-Hugo-Ucet
+ *   ze seznamu. Chybějící nebo stará revize účtu vrací 409 bez X-Hugo-Obnovit-Ucet.
  *   GET    /api/zaznam-cinnosti -> ZaznamCinnosti[] | text/csv (spravce, volitelné od, do, uzivatel a format)
  *          CSV vyžaduje X-Hugo-Pohled a záznam exportu. Prázdné filtry vynechte.
  *   POST   /api/upozorneni/:id/jdu              -> Upozorneni    (sestra svého oddělení nebo kdokoli u eskalovaného; jen volat:true)
@@ -71,6 +74,16 @@ const VerejnyUcet = z.object({
   posledni_prihlaseni: z.string().nullable(),
 });
 export type UzivatelVerejny = z.infer<typeof VerejnyUcet>;
+
+/** Pouze pro správu účtů. Revize vybraného záznamu je nezávislá na přihlášení správce. */
+export const SpravovanyUcet = VerejnyUcet.extend({ revize_uctu: z.string().uuid() }).strict();
+export type SpravovanyUcet = z.infer<typeof SpravovanyUcet>;
+
+export const UcetSHeslem = z.object({
+  uzivatel: SpravovanyUcet,
+  docasne_heslo: z.string().regex(/^[A-Za-z0-9]{12}$/),
+}).strict();
+export type UcetSHeslem = z.infer<typeof UcetSHeslem>;
 
 /** Neúplná odpověď nesmí otevřít ani úvodního průvodce, ani přístup bez zámku. */
 export const UcetStav = z.object({
