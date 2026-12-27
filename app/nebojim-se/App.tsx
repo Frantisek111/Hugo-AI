@@ -2,17 +2,18 @@
  * HUGO – Nebojím se: příprava dítěte a rodiče na odběr krve, EKG a ultrazvuk (Hack jak Brno, výzva 05, FN Brno).
  * Dítě: cesta s lekcemi a hrami (offline). Rodič: příprava, živé zprávy z návštěvy, připojení k HUGO Centru.
  */
-import { useEffect, useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { View } from 'react-native';
 import { useFonts } from 'expo-font';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { initialWindowMetrics, SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import Animated, { FadeIn, FadeInLeft, FadeInRight, useReducedMotion } from 'react-native-reanimated';
 import { NavProvider, useNav, type Trasa } from './src/navigace';
 import { nacist, ulozitZnovu, ziskat, useStav } from './src/store/store';
-import { pripravitZvuk } from './src/audio/zvuk';
-import { spustit } from './src/net/zive';
+import { pripravitZvuk, umlcet } from './src/audio/zvuk';
+import { spustit, zastavit } from './src/net/zive';
+import { zamknout } from './src/net/domov';
 import { smazatTelefon, useMazani } from './src/net/soukromi';
 import { barvy } from './src/theme';
 import { Uvod } from './src/screens/Uvod';
@@ -23,7 +24,7 @@ import { Plan } from './src/screens/Plan';
 import { Sbirka } from './src/screens/Sbirka';
 import { Rodic } from './src/screens/rodic/Rodic';
 import { Telo, Tlacitko } from './src/components/prvky';
-import { SmazatTlacitko } from './src/screens/spolecne';
+import { Hranice, Obnova } from './src/components/Obnova';
 import { cs } from './src/i18n/cs';
 
 void SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -53,43 +54,17 @@ function startovniTrasa(): Trasa {
   return s.vysetreni ? { jmeno: 'mapa' } : { jmeno: 'volba' };
 }
 
-async function obnovit() {
-  await nacist();
-  if (ziskat().navsteva) spustit();
+function zavritRelaci() {
+  zamknout();
+  zastavit();
+  umlcet();
 }
 
-function Obsah() {
-  const mazani = useMazani();
-  const chyba = useStav((s) => s.chybaUlozeni);
-  const [cekam, setCekam] = useState(false);
-  if (mazani || chyba === 'cteni') {
-    return (
-      <SafeAreaView style={{ flex: 1, backgroundColor: barvy.cream }}>
-        <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 24, gap: 18 }}>
-          <View accessibilityLiveRegion="polite">
-            <Telo center tucne>{mazani === 'mazani' ? 'Mažu data…' : mazani ? cs.obecne.chybaSmazani : cs.obecne.chybaCteni}</Telo>
-          </View>
-          {mazani === 'mazani' ? null : (
-            <Tlacitko
-              text={cs.obecne.zkusitZnovu}
-              disabled={cekam}
-              onPress={async () => {
-                setCekam(true);
-                if (mazani) await smazatTelefon();
-                else await obnovit();
-                setCekam(false);
-              }}
-            />
-          )}
-          {!mazani ? <SmazatTlacitko /> : null}
-        </ScrollView>
-      </SafeAreaView>
-    );
-  }
+function Obsah({ chybaZapisu }: { chybaZapisu: boolean }) {
   return (
     <NavProvider start={startovniTrasa()}>
       <Obrazovky />
-      {chyba === 'zapis' ? (
+      {chybaZapisu ? (
         <SafeAreaView edges={['bottom']} style={{ padding: 12, gap: 8, backgroundColor: barvy.peachLight }} accessibilityLiveRegion="polite">
           <Telo velikost={15}>{cs.obecne.chybaZapisu}</Telo>
           <Tlacitko text={cs.obecne.zkusitZnovu} vyska={46} onPress={() => void ulozitZnovu()} />
@@ -99,7 +74,7 @@ function Obsah() {
   );
 }
 
-export default function App() {
+function Spusteni() {
   const [pisma, chybaPisma] = useFonts({
     Geist_500Medium: require('./assets/fonts/Geist_500Medium.ttf'),
     Geist_600SemiBold: require('./assets/fonts/Geist_600SemiBold.ttf'),
@@ -107,21 +82,71 @@ export default function App() {
     GeistMono_500Medium: require('./assets/fonts/GeistMono_500Medium.ttf'),
   });
   const nacteno = useStav((s) => s.nacteno);
-  useEffect(() => {
-    void pripravitZvuk();
-    void obnovit();
-  }, []);
+  const chyba = useStav((s) => s.chybaUlozeni);
+  const mazani = useMazani();
+  const [bezPisem, setBezPisem] = useState(false);
+  const pripraveno = !mazani && nacteno && chyba !== 'cteni';
 
-  const pripraveno = (pisma || chybaPisma) && nacteno;
   useEffect(() => {
-    if (pripraveno) void SplashScreen.hideAsync().catch(() => {});
+    if (pisma || chybaPisma) return;
+    // Při běžném startu zobrazit první lekci rovnou v Geistu, jinak nečekat na písmo dál.
+    const casovac = setTimeout(() => setBezPisem(true), 1200);
+    return () => clearTimeout(casovac);
+  }, [pisma, chybaPisma]);
+
+  useEffect(() => {
+    if (!mazani && !ziskat().nacteno) void nacist();
+  }, [mazani]);
+
+  // Při opakovaném připojení komponenty uklidíme první časovač ještě před přístupem k síti.
+  useEffect(() => {
+    if (!pripraveno) return;
+    const start = setTimeout(() => {
+      const s = ziskat();
+      if (!s.nacteno || s.chybaUlozeni === 'cteni') return;
+      void pripravitZvuk();
+      if (s.navsteva) spustit();
+    }, 0);
+    return () => {
+      clearTimeout(start);
+      zastavit();
+    };
   }, [pripraveno]);
 
-  if (!pripraveno) return <View style={{ flex: 1, backgroundColor: barvy.cream }} />;
+  const c = cs.obecne;
+  if (mazani === 'mazani') return <Obnova nadpis={c.mazu} />;
+  if (mazani === 'selhalo') {
+    return <Obnova nadpis={c.smazaniSelhalo} popis={c.chybaSmazani} akce={{ text: c.smazatZnovu, onPress: () => void smazatTelefon() }} />;
+  }
+  if (chyba === 'cteni') {
+    return (
+      <Obnova
+        nadpis={c.chybaCteni}
+        popis={c.opakovatCteni}
+        akce={{ text: c.zkusitZnovu, onPress: () => { if (ziskat().chybaUlozeni === 'cteni') void nacist(); } }}
+        smazat={() => { if (ziskat().chybaUlozeni === 'cteni') void smazatTelefon(); }}
+      />
+    );
+  }
+  if (!nacteno || !(pisma || chybaPisma || bezPisem)) return <Obnova nadpis={c.nacitam} />;
+  return <Obsah chybaZapisu={chyba === 'zapis'} />;
+}
+
+export default function App() {
+  const odkryto = useRef(false);
+  function odkryt() {
+    if (odkryto.current) return;
+    odkryto.current = true;
+    void SplashScreen.hideAsync().catch(() => { odkryto.current = false; });
+  }
   return (
-    <SafeAreaProvider>
-      <StatusBar style="dark" />
-      <Obsah />
+    <SafeAreaProvider initialMetrics={initialWindowMetrics}>
+      <View style={{ flex: 1, backgroundColor: barvy.cream }} onLayout={odkryt}>
+        <Hranice priChybe={zavritRelaci}>
+          <StatusBar style="dark" />
+          <Spusteni />
+        </Hranice>
+      </View>
     </SafeAreaProvider>
   );
 }
