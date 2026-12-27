@@ -27,9 +27,13 @@ Správce porovná adresu MAC na medvídkovi s žádostí v **Nastavení → Pár
 
 | Interní operace | Co se ověřuje |
 | --- | --- |
-| `POST /api/parovani` | MAC, čas připojení `ceka_od`, předchozí `puvodni_mac`, oddělení a případné ID původního záznamu. Nový záznam nebo záznam bez vazby má prázdnou původní MAC. |
+| `POST /api/parovani` | Centrum ověří MAC, čas připojení `ceka_od`, předchozí `puvodni_mac` a cílové oddělení. U existujícího záznamu ověří také `id` a `puvodni`. Nový záznam nebo záznam bez vazby má prázdnou původní MAC. |
 | `DELETE /api/parovani/:mac` | Tělo `{"od":"…"}` musí odpovídat okamžiku připojení. Odmítnutá adresa se deset minut nenabízí. |
-| `POST /api/zarizeni/:id/odparovat` | Tělo `{"mac":"…"}` musí stále ukazovat na téhož medvídka. Odpárování zruší přístup. Smazání paměti tím není potvrzené. |
+| `POST /api/zarizeni/:id/odparovat` | Centrum před odesláním příkazu ověří adresu `mac` v knize párování a údaje `puvodni` v aktuálním záznamu. Přístup zruší i při odpojení nebo ztrátě potvrzení. Smazání paměti tím není potvrzené. |
+
+V provozu pošlete u existujícího záznamu při párování i odpárování přesně tři původní hodnoty z okamžiku výběru. Například `"puvodni":{"nazev":"Medvídek Bruno","umisteni":"pokoj 12","oddeleni":"Odběry"}`. Údaje dítěte sem nepatří. Při párování patří požadovaný nový název, umístění a oddělení přímo do těla požadavku vedle `puvodni`. Pokud zakládáte nový záznam, vynechte `id` i `puvodni`.
+
+Při úspěchu vrátí Centrum stav 200 a po spárování záznam zařízení, po odmítnutí nebo odpárování `{"ok":true}`. Jestliže se před zápisem změnil třeba pokoj, Centrum vrátí 409. Obnovte seznam a ověřte znovu medvídka i jeho umístění. Pokud odpověď nedorazila, zkontrolujte nejdřív aktuální vazbu v Centru. Požadavek automaticky neopakujte.
 
 Již vydaného medvídka nejdřív vraťte. U zápůjčky ho vraťte na stránce **Rodiče**. Pokud Centrum čeká na potvrzení smazání paměti, nepředávejte ho dalšímu dítěti. Při ztrátě tokenu lze obnovit vazbu na stejné ID se stejnou adresou MAC. Po opětovném připojení Centrum zopakuje čekající vrácení. Náhrada jiným přístrojem toto potvrzení nenahradí.
 

@@ -83,12 +83,15 @@ export async function az(podminka: () => boolean, popis = 'podmínka', limit = 2
 const uklid: (() => Promise<unknown>)[] = [];
 export const zavritVse = async () => { for (const z of uklid.splice(0).reverse()) await z(); };
 
-export async function testovaciSpojeni(volby: Parameters<typeof testovaciFaze2>[0] & { casy?: Partial<CasyLinky>; predAktualizaci?: () => void } = {}) {
+export async function testovaciSpojeni(volby: Parameters<typeof testovaciFaze2>[0] & {
+  casy?: Partial<CasyLinky>; predAktualizaci?: () => void; rezervovano?: (id: string) => boolean;
+} = {}) {
   const t = testovaciFaze2(volby);
   t.nastaveni.oddeleni = ['Odběry', 'EKG'];
   const spravce = new SpravceSpojeni({
     jadro: t.jadro, f2: t.f2, soubor: path.join(t.dir, 'parovani.json'), now: () => t.hodiny.ted,
     predAktualizaci: volby.predAktualizaci,
+    domov: volby.rezervovano ? { rezervovano: volby.rezervovano, konfigurace: (d) => d, zprava: () => false } : undefined,
     casy: { helloMs: 400, necinnostMs: 5000, ackMs: 300, ...volby.casy },
   });
   const brana: FastifyInstance = vytvorBranu({ naSpojeni: (ws, ip, mistni) => spravce.prijmout(ws, ip, mistni) });
@@ -105,9 +108,11 @@ export async function testovaciSpojeni(volby: Parameters<typeof testovaciFaze2>[
   const hlavicky = ucty.hlavicky('spravce');
   const sparovat = (telo: Zprava) => {
     const ceka = hacky.snapshot().cekajiciNaParovani.find((c) => c.mac === telo.mac);
-    const puvodni = spravce.overlay([...t.zarizeni.values()]).find((d) => d.id === telo.id);
+    const d = spravce.overlay([...t.zarizeni.values()]).find((d) => d.id === telo.id);
     return api.inject({ method: 'POST', url: '/api/parovani', headers: hlavicky, payload: {
-      ceka_od: ceka?.od ?? new Date(t.hodiny.ted).toISOString(), puvodni_mac: puvodni?.mac ?? '', ...telo,
+      ceka_od: ceka?.od ?? new Date(t.hodiny.ted).toISOString(), puvodni_mac: d?.mac ?? '',
+      puvodni: d && { nazev: d.nazev, oddeleni: d.oddeleni, umisteni: d.umisteni },
+      ...telo,
     } });
   };
 
