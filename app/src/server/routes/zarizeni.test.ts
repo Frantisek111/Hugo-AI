@@ -2,6 +2,9 @@ import fs from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Device, DevicePatch } from '../../shared/schema.js';
 import { faze2 } from '../events/hooks.js';
+import { revizePameti } from '../ucty/pamet.js';
+import { snapshotProPohled } from '../ucty/pohled.js';
+import { verejny } from '../ucty/uloziste.js';
 import { testovaciServer, type TestovaciServer } from './testovaci-server.js';
 
 const servery: TestovaciServer[] = [];
@@ -160,6 +163,156 @@ describe('Uložení a vrácení změn nastavení', () => {
     expect([r.statusCode, r.json()]).toEqual([409, { chyba: konflikt }]);
     expect(s.zarizeni()).toEqual({ ...pred, oddeleni: 'EKG' });
     expect(s.ucty.zaznamy).toEqual([]);
+  });
+});
+
+describe('Mazání paměti podle zkontrolovaného seznamu', () => {
+  const id = 'hugo-01';
+  const url = '/api/zarizeni/' + id;
+  const konflikt = 'Paměť se mezitím změnila. Zkontrolujte aktuální seznam.';
+  const potvrzeni = (d: Device, navsteva: string | null = null) => ({ navsteva, revize_pameti: revizePameti(d, navsteva) });
+  const smazat = (s: TestovaciServer, cesta: string, payload: object, headers = s.sestra) =>
+    s.app.inject({ method: 'DELETE', url: url + '/pamet' + cesta, headers, payload });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  });
+
+  it('po smazání na první stanici druhá nesmaže další fakt na stejném místě ani celý seznam', async () => {
+    const s = await server(true);
+    vi.stubEnv('NODE_ENV', 'production');
+    s.link.pripojene.add(id);
+    expect((await post(s, url + '/vydat', VYDAT)).statusCode).toBe(200);
+    const pamet = ['Rád kreslí.', 'Má rád vláčky.'];
+    s.store.patch(id, { pamet });
+    const mac = '02:00:00:00:00:71';
+    vi.spyOn(faze2, 'overlay').mockImplementation((seznam) => seznam.map((d) => ({ ...d, mac })));
+    const sestra = s.ucty.uzivatel('sestra', ['Odběry']);
+    const druha = s.ucty.relaceZa(sestra);
+    const nacist = () => {
+      const snimek = snapshotProPohled({ ...s.store.getSnapshot(), navstevy: s.navstevy.aktivniVsechny() },
+        { uzivatel: verejny(sestra), zamceno: false });
+      return { navsteva: snimek.navstevy![id].id, revize_pameti: snimek.revize_pameti![id] };
+    };
+    const pred = nacist();
+    s.store.patch(id, { poznamka: 'Nezávislá změna' });
+    const pocet = s.ucty.zaznamy.length;
+    const prvni = await smazat(s, '/0', pred);
+    expect([prvni.statusCode, prvni.json()]).toEqual([200, { ok: true }]);
+    const soubor = fs.readFileSync(s.soubory.devices, 'utf8');
+    const historie = s.historie.length;
+    for (const cesta of ['/0', '']) {
+      const r = await smazat(s, cesta, pred, druha);
+      expect([r.statusCode, r.json()]).toEqual([409, { chyba: konflikt }]);
+    }
+    expect(fs.readFileSync(s.soubory.devices, 'utf8')).toBe(soubor);
+    expect(s.zarizeni()).toMatchObject({ pamet: [pamet[1]], poznamka: 'Nezávislá změna' });
+    expect(s.historie).toHaveLength(historie);
+    expect(s.ucty.zaznamy).toHaveLength(pocet + 1);
+    const po = nacist();
+    expect(po.revize_pameti).not.toBe(pred.revize_pameti);
+    const vse = await smazat(s, '', po, druha);
+    expect([vse.statusCode, vse.json()]).toEqual([200, { ok: true }]);
+    expect(s.zarizeni().pamet).toEqual([]);
+    expect(nacist().revize_pameti).toBeUndefined();
+    expect(s.ucty.zaznamy).toHaveLength(pocet + 2);
+    const zaznamy = JSON.stringify([s.ucty.zaznamy, s.historie]);
+    for (const udaj of [...pamet, pred.revize_pameti, po.revize_pameti]) expect(zaznamy).not.toContain(udaj);
+    expect(s.link.prikazy).toHaveLength(1);
+    expect(s.link.configy).toEqual([]);
+  });
+
+  it.each(['/0', ''])('při DELETE /pamet%s zachová nový fakt v YAML i změněné pořadí', async (cesta) => {
+    const s = await server();
+    const pred = potvrzeni(s.zarizeni());
+    const text = fs.readFileSync(s.soubory.devices, 'utf8').replace('- má psa', '- má psa\n      - rád čte');
+    const patch = s.store.patch.bind(s.store);
+    vi.spyOn(s.store, 'patch').mockImplementationOnce((klic, zmena) => {
+      fs.writeFileSync(s.soubory.devices, text);
+      return patch(klic, zmena);
+    });
+    const r = await smazat(s, cesta, pred);
+    expect([r.statusCode, r.json()]).toEqual([409, { chyba: konflikt }]);
+    expect(fs.readFileSync(s.soubory.devices, 'utf8')).toBe(text);
+    expect(s.zarizeni().pamet).toEqual(['má psa', 'rád čte']);
+    const doplnene = potvrzeni(s.zarizeni());
+    s.store.patch(id, { pamet: ['rád čte', 'má psa'] });
+    expect((await smazat(s, cesta, doplnene)).statusCode).toBe(409);
+    expect(s.zarizeni().pamet).toEqual(['rád čte', 'má psa']);
+    expect(s.ucty.zaznamy).toEqual([]);
+  });
+
+  it.each(['/0', ''])('DELETE /pamet%s vyžaduje úplné potvrzení i ve vývoji a neprojde pro prázdný seznam', async (cesta) => {
+    const s = await server();
+    const pred = s.zarizeni();
+    const platne = potvrzeni(pred);
+    for (const data of [{}, { navsteva: null }, { revize_pameti: platne.revize_pameti },
+      { ...platne, revize_pameti: 'soukromý údaj' }, { ...platne, revize_pameti: '0'.repeat(64) }]) {
+      const r = await smazat(s, cesta, data);
+      expect([r.statusCode, r.json()]).toEqual([409, { chyba: konflikt }]);
+    }
+    for (const data of [{ ...platne, navic: 'soukromý údaj' }, { ...platne, revize_pameti: 123 }]) {
+      const r = await smazat(s, cesta, data);
+      expect(r.statusCode).toBe(400);
+      expect(r.body).not.toContain('soukromý údaj');
+      expect(r.body).not.toContain(platne.revize_pameti);
+    }
+    expect(s.zarizeni()).toEqual(pred);
+    expect(s.historie).toEqual([]);
+    s.store.patch(id, { pamet: [] });
+    expect((await smazat(s, cesta, potvrzeni(s.zarizeni()))).statusCode).toBe(409);
+    expect(s.ucty.zaznamy).toEqual([]);
+  });
+
+  it('kontroluje index, spárování, předání domů, oddělení a čekající příkaz', async () => {
+    const s = await server();
+    const pred = s.zarizeni();
+    const data = potvrzeni(pred);
+    expect((await smazat(s, '/-1', data)).statusCode).toBe(400);
+    expect((await smazat(s, '/1', data)).statusCode).toBe(404);
+    const overlay = vi.spyOn(faze2, 'overlay');
+    for (const pohled of [[{ ...pred, mac: '02:00:00:00:00:72' }], []]) {
+      overlay.mockReturnValueOnce(pohled);
+      const r = await smazat(s, '/0', data);
+      expect([r.statusCode, r.json()]).toEqual([409, { chyba: konflikt }]);
+    }
+    s.link.zive.set(id, { nepotvrzeno: 'ota' });
+    expect((await smazat(s, '', data)).json().chyba).toContain('předchozí příkaz');
+    s.link.zive.clear();
+    s.store.patch(id, { oddeleni: 'EKG' });
+    expect((await smazat(s, '', data)).statusCode).toBe(409);
+    expect(s.zarizeni()).toEqual({ ...pred, oddeleni: 'EKG' });
+    expect(s.ucty.zaznamy).toEqual([]);
+  });
+
+  it('po změně návštěvy zachová i seznam se stejným obsahem', async () => {
+    const s = await server();
+    const pred = s.zarizeni();
+    const data = potvrzeni(pred);
+    const navsteva = s.navstevy.vydat({
+      zarizeni: id, nazev_zarizeni: pred.nazev, oddeleni: pred.oddeleni, umisteni: pred.umisteni, jazyk: pred.jazyk,
+      dite_jmeno: pred.CHILD_NAME, dite_vek: pred.CHILD_AGE, vysetreni: pred.PROCEDURE,
+    }).id;
+    const r = await smazat(s, '/0', data);
+    expect(r.statusCode).toBe(409);
+    expect(r.json().chyba).toContain('Návštěva se mezitím změnila');
+    expect((await smazat(s, '', { ...data, navsteva })).json()).toEqual({ chyba: konflikt });
+    expect(s.zarizeni()).toEqual(pred);
+    expect(s.ucty.zaznamy).toEqual([]);
+  });
+
+  it('ve vývoji dovolí připravit prázdnou paměť, ale nelze ji přes PUT přepsat ani vymazat', async () => {
+    const s = await server(true);
+    const upravit = (payload: object) => s.app.inject({ method: 'PUT', url, headers: s.spravce, payload });
+    const fakta = ['První', 'Druhý'];
+    expect((await upravit({ pamet: fakta })).statusCode).toBe(200);
+    const pred = s.zarizeni();
+    for (const pamet of [[], ['Druhý'], ['Nový']]) {
+      expect((await upravit({ pamet, poznamka: 'Změna' })).statusCode).toBe(409);
+      expect((await upravit({ navsteva: null, pamet, pred_zmenou: predZmenou(pred, { pamet: fakta }) })).statusCode).toBe(409);
+    }
+    expect(s.zarizeni()).toEqual(pred);
+    expect(s.ucty.zaznamy).toHaveLength(1);
   });
 });
 

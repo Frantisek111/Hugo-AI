@@ -16,6 +16,7 @@ import { faze2 as hackyFaze2 } from '../events/hooks.js';
 import { MEDVIDEK_ODPOJEN, link as spojka, type Link, type PrikazBezId } from '../link/index.js';
 import { produkce } from '../podminky.js';
 import { storage, StorageError, validBody, type YamlStorage } from '../storage/index.js';
+import { revizePameti } from '../ucty/pamet.js';
 import { BEZ_OPRAVNENI, requireSpravce, requireUzivatel, uzivatelZRelace, vidiOddeleni, zaznamenatCinnost } from '../ucty/pristup.js';
 import { overitNavstevu, pouzeNavsteva, vazba } from '../vysetreni/prikazy.js';
 import { navstevy as spojkaNavstev, type Navstevy } from '../vysetreni/hooks.js';
@@ -24,7 +25,8 @@ import { chybaPrirazeni, type UpravaNavstevy } from '../vysetreni/kniha.js';
 import { requireLocalRequest, sendApiError } from './stav.js';
 
 /**
- * Co smí v PUT měnit sestra: záložky „Údaje o medvídkovi" a „Dítě a vyšetření", hlasitost a paměť.
+ * Co smí v PUT měnit sestra: záložky „Údaje o medvídkovi" a „Dítě a vyšetření", hlasitost a jazyk.
+ * Jen ve vývoji lze naplnit prázdnou paměť. Mazání vždy vyžaduje kontrolu seznamu.
  * Oddělení (rozhoduje, kdo medvídka vidí) a Wi-Fi síť patří správci.
  */
 const PRO_SESTRU = new Set<string>([
@@ -50,11 +52,22 @@ const PredZmenou = z.object({
 }).strict();
 const ZmenaZarizeni = DevicePatch.extend({ ...vazba, pred_zmenou: PredZmenou.optional() }).strict();
 const ZMENA_NASTAVENI = 'Nastavení medvídka se mezitím změnilo. Zkontrolujte aktuální hodnoty a upravte je znovu.';
+// Chybějící údaje odmítneme až po ověření návštěvy, aby zůstalo zřejmé případné předání.
+const SmazaniPameti = z.object({ ...vazba, revize_pameti: z.string().optional() }).strict();
+const ZMENA_PAMETI = 'Paměť se mezitím změnila. Zkontrolujte aktuální seznam.';
+
+function uzivatelProZapis(request: FastifyRequest, d: Device) {
+  const uzivatel = uzivatelZRelace(request);
+  if (!uzivatel || uzivatel.id !== request.uzivatel!.id || !vidiOddeleni(uzivatel, d.oddeleni)) {
+    throw new StorageError(403, BEZ_OPRAVNENI);
+  }
+  return uzivatel;
+}
 
 /** Adresa patří spárovanému medvídkovi. Medvídek rezervovaný pro domov v přehledu chybí. */
-function vPrehledu(d: Device): Device {
+function vPrehledu(d: Device, chyba = ZMENA_NASTAVENI): Device {
   const [viditelny] = hackyFaze2.overlay([d]);
-  if (viditelny?.id !== d.id) throw new StorageError(409, ZMENA_NASTAVENI);
+  if (viditelny?.id !== d.id) throw new StorageError(409, chyba);
   return viditelny;
 }
 
@@ -173,10 +186,7 @@ export const zarizeniRoutes: FastifyPluginAsync<Partial<ZavislostiZarizeni>> = a
     let zmenena: string[] = [];
     const ulozene = store.patch(request.params.id, (nyni) => {
       // Úložiště právě znovu načetlo YAML. Od kontroly do zápisu nesmí přijít další načtení.
-      const uzivatel = uzivatelZRelace(request);
-      if (!uzivatel || uzivatel.id !== request.uzivatel!.id || !vidiOddeleni(uzivatel, nyni.oddeleni)) {
-        throw new StorageError(403, BEZ_OPRAVNENI);
-      }
+      const uzivatel = uzivatelProZapis(request, nyni);
       zmenena = klice.filter((k) => !isDeepStrictEqual(Reflect.get(nyni, k), Reflect.get(zmena, k)));
       if (uzivatel.role !== 'spravce' && zmenena.some((k) => !PRO_SESTRU.has(k))) {
         throw new StorageError(403, BEZ_OPRAVNENI);
@@ -186,6 +196,9 @@ export const zarizeniRoutes: FastifyPluginAsync<Partial<ZavislostiZarizeni>> = a
       if (produkce() && zmenena.some((k) => ['CHILD_NAME', 'CHILD_AGE', 'pas', 'pamet'].includes(k)
         || (k === 'PROCEDURE' && navsteva))) {
         throw new StorageError(409, 'Údaje dítěte nastavte při vydání medvídka. Před změnou dítěte ho nejdřív vraťte.');
+      }
+      if (nyni.pamet.length && zmenena.includes('pamet')) {
+        throw new StorageError(409, 'Vzpomínky odstraňte v přehledu paměti medvídka.');
       }
       if (produkce() && zmenena.includes('mac')) throw new StorageError(409, 'Adresu medvídka nastavte při párování.');
       if (zmenena.includes('oddeleni') && (navsteva || obsazeny(nyni))) {
@@ -390,22 +403,28 @@ export const zarizeniRoutes: FastifyPluginAsync<Partial<ZavislostiZarizeni>> = a
     return ulozene;
   });
 
-  app.delete<{ Params: { id: string; index: string } }>('/api/zarizeni/:id/pamet/:index', async (request) => {
-    const { params } = request;
-    overitPrikaz(params.id, pouzeNavsteva(request.body));
-    const index = validBody(z.string().regex(/^\d+$/, 'Neplatný pořadový index.'), params.index);
-    const po = store.patch(params.id, (device) => {
-      if (Number(index) >= device.pamet.length) throw new StorageError(404, 'Vzpomínka nebyla nalezena.');
-      return { pamet: device.pamet.filter((_fact, i) => i !== Number(index)) };
+  function smazatPamet(request: FastifyRequest, id: string, index?: string) {
+    const { navsteva, revize_pameti } = validBody(SmazaniPameti, request.body === undefined ? {} : request.body);
+    store.patch(id, (nyni) => {
+      uzivatelProZapis(request, nyni);
+      overitPrikaz(id, navsteva);
+      const viditelny = vPrehledu(nyni, ZMENA_PAMETI);
+      if (navsteva === undefined || !nyni.pamet.length || revize_pameti !== revizePameti(viditelny, navsteva)) {
+        throw new StorageError(409, ZMENA_PAMETI);
+      }
+      if (index === undefined) return { pamet: [] };
+      const poradi = Number(validBody(z.string().regex(/^\d+$/, 'Neplatný pořadový index.'), index));
+      if (poradi >= nyni.pamet.length) throw new StorageError(404, 'Vzpomínka nebyla nalezena.');
+      return { pamet: nyni.pamet.filter((_, i) => i !== poradi) };
     });
-    zaznamenatCinnost(request, { akce: 'nastaveni_zmeneno', popis: `${po.nazev}: smazána vzpomínka`, zarizeni: po.id });
-    return po;
-  });
+    const popis = index === undefined ? 'Smazána paměť v Centru' : 'Smazána vzpomínka v Centru';
+    zaznamenatCinnost(request, { akce: 'nastaveni_zmeneno', popis, zarizeni: id });
+    return { ok: true };
+  }
 
-  app.delete<{ Params: { id: string } }>('/api/zarizeni/:id/pamet', async (request) => {
-    overitPrikaz(request.params.id, pouzeNavsteva(request.body));
-    const po = store.patch(request.params.id, { pamet: [] });
-    zaznamenatCinnost(request, { akce: 'nastaveni_zmeneno', popis: `${po.nazev}: smazána paměť`, zarizeni: po.id });
-    return po;
-  });
+  app.delete<{ Params: { id: string; index: string } }>('/api/zarizeni/:id/pamet/:index', async (request) =>
+    smazatPamet(request, request.params.id, request.params.index));
+
+  app.delete<{ Params: { id: string } }>('/api/zarizeni/:id/pamet', async (request) =>
+    smazatPamet(request, request.params.id));
 };

@@ -23,6 +23,7 @@ Začněte na jednom oddělení s jedním medvídkem. Celou zkoušku proveďte v 
 | Zamkněte sdílený počítač s rozepsanou zprávou. Z jiného okna prohlížeče přepněte účet. | Po návratu se neobjeví rozpracovaná zpráva ani údaje původního oddělení. Při výpadku ověření zůstávají údaje skryté. |
 | Ve dvojici zkuste převzít stejnou zkušební prosbu. Pak při další prosbě přerušte spojení před potvrzením. | Centrum eviduje prvního pracovníka. Bez potvrzení se domluvte přímo na oddělení, kdo se dítěti věnuje. Vyzkoušejte i postup při vypnutém zvuku. |
 | Na dvou stanicích otevřete u stejného medvídka **Údaje**. Na první upravte místnost i poznámku, na druhé uložte jinou místnost. | První stanice upozorní na změnu místnosti. Volba **Načíst aktuální hodnoty** zachová rozepsanou poznámku. Po uložení poznámky ji změňte i na druhé stanici. Volba **Vrátit zpět** na první stanici nesmí přepsat novější poznámku. |
+| U zkušební návštěvy se dvěma smyšlenými údaji otevřete na obou stanicích **Paměť**. Na obou zvolte první údaj, ale smazání potvrďte jen na první stanici. | Druhá stanice vyžádá novou kontrolu seznamu. Druhý údaj zůstane uložený. Potvrzení smazání v Centru platí jen pro jeho záznam. Při vrácení medvídka počkejte zvlášť na potvrzení smazání z přístroje. |
 | Ve výsledcích změňte výběr, otevřete stažení a místo potvrzení zamkněte obrazovku. | Soubor se nestáhne. Po odemčení ověřte období, oddělení a vyšetření znovu. CSV zahrnuje celý výběr ze všech stránek a může obsahovat jména. |
 
 ## Připojte jen to, co pracoviště schválilo

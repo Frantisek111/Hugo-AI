@@ -1,6 +1,7 @@
 /** Co smí sestra a co jen správce: kontrola na serveru, ne schovaná tlačítka. */
 import fs from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { revizePameti } from '../ucty/pamet.js';
 import { testovaciServer, type TestovaciServer } from './testovaci-server.js';
 
 const env = vi.hoisted(() => ({ FIRMWARE_DIR: '', DEVICE_TOKEN: 'synthetic-role-token' }));
@@ -109,6 +110,26 @@ describe('jen správce', () => {
 });
 
 describe('sestra a oddělení', () => {
+  it.each(['', '/0'])('DELETE /pamet%s odmítne i platnou revizi, když sestra přišla o oddělení', async (cesta) => {
+    const s = await server();
+    const pred = s.zarizeni();
+    const sestra = s.ucty.uzivatel('sestra', [pred.oddeleni]);
+    const headers = s.ucty.relaceZa(sestra);
+    const payload = { navsteva: null, revize_pameti: revizePameti(pred, null) };
+    const patch = s.store.patch.bind(s.store);
+    vi.spyOn(s.store, 'patch').mockImplementationOnce((id, zmena) => {
+      s.ucty.sluzba.uloziste.upravit(sestra.id, { oddeleni: ['EKG'] });
+      return patch(id, zmena);
+    });
+    const r = await s.app.inject({ method: 'DELETE', url: '/api/zarizeni/' + pred.id + '/pamet' + cesta, headers, payload });
+    expect(r.statusCode).toBe(403);
+    expect(r.body).not.toContain(payload.revize_pameti);
+    expect(r.body).not.toContain(pred.pamet[0]);
+    expect(s.zarizeni()).toEqual(pred);
+    expect(s.historie).toEqual([]);
+    expect(s.ucty.zaznamy).toEqual([]);
+  });
+
   it('při přesunu v YAML těsně před zápisem znovu ověří oprávnění k oddělení', async () => {
     const s = await server();
     const { id, mac, oddeleni, umisteni } = s.zarizeni();
