@@ -210,7 +210,7 @@ async function oddeleni(t) {
     zamceno: false, role: 'sestra', vydani: [], vraceni: [], chybaVydani: 0, chybaSeznamu: false,
     cekajici: [navsteva, { ...navsteva, id: '2', dite_jmeno: 'Klára', oddeleni: 'Ambulance' },
       { ...navsteva, id: '3', dite_jmeno: 'Neaktivní', stav: 'uzavreno' }],
-    pacienti: [], prepis: [], cteni: 0,
+    pacienti: [], dotazyNaPacienty: [], prepis: [], cteni: 0,
   };
   await page.route('**/api/**', route => {
     const cesta = new URL(route.request().url()).pathname;
@@ -224,9 +224,14 @@ async function oddeleni(t) {
     if (cesta === '/api/navstevy' && route.request().url().endsWith('?stav=ceka')) {
       return api.chybaSeznamu ? route.fulfill({ status: 503, json: {} }) : route.fulfill({ json: api.cekajici });
     }
-    if (cesta === '/api/iris/pacienti') return route.fulfill({ json: {
-      zapnuto: api.pacienti.length > 0, pacienti: api.pacienti, dalsi: false, nejednoznacne: false,
-    } });
+    if (cesta === '/api/iris/pacienti' && route.request().method() === 'POST') {
+      const dotaz = route.request().postDataJSON();
+      api.dotazyNaPacienty.push(dotaz);
+      return route.fulfill({ json: {
+        zapnuto: api.pacienti.length > 0, dalsi: false, nejednoznacne: false,
+        pacienti: dotaz.hledat ? api.pacienti.filter(p => p.jmeno === dotaz.hledat && p.oddeleni === dotaz.oddeleni) : [],
+      } });
+    }
     if (cesta === '/api/upozorneni') return route.fulfill({ json: [] });
     if (cesta === '/api/upozorneni/a/jdu') return route.fulfill({ json: {
       ...zkusebniVolani('a'), stav: 'jde', jde_kdo: sestra.jmeno, jde_cas: new Date().toISOString(),
@@ -598,14 +603,25 @@ test('Zamčené přivolání po zablokování PINu nabídne heslo bez zobrazení
 
 test('Výběr z IRIS a přechod na jiné dítě zahodí původní vazbu', async t => {
   const { page, list, api, odeslat, otevrit } = await oddeleni(t);
-  api.pacienti = [{ id: 'test-333', jmeno: 'Tereza', vek: 7, vysetreni_dnes: 'ekg', jazyk: 'uk' }];
+  api.pacienti = [{
+    id: 'test-333', jmeno: 'Tereza', vek: 7, vysetreni_dnes: 'ekg', jazyk: 'uk', oddeleni: 'Odběry',
+    fhir_vyber: '029c0864-e6fd-4728-8ee1-9e83d03d2cab', narozeni: '2019-03-16',
+  }];
   await page.setViewportSize({ width: 1440, height: 900 });
   await otevrit.click();
   await page.keyboard.press('Shift+Tab');
   await expect(odeslat).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(list.getByRole('button', { name: /Bruno/ })).toBeFocused();
-  await list.getByRole('button', { name: /Tereza/ }).click();
+  await tlacitko(list, 'Hledat v nemocničním systému').click();
+  const volba = list.getByRole('button', { name: /Tereza.*16\. 3\. 2019/ });
+  await expect(volba).toHaveCount(0);
+  const jmeno = list.getByLabel('Křestní jméno', { exact: true });
+  await jmeno.fill('Tereza');
+  assert.equal(api.dotazyNaPacienty.some(d => d.hledat), false);
+  await jmeno.press('Enter');
+  await volba.click();
+  assert.deepEqual(api.dotazyNaPacienty.filter(d => d.hledat), [{ hledat: 'Tereza', oddeleni: 'Odběry' }]);
   await expect(tlacitko(list, 'Ukrajinština')).toHaveAttribute('aria-pressed', 'true');
   await obrazovka(page, 'iris');
   await tlacitko(list, 'Změnit dítě').click();
@@ -613,7 +629,10 @@ test('Výběr z IRIS a přechod na jiné dítě zahodí původní vazbu', async 
   await list.getByRole('button', { name: /Tobiáš/ }).click();
   await odeslat.click();
   await expect(list).toHaveCount(0);
+  assert.equal(api.vydani[0].navsteva, navsteva.id);
   assert.equal(api.vydani[0].fhir_patient, navsteva.fhir_patient);
+  assert.equal(Object.hasOwn(api.vydani[0], 'fhir_vyber'), false);
+  assert.doesNotMatch(JSON.stringify(api.vydani[0]), /test-333|Tereza|2019|narozeni/);
 });
 
 test('Detail používá poslední větu ze snapshotu. Předání ani odebrání neotevře další přepis', async t => {
