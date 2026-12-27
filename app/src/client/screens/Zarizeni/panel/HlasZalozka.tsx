@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Play, Save } from 'lucide-react';
 import type { Device, Settings } from '@shared/schema';
 import type { SeznamHlasu } from '@shared/hlas';
@@ -13,6 +13,7 @@ import { Badge, Banner, Button, Card, Field, Select, Slider, Switch, useToast } 
 interface HlasZalozkaProps {
   pohled: PohledZarizeni;
   settings: Settings;
+  upravaHlasu: ReturnType<typeof useUpravaHlasu>;
 }
 
 type HlasDraft = Pick<Device, 'hlas_vlastni' | 'VOICE_ID' | 'VOICE_SPEED'>;
@@ -25,8 +26,75 @@ function rychlostText(rychlost: number): string {
   return `${rychlost.toLocaleString('cs-CZ', { minimumFractionDigits: 1, maximumFractionDigits: 2 })}×`;
 }
 
+/** Obě záložky upravují stejný hlas. Přepnutí záložky nesmí zahodit rozpracovanou změnu. */
+export function useUpravaHlasu(pohled: PohledZarizeni, open: boolean, blokovano: boolean) {
+  const { device, navstevaId = null } = pohled;
+  const toast = useToast();
+  const [draft, setDraft] = useState<{ pred: Device; hodnoty: HlasDraft } | null>(null);
+  const [ukladam, setUkladam] = useState(false);
+  const [chyba, setChyba] = useState('');
+  const zapis = useRef<symbol>();
+  useLayoutEffect(() => {
+    if (!open) {
+      zapis.current = undefined;
+      setUkladam(false);
+      setDraft(null);
+      setChyba('');
+    }
+  }, [open]);
+
+  const formular: HlasDraft = draft?.hodnoty ?? {
+    hlas_vlastni: device.hlas_vlastni,
+    VOICE_ID: device.VOICE_ID,
+    VOICE_SPEED: device.VOICE_SPEED,
+  };
+  const zmeneno = !!draft && !stejnyHlas(formular, device);
+  const konflikt = !!draft && (draft.pred.mac !== device.mac || !stejnyHlas(draft.pred, device));
+  useEffect(() => {
+    if (draft && !zmeneno) setDraft(null);
+  }, [draft, zmeneno]);
+  function upravit(hodnoty: HlasDraft) {
+    setChyba('');
+    const pred = draft?.pred ?? device;
+    setDraft(stejnyHlas(hodnoty, device) || (!hodnoty.hlas_vlastni && !device.hlas_vlastni)
+      ? null : { pred, hodnoty });
+  }
+
+  function zahodit() {
+    setChyba('');
+    setDraft(null);
+  }
+
+  async function ulozit() {
+    if (!open || zapis.current || !draft || !zmeneno || ukladam || konflikt || blokovano) return;
+    const pokus = Symbol();
+    zapis.current = pokus;
+    setUkladam(true);
+    setChyba('');
+    // Rychlost a výběr hlasu tvoří jeden celek. Při vypnutí zachováme uložené hodnoty.
+    const zmena = formular.hlas_vlastni ? formular : {
+      hlas_vlastni: false, VOICE_ID: draft.pred.VOICE_ID, VOICE_SPEED: draft.pred.VOICE_SPEED,
+    };
+    try {
+      await api.ulozit(device.id, upravaZarizeni(draft.pred, zmena, navstevaId));
+      if (zapis.current !== pokus) return;
+      setDraft(null);
+      toast.show({ tone: 'ok', text: `Hlas medvídka ${device.nazev} je uložený.` });
+    } catch (e) {
+      if (zapis.current === pokus) setChyba(e instanceof ApiChyba ? e.message : 'Hlas se nepodařilo uložit.');
+    } finally {
+      if (zapis.current === pokus) {
+        zapis.current = undefined;
+        setUkladam(false);
+      }
+    }
+  }
+
+  return { formular, zmeneno, konflikt, ukladam, chyba, upravit, ulozit, zahodit };
+}
+
 /** Hlas medvídka. Sestra může hlas vyzkoušet jen na zařízení ze svého oddělení; měnit ho smí správce. */
-export function HlasZalozka({ pohled, settings }: HlasZalozkaProps) {
+export function HlasZalozka({ pohled, settings, upravaHlasu }: HlasZalozkaProps) {
   const { device, navstevaId = null, spojeni } = pohled;
   const blokovano = useLive().spojeni !== 'pripojeno' || !!spojeni?.nepotvrzeno;
   const lzeZkusit = !blokovano && spojeni?.pripojeno && spojeni.stav === 'klid' && !spojeni.v_rozhovoru;
@@ -35,10 +103,9 @@ export function HlasZalozka({ pohled, settings }: HlasZalozkaProps) {
   const [seznam, setSeznam] = useState<SeznamHlasu | null>(null);
   const [nazevZEndpointu, setNazevZEndpointu] = useState<string | null>(null);
   const [chybaSeznamu, setChybaSeznamu] = useState('');
-  const [draft, setDraft] = useState<{ pred: Device; hodnoty: HlasDraft } | null>(null);
-  const [ukladam, setUkladam] = useState(false);
   const [zkousim, setZkousim] = useState(false);
-  const [chyba, setChyba] = useState('');
+  const [chybaZkousky, setChybaZkousky] = useState('');
+  const { formular, zmeneno, konflikt, ukladam, chyba, upravit, ulozit, zahodit } = upravaHlasu;
 
   useEffect(() => {
     if (!spravce) return;
@@ -64,22 +131,6 @@ export function HlasZalozka({ pohled, settings }: HlasZalozkaProps) {
   const hlasSeznamu = seznam?.hlasy.find((item) => item.voice_id === hlas.hlas);
   const hlasZLegacySeznamu = settings.hlasy.find((item) => item.id === hlas.hlas)?.nazev;
   const nazevHlasu = hlasSeznamu?.jmeno ?? nazevZEndpointu ?? hlasZLegacySeznamu ?? hlas.hlas;
-  const formular: HlasDraft = draft?.hodnoty ?? {
-    hlas_vlastni: device.hlas_vlastni,
-    VOICE_ID: device.VOICE_ID,
-    VOICE_SPEED: device.VOICE_SPEED,
-  };
-  const zmeneno = !!draft && !stejnyHlas(formular, device);
-  const konflikt = !!draft && !stejnyHlas(draft.pred, device);
-  useEffect(() => {
-    if (draft && !zmeneno) setDraft(null);
-  }, [draft, zmeneno]);
-  function upravit(hodnoty: HlasDraft) {
-    setChyba('');
-    const pred = draft?.pred ?? device;
-    setDraft(stejnyHlas(hodnoty, device) || (!hodnoty.hlas_vlastni && !device.hlas_vlastni)
-      ? null : { pred, hodnoty });
-  }
   const moznostiHlasu = useMemo(() => {
     const options = seznam?.hlasy.map((item) => ({ value: item.voice_id, label: item.jmeno })) ?? [];
     if (formular.VOICE_ID && !options.some((item) => item.value === formular.VOICE_ID)) {
@@ -88,34 +139,15 @@ export function HlasZalozka({ pohled, settings }: HlasZalozkaProps) {
     return options;
   }, [seznam, formular.VOICE_ID]);
 
-  async function ulozit() {
-    if (!draft || !zmeneno || ukladam || konflikt || blokovano) return;
-    setUkladam(true);
-    setChyba('');
-    // Rychlost a výběr hlasu tvoří jeden celek. Při vypnutí zachováme uložené hodnoty.
-    const zmena = formular.hlas_vlastni ? formular : {
-      hlas_vlastni: false, VOICE_ID: draft.pred.VOICE_ID, VOICE_SPEED: draft.pred.VOICE_SPEED,
-    };
-    try {
-      await api.ulozit(device.id, upravaZarizeni(draft.pred, zmena, navstevaId));
-      setDraft(null);
-      toast.show({ tone: 'ok', text: `Hlas medvídka ${device.nazev} je uložený.` });
-    } catch (e) {
-      setChyba(e instanceof ApiChyba ? e.message : 'Hlas se nepodařilo uložit.');
-    } finally {
-      setUkladam(false);
-    }
-  }
-
   async function zkusit() {
     if (zkousim) return;
     setZkousim(true);
-    setChyba('');
+    setChybaZkousky('');
     try {
       const result = await api.zkusitHlas(device.id, navstevaId);
       toast.show({ tone: result.ok ? 'ok' : 'warn', text: result.ok ? 'Medvídek přehrál zkušební větu.' : (result.zprava || 'Příkaz se nepodařilo potvrdit.') });
     } catch (e) {
-      setChyba(e instanceof ApiChyba ? e.message : 'Hlas se na medvídkovi nepodařilo vyzkoušet.');
+      setChybaZkousky(e instanceof ApiChyba ? e.message : 'Hlas se na medvídkovi nepodařilo vyzkoušet.');
     } finally {
       setZkousim(false);
     }
@@ -177,7 +209,7 @@ export function HlasZalozka({ pohled, settings }: HlasZalozkaProps) {
             {zmeneno ? (
               <div className="flex flex-wrap gap-2">
                 <Button variant="primary" icon={<Save className="h-4 w-4" />} loading={ukladam} disabled={konflikt} onClick={() => void ulozit()}>Uložit hlas</Button>
-                <Button disabled={ukladam} onClick={() => { setChyba(''); setDraft(null); }}>
+                <Button disabled={ukladam} onClick={zahodit}>
                   {konflikt ? 'Načíst aktuální nastavení' : 'Zahodit'}
                 </Button>
               </div>
@@ -191,6 +223,7 @@ export function HlasZalozka({ pohled, settings }: HlasZalozkaProps) {
           <Button variant="primary" icon={<Play className="h-4 w-4" />} loading={zkousim} disabled={!lzeZkusit} onClick={() => void zkusit()}>
             Zkusit na medvídkovi
           </Button>
+          {chybaZkousky && <p role="alert" className="text-danger-ink">{chybaZkousky}</p>}
           {!lzeZkusit ? <p className="text-sm text-text-muted">Hlas vyzkoušejte, až bude medvídek připojený a v klidu.</p> : null}
           {spravce && device.hlas_vlastni ? <Badge tone="accent">Vlastní hlas</Badge> : null}
         </div>

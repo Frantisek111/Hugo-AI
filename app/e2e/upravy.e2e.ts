@@ -5,9 +5,10 @@ import { MEDVIDEK, SESTRA, SPRAVCE, pripravit, prihlasitUI } from './pomocnici';
 let id: string;
 test.beforeAll(async () => { id = (await pripravit()).medvidek; });
 
-async function otevrit(page: Page, kdo: typeof SPRAVCE, tab = 'zarizeni') {
+async function otevrit(page: Page, kdo: typeof SPRAVCE, tab = 'zarizeni', rizene = false) {
   await prihlasitUI(page, kdo);
   await expect(page.getByRole('heading', { name: 'Medvídci', level: 1 })).toBeVisible();
+  if (rizene) await riditSnimky(page);
   await page.goto('/zarizeni?zarizeni=' + id + '&tab=' + tab);
   const panel = page.getByRole('dialog', { name: MEDVIDEK.nazev });
   await expect(panel).toBeVisible();
@@ -57,6 +58,9 @@ for (const sirka of [320, 1280]) {
       await expect(sestra.mistnost).toHaveValue('Ordinace 2');
       await expect(sestra.poznamka).toHaveValue('Zkontrolovat nabití');
       expect((await stav(page)).umisteni).toBe('Ordinace 3');
+      await sestra.poznamka.focus();
+      await sestra.poznamka.scrollIntoViewIfNeeded();
+      await expect(sestra.poznamka).toBeInViewport({ ratio: 1 });
       await page.screenshot({ path: info.outputPath(`spor-${sirka}.png`), animations: 'disabled' });
       await sestra.panel.getByRole('button', { name: 'Načíst aktuální hodnoty' }).click();
       await expect(sestra.mistnost).toHaveValue('Ordinace 3');
@@ -128,6 +132,17 @@ test('rozepsaná rychlost hlasu nepřepíše cizí změnu uloženou po otevřen�
   await rychlost.fill(pred.VOICE_SPEED === 0.8 ? '0.85' : '0.8');
   const ulozit = panel.getByRole('button', { name: 'Uložit hlas' });
   await expect(ulozit).toBeEnabled();
+  const rozpracovana = await rychlost.inputValue();
+  await panel.getByRole('tab', { name: 'Údaje', exact: true }).click();
+  await expect(panel.getByText('Změny hlasu nejsou uložené.')).toBeVisible();
+  await page.keyboard.press('Escape');
+  const varovani = page.getByRole('dialog', { name: 'Zahodit neuložené změny?' });
+  await varovani.getByRole('button', { name: 'Zpět k úpravám' }).click();
+  await panel.getByRole('button', { name: 'Přejít k hlasu' }).click();
+  await expect(rychlost).toHaveValue(rozpracovana);
+  await panel.getByRole('tab', { name: 'Nastavení medvídka', exact: true }).click();
+  await expect(rychlost).toHaveValue(rozpracovana);
+  await panel.getByRole('tab', { name: 'Hlas', exact: true }).click();
   const jina = pred.VOICE_SPEED === 1.15 ? 1.1 : 1.15;
   try {
     await zmenit(page, pred, { VOICE_SPEED: jina });
@@ -138,5 +153,118 @@ test('rozepsaná rychlost hlasu nepřepíše cizí změnu uloženou po otevřen�
     expect((await stav(page)).VOICE_SPEED).toBe(jina);
   } finally {
     await zmenit(page, await stav(page), { VOICE_SPEED: pred.VOICE_SPEED });
+  }
+});
+
+test('snímek před ztracenou odpovědí neumlčí upozornění na nejasný výsledek', async ({ page }) => {
+  const { mistnost, panel, ulozit, zpet } = await otevrit(page, SPRAVCE);
+  const pred = await stav(page);
+  let pocet = 0;
+  try {
+    await page.route('**/api/zarizeni/' + id, async (route) => {
+      pocet++;
+      const odpoved = await route.fetch();
+      expect(odpoved.status()).toBe(200);
+      await expect(panel.getByText(/^Ordinace 5, /)).toBeVisible();
+      await route.abort();
+    });
+    await mistnost.fill('Ordinace 5');
+    await ulozit.click();
+    await expect(panel.getByRole('alert')).toContainText('Centrum nepotvrdilo uložení.');
+    await expect(zpet).toHaveCount(0);
+    await expect(ulozit).toHaveCount(0);
+    await panel.getByRole('button', { name: 'Zavřít upozornění' }).click();
+    expect((await stav(page)).umisteni).toBe('Ordinace 5');
+    expect(pocet).toBe(1);
+  } finally {
+    await zmenit(page, await stav(page), { umisteni: pred.umisteni });
+  }
+});
+
+// Přihlášení i PUT jsou skutečné. Čas doručení snímku do prohlížeče řídíme odděleně.
+async function riditSnimky(page: Page) {
+  const prvni: Snapshot = await (await page.request.get('/api/stav')).json();
+  await page.addInitScript((prvni) => {
+    window.EventSource = class extends EventTarget {
+      static CLOSED = 2;
+      readyState = 1;
+      onerror?: () => void;
+      constructor() {
+        super();
+        window.addEventListener('zkusebni-snimek', (e) => this.poslat((e as CustomEvent).detail));
+        window.addEventListener('zkusebni-vypadek', () => this.onerror?.());
+        setTimeout(() => this.poslat(prvni), 10);
+      }
+      poslat(stav: Snapshot) {
+        if (this.readyState === 1) this.dispatchEvent(new MessageEvent('snapshot', { data: JSON.stringify(stav) }));
+      }
+      close() { this.readyState = 2; }
+    } as unknown as typeof EventSource;
+  }, prvni);
+}
+
+async function dorucit(page: Page, ceka = false) {
+  const s: Snapshot = await (await page.request.get('/api/stav')).json();
+  if (ceka) s.spojeni![id].nepotvrzeno = 'vratit';
+  await page.evaluate((detail) => window.dispatchEvent(new CustomEvent('zkusebni-snimek', { detail })), s);
+}
+
+test('nedostupné Centrum ani nepotvrzený příkaz nespotřebují akci Vrátit zpět', async ({ page }) => {
+  const { mistnost, panel, ulozit, zpet } = await otevrit(page, SPRAVCE, 'zarizeni', true);
+  const pred = await stav(page);
+  try {
+    await mistnost.fill('Ordinace 6');
+    await ulozit.click();
+    await expect(zpet).toBeEnabled();
+    await page.evaluate(() => window.dispatchEvent(new Event('zkusebni-vypadek')));
+    await expect(zpet).toBeDisabled();
+    await expect(panel.getByText(/Počkejte na spojení s Centrem/)).toBeVisible();
+    await dorucit(page, true);
+    await expect(panel.getByText(/Počkejte na potvrzení předchozího příkazu/)).toBeVisible();
+    await expect(zpet).toBeDisabled();
+    expect((await stav(page)).umisteni).toBe('Ordinace 6');
+    await dorucit(page);
+    await expect(zpet).toBeEnabled();
+    await zpet.click();
+    await expect(panel.getByText('Změny jsou vrácené zpět.')).toBeVisible();
+    expect((await stav(page)).umisteni).toBe(pred.umisteni);
+  } finally {
+    await zmenit(page, await stav(page), { umisteni: pred.umisteni });
+  }
+});
+
+test('nový snímek během tahu nepřepíše potvrzený posun při dalším stisku klávesy', async ({ page }) => {
+  const { panel } = await otevrit(page, SPRAVCE, 'nastaveni', true);
+  const pred = await stav(page);
+  const ovladac = panel.getByRole('slider', { name: 'Hlasitost' });
+  const cil = pred.DEFAULT_VOLUME === 40 ? 44 : 40;
+  const zapsano = () => page.waitForResponse((res) => res.request().method() === 'PUT' && res.url().endsWith('/api/zarizeni/' + id));
+  try {
+    // „input“ odpovídá pohybu, „change“ teprve puštění. Mezitím přijde nový objekt stejné konfigurace.
+    await ovladac.evaluate((el, hodnota) => {
+      const zapis = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+      zapis.call(el, String(hodnota));
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    }, cil);
+    await expect(ovladac).toHaveValue(String(cil));
+    await dorucit(page);
+    const prvni = zapsano();
+    await ovladac.dispatchEvent('change');
+    expect((await prvni).status()).toBe(200);
+    await expect(ovladac).toBeEnabled();
+    await expect(ovladac).toHaveValue(String(cil));
+    const druhy = zapsano();
+    await ovladac.press('ArrowRight');
+    const odpoved = await druhy;
+    expect(odpoved.request().postDataJSON().pred_zmenou.hodnoty).toEqual({ DEFAULT_VOLUME: cil });
+    expect(odpoved.status()).toBe(200);
+    await expect(ovladac).toHaveValue(String(cil + 1));
+    await dorucit(page);
+    await expect(ovladac).toHaveValue(String(cil + 1));
+    await zmenit(page, await stav(page), { DEFAULT_VOLUME: pred.DEFAULT_VOLUME });
+    await dorucit(page);
+    await expect(ovladac).toHaveValue(String(pred.DEFAULT_VOLUME));
+  } finally {
+    await zmenit(page, await stav(page), { DEFAULT_VOLUME: pred.DEFAULT_VOLUME });
   }
 });

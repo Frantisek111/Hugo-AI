@@ -9,7 +9,7 @@ import type { useDeviceDraft } from '../../../hooks/useDeviceDraft';
 import { videnoText, type PohledZarizeni } from '../../../lib/zarizeni';
 import { Button, Card, ConfirmDialog, Field, Select, Slider, Switch, cn, useToast } from '../../../ui';
 import { vyhodnotit } from '../model';
-import { HlasZalozka } from './HlasZalozka';
+import { HlasZalozka, type useUpravaHlasu } from './HlasZalozka';
 import { PoleZalozka } from './PoleZalozka';
 import { CHYBI, Radek } from './StavZalozka';
 import {
@@ -25,6 +25,7 @@ export interface NastaveniMedvidkaProps {
   settings: Settings;
   /** sdílený rozpracovaný stav panelu (Chování rozhovoru se ukládá spodní lištou) */
   draft: Draft;
+  upravaHlasu: ReturnType<typeof useUpravaHlasu>;
   technik: boolean;
   onUlozit: () => void;
   /** otevře potvrzení odpárování, které má panel */
@@ -36,6 +37,11 @@ const textChyby = (e: unknown, nahrada: string) => (e instanceof ApiChyba ? e.me
 const JAZYKY_DITETE: Jazyk[] = ['cs', 'en', 'sk', 'uk'];
 
 type ZivePole = 'DEFAULT_VOLUME' | 'LED_BRIGHTNESS' | 'jazyk' | 'BARGE_IN';
+type ZapisPole<K extends ZivePole> = { hodnota: Device[K]; pred: Device } & (
+  | { put: 'probiha' }
+  | { put: 'ok'; po: Device; predchozi: Device[K][] }
+  | { put: 'chyba'; chyba: string }
+);
 
 /**
  * Hodnota, která jde do medvídka hned (PUT /api/zarizeni/:id → config). Odeslaná hodnota je vidět,
@@ -44,33 +50,54 @@ type ZivePole = 'DEFAULT_VOLUME' | 'LED_BRIGHTNESS' | 'jazyk' | 'BARGE_IN';
 function useZivePole<K extends ZivePole>(pohled: PohledZarizeni, pole: K) {
   const { device } = pohled;
   const ulozena = device[pole];
-  const [odeslani, setOdeslani] = useState<{ hodnota: Device[K]; pred: Device; put: Odeslani['put']; chyba?: string } | null>(null);
+  const [zapis, setZapis] = useState<ZapisPole<K> | null>(null);
   const tah = useRef<Device>();
   const bezi = useRef(false);
-  const ceka = odeslani && odeslani.put !== 'chyba' && device === odeslani.pred;
-  const hodnota = ceka ? odeslani.hodnota : ulozena;
+  const stejny = !!zapis && zapis.pred.mac === device.mac && zapis.pred.oddeleni === device.oddeleni;
+  // Snímek s novou baterií může přijít i během tahu. Další krok klávesnicí navazuje na potvrzený PUT.
+  const ceka = stejny && zapis.put === 'ok' && zapis.predchozi.includes(ulozena);
+  const podklad = ceka ? zapis.po : device;
+  const odeslani = stejny && (zapis.put !== 'ok' || ceka || zapis.hodnota === ulozena) ? zapis : null;
+  const hodnota = odeslani?.put === 'probiha' ? odeslani.hodnota : podklad[pole];
 
   // Oprava odjinud nesmí oživit dřívější úspěch, ani když se hodnota znovu vrátí na původní.
   useEffect(() => {
-    if (odeslani?.put === 'ok' && !ceka && ulozena !== odeslani.hodnota) setOdeslani(null);
-  }, [odeslani, ceka, ulozena]);
+    if (!odeslani) {
+      if (zapis) setZapis(null);
+      return;
+    }
+    if (odeslani.put !== 'ok' || !odeslani.predchozi.length) return;
+    if (!ceka) {
+      setZapis({ ...odeslani, predchozi: [] });
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setZapis((aktualni) => aktualni !== odeslani ? aktualni : {
+        put: 'chyba', pred: odeslani.pred, hodnota: odeslani.hodnota,
+        chyba: 'Živý přehled se po uložení neaktualizoval. Obnovte stránku a zkontrolujte hodnotu.',
+      });
+    }, 10_000);
+    return () => window.clearTimeout(timer);
+  }, [odeslani, zapis, ceka]);
 
   function zacatekTahu() {
-    tah.current ??= device;
+    tah.current ??= podklad;
   }
 
   async function poslat(nova: Device[K]) {
-    const pred = tah.current ?? device;
+    const pred = tah.current ?? podklad;
     tah.current = undefined;
-    if (bezi.current || nova === hodnota) return;
+    if (bezi.current || nova === hodnota || pred.mac !== device.mac) return;
     bezi.current = true;
-    setOdeslani({ hodnota: nova, pred, put: 'probiha' });
+    setZapis({ hodnota: nova, pred, put: 'probiha' });
     try {
       const zmena = upravaZarizeni(pred, { [pole]: nova } as DevicePatch, pohled.navstevaId ?? null);
-      await api.ulozit(device.id, zmena);
-      setOdeslani({ hodnota: nova, pred, put: 'ok' });
+      const po = await api.ulozit(device.id, zmena);
+      const drive = odeslani?.put === 'ok' ? odeslani.predchozi : [];
+      const predchozi = [...new Set([...drive, pred[pole]])].filter((v) => v !== po[pole]);
+      setZapis({ hodnota: po[pole], pred, put: 'ok', po, predchozi });
     } catch (e) {
-      setOdeslani({ hodnota: nova, pred, put: 'chyba', chyba: textChyby(e, 'Změnu se nepodařilo uložit.') });
+      setZapis({ hodnota: nova, pred, put: 'chyba', chyba: textChyby(e, 'Změnu se nepodařilo uložit.') });
     } finally {
       bezi.current = false;
     }
@@ -106,7 +133,7 @@ function Sekce({ id, nadpis, popis, children }: { id: string; nadpis: string; po
  * Nastavení medvídka pro správce na jednom místě. Zvuk, světlo, jazyk a přerušení jdou do medvídka hned
  * (po puštění posuvníku, přepnutí, výběru); Chování rozhovoru se ukládá spodní lištou panelu.
  */
-export function NastaveniMedvidka({ pohled, now, settings, draft, technik, onUlozit, onOdparovat, duvodOdparovani }: NastaveniMedvidkaProps) {
+export function NastaveniMedvidka({ pohled, now, settings, draft, upravaHlasu, technik, onUlozit, onOdparovat, duvodOdparovani }: NastaveniMedvidkaProps) {
   const { device, spojeni, navstevaId = null } = pohled;
   const spojeno = useLive().spojeni === 'pripojeno';
   const toast = useToast();
@@ -254,7 +281,7 @@ export function NastaveniMedvidka({ pohled, now, settings, draft, technik, onUlo
       </Sekce>
 
       <Sekce id={`${uid}-hlas`} nadpis="Hlas a řeč">
-        <HlasZalozka pohled={pohled} settings={settings} />
+        <HlasZalozka pohled={pohled} settings={settings} upravaHlasu={upravaHlasu} />
         <Card padding="lg" className="flex flex-col gap-5">
           <div className="flex flex-col gap-1">
             <Field label="Jazyk" help="Při vydání dítěti se jazyk nastaví podle dítěte.">

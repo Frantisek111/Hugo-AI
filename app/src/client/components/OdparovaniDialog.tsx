@@ -32,7 +32,7 @@ export function OdparovaniDialog({ cil, zavrit, poOdparovani }: {
   const zmena = !zive ? bezSpojeni : zmenenyCil(cil, aktualni && cilParovani(aktualni))
     ? 'Záznam se mezitím změnil. Před odpárováním ho znovu zkontrolujte.'
     : duvodOdparovani(cil, snapshot?.cekajiciNaParovani ?? []);
-  const toast = useToast();
+  const toast = useToast({ mimoPanel: true });
   const [otevrel] = useState(spravce);
   const [chyba, setChyba] = useState('');
   const [busy, setBusy] = useState(false);

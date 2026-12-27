@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { AlertTriangle, CheckCircle2, Info, OctagonAlert, X } from 'lucide-react';
 import { TONE_SOFT, type Tone } from './Badge';
 import { cn } from './cn';
@@ -35,11 +36,19 @@ interface ToastApi {
 }
 
 const Ctx = createContext<ToastApi | null>(null);
-const ZpravaPanelu = createContext<ReactNode>(null);
+const Aplikace = createContext<{ api: ToastApi; umistit: (el: HTMLDivElement | null) => void } | null>(null);
+const ZpravaPanelu = createContext<((blokace: string) => ReactNode) | null>(null);
 
 /** Akce z panelu musí být uvnitř jeho dialogu, kde funguje i přecházení klávesnicí. */
-export function ToastPanel() {
-  return useContext(ZpravaPanelu);
+export function ToastPanel({ blokace = '' }: { blokace?: string }) {
+  const oznameni = useContext(ZpravaPanelu);
+  const aplikace = useContext(Aplikace);
+  return (
+    <div className="max-h-[30dvh] shrink-0 overflow-y-auto">
+      {oznameni?.(blokace)}
+      <div ref={aplikace?.umistit} />
+    </div>
+  );
 }
 
 const ICON: Record<Tone, ReactNode> = {
@@ -55,6 +64,7 @@ const UNDO_MS = 10_000;
 
 /** Obal aplikace: vykresluje oznámení vpravo dole (na mobilu přes celou šířku). */
 export function ToastProvider({ children, pristup = '', vPanelu = false }: { children: ReactNode; pristup?: string; vPanelu?: boolean }) {
+  const [cil, umistit] = useState<HTMLDivElement | null>(null);
   const [items, setItems] = useState<ToastItem[]>([]);
   const nextId = useRef(1);
   const relace = useMemo(() => Symbol(pristup), [pristup]);
@@ -113,29 +123,35 @@ export function ToastProvider({ children, pristup = '', vPanelu = false }: { chi
   );
 
   const api = useMemo(() => ({ show, dismiss, undo }), [show, dismiss, undo]);
+  const aplikace = useMemo(() => ({ api, umistit }), [api]);
+  const uvnitr = vPanelu || !!cil;
 
-  const zpravy = items.length ? (
-    <div className={vPanelu ? 'max-h-[30dvh] shrink-0 overflow-y-auto' : 'pointer-events-none fixed inset-x-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-40 flex flex-col items-end gap-2 sm:left-auto sm:right-5 sm:w-[26rem] md:bottom-5'}>
+  const zpravy = (blokace = '') => items.length ? (
+    <div className={uvnitr ? '' : 'pointer-events-none fixed inset-x-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-40 flex flex-col items-end gap-2 sm:left-auto sm:right-5 sm:w-[26rem] md:bottom-5'}>
       {items.map((t) => (
         <div
           key={t.id}
           role={t.tone === 'danger' ? 'alert' : 'status'}
           className={cn(
             'pointer-events-auto w-full items-start bg-surface-1 py-2 pl-3.5 pr-1.5',
-            vPanelu ? 'grid grid-cols-[auto_minmax(0,1fr)_auto] gap-x-3 border-t sm:grid-cols-[auto_minmax(0,1fr)_auto_auto]'
+            uvnitr ? 'grid grid-cols-[auto_minmax(0,1fr)_auto] gap-x-3 border-t sm:grid-cols-[auto_minmax(0,1fr)_auto_auto]'
               : 'anim-slide-in flex gap-3 rounded-lg border shadow-float',
             TONE_SOFT[t.tone].split(' ').filter((c) => c.startsWith('border-')).join(' '),
           )}
         >
           <span aria-hidden className={cn('mt-2', TONE_SOFT[t.tone].split(' ').filter((c) => c.startsWith('text-')).join(' '))}>{ICON[t.tone]}</span>
-          <p className="min-w-0 flex-1 py-1.5 [overflow-wrap:anywhere]">{t.text}</p>
+          <p className="min-w-0 flex-1 py-1.5 [overflow-wrap:anywhere]">
+            {t.text}
+            {t.action && blokace && <span className="block text-text-muted">{blokace}</span>}
+          </p>
           {t.action ? (
             <button
               type="button"
+              disabled={!!blokace}
               onClick={t.action.onClick}
               className={cn(
-                'inline-flex min-h-9 shrink-0 items-center rounded px-3 font-medium text-accent-ink underline underline-offset-4 hover:bg-surface-2 coarse:min-h-11',
-                vPanelu && 'col-span-2 col-start-2 row-start-2 min-h-11 justify-self-start sm:col-span-1 sm:col-start-3 sm:row-start-1',
+                'inline-flex min-h-9 shrink-0 items-center rounded px-3 font-medium text-accent-ink underline underline-offset-4 enabled:hover:bg-surface-2 disabled:text-text-muted disabled:no-underline coarse:min-h-11',
+                uvnitr && 'col-span-2 col-start-2 row-start-2 min-h-11 justify-self-start sm:col-span-1 sm:col-start-3 sm:row-start-1',
               )}
             >
               {t.action.label}
@@ -147,7 +163,7 @@ export function ToastProvider({ children, pristup = '', vPanelu = false }: { chi
             onClick={() => dismiss(t.id)}
             className={cn(
               'inline-flex h-9 w-9 shrink-0 items-center justify-center rounded text-text-muted hover:bg-surface-2 hover:text-text coarse:h-11 coarse:w-11',
-              vPanelu && 'col-start-3 row-start-1 h-11 w-11 sm:col-start-4',
+              uvnitr && 'col-start-3 row-start-1 h-11 w-11 sm:col-start-4',
             )}
           >
             <X className="h-4 w-4" aria-hidden />
@@ -161,13 +177,16 @@ export function ToastProvider({ children, pristup = '', vPanelu = false }: { chi
     <Ctx.Provider value={api}>
       {vPanelu
         ? <ZpravaPanelu.Provider value={zpravy}>{children}</ZpravaPanelu.Provider>
-        : <>{children}{zpravy}</>}
+        : <Aplikace.Provider value={aplikace}>{children}{cil ? createPortal(zpravy(), cil) : zpravy()}</Aplikace.Provider>}
     </Ctx.Provider>
   );
 }
 
-export function useToast(): ToastApi {
-  const api = useContext(Ctx);
+/** Výsledek předání nebo odpárování patří přihlášenému uživateli i po zavření či přepnutí panelu. */
+export function useToast({ mimoPanel = false }: { mimoPanel?: boolean } = {}): ToastApi {
+  const lokalni = useContext(Ctx);
+  const aplikace = useContext(Aplikace);
+  const api = mimoPanel ? aplikace?.api : lokalni;
   if (!api) throw new Error('useToast: chybí <ToastProvider>');
   return api;
 }

@@ -39,7 +39,7 @@ export function VydatDialog(props: VydatDialogProps) {
 }
 
 function Vydani({ onClose, zarizeni: predvolba, volni, navsteva, onHotovo }: VydatDialogProps) {
-  const toast = useToast();
+  const toast = useToast({ mimoPanel: true });
   const { cekajici: seznam, chyba, obnovit, vyradit } = useCekarna();
   const { spojeni } = useLive();
   // Pouze při otevření. Zánik zařízení nebo návštěvy nesmí automaticky zvolit někoho jiného.

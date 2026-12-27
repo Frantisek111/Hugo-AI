@@ -215,5 +215,7 @@ test('obě cesty z panelu zobrazují adresu a nepřevezmou nově spárovaného m
   await page.getByRole('button', { name: 'Odpárovat', exact: true }).click();
   await page.getByRole('dialog', { name: 'Odpárovat medvídka?' }).getByRole('button', { name: 'Odpárovat', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Odpárovat medvídka?' })).toBeHidden();
+  await expect(page.getByRole('dialog', { name: MEDVIDEK.nazev })).toBeHidden();
+  await expect(page.getByRole('status').filter({ hasText: 'Smazání paměti není potvrzené.' })).toBeInViewport();
   expect(pozadavky).toEqual([{ metoda: 'POST', cesta: '/api/zarizeni/' + id + '/odparovat', data: { mac: MEDVIDEK.mac } }]);
 });

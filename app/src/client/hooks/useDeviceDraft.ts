@@ -7,7 +7,7 @@ import { chybaPole } from '../ui/overeni';
 
 type Key = FieldMeta['klic'];
 type Value = Device[Key];
-type Draft = Partial<Record<Key, { input: Value; original: Value }>>;
+type Draft = Partial<Record<Key, { input: Value; original: Value; mac: string }>>;
 type Errors = Partial<Record<Key, string>>;
 
 function parsedValue(field: FieldMeta, input: Value): unknown {
@@ -55,7 +55,7 @@ export function useDeviceDraft(device: Device, navsteva: string | null) {
     const result = Device.shape[key].safeParse(value);
     if (result.success && result.data === liveDevice[key]) continue;
     dirtyKeys.push(key);
-    if (entry.original !== liveDevice[key]) conflicts.push(field);
+    if (entry.original !== liveDevice[key] || entry.mac !== liveDevice.mac) conflicts.push(field);
     if (result.success) patch[key] = result.data;
     else {
       const issue = result.error.issues[0];
@@ -70,7 +70,7 @@ export function useDeviceDraft(device: Device, navsteva: string | null) {
     setDraft((current) => {
       const next = { ...current };
       if (input === liveDevice[key]) delete next[key];
-      else next[key] = { input, original: current[key]?.original ?? liveDevice[key] };
+      else next[key] = { input, original: current[key]?.original ?? liveDevice[key], mac: current[key]?.mac ?? liveDevice.mac };
       return next;
     });
   }
