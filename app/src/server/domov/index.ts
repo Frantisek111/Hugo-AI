@@ -6,6 +6,7 @@ import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import type { WebSocket } from 'ws';
 import { z } from 'zod';
 import { ZAPUJCKA_VYCHOZI_DNI, type PotvrzeniAktivaceRodice, type PotvrzeniZapujcky, type PrehledDomova } from '../../shared/domov.js';
+import { CilPredani } from '../../shared/predani.js';
 import { denZ } from '../events/soubory.js';
 import { requireLocalRequest, sendApiError } from '../routes/stav.js';
 import { StorageError, validBody } from '../storage/index.js';
@@ -24,7 +25,7 @@ const NovyUcet = z.object({
   dite: z.string().trim().min(1, 'Zadejte jméno dítěte.').max(40),
 }).strict();
 const Revize = z.object({ revize: z.string().uuid() }).strict();
-const Cil = z.object({ mac: z.string().max(17), oddeleni: z.string().min(1).max(80) }).strict();
+const Cil = CilPredani.extend({ oddeleni: CilPredani.shape.oddeleni.min(1) });
 const Pujcit = Revize.extend({ ucet: z.string().uuid(), do: z.string().date().optional(), cil: Cil.optional() }).strict();
 const Vratit = z.object({ ucet: z.string().uuid(), od: z.string().datetime() }).strict();
 const Prikaz = Vratit.pick({ od: true });

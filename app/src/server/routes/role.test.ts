@@ -1,6 +1,7 @@
 /** Co smí sestra a co jen správce: kontrola na serveru, ne schovaná tlačítka. */
 import fs from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cilPredani } from '../../shared/predani.js';
 import { revizePameti } from '../ucty/pamet.js';
 import { revizeVraceni } from '../ucty/vraceni.js';
 import { uceniHook } from '../uceni/hooks.js';
@@ -143,10 +144,10 @@ describe('sestra a oddělení', () => {
     const s = await testovaciServer({ volny: cesta === 'vydat' });
     servery.push(s);
     const pred = s.zarizeni();
-    const { id, mac, oddeleni } = pred;
+    const { id, oddeleni } = pred;
     s.link.pripojene.add(id);
     const headers = s.ucty.hlavicky('sestra', [oddeleni]);
-    const payload = cesta === 'vydat' ? { jmeno: 'Ola', vek: '7', vysetreni: 'uzv', zacit: false, cil: { mac, oddeleni } }
+    const payload = cesta === 'vydat' ? { jmeno: 'Ola', vek: '7', vysetreni: 'uzv', zacit: false, cil: cilPredani(pred) }
       : cesta === 'jazyk' ? { navsteva: null, jazyk: 'uk' } : { navsteva: null };
     const presun = fs.readFileSync(s.soubory.devices, 'utf8').replace('oddeleni: Odběry', 'oddeleni: EKG');
     const patch = s.store.patch.bind(s.store);

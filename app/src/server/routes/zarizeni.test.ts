@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cilPredani } from '../../shared/predani.js';
 import type { Device, DevicePatch } from '../../shared/schema.js';
 import { faze2 } from '../events/hooks.js';
 import { uceniHook } from '../uceni/hooks.js';
@@ -20,8 +21,7 @@ const post = (s: TestovaciServer, url: string, payload?: object, headers: Record
   s.app.inject({ method: 'POST', url, payload, headers: { ...s.sestra, ...headers } });
 const VYDAT = { jmeno: ' Ola ', vek: '7', vysetreni: 'uzv', umisteni: 'Sonografie 2', zacit: true };
 function vybrane(s: TestovaciServer, id = 'hugo-01') {
-  const { mac, oddeleni } = s.zarizeni(id);
-  return { ...VYDAT, cil: { mac, oddeleni } };
+  return { ...VYDAT, cil: cilPredani(s.zarizeni(id)) };
 }
 function potvrzeniVraceni(s: TestovaciServer, id = 'hugo-01') {
   const { uzivatel } = s.ucty.sluzba.prihlaseny(s.sestra.cookie.split('=')[1])!;
@@ -464,23 +464,32 @@ describe('Cíl předání při souběžných změnách', () => {
     vi.unstubAllEnvs();
   });
 
-  it('v provozu vyžaduje vybranou dvojici z přehledu a neposílá ji medvídkovi ani do knihy', async () => {
+  it('v provozu vyžaduje celý výběr z přehledu a neposílá ho medvídkovi ani do knihy', async () => {
     const s = await server(true);
     vi.stubEnv('NODE_ENV', 'production');
     s.link.pripojene.add(id);
     const pred = s.zarizeni();
-    const cil = { mac: '02:00:00:00:00:73', oddeleni: pred.oddeleni };
+    const cil = { ...cilPredani(pred), mac: '02:00:00:00:00:73' };
     vi.spyOn(faze2, 'overlay').mockImplementation((seznam) => seznam.map((d) => ({ ...d, mac: cil.mac })));
-    for (const zmena of [VYDAT, vybrane(s), { ...VYDAT, cil: { ...cil, oddeleni: 'EKG' } }]) {
+    for (const zmena of [
+      VYDAT, vybrane(s), { ...VYDAT, cil: { ...cil, oddeleni: 'EKG' } },
+      { ...VYDAT, cil: { ...cil, nazev: 'Bruno II' } },
+      { ...VYDAT, umisteni: undefined, cil: { ...cil, umisteni: 'Pokoj 7' } },
+    ]) {
       const r = await post(s, url + 'vydat', zmena);
       expect(r.statusCode).toBe(409);
       expect(r.json().chyba).toContain('vyberte medvídka znovu');
       expect(r.body).not.toContain(cil.mac);
+      expect(r.body).not.toMatch(/Bruno|Pokoj 7|pokoj 1/);
     }
-    for (const spatny of [{ ...cil, id }, { oddeleni: cil.oddeleni }, { ...cil, mac: 'x'.repeat(18) }]) {
+    for (const spatny of [
+      { ...cil, id }, { mac: cil.mac, oddeleni: cil.oddeleni }, { ...cil, mac: 'x'.repeat(18) },
+      { ...cil, nazev: '' }, { ...cil, umisteni: undefined }, { ...cil, umisteni: 'x'.repeat(81) },
+    ]) {
       expect((await post(s, url + 'vydat', { ...VYDAT, cil: spatny })).statusCode).toBe(400);
     }
     expect(s.zarizeni()).toEqual(pred);
+    expect(s.historie).toEqual([]);
     expect(s.navstevy.vse()).toEqual([]);
     expect(s.ucty.zaznamy).toEqual([]);
     expect(s.volaniFaze2).toEqual([]);
@@ -491,9 +500,22 @@ describe('Cíl předání při souběžných změnách', () => {
     expect(s.link.prikazy[0][1]).not.toHaveProperty('cil');
     expect(JSON.stringify([s.link.prikazy, s.navstevy.vse(), s.ucty.zaznamy, s.historie])).not.toContain(cil.mac);
     expect(s.zarizeni().mac).toBe(pred.mac);
+    expect(s.zarizeni().umisteni).toBe(VYDAT.umisteni);
+    expect(s.navstevy.aktivni(id)).toMatchObject({ nazev_zarizeni: cil.nazev, umisteni: VYDAT.umisteni });
   });
 
-  it.each(['párování', 'domov', 'obsazení', 'oddělení', 'hovor', 'aktualizace'])('při zápisu se změní %s a návštěva dál čeká', async (co) => {
+  it('ve vývoji ověří úplnost i shodu cíle, prázdnou místnost přijme a dovolí změnit', async () => {
+    const s = await server(true);
+    s.store.patch(id, { umisteni: '' });
+    const { cil } = vybrane(s);
+    expect((await post(s, url + 'vydat', { ...VYDAT, cil: { ...cil, umisteni: undefined } })).statusCode).toBe(400);
+    expect((await post(s, url + 'vydat', { ...VYDAT, cil: { ...cil, nazev: 'Jiný' } })).statusCode).toBe(409);
+    expect((await post(s, url + 'vydat', { ...VYDAT, cil })).statusCode).toBe(200);
+    expect(s.zarizeni().umisteni).toBe(VYDAT.umisteni);
+    expect(s.link.prikazy).toHaveLength(1);
+  });
+
+  it.each(['párování', 'domov', 'obsazení', 'oddělení', 'název', 'místnost', 'hovor', 'aktualizace'])('při zápisu se změní %s a návštěva dál čeká', async (co) => {
     const s = await server(true);
     s.link.pripojene.add(id);
     const navsteva = s.navstevy.naplanovat({ jmeno: 'Ola', vek: '7', oddeleni: 'Odběry', vysetreni: 'uzv' }).id;
@@ -504,6 +526,8 @@ describe('Cíl předání při souběžných změnách', () => {
       if (co === 'domov') vi.spyOn(faze2, 'overlay').mockReturnValue([]);
       if (co === 'obsazení') patch(klic, { CHILD_NAME: 'Ema' });
       if (co === 'oddělení') patch(klic, { oddeleni: 'EKG' });
+      if (co === 'název') patch(klic, { nazev: 'Bruno II' });
+      if (co === 'místnost') patch(klic, { umisteni: 'Pokoj 7' });
       if (co === 'hovor') s.link.zive.set(klic, { v_rozhovoru: true });
       if (co === 'aktualizace') s.link.zive.set(klic, { nepotvrzeno: 'ota' });
       return patch(klic, zmena);
@@ -512,14 +536,16 @@ describe('Cíl předání při souběžných změnách', () => {
     expect(r.statusCode).toBe(409);
     expect(s.navstevy.podleId(navsteva)?.stav).toBe('ceka');
     expect(s.zarizeni().CHILD_NAME).toBe(co === 'obsazení' ? 'Ema' : '');
+    if (co === 'název') expect(s.zarizeni().nazev).toBe('Bruno II');
+    if (co === 'místnost') expect(s.zarizeni().umisteni).toBe('Pokoj 7');
     expect(s.ucty.zaznamy).toEqual([]);
     expect(s.volaniFaze2).toEqual([]);
     expect(s.link.prikazy).toEqual([]);
   });
 
-  it('údaje návštěvy přebere z posledního načtení YAML, pokud místnost nebyla zadána', async () => {
+  it('ve vývoji bez cíle a nové místnosti převezme údaje z posledního načtení YAML', async () => {
     const s = await server(true);
-    const vyber = { ...vybrane(s), umisteni: undefined };
+    const vyber = { ...VYDAT, umisteni: undefined };
     const patch = s.store.patch.bind(s.store);
     vi.spyOn(s.store, 'patch').mockImplementationOnce((klic, zmena) => {
       patch(klic, { nazev: 'Bruno II', umisteni: 'Pokoj 7' });
@@ -563,7 +589,7 @@ describe('Cíl předání při souběžných změnách', () => {
     expect(s.ucty.zaznamy.map((z) => z.akce)).toEqual(['vydat']);
   });
 
-  it.each(['párování', 'relace', 'návštěva'])('po zápisu se změní %s, Centrum nepošle profil a vrátí nejistý výsledek', async (co) => {
+  it.each(['párování', 'relace', 'návštěva', 'název', 'místnost', 'místnost v knize'])('po zápisu se změní %s, Centrum nepošle profil a vrátí nejistý výsledek', async (co) => {
     const s = await server(true);
     s.link.pripojene.add(id);
     const vydat = s.navstevy.vydat.bind(s.navstevy);
@@ -573,6 +599,9 @@ describe('Cíl předání při souběžných změnách', () => {
         if (co === 'párování') vi.spyOn(faze2, 'overlay').mockImplementation((ds) => ds.map((d) => ({ ...d, mac: '' })));
         if (co === 'relace') s.ucty.sluzba.relace.ukoncit(s.sestra.cookie.split('=')[1]);
         if (co === 'návštěva') s.navstevy.ukoncit(id);
+        if (co === 'název') s.store.patch(id, { nazev: 'Bruno II' });
+        if (co === 'místnost') s.store.patch(id, { umisteni: 'Pokoj 7' });
+        if (co === 'místnost v knize') s.navstevy.upravit(id, { umisteni: 'Pokoj 7' });
       });
       return n;
     });
