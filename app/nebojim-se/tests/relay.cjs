@@ -205,6 +205,19 @@ test('Relay obnoví návštěvu i domácí účet a oddělí obě rodiny při p�
   assert.ok(druhyDomov.zpravy.every((z) => !z.medvidek || z.medvidek.zapujcka.od === nove.od));
   assert.equal(zpravyB.filter((p) => p.nalehave).length, 1);
   assert.ok(!zpravyB.some((p) => stav().schranka.some((z) => z.id === p.id)));
+  // Smíšený výběr nesmí na serveru přečíst ani platnou část. Nepotvrzenou žádost neopakujeme.
+  const vlastni = stav().schranka.find((p) => !p.precteno);
+  const cizi = zpravyB.find((p) => p.nalehave);
+  assert.ok(vlastni && cizi);
+  const potvrdit = (zpravy) => pozadavek(domaA, 'upozorneni/precteno', { zpravy });
+  await assert.rejects(potvrdit([vlastni.id, cizi.id]), { status: 409 });
+  await assert.rejects(pozadavek(domaA, 'upozorneni/precteno', {}), { status: 400 });
+  await doma.obnovit();
+  assert.equal(stav().schranka.find((p) => p.id === vlastni.id)?.precteno, false);
+  assert.deepEqual(await potvrdit([vlastni.id]), { ok: true, zpravy: [vlastni.id] });
+  await doma.obnovit();
+  assert.equal(stav().schranka.find((p) => p.id === vlastni.id)?.precteno, true);
+  assert.deepEqual(await pozadavek(domaB, 'upozorneni'), zpravyB);
   assert.equal(stav().nalehave, null);
   ucty.aktivace(a.u.id);
   await overit(() => !stav().odemceno, 'Nová aktivace odpojila původní telefon');
