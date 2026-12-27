@@ -1,12 +1,12 @@
 /**
- * FÁZE 5 – KONTRAKT: režim vyšetření, strach před/po, předání pro sestru, jazyk dítěte, výsledky, prezentace.
- * Vlastník: orchestrátor. Drát: shared/protokol.ts (MsgFaze, MsgStrach, MsgSouhrn, KROKY_VYSETRENI, JAZYKY).
+ * Návštěvy, hodnocení strachu před vyšetřením a po něm, předání pro sestru a výsledky.
+ * Sdílené zprávy medvídka, kroky a jazyky jsou v shared/protokol.ts.
  *
- * NÁVŠTĚVA = jedno dítě u jednoho medvídka: vzniká při „Vydat dítěti“, končí „Vrátit“.
- *   Úložiště data/navstevy.jsonl (append; stav se skládá přehráním), gitignore.
- *   SOUKROMÍ: jméno, věk a text souhrnu se po retenci (nastaveni.upozorneni.retence_hodin, výchozí 24 h od konce)
- *   ANONYMIZUJÍ (dite_jmeno '', dite_vek '', souhrn null, anonymizovano true). Čísla (strach, časy kroků,
- *   vyšetření, oddělení, jazyk) zůstávají pro Výsledky navždy. Smazání zařízení návštěvy nesmaže.
+ * Návštěvu lze naplánovat předem bez medvídka nebo založit při vydání. Při vrácení končí.
+ * Kniha v data/navstevy.jsonl po uplynutí nastavené doby od konce při údržbě odstraní
+ * jméno, věk, souhrn, propojení na pacienta v nemocnici, umístění, plánovaný termín a volný text z plánu.
+ * Hodnocení, časy kroků, vyšetření, oddělení a jazyk zůstávají pro Výsledky.
+ * Smazáním zařízení se jeho návštěvy nesmažou.
  *
  * Server zpracuje zprávy medvídka:
  *   faze    → aktivní návštěva: faze_aktualni, a do casova_osa přidá { krok, cas } (jen když se krok změnil)
@@ -16,17 +16,18 @@
  *   replika → beze změny ukládání; preklad / preklad_dite se uloží k replice (UlozenaUdalost)
  * Bez aktivní návštěvy (medvídek nevydaný) se faze/strach/souhrn uloží do návštěvy „bez vydání“ (dite_jmeno '').
  *
- * API (cookie relace; sestra jen svá oddělení, jinak 403; vše do Záznamu činností):
+ * API vyžaduje cookie přihlášeného uživatele. Sestra vidí jen povolená oddělení.
+ * V provozu patří do těla pokynů faze, souhrn, rict a jazyk také navsteva (UUID nebo výslovné null).
  *   POST /api/zarizeni/:id/faze      body { faze: Krok }              -> PrikazVysledek   (audit 'faze')
  *   POST /api/zarizeni/:id/souhrn                                     -> PrikazVysledek   (audit 'souhrn_vyzadan')
  *   POST /api/zarizeni/:id/rict      body { text (≤500), hlas: 'sestra'|'hugo' } -> PrikazVysledek (audit 'zprava_diteti', BEZ textu)
  *   POST /api/zarizeni/:id/jazyk     body { jazyk: Jazyk }            -> Device (uloží device.jazyk + config push; audit 'jazyk')
  *   POST /api/zarizeni/:id/vydat     body VydatRequest + jazyk?: Jazyk (výchozí 'cs') → založí Navsteva
- *   GET  /api/navstevy?od=&do=&oddeleni=&vysetreni=&zarizeni=       -> Navsteva[] (nejnovější první)
+ *   GET  /api/navstevy?stav=ceka|probiha|hotovo|uzavreno            -> Navsteva[] (nejnovější první, další filtry od, do, oddeleni, vysetreni a zarizeni)
  *   GET  /api/vysledky?obdobi=den|tyden|mesic|vse&oddeleni=&vysetreni= -> Vysledky
  *   GET  /api/vysledky?…&format=csv  -> text/csv (UTF-8 BOM, středník; řádek na návštěvu; ochrana proti vzorcům)
- * SSE „snapshot“ navíc: navstevy: Record<zarizeniId, Navsteva> (jen AKTIVNÍ návštěvy, filtrováno podle oddělení;
- *   zamčená relace: bez dite_jmeno/dite_vek/souhrn).
+ *        CSV vyžaduje X-Hugo-Pohled z aktuálního účtu a úspěšný zápis export_vysledku do záznamu činností.
+ * SSE „snapshot“ nese v navstevy pouze aktivní návštěvy podle oddělení, na zámku prázdný objekt.
  */
 import type { Jazyk, Krok } from './protokol';
 
@@ -38,7 +39,7 @@ export interface Navsteva {
   nazev_zarizeni: string;
   oddeleni: string;
   umisteni: string;
-  /** odber | ekg | uzv | jine ('' = odber) */
+  /** odber | ekg | uzv | jine. Prázdná hodnota znamená bez vyšetření a do Výsledků nepatří. */
   vysetreni: string;
   jazyk: Jazyk;
   dite_jmeno: string;

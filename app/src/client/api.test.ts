@@ -15,6 +15,106 @@ describe('obnovení účtu na sdíleném zařízení', () => {
   };
   const platny = { prvniSpusteni: false, uzivatel: sestra, zamceno: false, revize_pohledu: '00000000-0000-4000-8000-000000000001' };
 
+  describe('stažení potvrzeného souboru', () => {
+    const url = api.vysledkyCsvUrl({ obdobi: 'den', oddeleni: 'Odběry' });
+    const soubor = 'vysledky.csv';
+    const priloha = (nazev: string = soubor, data = 'Datum;Čas') => new Response(data, { headers: {
+      'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${nazev}"`,
+    } });
+
+    it('po přenosu ověří účet samostatným dotazem bez použití mezipaměti', async () => {
+      nastavitPohled(platny.revize_pohledu);
+      for (const [cesta, jmeno] of [[url, soubor], [api.zaznamCsvUrl(), 'zaznam-cinnosti.csv']] as const) {
+        const sit = vi.fn().mockResolvedValueOnce(priloha(jmeno)).mockResolvedValueOnce(Response.json(platny));
+        vi.stubGlobal('fetch', sit);
+        const { signal } = new AbortController();
+        const data = await api.stahnoutCsv(cesta, jmeno, signal);
+        expect(await data.text()).toBe('Datum;Čas');
+        expect(sit.mock.calls.map(([adresa]) => adresa)).toEqual([cesta, '/api/ucet/stav']);
+        for (const [, volby] of sit.mock.calls) {
+          expect(volby).toMatchObject({ cache: 'no-store', credentials: 'same-origin', mode: 'same-origin', redirect: 'error' });
+          expect(volby.signal).toBe(signal);
+        }
+        expect(new Headers(sit.mock.calls[0][1].headers).get('X-Hugo-Pohled')).toBe(platny.revize_pohledu);
+      }
+    });
+
+    it('bez pohledu nebo s jinou cílovou adresou neodešle žádost', async () => {
+      const sit = vi.fn();
+      vi.stubGlobal('fetch', sit);
+      const { signal } = new AbortController();
+      await expect(api.stahnoutCsv(url, soubor, signal)).rejects.toThrow();
+      nastavitPohled(platny.revize_pohledu);
+      for (const adresa of [api.zaznamCsvUrl(), 'https://jinde.example' + url, url + '&format=csv', url + '#x',
+        '/api/vysledky?format=json', '/api/zarizeni/1/config.h?format=csv']) {
+        await expect(api.stahnoutCsv(adresa, soubor, signal)).rejects.toThrow();
+      }
+      expect(sit).not.toHaveBeenCalled();
+    });
+
+    it('nevydá chybu, prázdnou odpověď ani přílohu jiného typu', async () => {
+      nastavitPohled(platny.revize_pohledu);
+      for (const res of [
+        new Response('podrobnosti serveru', { status: 500 }), new Response(null, { status: 204 }),
+        new Response('podrobnosti serveru', { headers: { 'Content-Type': 'text/csv' } }),
+        priloha(soubor, ''), priloha('zaznam-cinnosti.csv'), Response.json({ chyba: 'podrobnosti serveru' }),
+      ]) {
+        const sit = vi.fn().mockResolvedValueOnce(res);
+        vi.stubGlobal('fetch', sit);
+        await expect(api.stahnoutCsv(url, soubor, new AbortController().signal)).rejects.toThrow(/^Centrum nemohlo/);
+        expect(sit).toHaveBeenCalledTimes(1);
+      }
+    });
+
+    it('ohlásí změnu sdíleného účtu nebo zámek i těsně po přenosu', async () => {
+      nastavitPohled(platny.revize_pohledu);
+      const zmena = vi.fn();
+      const konec = odebiratZmenyRelace(zmena);
+      try {
+        for (const stav of [
+          { ...platny, zamceno: true }, { ...platny, revize_pohledu: '00000000-0000-4000-8000-000000000002' },
+          { prvniSpusteni: false, uzivatel: null, zamceno: false }, { neplatne: true },
+        ]) {
+          vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(priloha()).mockResolvedValueOnce(Response.json(stav)));
+          await expect(api.stahnoutCsv(url, soubor, new AbortController().signal)).rejects.toThrow();
+        }
+        const nesoulad = new Response(null, { status: 409, headers: { 'X-Hugo-Obnovit-Ucet': '1' } });
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(nesoulad));
+        await expect(api.stahnoutCsv(url, soubor, new AbortController().signal)).rejects.toThrow();
+        expect(zmena.mock.calls).toEqual([[423], ['jinyPohled'], [401], ['jinyPohled']]);
+      } finally { konec(); }
+    });
+
+    it('po zrušení nebo výměně výběru zahodí i právě dočtený soubor', async () => {
+      for (const zrusit of [true, false]) {
+        nastavitPohled(platny.revize_pohledu);
+        const rizeni = new AbortController();
+        const res = priloha();
+        vi.spyOn(res, 'blob').mockImplementation(async () => {
+          if (zrusit) rizeni.abort();
+          else nastavitPohled('00000000-0000-4000-8000-000000000002');
+          return new Blob(['Řádek']);
+        });
+        const sit = vi.fn().mockResolvedValueOnce(res);
+        vi.stubGlobal('fetch', sit);
+        await expect(api.stahnoutCsv(url, soubor, rizeni.signal)).rejects.toThrow();
+        expect(sit).toHaveBeenCalledTimes(1);
+      }
+    });
+  });
+
+  it('připojí jednorázovou revizi nastavení a při nejasném výsledku neopakuje zápis', async () => {
+    const revize = '00000000-0000-4000-8000-000000000003';
+    const sit = vi.fn().mockResolvedValueOnce(Response.json({ ok: true }));
+    vi.stubGlobal('fetch', sit);
+    expect(api.configHUrl('hugo-01', revize)).toBe('/api/zarizeni/hugo-01/config.h?stahnout=1&revize_exportu=' + revize);
+    await expect(api.zapsatFirmware('hugo-01', revize)).rejects.toThrow(/^Odpověď HUGO Centra/);
+    expect(sit).toHaveBeenCalledTimes(1);
+    expect(sit).toHaveBeenCalledWith('/api/zarizeni/hugo-01/zapsat-firmware', expect.objectContaining({
+      method: 'POST', body: JSON.stringify({ revize_exportu: revize }),
+    }));
+  });
+
   it('přenáší označení otevřené stránky jen v hlavičce chráněných dotazů', async () => {
     const revize = '00000000-0000-4000-8000-000000000001';
     nastavitPohled(revize);

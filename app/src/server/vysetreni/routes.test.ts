@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Snapshot } from '../../shared/schema.js';
 import { testovaciServer, type TestovaciServer } from '../routes/testovaci-server.js';
+import { tokenZCookie } from '../ucty/pristup.js';
 import { snapshotProPohled } from '../ucty/pohled.js';
 import { verejny } from '../ucty/uloziste.js';
 
@@ -228,9 +229,37 @@ describe('GET /api/navstevy a /api/vysledky', () => {
     expect((await s.app.inject({ method: 'GET', url: '/api/vysledky', headers: { ...s.spravce, 'sec-fetch-site': 'cross-site' } })).statusCode).toBe(403);
   });
 
+  it('nevydá ani nezaeviduje soubor pro jiný účet, zámek nebo neplatný dotaz', async () => {
+    const s = await sDaty();
+    const headers = cizi(s);
+    const p = s.ucty.sluzba.prihlaseny(tokenZCookie({ headers }))!;
+    const platne = { ...headers, 'x-hugo-pohled': p.relace.revizePohledu };
+    const url = '/api/vysledky?format=csv&obdobi=tyden';
+    for (const h of [headers, { ...s.spravce, 'x-hugo-pohled': p.relace.revizePohledu }]) {
+      const odmitnuto = await get(s, url, h);
+      expect(odmitnuto.statusCode).toBe(409);
+      expect(odmitnuto.headers['x-hugo-obnovit-ucet']).toBe('1');
+      expect(odmitnuto.headers['content-disposition']).toBeUndefined();
+      expect(odmitnuto.body).not.toMatch(/Ema|Petr|jehly/);
+    }
+    const head = await s.app.inject({ method: 'HEAD', url, headers: platne });
+    expect(head.statusCode).toBe(405);
+    expect(head.headers.allow).toBe('GET');
+    for (const chybny of ['&oddelen=EKG', '&format=csv', '&vysetreni=ekg&vysetreni=uzv']) {
+      expect((await get(s, url + chybny, platne)).statusCode).toBe(400);
+    }
+    s.ucty.sluzba.zamknout(p);
+    expect((await get(s, url, platne)).statusCode).toBe(423);
+    s.ucty.sluzba.odhlasit(p.token);
+    expect((await get(s, url, platne)).statusCode).toBe(401);
+    expect(akce(s, 'export_vysledku')).toEqual([]);
+  });
+
   it('CSV: přílohou, jen povolená oddělení, a zapíše export_vysledku', async () => {
     const s = await sDaty();
-    const r = await get(s, '/api/vysledky?format=csv&obdobi=tyden', cizi(s));
+    const headers = cizi(s);
+    const p = s.ucty.sluzba.prihlaseny(tokenZCookie({ headers }))!;
+    const r = await get(s, '/api/vysledky?format=csv&obdobi=tyden', { ...headers, 'x-hugo-pohled': p.relace.revizePohledu });
     expect(r.statusCode).toBe(200);
     expect(r.headers['content-type']).toBe('text/csv; charset=utf-8');
     expect(r.headers['content-disposition']).toBe('attachment; filename="vysledky.csv"');

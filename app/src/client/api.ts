@@ -38,20 +38,25 @@ const BEZ_POHLEDU = /^\/api\/ucet\/(stav|prihlasit|prvni-spravce)$/;
 const NEDOSTUPNE = 'HUGO Centrum neodpovídá. Zkontrolujte připojení a zkuste to znovu.';
 const NEPLATNA_ODPOVED = 'Odpověď HUGO Centra se nepodařilo načíst. Obnovte stránku a zkontrolujte stav.';
 
+function overitRelaciOdpovedi(res: Response, url: string, pohled?: string): void {
+  if (pohled !== revizePohledu()) return;
+  if (jinyPohled(res)) oznamitRelaci('jinyPohled');
+  else if ((res.status === 401 || res.status === 423) && !BEZ_OZNAMENI.test(url)) oznamitRelaci(res.status);
+}
+
+const MISTNI = { mode: 'same-origin', credentials: 'same-origin', cache: 'no-store', redirect: 'error' } as const;
+
 async function pozadavek<T>(url: string, init: RequestInit): Promise<T> {
   const pohled = revizePohledu();
   const hlavicky = BEZ_POHLEDU.test(url) ? init.headers : hlavickyPohledu(init.headers);
   let res: Response;
   try {
-    res = await fetch(url, { ...init, headers: hlavicky, credentials: 'same-origin', cache: 'no-store' });
+    res = await fetch(url, { ...init, ...MISTNI, headers: hlavicky });
   } catch {
     throw new ApiChyba(0, { chyba: NEDOSTUPNE });
   }
   if (res.status === 204) return undefined as T;
-  if (pohled === revizePohledu()) {
-    if (jinyPohled(res)) oznamitRelaci('jinyPohled');
-    else if ((res.status === 401 || res.status === 423) && !BEZ_OZNAMENI.test(url)) oznamitRelaci(res.status);
-  }
+  if (!init.signal?.aborted) overitRelaciOdpovedi(res, url, pohled);
   const data = await res.json().catch(() => undefined);
   if (!res.ok) {
     // Chybové stránky prostředníka ani interní texty Fastify do rozhraní nepatří.
@@ -156,10 +161,15 @@ export const api = {
   smazatFakt: (id: string, index: number, navsteva: string | null) => call<Device>('DELETE', `/api/zarizeni/${e(id)}/pamet/${index}`, { navsteva }),
   smazatPamet: (id: string, navsteva: string | null) => call<Device>('DELETE', `/api/zarizeni/${e(id)}/pamet`, { navsteva }),
   diagnostika: (id: string) => call<Diagnostika>('GET', `/api/zarizeni/${e(id)}/diagnostika`),
-  exportNahled: (id: string) => call<ExportNahled>('GET', `/api/zarizeni/${e(id)}/export`),
+  exportNahled: (id: string, signal?: AbortSignal) => call<ExportNahled>('GET', `/api/zarizeni/${e(id)}/export`, undefined, signal),
   /** URL pro <a href download> – soubor obsahuje tajemství, nenačítat přes fetch */
-  configHUrl: (id: string) => `/api/zarizeni/${e(id)}/config.h?stahnout=1`,
-  zapsatFirmware: (id: string) => call<ZapisVysledek>('POST', `/api/zarizeni/${e(id)}/zapsat-firmware`),
+  configHUrl: (id: string, revize: string) => `/api/zarizeni/${e(id)}/config.h?stahnout=1&revize_exportu=${e(revize)}`,
+  zapsatFirmware: (id: string, revize: string) => sLhutou(async (signal) => {
+    const vysledek = await call<ZapisVysledek>('POST', `/api/zarizeni/${e(id)}/zapsat-firmware`, { revize_exportu: revize }, signal);
+    if (vysledek?.ok !== true || !vysledek.cesta || typeof vysledek.cesta !== 'string'
+      || (vysledek.zaloha !== null && typeof vysledek.zaloha !== 'string')) throw new ApiChyba(200, { chyba: NEPLATNA_ODPOVED });
+    return vysledek;
+  }, 15_000, () => new ApiChyba(408, { chyba: 'Centrum nepotvrdilo zápis. Zkontrolujte soubor ve složce firmwaru.' })),
   ulozitNastaveni: (patch: SettingsPatch) => call<Settings>('PUT', '/api/nastaveni', patch),
   tajne: () => call<TajnaHodnota[]>('GET', '/api/tajne'),
   zmenitTajne: (klic: string, hodnota: string) => call<TajnaHodnota>('PUT', `/api/tajne/${e(klic)}`, { hodnota }),
@@ -221,8 +231,9 @@ export const api = {
       call<{ ok: true }>('POST', `/api/zarizeni/${e(id)}/domov/konec`, { ucet, od }, signal),
   },
   /* FÁZE 5 – Výsledky */
-  vysledky: (f: FiltrVysledku) => call<Vysledky>('GET', `/api/vysledky${dotazVysledku(f)}`),
-  /** URL pro <a href download>; prohlížeč pošle cookie relace sám */
+  stahnoutCsv,
+  vysledky: (f: FiltrVysledku, signal?: AbortSignal) => call<Vysledky>('GET', `/api/vysledky${dotazVysledku(f)}`, undefined, signal),
+  /** Pouze přes stahnoutCsv, které ověří oprávnění i po přenosu. */
   vysledkyCsvUrl: (f: FiltrVysledku) => `/api/vysledky${dotazVysledku(f, 'csv')}`,
   firmwarePrehled: () => sLhutouFirmwaru((signal) =>
     call<{ povoleno: boolean; soubory: FirmwareSoubor[] }>('GET', '/api/firmware/prehled', undefined, signal)),
@@ -271,16 +282,16 @@ export const api = {
     nastavitPin: (pin: string | null, heslo: string) => zmenitUcet('pin', { pin, heslo }),
   },
   uzivatele: {
-    seznam: () => call<UzivatelVerejny[]>('GET', '/api/uzivatele'),
+    seznam: (signal?: AbortSignal) => call<UzivatelVerejny[]>('GET', '/api/uzivatele', undefined, signal),
     pridat: (b: NovyUzivatel) => call<{ uzivatel: UzivatelVerejny; docasne_heslo: string }>('POST', '/api/uzivatele', b),
     upravit: (id: string, b: UpravaUzivatele) => call<UzivatelVerejny>('PUT', `/api/uzivatele/${e(id)}`, b),
     resetHesla: (id: string) => call<{ docasne_heslo: string }>('POST', `/api/uzivatele/${e(id)}/reset-hesla`),
     deaktivovat: (id: string) => call<UzivatelVerejny>('POST', `/api/uzivatele/${e(id)}/deaktivovat`),
     aktivovat: (id: string) => call<UzivatelVerejny>('POST', `/api/uzivatele/${e(id)}/aktivovat`),
   },
-  zaznamCinnosti: (f: FiltrZaznamu = {}) => call<ZaznamCinnosti[]>('GET', `/api/zaznam-cinnosti${dotazZaznamu(f)}`),
-  /** URL pro <a href download>; prohlížeč pošle cookie relace sám */
-  zaznamCsvUrl: (f: FiltrZaznamu = {}) => `/api/zaznam-cinnosti${dotazZaznamu({ ...f, format: 'csv' })}`,
+  zaznamCinnosti: (f: FiltrZaznamu = {}, signal?: AbortSignal) => call<ZaznamCinnosti[]>('GET', `/api/zaznam-cinnosti${dotazZaznamu(f)}`, undefined, signal),
+  /** Pouze přes stahnoutCsv, které ověří oprávnění i po přenosu. */
+  zaznamCsvUrl: (f: FiltrZaznamu = {}) => `/api/zaznam-cinnosti${dotazZaznamu(f, 'csv')}`,
 };
 
 export interface FiltrVysledku { obdobi: Vysledky['obdobi']; oddeleni?: string; vysetreni?: string }
@@ -291,13 +302,51 @@ function dotazVysledku(f: FiltrVysledku, format?: 'csv'): string {
   return `?${p.toString()}`;
 }
 
-export interface FiltrZaznamu { od?: string; do?: string; uzivatel?: string; format?: 'csv' }
+export interface FiltrZaznamu { od?: string; do?: string; uzivatel?: string }
 
-function dotazZaznamu(f: FiltrZaznamu): string {
+function dotazZaznamu({ od, do: doD, uzivatel }: FiltrZaznamu, format?: 'csv'): string {
   const p = new URLSearchParams();
-  for (const [k, v] of Object.entries(f)) if (v) p.set(k, v);
+  for (const [k, v] of Object.entries({ od, do: doD, uzivatel, format })) if (v) p.set(k, v);
   const t = p.toString();
   return t ? `?${t}` : '';
+}
+
+export type SouborCsv = 'vysledky.csv' | 'zaznam-cinnosti.csv';
+
+const CESTA_CSV: Record<SouborCsv, string> = {
+  'vysledky.csv': '/api/vysledky',
+  'zaznam-cinnosti.csv': '/api/zaznam-cinnosti',
+};
+
+/** První kontrolu účtu dělá server před exportem. V průběhu přenosu se může sdílená cookie změnit. */
+async function stahnoutCsv(url: string, soubor: SouborCsv, signal: AbortSignal): Promise<Blob> {
+  const cesta = CESTA_CSV[soubor];
+  const format = new URLSearchParams(url.slice(cesta.length + 1)).getAll('format');
+  const pohled = revizePohledu();
+  const chyba = () => new ApiChyba(0, { chyba: 'Centrum nemohlo připravit soubor. Zkuste to znovu.' });
+  if (!url.startsWith(cesta + '?') || url.includes('#') || format.length !== 1 || format[0] !== 'csv') throw chyba();
+  const stalePlati = () => {
+    if (signal.aborted || !pohled || pohled !== revizePohledu()) throw chyba();
+  };
+  stalePlati();
+  const res = await fetch(url, { ...MISTNI, headers: hlavickyPohledu(), signal });
+  stalePlati();
+  overitRelaciOdpovedi(res, url, pohled);
+  if (res.status === 403) throw new ApiChyba(403, { chyba: 'K tomuto souboru nemáte přístup.' });
+  if (res.status !== 200 || res.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'text/csv'
+    || res.headers.get('content-disposition') !== `attachment; filename="${soubor}"`) throw chyba();
+
+  const data = await res.blob();
+  stalePlati();
+  if (!data.size) throw chyba();
+  // Stav načteme vždy až po posledním bajtu. Dříve zahájený dotaz by mohl vrátit původní účet.
+  const stav = overitUcet(await call<unknown>('GET', '/api/ucet/stav', undefined, signal));
+  stalePlati();
+  if (!stav.uzivatel || stav.revize_pohledu !== pohled || stav.uzivatel.musi_zmenit_heslo || stav.zamceno) {
+    oznamitRelaci(!stav.uzivatel ? 401 : stav.revize_pohledu === pohled && stav.zamceno ? 423 : 'jinyPohled');
+    throw chyba();
+  }
+  return data;
 }
 
 /** SSE může fungovat i při výpadku jednotlivé odpovědi. Medvídek má na potvrzení 8 s. */
