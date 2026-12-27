@@ -18,7 +18,13 @@ import { ChybaDomova, Nastaveni } from './ucty.js';
 
 const Aktivace = z.object({ kod: z.string().max(20), pin: z.string().max(12) }).strict();
 const Prihlaseni = z.object({ ucet: z.string().max(64), pin: z.string().max(12) }).strict();
-const Precteno = z.object({ id: z.string().uuid().optional() }).strict();
+const Precteno = z.union([
+  z.object({ id: z.string().uuid() }).strict(),
+  z.object({
+    zpravy: z.array(z.string().uuid()).min(1).max(100)
+      .refine((ids) => new Set(ids).size === ids.length, 'Každou zprávu vyberte jen jednou.'),
+  }).strict(),
+]);
 const NovyUcet = z.object({
   oddeleni: z.string().trim().min(1, 'Vyberte oddělení.').max(80),
   jmeno: z.string().trim().min(1, 'Zadejte jméno rodiče.').max(60),
@@ -65,12 +71,14 @@ export function vytvoritDomov(d: ZavislostiDomova) {
         return { status: 200, telo: sluzba.zmenitNastaveni(id, od, nastaveni) };
       }
       if (metoda === 'POST' && cesta === '/api/rodic/medvidek/najit') {
-        return { status: 200, telo: await sluzba.najit(id, validBody(Prikaz, telo).od) };
+        const { od } = validBody(Prikaz, telo);
+        return { status: 200, telo: await sluzba.najit(id, od, () => ucty.overit(token)) };
       }
       if (metoda === 'GET' && cesta === '/api/rodic/upozorneni') return { status: 200, telo: sluzba.schranka(id) };
       if (metoda === 'POST' && cesta === '/api/rodic/upozorneni/precteno') {
-        sluzba.precteno(id, validBody(Precteno, telo ?? {}).id);
-        return { status: 200, telo: { ok: true } };
+        const vyber = validBody(Precteno, telo);
+        sluzba.precteno(id, 'id' in vyber ? [vyber.id] : vyber.zpravy);
+        return { status: 200, telo: 'id' in vyber ? { ok: true } : { ok: true, zpravy: vyber.zpravy } };
       }
       return { status: 404, telo: { chyba: 'Neznámá cesta.' } };
     } catch (e) {

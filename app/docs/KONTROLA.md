@@ -16,7 +16,7 @@ Kontrola běží bez připojení k síti. Nic neinstaluje, nespouští Centrum a
 | `1` | **CHYBA** označuje problém se spuštěním nebo riziko pro data. | Před nasazením opravte uvedené nastavení a kontrolu zopakujte. |
 | `2` | Kontrolu se nepodařilo dokončit. | Ověřte místní cesty, oprávnění ke čtení a typ souborů. Použijte běžné soubory bez odkazů. |
 
-Stejnou kontrolu spustíte přímo příkazem `node --import tsx scripts/kontrola.ts`. Příkaz potřebuje připravené závislosti včetně `tsx` a Node.js alespoň 20. Doporučená verze je 22 nebo novější. Pokud se nástroj vůbec nespustí, ověřte instalaci podle [příručky pro spuštění](SPUSTENI.md).
+Stejnou kontrolu spustíte přímo příkazem `node --import tsx scripts/kontrola.ts`. Příkaz potřebuje připravené závislosti včetně `tsx`. Pro provoz použijte podporované vydání Node.js LTS od verze 22 výše. Pokud se nástroj vůbec nespustí, ověřte instalaci podle [příručky pro spuštění](SPUSTENI.md).
 
 ## První instalace a aktualizace
 

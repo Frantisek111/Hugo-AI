@@ -6,6 +6,8 @@ Začněte na jednom oddělení s jedním medvídkem. Celou zkoušku proveďte v 
 
 ## Co ověřit společně
 
+Správce porovná zvolenou verzi s [výsledky technického ověření](OVERENI.md). Výsledky z jiného vydání uveďte zvlášť. Pro zkoušku na oddělení použijte stejnou verzi, jakou chcete následně nasadit.
+
 | Kdo | Zkouška a doklad pro rozhodnutí |
 | --- | --- |
 | Vedoucí oddělení | S personálem vymezte účel, rozsah, délku zkoušky a odpovědnost za každou směnu. Projděte české texty [přípravy dítěte](../nebojim-se/docs/LEKCE.md) i odpovědi konkrétního medvídka. Dohodněte, kdy použití přerušit a jak může rodina účast odmítnout nebo ukončit. |
@@ -53,7 +55,8 @@ Během načítání kódu telefonem vyvolejte na jiné zkušební návštěvě p
 1. U čekající návštěvy zvolte **Pozvat rodiče**. Na druhé stanici pozvánku nahraďte. Po aktualizaci musí první kód zmizet. Ověřte, že se s ním telefon nepřipojí. S novým kódem zkontrolujte adresu a průběh návštěvy v telefonu.
 2. V části **Zápůjčky domů** vyzkoušejte dvě rodiny se stejnými jmény. Účty rozlište podle čísla a času založení. Ověřte příjemce postupem pracoviště. Vystavte samostatný aktivační kód a zkontrolujte připojení v části **Můj Hugo**. Čtečka zde musí odmítnout QR kód k návštěvě.
 3. Zvolte **Půjčit domů**. Porovnejte označení medvídka a termín vrácení. Při ztrátě odpovědi zvolte **Zkontrolovat přehled**. Před předáním ověřte v Centru i v telefonu správného medvídka a stejný termín. Při rozporu přístroj nepředávejte.
-4. Vezměte medvídka zpět na oddělení a teprve poté potvrďte vrácení. Ověřte smazání paměti. Po obnovení spojení už telefon nesmí medvídka ovládat. Zprávy o zápůjčce zůstávají ve správném účtu za PINem.
+4. V části **Můj Hugo** otevřete zprávy. Během označování starších zpráv jako přečtených vyvolejte ve zkušebním prostředí další přivolání. Po obnovení schránky musí nová zpráva zůstat nepřečtená. Převzetí přivolání personálem ověřte samostatně.
+5. Vezměte medvídka zpět na oddělení a teprve poté potvrďte vrácení. Ověřte smazání paměti. Po obnovení spojení už telefon nesmí medvídka ovládat. Zprávy o zápůjčce zůstávají ve správném účtu za PINem.
 
 ## Při výpadku nebo nesrovnalosti
 

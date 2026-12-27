@@ -256,17 +256,32 @@ export class SluzbaDomova {
     return this.nastaveni(ucet);
   }
 
-  async najit(ucet: string, od: string): Promise<{ ok: boolean; online: boolean }> {
+  async najit(ucet: string, od: string, overitTelefon: () => string): Promise<{ ok: boolean; online: boolean }> {
     const id = this.nutneZarizeni(ucet, od);
     if (!this.d.spojeni(id)?.pripojeno) return { ok: false, online: false };
-    return { ok: (await this.d.najit(id)).ok, online: true };
+    const revize = this.ucty.ucet(ucet).revize;
+    const { ok } = await this.d.najit(id);
+    // Po odhlášení nesdělovat ani výsledek hledání. Revize odliší dvě zápůjčky se shodným časem.
+    if (overitTelefon() !== ucet) throw new ChybaDomova(401, 'Použijte aktivovaný telefon.');
+    const aktualni = this.platna(id);
+    if (aktualni?.ucet !== ucet || aktualni.od !== od || this.ucty.ucet(ucet).revize !== revize) {
+      throw new ChybaDomova(409, 'Zápůjčka se změnila. Obnovte stav medvídka.');
+    }
+    return { ok, online: true };
   }
 
   schranka(id: string): PolozkaDomov[] { return this.data.schranky[id] ?? []; }
 
-  precteno(id: string, polozka?: string): void {
+  precteno(ucet: string, zpravy: readonly string[]): void {
     this.ucty.zmen((data) => {
-      for (const p of data.schranky[id] ?? []) if (!polozka || p.id === polozka) p.precteno = true;
+      // Mezitím mohla přijít nová zpráva a vytlačit nejstarší položku ze schránky.
+      const schranka = new Map((data.schranky[ucet] ?? []).map((p) => [p.id, p]));
+      const vybrane = zpravy.map((id) => {
+        const polozka = schranka.get(id);
+        if (!polozka) throw new ChybaDomova(409, 'Výběr zpráv už není platný. Obnovte schránku.');
+        return polozka;
+      });
+      for (const polozka of vybrane) polozka.precteno = true;
     });
   }
 

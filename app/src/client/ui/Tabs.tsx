@@ -27,8 +27,6 @@ type Directions = 'none' | 'left' | 'right' | 'both';
 const arrowStyle = 'mx-1 min-h-touch min-w-touch focus-visible:-outline-offset-2';
 
 function directions(pane: HTMLDivElement): Directions {
-  // Celá šířka před odečtením šipek. Jinak by šipky při zvětšení mohly samy udržovat přetečení.
-  if (pane.scrollWidth <= pane.parentElement!.clientWidth) return 'none';
   if (pane.scrollLeft < 1) return 'right';
   return pane.scrollWidth - pane.clientWidth - pane.scrollLeft < 1 ? 'left' : 'both';
 }
@@ -39,25 +37,56 @@ function reveal(pane: HTMLDivElement, tab: HTMLButtonElement, vertical: boolean)
   if (vertical) {
     if (item.top < view.top) pane.scrollTop += item.top - view.top;
     else if (item.bottom > view.bottom) pane.scrollTop += item.bottom - view.bottom;
-  } else if (!tab.previousElementSibling) pane.scrollLeft = 0;
-  else if (!tab.nextElementSibling) pane.scrollLeft = pane.scrollWidth;
-  else if (item.left < view.left) pane.scrollLeft += item.left - view.left;
-  else if (item.right > view.right) pane.scrollLeft += item.right - view.right;
+  } else if (tab.style.scrollMarginLeft) {
+    pane.scrollLeft += item.left - view.left - parseFloat(tab.style.scrollMarginLeft);
+  }
 }
 
-/** Posuneme pouze řadu. První neúplná záložka bude na začátku další skupiny. */
-function shift(pane: HTMLDivElement, right: boolean) {
-  const view = pane.getBoundingClientRect();
-  const tabs = Array.from(pane.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
-  const next = right
-    ? tabs.find((tab) => tab.getBoundingClientRect().right > view.right + 1)
-    : tabs.reverse().find((tab) => tab.getBoundingClientRect().left < view.left - 1);
-  if (!next || !(right ? next.nextElementSibling : next.previousElementSibling)) {
-    pane.scrollLeft = right ? pane.scrollWidth : 0;
-    return;
+function resetSpacing(tabs: HTMLButtonElement[]) {
+  for (const tab of tabs) {
+    tab.style.marginLeft = '';
+    tab.style.marginRight = '';
+    tab.style.scrollMarginLeft = '';
   }
-  const item = next.getBoundingClientRect();
-  pane.scrollLeft += right ? Math.floor(item.left - view.left) : Math.ceil(item.right - view.right);
+}
+
+/** Ve skupině jsou jen celé záložky. Volné místo patří okrajům skupiny, nikoli tlačítkům. */
+function arrange(pane: HTMLDivElement, row: HTMLDivElement, tabs: HTMLButtonElement[], arrows: boolean) {
+  const frame = pane.parentElement!;
+  const style = getComputedStyle(row);
+  const gap = parseFloat(style.columnGap) || 0;
+  const left = parseFloat(style.paddingLeft);
+  const right = parseFloat(style.paddingRight);
+  const widths = tabs.map((tab) => tab.getBoundingClientRect().width);
+  const total = widths.reduce((sum, w) => sum + w, 0) + gap * (tabs.length - 1);
+  // Počítáme s celou šířkou bez šipek a bez mezer přidaných při minulém měření.
+  const overflow = style.flexWrap === 'nowrap' && total + left + right > frame.clientWidth + 0.5;
+  if (!overflow || !arrows) {
+    resetSpacing(tabs);
+    return overflow;
+  }
+
+  const width = pane.clientWidth;
+  for (let first = 0; first < tabs.length;) {
+    let end = first + 1;
+    let used = widths[first];
+    while (end < tabs.length && used + gap + widths[end] <= width) {
+      used += gap + widths[end++];
+    }
+    const edge = Math.max(0, (width - used) / 2);
+    const start = edge - (first === 0 ? left : 0);
+    const finish = edge - (end === tabs.length ? right : 0);
+    let offset = edge;
+    for (let i = first; i < end; i++) {
+      // Všechny záložky ve skupině mají společný bod přichycení i při přechodu klávesnicí.
+      tabs[i].style.marginLeft = (i === first ? start : 0) + 'px';
+      tabs[i].style.marginRight = (i === end - 1 ? finish : 0) + 'px';
+      tabs[i].style.scrollMarginLeft = offset + 'px';
+      offset += widths[i] + gap;
+    }
+    first = end;
+  }
+  return true;
 }
 
 /**
@@ -69,61 +98,72 @@ export function Tabs({ tabs, value, onChange, ariaLabel, className, orientation 
   const vertical = orientation === 'vertical';
   const track = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  const browsing = useRef(false);
+  const browsing = useRef<HTMLButtonElement | null>(null);
   const [available, setAvailable] = useState<Directions>('none');
   const arrows = !vertical && available !== 'none';
-
-  useLayoutEffect(() => {
-    const pane = track.current;
-    if (!pane) return;
-    browsing.current = false;
-    const selected = refs.current[value];
-    if (selected) reveal(pane, selected, vertical);
-    if (!vertical) setAvailable(directions(pane));
-  }, [value, vertical, arrows]);
+  const ids = JSON.stringify(tabs.map((t) => t.id));
 
   useLayoutEffect(() => {
     const pane = track.current;
     const row = list.current;
     if (!pane || !row) return;
-    // Počet změn nebo nový popisek může změnit délku řady i bez změny šířky okna.
+    const buttons = Array.from(row.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
     const frame = pane.parentElement!;
-    const size = () => vertical ? frame.clientHeight : frame.clientWidth;
-    let previousSize = size();
+    let previousSize = frame.clientWidth;
+    const measure = () => {
+      if (frame.clientWidth !== previousSize) browsing.current = null;
+      previousSize = frame.clientWidth;
+      const overflow = !vertical && arrange(pane, row, buttons, arrows);
+      const target = browsing.current && row.contains(browsing.current)
+        ? browsing.current : row.querySelector<HTMLButtonElement>('[aria-selected="true"]');
+      if (target) reveal(pane, target, vertical);
+      setAvailable(overflow ? directions(pane) : 'none');
+    };
+    measure();
+    // Sledujeme samotná tlačítka. Přidané mezery tak nespouštějí další měření.
     let pending = 0;
     const observer = new ResizeObserver(() => {
       cancelAnimationFrame(pending);
-      pending = requestAnimationFrame(() => {
-        const nextSize = size();
-        // Při ručním procházení nesmí aktualizace počtu odsunout právě čtené popisky.
-        if (nextSize !== previousSize) browsing.current = false;
-        previousSize = nextSize;
-        if (!browsing.current) {
-          const selected = row.querySelector<HTMLButtonElement>('[aria-selected="true"]');
-          if (selected) reveal(pane, selected, vertical);
-        }
-        if (!vertical) setAvailable(directions(pane));
-      });
+      pending = requestAnimationFrame(measure);
     });
     observer.observe(frame);
-    observer.observe(row);
+    for (const tab of buttons) observer.observe(tab);
     return () => {
       observer.disconnect();
       cancelAnimationFrame(pending);
+      resetSpacing(buttons);
     };
-  }, [vertical]);
+  }, [vertical, arrows, ids]);
+
+  useLayoutEffect(() => {
+    const pane = track.current;
+    const selected = refs.current[value];
+    browsing.current = null;
+    if (pane && selected) reveal(pane, selected, vertical);
+    if (pane && arrows) setAvailable(directions(pane));
+  }, [value, vertical, arrows]);
 
   function onScroll(pane: HTMLDivElement) {
-    const selected = refs.current[value]?.getBoundingClientRect();
     const view = pane.getBoundingClientRect();
-    browsing.current = !!selected && (selected.left < view.left - 1 || selected.right > view.right + 1);
+    const visible = (tab: Element) => {
+      const item = tab.getBoundingClientRect();
+      return item.left >= view.left - 1 && item.right <= view.right + 1;
+    };
+    const selected = refs.current[value];
+    if (selected && visible(selected)) browsing.current = null;
+    else {
+      const first = Array.from(pane.querySelectorAll<HTMLButtonElement>('[role="tab"]')).find(visible);
+      if (first) browsing.current = first;
+    }
     setAvailable(directions(pane));
   }
 
   function scrollTabs(right: boolean) {
     const pane = track.current;
-    if (!pane) return;
-    shift(pane, right);
+    const row = list.current;
+    if (!pane || !row) return;
+    const step = pane.clientWidth + (parseFloat(getComputedStyle(row).columnGap) || 0);
+    pane.scrollLeft += right ? step : -step;
     onScroll(pane);
   }
 
@@ -154,8 +194,8 @@ export function Tabs({ tabs, value, onChange, ariaLabel, className, orientation 
       )}
       <div
         ref={track}
-        className={vertical ? 'overflow-y-auto p-2' : 'min-w-0 flex-auto overflow-x-auto overflow-y-hidden max-lg:[container-type:inline-size]'}
-        onScroll={vertical ? undefined : (e) => onScroll(e.currentTarget)}
+        className={vertical ? 'overflow-y-auto p-2' : cn('min-w-0 flex-auto overflow-x-auto overflow-y-hidden max-lg:[container-type:inline-size]', arrows && 'snap-x snap-mandatory')}
+        onScroll={arrows ? (e) => onScroll(e.currentTarget) : undefined}
       >
         <div ref={list} role="tablist" aria-label={ariaLabel} aria-orientation={orientation} className={cn('flex gap-1', vertical ? 'flex-col' : 'min-w-max border-b border-border px-4 sm:px-0')}>
           {tabs.map((t, i) => {
@@ -177,7 +217,7 @@ export function Tabs({ tabs, value, onChange, ariaLabel, className, orientation 
                 onKeyDown={(e) => onKey(e, i)}
                 className={cn(
                   'relative inline-flex min-h-9 items-center gap-2 px-3.5 font-medium transition-colors duration-150 coarse:min-h-11',
-                  vertical ? 'rounded text-left' : 'max-lg:max-w-[100cqi] shrink-0 rounded-t [overflow-wrap:anywhere] focus-visible:-outline-offset-2',
+                  vertical ? 'rounded text-left' : 'max-lg:max-w-[100cqi] shrink-0 snap-start rounded-t [overflow-wrap:anywhere] focus-visible:-outline-offset-2',
                   active ? (vertical ? 'bg-accent-soft text-accent-ink' : 'text-text') : 'text-text-muted hover:bg-surface-2 hover:text-text',
                 )}
               >

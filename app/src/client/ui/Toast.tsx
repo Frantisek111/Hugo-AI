@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Component, createContext, createRef, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle, CheckCircle2, Info, OctagonAlert, X } from 'lucide-react';
 import { TONE_SOFT, type Tone } from './Badge';
@@ -43,15 +43,57 @@ const Aplikace = createContext<{ api: ToastApi; umistit: (el: HTMLDivElement | n
 const ZpravaPanelu = createContext<((blokace: string) => ReactNode) | null>(null);
 
 /** Akce z panelu musí být uvnitř jeho dialogu, kde funguje i přecházení klávesnicí. */
-export function ToastPanel({ blokace = '' }: { blokace?: string }) {
+export function ToastPanel({ blokace = '', odeslanePole }: { blokace?: string; odeslanePole?: RefObject<HTMLInputElement> }) {
   const oznameni = useContext(ZpravaPanelu);
   const aplikace = useContext(Aplikace);
   return (
-    <div className="max-h-[30dvh] shrink-0 overflow-y-auto">
+    <OznameniPanelu odeslanePole={odeslanePole}>
       {oznameni?.(blokace)}
       <div ref={aplikace?.umistit} />
-    </div>
+    </OznameniPanelu>
   );
+}
+
+type FokusPanelu = { prvek: HTMLElement; oblast: HTMLElement; zprava: HTMLElement | null } | null;
+
+/** Před odebráním nebo zákazem tlačítka ještě víme, kde byl fokus. Po změně už by to bylo jen body. */
+class OznameniPanelu extends Component<{ children: ReactNode; odeslanePole?: RefObject<HTMLInputElement> }, unknown, FokusPanelu> {
+  private misto = createRef<HTMLDivElement>();
+
+  private zprava() {
+    return this.misto.current?.querySelector<HTMLElement>('[data-zprava-panelu] p[tabindex="-1"]') ?? null;
+  }
+
+  getSnapshotBeforeUpdate(): FokusPanelu {
+    const prvek = document.activeElement;
+    const panel = this.misto.current?.closest('[role="dialog"]');
+    if (!(prvek instanceof HTMLElement) || !panel?.contains(prvek)) return null;
+    const oblast = prvek === this.props.odeslanePole?.current
+      ? panel.querySelector<HTMLElement>('[data-upravy-panelu]')
+      : prvek.closest<HTMLElement>('[data-upravy-panelu], [data-zprava-panelu]');
+    return oblast ? { prvek, oblast, zprava: this.zprava() } : null;
+  }
+
+  componentDidUpdate(_props: unknown, _state: unknown, pred?: FokusPanelu) {
+    if (!pred || (pred.prvek.isConnected && !pred.prvek.matches(':disabled'))) return;
+    if (pred.prvek instanceof HTMLInputElement && !pred.prvek.isConnected) return;
+    if (document.activeElement !== document.body && document.activeElement !== pred.prvek) return;
+    const misto = this.misto.current;
+    const panel = misto?.closest('[role="dialog"]');
+    if (!misto || !panel || panel.closest('[inert]') || document.querySelector('[role="alertdialog"]')) return;
+
+    // Při ukládání zůstává lišta úprav. Po úspěchu ji nahradí zpráva, po zavření se vracíme na záložku.
+    const zprava = this.zprava();
+    const cil = (pred.oblast.isConnected ? pred.oblast.querySelector<HTMLElement>('p[tabindex="-1"]') : null)
+      ?? (zprava !== pred.zprava ? zprava : null)
+      ?? panel.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+    cil?.focus({ preventScroll: true });
+    if (cil && document.activeElement === cil) cil.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+
+  render() {
+    return <div ref={this.misto} className="max-h-[30dvh] shrink-0 overflow-y-auto">{this.props.children}</div>;
+  }
 }
 
 const ICON: Record<Tone, ReactNode> = {
@@ -136,6 +178,7 @@ export function ToastProvider({ children, pristup = '', vPanelu = false }: { chi
       {items.map((t) => (
         <div
           key={t.id}
+          data-zprava-panelu={vPanelu || undefined}
           role={t.tone === 'danger' ? 'alert' : 'status'}
           className={cn(
             'pointer-events-auto w-full items-start bg-surface-1 py-2 pl-3.5 pr-1.5',
@@ -145,7 +188,7 @@ export function ToastProvider({ children, pristup = '', vPanelu = false }: { chi
           )}
         >
           <span aria-hidden className={cn('mt-2', TONE_SOFT[t.tone].split(' ').filter((c) => c.startsWith('text-')).join(' '))}>{ICON[t.tone]}</span>
-          <p className="min-w-0 flex-1 py-1.5 [overflow-wrap:anywhere]">
+          <p tabIndex={vPanelu ? -1 : undefined} className="min-w-0 flex-1 py-1.5 [overflow-wrap:anywhere]">
             {t.text}
             {t.action && blokace && <span className="block text-text-muted">{blokace}</span>}
           </p>

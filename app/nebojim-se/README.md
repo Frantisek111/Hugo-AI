@@ -109,8 +109,8 @@ Samostatná kontrola [zkušebního serveru](mock-server/server.test.cjs) ověřu
 
 Potřebujete zdroje z téhož vydání a nainstalované závislosti v `app` i `app/nebojim-se`. V adresáři `app/nebojim-se` spusťte `npm run test:centrum`. Očekávejte dva úspěšné testy. Nemusíte spouštět Centrum, zkušební server ani připravovat `.env`.
 
-1. [Přímá brána](tests/centrum.cjs) volá Fastify a obsluhy WebSocketu bez síťového portu. Kontroluje i opožděný zápis po vyšetření, výměnu pozvánky a samostatné odpojení návštěvy a domácího účtu.
-2. [Spojení přes relay](tests/relay.cjs) otevře náhodný port na `127.0.0.1` a připojí skutečného klienta Centra. Dvě smyšlené rodiny používají různé návštěvy a účty. Test přeruší tunel, ověří obnovu fronty a schránky, zámek po chybných PINech, konec přístupu při vypršení termínu a následné předání stejného medvídka další rodině. Záměna tokenu návštěvy za domácí musí selhat.
+1. [Přímá brána](tests/centrum.cjs) volá Fastify a obsluhy WebSocketu bez síťového portu. Ověřuje, že při hromadném označení zpráv zůstane nová naléhavá zpráva nepřečtená. Kontroluje i opožděný zápis po vyšetření, výměnu pozvánky a samostatné odpojení návštěvy a domácího účtu.
+2. [Spojení přes relay](tests/relay.cjs) otevře náhodný port na `127.0.0.1` a připojí skutečného klienta Centra. Dvě smyšlené rodiny používají různé návštěvy a účty. Test přeruší tunel, ověří obnovu fronty a schránky, zámek po chybných PINech, konec přístupu při vypršení termínu a následné předání stejného medvídka další rodině. Záměna tokenu návštěvy za domácí musí selhat. Při pokusu označit zprávy dvou různých rodin najednou se nesmí změnit ani jedna schránka.
 
 Pouze v testu se požadavky na `rodice.test` přesměrují na místní HTTP a WebSocket. Klíč tunelu vzniká pro jediný běh, data jsou v dočasné složce. Test nahrazuje služby telefonu a odezvu medvídka. Veřejnou adresu, Caddy a certifikát TLS ověřte samostatně.
 

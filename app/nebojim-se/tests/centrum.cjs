@@ -52,6 +52,17 @@ test('Centrum a Nebojím se sdílejí přípravu jen do dokončení a oddělují
   const brana = Fastify();
   const { hodiny, kniha, rodice, zapujcky } = sestava(t);
   t.after(() => brana.close());
+  const oznaceni = [];
+  brana.addHook('preHandler', async (req) => {
+    if (req.url !== '/api/rodic/upozorneni/precteno') return;
+    oznaceni.push(req.body);
+    if (oznaceni.length === 1) {
+      // Telefon už výběr odeslal, ale Centrum ho zatím nezapsalo. Nová zpráva nesmí být přečtená.
+      zapujcky.sluzba.zprava('hugo-01', {
+        typ: 'upozorneni', id: 'pri-cteni', uroven: 'nalehave', prosba: true,
+      }, hodiny.ted);
+    }
+  });
   await brana.register(rodice.branaRoutes);
   await brana.register(zapujcky.branaRoutes);
   await brana.ready();
@@ -104,9 +115,21 @@ test('Centrum a Nebojím se sdílejí přípravu jen do dokončení a oddělují
   assert.equal(doma.stavDomova().nastaveni.jas, 45);
   assert.equal(doma.stavDomova().nastaveni.hlasitost, 30);
   assert.equal(doma.stavDomova().nastaveni.jazyk, 'sk');
-  assert.ok(doma.neprectene(doma.stavDomova()));
-  await doma.precteno();
+  const vyber = doma.stavDomova().schranka.filter((p) => !p.precteno).map((p) => p.id);
+  assert.ok(vyber.length > 0);
+  await doma.precteno(undefined, vyber);
+  assert.deepEqual(oznaceni, [{ zpravy: vyber }]);
+  const novaProsba = doma.stavDomova().nalehave;
+  assert.ok(novaProsba && !vyber.includes(novaProsba.id));
+  assert.equal(doma.neprectene(doma.stavDomova()), 1);
+  assert.equal(zapujcky.sluzba.ja(ucet.id).neprectene, 1);
+  await doma.obnovit();
+  assert.deepEqual(doma.stavDomova().schranka.filter((p) => !p.precteno).map((p) => p.id), [novaProsba.id]);
+  await doma.precteno(novaProsba.id);
+  assert.deepEqual(oznaceni, [{ zpravy: vyber }, { id: novaProsba.id }]);
   assert.equal(doma.neprectene(doma.stavDomova()), 0);
+  assert.equal(zapujcky.sluzba.ja(ucet.id).neprectene, 0);
+  assert.equal(doma.stavDomova().nalehave?.id, novaProsba.id);
 
   telefon.appState.zmenit('background');
   assert.equal(doma.stavDomova().odemceno, false);

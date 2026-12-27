@@ -41,6 +41,20 @@ export function NovaNavstevaDialog({ oddeleni, vychoziOddeleni, onClose, onHotov
   const [chyba, setChyba] = useState('');
   const [chyby, setChyby] = useState<Partial<Record<keyof NovaNavsteva, string>>>({});
 
+  const odeslat = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (!termin?.poradi) return;
+    const tlacitko = odeslat.current;
+    const volby = tlacitko?.form?.querySelector('input[type="radio"]:checked')?.closest('fieldset');
+    if (!tlacitko || !volby || volby.closest('[inert]') || document.querySelector('[role="alertdialog"]')) return;
+    // Po volbě přibude potvrzení času. Tlačítka ukážeme jen tehdy, když zůstanou vidět i obě volby.
+    const pruh = Number.parseFloat(document.documentElement.style.getPropertyValue('--banner-h')) || 0;
+    const vyska = (window.visualViewport?.height ?? window.innerHeight) - pruh;
+    if (tlacitko.getBoundingClientRect().bottom - volby.getBoundingClientRect().top + 32 <= vyska) {
+      tlacitko.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+  }, [termin?.poradi]);
+
   const zameritChybu = useRef(false);
   useLayoutEffect(() => {
     if (!zameritChybu.current) return;
@@ -141,7 +155,11 @@ export function NovaNavstevaDialog({ oddeleni, vychoziOddeleni, onClose, onHotov
 
   return (
     <Dialog open onClose={() => { if (!busy) onClose(); }} title="Nová návštěva"
-      footer={<><Button onClick={onClose} disabled={busy}>Zrušit</Button><Button variant="primary" type="submit" form={formId} loading={busy} disabled={hledaSe || !plati || !dostupne}>Založit návštěvu</Button></>}
+      footer={<>
+        <Button onClick={onClose} disabled={busy}>Zrušit</Button>
+        <Button ref={odeslat} className="scroll-mb-4" variant="primary" type="submit" form={formId}
+          loading={busy} disabled={hledaSe || !plati || !dostupne}>Založit návštěvu</Button>
+      </>}
     >
       <form id={formId} className="grid gap-4" onSubmit={(event) => { event.preventDefault(); void zalozit(); }}>
         {oddeleni.length > 1 && <Field label="Oddělení" error={chyby.oddeleni}><Select value={odd} onChange={setOdd}

@@ -24,7 +24,7 @@ Prvního správce vytvořte u počítače Centra. V **Nastavení → Obecné →
 
 | Kdo | Co má k dispozici |
 | --- | --- |
-| **Sestra** | Medvídci, Návštěvy, Upozornění a Výsledky pro přidělená oddělení. Při více odděleních ověřte před každým předáním aktuální výběr. |
+| **Sestra** | Medvídci, Návštěvy, Upozornění, Výsledky a Zápůjčky domů pro přidělená oddělení. Při více odděleních ověřte před každým předáním aktuální výběr. |
 | **Správce na počítači Centra** | Všechna oddělení, Zařízení a nabídku Správa včetně Nastavení a Záznamu činností. Správa účtů a zařízení zůstává na tomto počítači. |
 
 Při odchodu zvolte **Zamknout obrazovku**. Při střídání služby použijte **Přepnout uživatele** nebo se odhlaste. Po 15 minutách nečinnosti se relace zamkne. K odemčení slouží heslo nebo vlastní PIN. Po pěti chybných pokusech o PIN potřebujete heslo. Přihlášení končí nejpozději za 12 hodin a také při restartu Centra.
@@ -46,7 +46,7 @@ V **Nastavení → Obecné → Párování medvídků** porovnejte celou adresu 
 
 ### Zápůjčka domů
 
-Zvolte **Medvídci → Zápůjčky domů → Nový účet rodiče**. Každé dítě potřebuje samostatný účet. Telefon aktivujte jednorázovým kódem v aplikaci **Nebojím se**. Kód pro domácí účet a pozvánka k návštěvě slouží k různým účelům. Podrobnosti uvádí [přístup rodičů](docs/RODIC-API.md).
+Zvolte **Medvídci → Zápůjčky domů → Nový účet rodiče**. Na úzké obrazovce má odkaz zkrácený název **Zápůjčky**. Každé dítě potřebuje samostatný účet. Telefon aktivujte jednorázovým kódem v aplikaci **Nebojím se**. Kód pro domácí účet a pozvánka k návštěvě slouží k různým účelům. Podrobnosti uvádí [přístup rodičů](docs/RODIC-API.md).
 
 Přes **Půjčit domů** vyberte volný kus a termín vrácení. Po potvrzení zkontrolujte spojení na telefonu rodiče. Uplynutím termínu se medvídek neuvolní. Při fyzickém návratu připojte správný kus a zvolte **Převzít zpět**. Zaškrtněte **Mám medvídka zpět na oddělení** a zvolte **Potvrdit vrácení**. Počkejte na potvrzení smazání paměti. Při výpadku rodičovské služby můžete stále přijmout medvídka připojeného k Centru.
 
@@ -97,6 +97,8 @@ V Centru otevřete jako správce **Nastavení → Obecné → Párování medví
 Fyzický medvídek v povolené síti může najít Centrum přes UDP na portu 47800. Simulátor používá předem zvolenou adresu. Místní zkouška tak neověří dostupnost brány z Wi-Fi oddělení. Párování, příkazy a potvrzení vysvětluje [protokol medvídka](docs/PROTOKOL.md).
 
 ## 11. Vývoj a testy
+
+[Výsledky a postup pro ověření celého vydání](docs/OVERENI.md) zahrnují obě mobilní edice Centra, rodinnou aplikaci, zálohy i připojené služby.
 
 Použijte čistou vývojovou kopii bez provozních údajů, se samostatnou datovou složkou a bez připojených služeb. Příkazy spouštějte postupně ve složce `app`. Prohlížečové zkoušky potřebují Chromium pro Playwright.
 

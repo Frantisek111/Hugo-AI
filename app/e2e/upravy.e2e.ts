@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import type { Device, Snapshot } from '../src/shared/schema';
 import { MEDVIDEK, SESTRA, SPRAVCE, dorucitSnimek, pripravit, prihlasitUI, riditSnimky } from './pomocnici';
 
@@ -18,7 +18,21 @@ async function otevrit(page: Page, kdo: typeof SPRAVCE, tab = 'zarizeni', rizene
     poznamka: panel.getByRole('textbox', { name: /Poznámka/ }),
     ulozit: panel.getByRole('button', { name: 'Uložit', exact: true }),
     zpet: panel.getByRole('button', { name: 'Vrátit zpět' }),
+    ulozeno: panel.getByText('Změny jsou uložené.', { exact: true }),
+    zavrit: panel.getByRole('button', { name: 'Zavřít oznámení' }),
+    udaje: panel.getByRole('tab', { name: 'Údaje', exact: true }),
   };
+}
+
+// Kontrola sama neposouvá stránku ani nezaostřuje další tlačítko.
+async function viditelnyFokus(cil: Locator) {
+  await expect(cil).toBeFocused();
+  await expect(cil).toBeInViewport({ ratio: 1 });
+  await expect.poll(() => cil.evaluate((el) => {
+    const { left, top, width, height } = el.getBoundingClientRect();
+    return el.matches(':focus-visible') && getComputedStyle(el).outlineStyle !== 'none'
+      && el.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+  })).toBe(true);
 }
 
 async function stav(page: Page) {
@@ -38,11 +52,11 @@ async function zmenit(page: Page, pred: Device, zmena: Partial<Pick<Device, 'umi
 }
 
 for (const sirka of [320, 1280]) {
-  test(`dvě stanice při šířce ${sirka} px zachovají jiné úpravy a zabrání vrácení cizí opravy`, async ({ page, browser }, info) => {
+  test(`dvě stanice při šířce ${sirka} px zachovají jiné úpravy a zabrání vrácení cizí opravy`, async ({ page, browser, contextOptions }, info) => {
     await page.setViewportSize({ width: sirka, height: 850 });
     const sestra = await otevrit(page, SESTRA);
     const pred = await stav(page);
-    const druha = await browser.newPage();
+    const druha = await browser.newPage({ ...contextOptions, viewport: { width: sirka, height: 850 } });
     try {
       const spravce = await otevrit(druha, SPRAVCE);
       await sestra.mistnost.fill('Ordinace 2');
@@ -54,42 +68,76 @@ for (const sirka of [320, 1280]) {
       const varovani = sestra.panel.getByRole('alert').filter({ hasText: 'Pole „Místnost“ se mezitím změnilo.' });
       await expect(varovani).toBeVisible();
       await expect(sestra.ulozit).toBeDisabled();
+      await expect(sestra.poznamka).toBeFocused();
+      await expect(sestra.poznamka).toBeInViewport({ ratio: 1 });
+      await page.screenshot({ path: info.outputPath(`spor-${sirka}.png`), animations: 'disabled' });
       await sestra.mistnost.press('Enter');
+      await expect(sestra.mistnost).toBeFocused();
       await expect(sestra.mistnost).toHaveValue('Ordinace 2');
       await expect(sestra.poznamka).toHaveValue('Zkontrolovat nabití');
       expect((await stav(page)).umisteni).toBe('Ordinace 3');
-      await sestra.poznamka.focus();
-      await sestra.poznamka.scrollIntoViewIfNeeded();
-      await expect(sestra.poznamka).toBeInViewport({ ratio: 1 });
-      await page.screenshot({ path: info.outputPath(`spor-${sirka}.png`), animations: 'disabled' });
       await sestra.panel.getByRole('button', { name: 'Načíst aktuální hodnoty' }).click();
       await expect(sestra.mistnost).toHaveValue('Ordinace 3');
       await expect(sestra.poznamka).toHaveValue('Zkontrolovat nabití');
       await expect(varovani).toHaveCount(0);
       const zapis = page.waitForRequest((req) => req.method() === 'PUT' && req.url().endsWith('/api/zarizeni/' + id));
-      await sestra.ulozit.click();
+      await sestra.ulozit.press('Enter');
       expect((await zapis).postDataJSON()).toEqual({
         poznamka: 'Zkontrolovat nabití', navsteva: null,
         pred_zmenou: { mac: pred.mac, oddeleni: pred.oddeleni, hodnoty: { poznamka: pred.poznamka } },
       });
+      await viditelnyFokus(sestra.ulozeno);
+      await expect(sestra.ulozeno).toHaveAttribute('tabindex', '-1');
+      await page.screenshot({ path: info.outputPath(`ulozeno-${sirka}.png`), animations: 'disabled' });
+      await page.keyboard.press('Enter');
+      await viditelnyFokus(sestra.ulozeno);
       await expect(sestra.zpet).toBeInViewport({ ratio: 1 });
+      await page.keyboard.press('Tab');
+      await viditelnyFokus(sestra.zpet);
+      await druha.bringToFront();
       await expect(spravce.poznamka).toHaveValue('Zkontrolovat nabití');
       await spravce.poznamka.fill('Nabito');
-      await spravce.ulozit.click();
+      await spravce.ulozit.press('Enter');
+      await viditelnyFokus(spravce.ulozeno);
+      await page.bringToFront();
       await expect(sestra.poznamka).toHaveValue('Nabito');
-      await expect(sestra.zpet).toBeVisible();
-      await sestra.zpet.focus();
-      await expect(sestra.zpet).toBeFocused();
-      await sestra.zpet.press('Enter');
-      await expect(sestra.panel.getByRole('alert')).toContainText('Nastavení medvídka se mezitím změnilo.');
+      await viditelnyFokus(sestra.zpet);
+      await page.keyboard.press('Enter');
+      const spor = sestra.panel.getByRole('alert').filter({ hasText: 'Nastavení medvídka se mezitím změnilo.' });
+      await viditelnyFokus(spor.locator('p'));
       await expect(sestra.zpet).toHaveCount(0);
       expect(await stav(page)).toMatchObject({ poznamka: 'Nabito', umisteni: 'Ordinace 3' });
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await page.screenshot({ path: info.outputPath(`zpet-${sirka}.png`), animations: 'disabled' });
+      await page.keyboard.press('Tab');
+      await viditelnyFokus(sestra.zavrit);
+      await page.keyboard.press('Enter');
+      await expect(spor).toHaveCount(0);
+      await viditelnyFokus(sestra.udaje);
 
-      await spravce.zpet.click();
-      await expect(spravce.panel.getByRole('status').filter({ hasText: 'Změny jsou vrácené zpět.' })).toBeVisible();
+      await druha.bringToFront();
+      await druha.keyboard.press('Tab');
+      await viditelnyFokus(spravce.zpet);
+      await druha.keyboard.press('Enter');
+      await viditelnyFokus(spravce.panel.getByText('Změny jsou vrácené zpět.', { exact: true }));
+      await druha.keyboard.press('Tab');
+      await viditelnyFokus(spravce.zavrit);
+      await druha.keyboard.press('Enter');
+      await viditelnyFokus(spravce.udaje);
       await expect(sestra.poznamka).toHaveValue('Zkontrolovat nabití');
+
+      // Enter přímo z pole zakáže i toto pole. K vrácení musí vést až další Tab.
+      await page.bringToFront();
+      await sestra.mistnost.fill('Ordinace 4');
+      await expect(sestra.ulozit).toBeEnabled();
+      await sestra.mistnost.press('Enter');
+      await viditelnyFokus(sestra.ulozeno);
+      expect((await stav(page)).umisteni).toBe('Ordinace 4');
+      await page.keyboard.press('Tab');
+      await viditelnyFokus(sestra.zpet);
+      await page.keyboard.press('Enter');
+      await viditelnyFokus(sestra.panel.getByText('Změny jsou vrácené zpět.', { exact: true }));
+      expect((await stav(page)).umisteni).toBe('Ordinace 3');
     } finally {
       await druha.close();
       await zmenit(page, await stav(page), { umisteni: pred.umisteni, poznamka: pred.poznamka });
@@ -106,8 +154,9 @@ test('nepotvrzená změna nenabídne vrácení a desetinný počet pokusů má �
     return route.fulfill({ status: 204 });
   });
   await mistnost.fill('Ordinace 4');
-  await ulozit.click();
+  await ulozit.press('Enter');
   await expect(panel.getByRole('alert')).toContainText('Centrum nepotvrdilo uložení.');
+  await viditelnyFokus(panel.getByRole('alert'));
   await expect(mistnost).toHaveValue('Ordinace 4');
   await expect(zpet).toHaveCount(0);
   expect((await stav(page)).umisteni).toBe(puvodni.umisteni);
@@ -187,24 +236,39 @@ async function dorucit(page: Page, ceka = false) {
   await dorucitSnimek(page, s);
 }
 
-test('nedostupné Centrum ani nepotvrzený příkaz nespotřebují akci Vrátit zpět', async ({ page }) => {
-  const { mistnost, panel, ulozit, zpet } = await otevrit(page, SPRAVCE, 'zarizeni', true);
+test('blokace zachová Vrátit zpět a opožděné potvrzení nechá fokus v nové poznámce', async ({ page }) => {
+  const { mistnost, poznamka, panel, ulozit, zpet, ulozeno } = await otevrit(page, SPRAVCE, 'zarizeni', true);
   const pred = await stav(page);
   try {
     await mistnost.fill('Ordinace 6');
-    await ulozit.click();
-    await expect(zpet).toBeEnabled();
+    await ulozit.press('Enter');
+    await viditelnyFokus(ulozeno);
+    await page.keyboard.press('Tab');
+    await viditelnyFokus(zpet);
     await page.evaluate(() => window.dispatchEvent(new Event('zkusebni-vypadek')));
     await expect(zpet).toBeDisabled();
     await expect(panel.getByText(/Počkejte na spojení s Centrem/)).toBeVisible();
+    await viditelnyFokus(panel.getByRole('status').filter({ hasText: 'Počkejte na spojení' }).locator('p'));
     await dorucit(page, true);
     await expect(panel.getByText(/Počkejte na potvrzení předchozího příkazu/)).toBeVisible();
     await expect(zpet).toBeDisabled();
     expect((await stav(page)).umisteni).toBe('Ordinace 6');
     await dorucit(page);
     await expect(zpet).toBeEnabled();
-    await zpet.click();
+    await page.keyboard.press('Tab');
+    await viditelnyFokus(zpet);
+    await page.route('**/api/zarizeni/' + id, async (route) => {
+      const odpoved = await route.fetch();
+      await viditelnyFokus(panel.getByText('Vracím změny…'));
+      await poznamka.fill('Ověřit nabití');
+      await route.fulfill({ response: odpoved });
+    }, { times: 1 });
+    await page.keyboard.press('Enter');
     await expect(panel.getByText('Změny jsou vrácené zpět.')).toBeVisible();
+    await expect(poznamka).toBeFocused();
+    await expect(poznamka).toHaveValue('Ověřit nabití');
+    await page.setViewportSize({ width: 1180, height: 620 });
+    await expect(poznamka).toBeInViewport({ ratio: 1 });
     expect((await stav(page)).umisteni).toBe(pred.umisteni);
   } finally {
     await zmenit(page, await stav(page), { umisteni: pred.umisteni });

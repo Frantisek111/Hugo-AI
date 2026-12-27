@@ -5,6 +5,7 @@ HUGO propojuje přípravu dítěte doma, návštěvu na oddělení a práci pers
 | Co potřebuji | Kde začít |
 | --- | --- |
 | Předvést návštěvu bez pacienta a bez fyzického zařízení | [Tříminutová ukázka se simulátorem](app/docs/DEMO-POROTA.md) |
+| Zkontrolovat ověřené verze a zopakovat zkoušky | [Technické ověření Huga](app/docs/OVERENI.md) |
 | Připravit oddělení na pilotní provoz | [Rozhodnutí před první návštěvou](app/docs/NEMOCNICE.md) |
 | Používat Centrum na počítači | [Příručka pro oddělení](app/README.md) a [spuštění](app/docs/SPUSTENI.md) |
 | Připravit služební telefon | [První verze pro Android](app/mobile/README.md) nebo [mobilní rozhraní pro sestry](app/mobile-v2/README.md) |

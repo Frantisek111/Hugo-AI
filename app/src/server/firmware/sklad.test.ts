@@ -157,24 +157,35 @@ describe('Uložení a ověření firmwaru', () => {
     expect(fs.readFileSync(mimo).equals(obraz())).toBe(true);
   });
 
-  it.skipIf(process.platform === 'win32')('neprochází odkazy na soubor, sklad ani jeho nadřazenou složku', () => {
+  it('neprochází symbolický odkaz na obraz firmwaru', ({ skip }) => {
     const { soubor, sha256 } = sklad.nahrat('hugo.bin', obraz());
     const mimo = path.join(dir, 'mimo.bin');
     fs.renameSync(cesta(soubor), mimo);
-    fs.symlinkSync(mimo, cesta(soubor));
+    try { fs.symlinkSync(mimo, cesta(soubor), 'file'); } catch (e) {
+      // Na některých počítačích Windows nemá běžný účet právo vytvářet odkazy na soubor.
+      if (process.platform === 'win32' && (e as NodeJS.ErrnoException).code === 'EPERM') return skip();
+      throw e;
+    }
     expect(sklad.seznam()).toEqual([]);
     chyba(() => sklad.overit(soubor, sha256), 409);
     chyba(() => sklad.smazat(soubor, sha256), 409);
     chyba(() => sklad.nahrat(soubor, obraz()), 409);
+    expect(fs.readFileSync(mimo).equals(obraz())).toBe(true);
+  });
+
+  it('odmítne přesměrovaný sklad i jeho nadřazenou složku', () => {
+    const { soubor, sha256 } = sklad.nahrat('hugo.bin', obraz());
     const odkaz = path.join(dir, 'odkaz');
-    fs.symlinkSync(slozka, odkaz, 'dir');
+    fs.symlinkSync(slozka, odkaz, 'junction');
     for (const koren of [odkaz, path.join(odkaz, 'vnorena')]) {
       const jiny = new SkladFirmwaru(koren);
       chyba(() => jiny.seznam(), 409);
       chyba(() => jiny.nahrat('novy.bin', obraz()), 409);
+      chyba(() => jiny.overit(soubor, sha256), 409);
+      chyba(() => jiny.smazat(soubor, sha256), 409);
     }
     expect(fs.readdirSync(slozka)).toEqual([soubor]);
-    expect(fs.readFileSync(mimo).equals(obraz())).toBe(true);
+    expect(fs.readFileSync(cesta(soubor)).equals(obraz())).toBe(true);
   });
 
   it('omezí počet obrazů i položek bez přípony před prvním čtením obsahu', () => {

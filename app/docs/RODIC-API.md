@@ -61,9 +61,15 @@ Při fyzickém převzetí zpět odešlete na `POST /api/zarizeni/:id/domov/konec
 | `GET medvidek` | Stav zapůjčeného medvídka nebo `{"zapujcka":null}` |
 | `GET medvidek/nastaveni` | Nastavení dostupná pro tuto zápůjčku |
 | `PUT medvidek/nastaveni` | Pole `od` a změněné hodnoty |
-| `POST medvidek/najit` | Pole `od` |
+| `POST medvidek/najit` | Pole `od`. Po odpovědi přístroje Centrum znovu ověří přístup i zápůjčku. |
 | `GET upozorneni` | Nejvýše 100 nejnovějších zpráv pro rodiče |
-| `POST upozorneni/precteno` | Pole `id` pro jednu zprávu, prázdný objekt pro všechny |
+| `POST upozorneni/precteno` | `{"id":"…"}` pro jednu zprávu nebo `{"zpravy":["…","…"]}` pro výběr ze zobrazené schránky |
+
+Při označení všech zpráv předá telefon identifikátory dosud nepřečtených zpráv z okamžiku volby. Nová zpráva doručená během přenosu zůstane nepřečtená. Přečtení zprávy nijak nepotvrzuje převzetí přivolání na oddělení.
+
+- Pro jednu zprávu vrací Centrum `{"ok":true}`. U výběru navíc vrátí pole `zpravy` se stejnými identifikátory ve stejném pořadí. Stav na telefonu změňte až po ověření celé odpovědi.
+- Výběr obsahuje 1 až 100 různých UUID z téže schránky. Při chybějící nebo cizí zprávě vrátí Centrum 409 a nezmění žádnou položku. Obnovte seznam a zkontrolujte výběr znovu.
+- Starší hromadná žádost s prázdným objektem je od této verze odmítnuta stavem 400. Při přechodu aktualizujte také aplikaci rodiče. Jednotlivé zprávy lze nadále označit pomocí `id`.
 
 Hodnotu `od` převezměte přesně ze `zapujcka.od`. Změněnou zápůjčku poznáte podle odpovědi 409. Vyžádejte stav znovu a nechte člověka potvrdit nový záměr. Na stejné cestě WebSocketu dostává domácí účet zprávy `stav`, `upozorneni`, `souhrn` a `strach`. Naléhavé upozornění se může zobrazit také personálu. Zápůjčku uzavírá personál až po připojení medvídka a potvrzení smazání paměti. Uplynutí sjednaného termínu ho samo neuvolní.
 

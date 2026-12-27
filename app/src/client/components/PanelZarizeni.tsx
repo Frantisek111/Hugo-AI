@@ -148,6 +148,7 @@ function ObsahPanelu({ pohled, now, volni, spoustec, onOdparovat }: Pick<PanelZa
     ? duvodOdparovani(cil, snapshot?.cekajiciNaParovani ?? []) : bezSpojeni;
   const [focusInvalid, setFocusInvalid] = useState(false);
   const content = useRef<HTMLDivElement>(null);
+  const odeslanePole = useRef<HTMLInputElement | null>(null);
   const prejitNaWifi = useRef(false);
   const orientation = useSectionOrientation();
   const tichaInfo = vsechna.some((u) => !mimoNavstevu(u) && u.zarizeni === device.id && u.stav === 'nove' && u.uroven === 'info' && jenVSeznamu(u));
@@ -174,16 +175,34 @@ function ObsahPanelu({ pohled, now, volni, spoustec, onOdparovat }: Pick<PanelZa
   const skrytyHlas = (upravaHlasu.zmeneno || upravaHlasu.chyba || upravaHlasu.ukladam)
     && aktivni !== 'hlas' && aktivni !== 'nastaveni';
 
-  // Nová zpráva ve spodní liště může zmenšit prostor pro právě upravované pole.
+  // Delší zpráva či menší okno může zakrýt právě upravované pole. Posuneme jen jeho vlastní plochu.
   useLayoutEffect(() => {
-    const pole = document.activeElement;
-    if (pole instanceof HTMLElement && content.current?.contains(pole)) {
-      pole.scrollIntoView({ block: 'nearest' });
-    }
-  }, [konflikt, blokace, draft.saveError, skrytyHlas]);
+    const prostor = content.current;
+    if (!prostor) return;
+    let vyska = prostor.clientHeight;
+    const velikost = new ResizeObserver(() => {
+      const predchozi = vyska;
+      vyska = prostor.clientHeight;
+      const pole = document.activeElement;
+      if (vyska >= predchozi || !(pole instanceof HTMLElement) || !prostor.contains(pole)
+        || prostor.closest('[inert]') || document.querySelector('[role="alertdialog"]')) return;
+      const okno = prostor.getBoundingClientRect();
+      const prvek = pole.getBoundingClientRect();
+      // I zcela zakryté pole vrátit do záběru, pokud bylo před zmenšením vidět. Nevracet ruční odrolování.
+      if (prvek.top < okno.top + predchozi && prvek.bottom > okno.bottom - 4 && prvek.height + 8 <= vyska) {
+        prostor.scrollTop += prvek.bottom - okno.bottom + 4;
+      }
+    });
+    velikost.observe(prostor);
+    return () => velikost.disconnect();
+  }, [aktivni]);
 
   useLayoutEffect(() => {
     if (!focusInvalid || draft.saving || blocker.state === 'blocked') return;
+    if (content.current?.closest('[inert]') || document.querySelector('[role="alertdialog"]')) {
+      setFocusInvalid(false);
+      return;
+    }
     if (chybnePole && chybnePole.zalozka !== aktivni && zalozky.some((z) => z.id === chybnePole.zalozka)) {
       const next = new URLSearchParams(params);
       next.set('tab', chybnePole.zalozka);
@@ -217,15 +236,23 @@ function ObsahPanelu({ pohled, now, volni, spoustec, onOdparovat }: Pick<PanelZa
     setParams(next, { replace: true });
   }
 
-  async function ulozit() {
+  async function ulozit(zFormulare = false) {
     if (!draft.count || draft.saving || nelzeUlozit) return;
     if (draft.invalid) {
       setFocusInvalid(true);
       return;
     }
+    // Enter odešle formulář přímo z pole. Uložením se dočasně zakáže celý fieldset.
+    const pole = document.activeElement;
+    odeslanePole.current = zFormulare && pole instanceof HTMLInputElement && pole.type === 'text'
+      && pole.form && content.current?.contains(pole.form) ? pole : null;
     const zpet = await draft.save();
+    odeslanePole.current = null;
     if (!zpet) {
-      setFocusInvalid(true);
+      // Během čekání mohl uživatel přejít jinam.
+      if (document.activeElement === document.body || document.activeElement?.closest('[data-upravy-panelu]')) {
+        setFocusInvalid(true);
+      }
       return;
     }
     const odlozene = pohled.stav !== 'online' && pohled.stav !== 'chyba' && jdeDoMedvidka(zpet);
@@ -290,7 +317,7 @@ function ObsahPanelu({ pohled, now, volni, spoustec, onOdparovat }: Pick<PanelZa
                   </div>
                 ) : null}
                 {jeFormular(aktivni) && aktivni !== 'hlas' && !(aktivni === 'dite' && pohled.vydan) && snapshot ? (
-                  <PoleZalozka key={aktivni} zalozka={aktivni} nazev={nazevZalozky} draft={draft} settings={snapshot.nastaveni} technik={technik} onUlozit={() => void ulozit()} skryt={['CHILD_NAME', 'CHILD_AGE']} />
+                  <PoleZalozka key={aktivni} zalozka={aktivni} nazev={nazevZalozky} draft={draft} settings={snapshot.nastaveni} technik={technik} onUlozit={() => void ulozit(true)} skryt={['CHILD_NAME', 'CHILD_AGE']} />
                 ) : null}
                 {aktivni === 'hlas' && snapshot ? <HlasZalozka pohled={pohled} settings={snapshot.nastaveni} upravaHlasu={upravaHlasu} /> : null}
                 {aktivni === 'nastaveni' && snapshot ? (
@@ -301,7 +328,7 @@ function ObsahPanelu({ pohled, now, volni, spoustec, onOdparovat }: Pick<PanelZa
                     draft={draft}
                     upravaHlasu={upravaHlasu}
                     technik={technik}
-                    onUlozit={() => void ulozit()}
+                    onUlozit={() => void ulozit(true)}
                     duvodOdparovani={duvod}
                     spoustecOdparovani={spoustec}
                     onOdparovat={() => onOdparovat(cil)}
@@ -338,9 +365,10 @@ function ObsahPanelu({ pohled, now, volni, spoustec, onOdparovat }: Pick<PanelZa
             </div>
           </div>
 
-          <ToastPanel blokace={blokace || (draft.saving ? 'Počkejte na uložení změn.' : '')} />
+          <ToastPanel blokace={blokace || (draft.saving ? 'Počkejte na uložení změn.' : '')}
+            odeslanePole={draft.saving ? odeslanePole : undefined} />
           {draft.count > 0 || draft.saving || draft.saveError || skrytyHlas ? (
-            <div className="max-h-[42dvh] shrink-0 space-y-2 overflow-y-auto border-t border-border bg-surface-1 px-4 py-3 sm:px-5">
+            <div data-upravy-panelu className="max-h-[42dvh] shrink-0 space-y-2 overflow-y-auto border-t border-border bg-surface-1 px-4 py-3 sm:px-5">
               {skrytyHlas ? (
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p role="status">{upravaHlasu.ukladam ? 'Ukládám hlas…' : upravaHlasu.chyba || 'Změny hlasu nejsou uložené.'}</p>
@@ -349,7 +377,7 @@ function ObsahPanelu({ pohled, now, volni, spoustec, onOdparovat }: Pick<PanelZa
               ) : null}
               {konflikt && !draft.saving ? (
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                  <p role="alert" className="max-w-prose font-medium text-warn-ink">
+                  <p role="alert" tabIndex={-1} className="max-w-prose font-medium text-warn-ink">
                     {draft.conflicts.length === 1
                       ? `Pole „${konflikt.stitek}“ se mezitím změnilo.`
                       : `Některá pole se mezitím změnila (${draft.conflicts.map((f) => f.stitek).join(', ')}).`}
@@ -358,10 +386,10 @@ function ObsahPanelu({ pohled, now, volni, spoustec, onOdparovat }: Pick<PanelZa
                   <Button onClick={draft.loadConflicts}>Načíst aktuální hodnoty</Button>
                 </div>
               ) : null}
-              {blokace && <p role="status">{blokace}</p>}
+              {blokace && <p role="status" tabIndex={-1}>{blokace}</p>}
               {draft.saveError ? (
                 <div className="flex flex-wrap items-center gap-2">
-                  <p role="alert" className="font-medium text-danger-ink">{draft.saveError}</p>
+                  <p role="alert" tabIndex={-1} className="font-medium text-danger-ink">{draft.saveError}</p>
                   {!draft.count && <Button onClick={draft.discard}>Zavřít upozornění</Button>}
                 </div>
               ) : null}
@@ -372,7 +400,7 @@ function ObsahPanelu({ pohled, now, volni, spoustec, onOdparovat }: Pick<PanelZa
               ) : null}
               {draft.count > 0 || draft.saving ? (
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p role="status" className="font-medium">{draft.saving ? 'Ukládám změny…' : <>Neuložené změny: <span className="num">{draft.count}</span></>}</p>
+                  <p key={draft.saving ? 'ukladani' : 'upravy'} role="status" tabIndex={-1} className="font-medium">{draft.saving ? 'Ukládám změny…' : <>Neuložené změny: <span className="num">{draft.count}</span></>}</p>
                   <div className="flex gap-2">
                     <Button disabled={draft.saving} onClick={draft.discard}>Zahodit</Button>
                     <Button variant="primary" disabled={nelzeUlozit} loading={draft.saving} onClick={() => void ulozit()}>Uložit</Button>
