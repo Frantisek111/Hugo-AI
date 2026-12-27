@@ -15,6 +15,79 @@ describe('obnovení účtu na sdíleném zařízení', () => {
   };
   const platny = { prvniSpusteni: false, uzivatel: sestra, zamceno: false, revize_pohledu: '00000000-0000-4000-8000-000000000001' };
 
+  describe('předání účtu zaměstnanci', () => {
+    const cil = { ...sestra, role: 'sestra' as const, revize_uctu: '00000000-0000-4000-8000-000000000002' };
+    const novy = { ...cil, ma_pin: false, musi_zmenit_heslo: true, revize_uctu: '00000000-0000-4000-8000-000000000003' };
+    const odpoved = { uzivatel: novy, docasne_heslo: 'x'.repeat(12) };
+
+    it('pošle revizi účtu i pohled správce a ověří nový záznam', async () => {
+      nastavitPohled(platny.revize_pohledu);
+      const sit = vi.fn().mockResolvedValueOnce(Response.json([cil])).mockResolvedValueOnce(Response.json(odpoved));
+      vi.stubGlobal('fetch', sit);
+      const [u] = await api.uzivatele.seznam();
+      expect(await api.uzivatele.resetHesla(u)).toEqual(odpoved);
+      const [url, volby] = sit.mock.calls[1];
+      expect(url).toBe('/api/uzivatele/s1/reset-hesla');
+      expect(volby).toMatchObject({ method: 'POST', cache: 'no-store', credentials: 'same-origin', redirect: 'error' });
+      expect(new Headers(volby.headers).get('X-Hugo-Pohled')).toBe(platny.revize_pohledu);
+      expect(new Headers(volby.headers).get('X-Hugo-Ucet')).toBe(cil.revize_uctu);
+      expect(volby.body).toBeUndefined();
+    });
+
+    it('bez pohledu ani po zrušení neposílá změnu a nečte seznam', async () => {
+      const sit = vi.fn();
+      vi.stubGlobal('fetch', sit);
+      await expect(api.uzivatele.seznam()).rejects.toMatchObject({ status: 401 });
+      await expect(api.uzivatele.deaktivovat(cil)).rejects.toMatchObject({ status: 401 });
+      nastavitPohled(platny.revize_pohledu);
+      const rizeni = new AbortController();
+      rizeni.abort();
+      await expect(api.uzivatele.resetHesla(cil, rizeni.signal)).rejects.toThrow();
+      expect(sit).not.toHaveBeenCalled();
+    });
+
+    it('odmítne opakované účty i chybějící revizi', async () => {
+      nastavitPohled(platny.revize_pohledu);
+      for (const data of [[sestra], [cil, cil], [cil, { ...cil, id: 's2', osobni_cislo: 'sestra1' }]]) {
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(Response.json(data)));
+        await expect(api.uzivatele.seznam()).rejects.toThrow('Seznam uživatelů se nepodařilo ověřit.');
+      }
+    });
+
+    it('nespojí heslo s jiným zaměstnancem, oprávněním ani starým účtem', async () => {
+      nastavitPohled(platny.revize_pohledu);
+      for (const zmena of [
+        { id: 's2' }, { osobni_cislo: 'SESTRA2' }, { jmeno: 'Jana' }, { aktivni: false },
+        { revize_uctu: cil.revize_uctu }, { role: 'spravce' }, { oddeleni: ['EKG'] }, { ma_pin: true }, { musi_zmenit_heslo: false },
+      ]) {
+        vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(Response.json({ ...odpoved, uzivatel: { ...novy, ...zmena } })));
+        await expect(api.uzivatele.resetHesla(cil)).rejects.toMatchObject({
+          status: 200, data: { chyba: 'Centrum změnu nepotvrdilo. Než budete pokračovat, zkontrolujte účet v seznamu.' },
+        });
+      }
+      const { role, jmeno, osobni_cislo, oddeleni } = cil;
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(Response.json(odpoved)).mockResolvedValueOnce(Response.json(odpoved)));
+      await expect(api.uzivatele.pridat({ role, jmeno, osobni_cislo: 'SESTRA2', oddeleni })).rejects.toThrow('Centrum změnu nepotvrdilo.');
+      await expect(api.uzivatele.pridat({ role, jmeno, osobni_cislo, oddeleni })).resolves.toEqual(odpoved);
+    });
+
+    it.each(['zavření', 'časový limit'])('přeruší i čtení odpovědi a neopakuje reset při události %s', async (duvod) => {
+      vi.useFakeTimers();
+      nastavitPohled(platny.revize_pohledu);
+      const rizeni = new AbortController();
+      const sit = vi.fn().mockResolvedValue({ ok: true, status: 200, headers: new Headers(), json: () => new Promise(() => {}) });
+      vi.stubGlobal('fetch', sit);
+      const vysledek = expect(api.uzivatele.resetHesla(cil, rizeni.signal)).rejects.toThrow('Centrum změnu nepotvrdilo.');
+      await vi.advanceTimersByTimeAsync(1);
+      if (duvod === 'zavření') rizeni.abort();
+      else await vi.advanceTimersByTimeAsync(10_000);
+      await vysledek;
+      expect(sit.mock.calls[0][1].signal.aborted).toBe(true);
+      expect(sit).toHaveBeenCalledOnce();
+      expect(vi.getTimerCount()).toBe(0);
+    });
+  });
+
   describe('stažení potvrzeného souboru', () => {
     const url = api.vysledkyCsvUrl({ obdobi: 'den', oddeleni: 'Odběry' });
     const soubor = 'vysledky.csv';

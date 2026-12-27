@@ -1,146 +1,118 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { KeyRound, Pencil, Search, UserCheck, UserMinus, UserPlus, Users } from 'lucide-react';
-import { NovyUzivatel, Pin, ROLE, ROLE_POPIS, UpravaUzivatele, type RoleUctu, type UzivatelVerejny } from '@shared/ucty';
+import { NovyUzivatel, Pin, ROLE, ROLE_POPIS, UpravaUzivatele, type RoleUctu, type SpravovanyUcet, type UcetSHeslem } from '@shared/ucty';
 import { api, ApiChyba } from '../../api';
 import { SpravceBrana } from '../../components/SpravceBrana';
 import { useLive } from '../../hooks/useLive';
 import { datumCas } from '../../lib/format';
 import { chybyPoli } from '../../ucty/prvky';
+import { usePriSkryti } from '../../ucty/heslo';
 import { useUcet } from '../../ucty/ucet';
 import { Badge, Banner, Button, ConfirmDialog, Dialog, EmptyState, Field, SkeletonRows, Select, StatusDot, Table, TextInput, seraditRadky, useToast, type Column, type SortState } from '../../ui';
 import { DocasneHesloDialog } from './DocasneHesloDialog';
 
 /* ------------------------------------------------------------------ dialog přidat / upravit */
 
+type Vysledek = SpravovanyUcet | UcetSHeslem;
+type Zapsat = (operace: (signal: AbortSignal) => Promise<Vysledek>) => void;
+
 interface UzivatelDialogProps {
-  /** null = nový uživatel */
-  uzivatel: UzivatelVerejny | null;
-  open: boolean;
+  uzivatel: SpravovanyUcet | null;
   oddeleni: string[];
+  busy: boolean;
   onClose: () => void;
-  onUlozeno: (u: UzivatelVerejny, docasneHeslo?: string) => void;
+  zapsat: Zapsat;
 }
 
-function UzivatelDialog({ uzivatel, open, oddeleni, onClose, onUlozeno }: UzivatelDialogProps) {
-  const [jmeno, setJmeno] = useState('');
-  const [cislo, setCislo] = useState('');
-  const [role, setRole] = useState<RoleUctu>('sestra');
-  const [vybrana, setVybrana] = useState<string[]>([]);
+function UzivatelDialog({ uzivatel, oddeleni, busy, onClose, zapsat }: UzivatelDialogProps) {
+  const [jmeno, setJmeno] = useState(uzivatel?.jmeno ?? '');
+  const [cislo, setCislo] = useState(uzivatel?.osobni_cislo ?? '');
+  const [role, setRole] = useState<RoleUctu>(uzivatel?.role ?? 'sestra');
+  const [vybrana, setVybrana] = useState<string[]>(uzivatel?.oddeleni ?? []);
   const [pin, setPin] = useState('');
   const [chyby, setChyby] = useState<Record<string, string>>({});
-  const [busy, setBusy] = useState(false);
   const nove = uzivatel == null;
-
-  useEffect(() => {
-    if (!open) return;
-    setJmeno(uzivatel?.jmeno ?? '');
-    setCislo(uzivatel?.osobni_cislo ?? '');
-    setRole(uzivatel?.role ?? 'sestra');
-    setVybrana(uzivatel?.oddeleni ?? []);
-    setPin('');
-    setChyby({});
-  }, [open, uzivatel]);
 
   function prepnout(o: string) {
     setVybrana((v) => (v.includes(o) ? v.filter((x) => x !== o) : [...v, o]));
   }
 
-  async function ulozit() {
-    // správce vidí všechna oddělení, proto se mu seznam neukládá
+  function ulozit() {
+    if (busy) return;
     const odd = role === 'spravce' ? [] : vybrana;
-    setBusy(true);
-    try {
-      if (nove) {
-        const v = NovyUzivatel.safeParse({ jmeno, osobni_cislo: cislo, role, oddeleni: odd, pin: pin || undefined });
-        if (!v.success) {
-          setChyby(chybyPoli(v.error.issues));
-          return;
-        }
-        setChyby({});
-        const r = await api.uzivatele.pridat(v.data);
-        onUlozeno(r.uzivatel, r.docasne_heslo);
-      } else {
-        const v = UpravaUzivatele.safeParse({ jmeno, role, oddeleni: odd });
-        if (!v.success) {
-          setChyby(chybyPoli(v.error.issues));
-          return;
-        }
-        if (role === 'sestra' && odd.length === 0) {
-          setChyby({ oddeleni: 'Sestra musí mít aspoň jedno oddělení' });
-          return;
-        }
-        setChyby({});
-        onUlozeno(await api.uzivatele.upravit(uzivatel.id, v.data));
-      }
-    } catch (e) {
-      setChyby({ server: e instanceof ApiChyba ? e.message : 'Uložení se nepodařilo. Zkuste to znovu.' });
-    } finally {
-      setBusy(false);
+    if (nove) {
+      const v = NovyUzivatel.safeParse({ jmeno, osobni_cislo: cislo, role, oddeleni: odd, pin: pin || undefined });
+      if (!v.success) return setChyby(chybyPoli(v.error.issues));
+      setChyby({});
+      setPin('');
+      zapsat((signal) => api.uzivatele.pridat(v.data, signal));
+    } else {
+      const v = UpravaUzivatele.safeParse({ jmeno, role, oddeleni: odd });
+      if (!v.success) return setChyby(chybyPoli(v.error.issues));
+      if (role === 'sestra' && odd.length === 0) return setChyby({ oddeleni: 'Vyberte aspoň jedno oddělení.' });
+      setChyby({});
+      zapsat((signal) => api.uzivatele.upravit(uzivatel, v.data, signal));
     }
   }
 
   return (
     <Dialog
-      open={open}
+      open
       onClose={onClose}
       title={nove ? 'Přidat uživatele' : 'Upravit uživatele'}
-      description={nove ? 'Aplikace vytvoří dočasné heslo a ukáže ho jednou. Při prvním přihlášení si ho uživatel změní.' : uzivatel ? `Osobní číslo ${uzivatel.osobni_cislo} se nemění.` : undefined}
+      description={nove ? 'Po vytvoření účtu můžete uživateli osobně předat dočasné heslo.' : `Osobní číslo ${uzivatel.osobni_cislo} se nemění.`}
       size="md"
       footer={
         <>
-          <Button onClick={onClose}>Zrušit</Button>
-          <Button variant="primary" loading={busy} onClick={() => void ulozit()}>{nove ? 'Vytvořit uživatele' : 'Uložit'}</Button>
+          <Button onClick={onClose}>{busy ? 'Zavřít' : 'Zrušit'}</Button>
+          <Button variant="primary" loading={busy} onClick={ulozit}>{nove ? 'Vytvořit uživatele' : 'Uložit'}</Button>
         </>
       }
     >
-      <form
-        className="flex flex-col gap-4"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void ulozit();
-        }}
-      >
-        <Field label="Jméno a příjmení" error={chyby.jmeno}>
-          <TextInput value={jmeno} onChange={(e) => setJmeno(e.target.value)} maxLength={80} autoFocus autoComplete="off" />
-        </Field>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <Field label="Osobní číslo" help={nove ? 'Pod ním se uživatel přihlašuje.' : undefined} error={chyby.osobni_cislo}>
-            <TextInput value={cislo} onChange={(e) => setCislo(e.target.value)} maxLength={30} disabled={!nove} spellCheck={false} autoComplete="off" />
+      <form onSubmit={(e) => { e.preventDefault(); ulozit(); }}>
+        <fieldset disabled={busy} className="flex min-w-0 flex-col gap-4">
+          <Field label="Jméno a příjmení" error={chyby.jmeno}>
+            <TextInput value={jmeno} onChange={(e) => setJmeno(e.target.value)} maxLength={80} autoFocus autoComplete="off" />
           </Field>
-          <Field label="Role">
-            <Select value={role} onChange={(v) => setRole(v as RoleUctu)} options={ROLE.map((r) => ({ value: r, label: ROLE_POPIS[r] }))} />
-          </Field>
-        </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Field label="Osobní číslo" help={nove ? 'Pod ním se uživatel přihlašuje.' : undefined} error={chyby.osobni_cislo}>
+              <TextInput value={cislo} onChange={(e) => setCislo(e.target.value)} disabled={!nove} spellCheck={false} autoComplete="off" />
+            </Field>
+            <Field label="Role">
+              <Select value={role} onChange={(v) => setRole(v as RoleUctu)} options={ROLE.map((r) => ({ value: r, label: ROLE_POPIS[r] }))} />
+            </Field>
+          </div>
 
-        {role === 'sestra' ? (
-          <fieldset className="flex flex-col gap-1.5">
-            <legend className="font-medium">Oddělení</legend>
-            <p className="text-sm text-text-muted">Vyberte jedno nebo více oddělení. Sestra vidí jejich medvídky a přivolání. Naléhavá přivolání po zesílení vidí všechna oddělení.</p>
-            {oddeleni.length === 0 ? (
-              <p className="text-warn-ink">Nejdřív přidejte oddělení v Nastavení → Obecné → Oddělení.</p>
-            ) : (
-              <div className="mt-1 grid grid-cols-1 gap-x-4 sm:grid-cols-2">
-                {oddeleni.map((o) => (
-                  <label key={o} className="flex min-h-9 cursor-pointer items-center gap-3 coarse:min-h-11">
-                    <input type="checkbox" checked={vybrana.includes(o)} onChange={() => prepnout(o)} className="h-5 w-5 shrink-0 accent-[rgb(var(--accent))]" />
-                    {o}
-                  </label>
-                ))}
-              </div>
-            )}
-            {chyby.oddeleni ? <p role="alert" className="text-sm font-medium text-danger-ink">{chyby.oddeleni}</p> : null}
-          </fieldset>
-        ) : (
-          <p className="text-text-muted">Správce vidí všechna oddělení.</p>
-        )}
+          {role === 'sestra' ? (
+            <fieldset className="flex min-w-0 flex-col gap-1.5">
+              <legend className="font-medium">Oddělení</legend>
+              <p className="text-sm text-text-muted">Vyberte jedno nebo více oddělení. Sestra vidí jejich medvídky a přivolání. Naléhavá přivolání po zesílení vidí všechna oddělení.</p>
+              {oddeleni.length === 0 ? (
+                <p className="text-warn-ink">Nejdřív přidejte oddělení v Nastavení → Obecné → Oddělení.</p>
+              ) : (
+                <div className="mt-1 grid grid-cols-1 gap-x-4 sm:grid-cols-2">
+                  {oddeleni.map((o) => (
+                    <label key={o} className="flex min-h-9 min-w-0 cursor-pointer items-center gap-3 [overflow-wrap:anywhere] coarse:min-h-11">
+                      <input type="checkbox" checked={vybrana.includes(o)} onChange={() => prepnout(o)} className="h-5 w-5 shrink-0 accent-[rgb(var(--accent))]" />
+                      {o}
+                    </label>
+                  ))}
+                </div>
+              )}
+              {chyby.oddeleni ? <p role="alert" className="text-sm font-medium text-danger-ink">{chyby.oddeleni}</p> : null}
+            </fieldset>
+          ) : (
+            <p className="text-text-muted">Správce vidí všechna oddělení.</p>
+          )}
 
-        {nove ? (
-          <Field label="PIN pro rychlé odemknutí (nepovinné)" help="Čtyři číslice. Uživatel si ho může nastavit nebo změnit i sám." error={chyby.pin ?? (pin && !Pin.safeParse(pin).success ? 'PIN jsou 4 číslice' : undefined)}>
-            <TextInput type="password" maxLength={4} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))} inputMode="numeric" autoComplete="new-password" className="w-32" />
-          </Field>
-        ) : null}
-        {chyby.server ? <p role="alert" className="font-medium text-danger-ink">{chyby.server}</p> : null}
-        <button type="submit" className="hidden" aria-hidden tabIndex={-1} />
+          {nove ? (
+            <Field label="PIN pro rychlé odemknutí (nepovinné)" help="Čtyři číslice. Uživatel si ho může nastavit nebo změnit i sám." error={chyby.pin ?? (pin && !Pin.safeParse(pin).success ? 'PIN jsou 4 číslice' : undefined)}>
+              <TextInput type="password" value={pin} onChange={(e) => setPin(e.target.value)} inputMode="numeric" autoComplete="new-password" className="w-32" />
+            </Field>
+          ) : null}
+          <button type="submit" className="hidden" aria-hidden tabIndex={-1} />
+        </fieldset>
+        {busy ? <p role="status" className="mt-3 text-text-muted">Ukládám změnu. Zavřením okna zápis nezrušíte.</p> : null}
       </form>
     </Dialog>
   );
@@ -148,38 +120,79 @@ function UzivatelDialog({ uzivatel, open, oddeleni, onClose, onUlozeno }: Uzivat
 
 /* ------------------------------------------------------------------ stránka */
 
-type Akce = { druh: 'reset' | 'deaktivovat'; u: UzivatelVerejny };
+type Volba = { druh: 'upravit'; u: SpravovanyUcet | null }
+  | { druh: 'reset' | 'deaktivovat' | 'aktivovat'; u: SpravovanyUcet };
+
+const POTVRZENI = {
+  reset: {
+    title: 'Vystavit dočasné heslo',
+    popis: 'Původní heslo i PIN přestanou platit. Uživatel se odhlásí ze všech zařízení. Nové heslo předejte osobně.',
+    potvrdit: 'Vystavit dočasné heslo',
+    provest: api.uzivatele.resetHesla,
+  },
+  deaktivovat: {
+    title: 'Deaktivovat uživatele',
+    popis: 'Uživatel se odhlásí ze všech zařízení a nebude se moct přihlásit. Záznamy o jeho činnosti zůstanou v historii.',
+    potvrdit: 'Deaktivovat',
+    provest: api.uzivatele.deaktivovat,
+  },
+  aktivovat: {
+    title: 'Znovu aktivovat uživatele',
+    popis: 'Uživatel se bude moct znovu přihlásit pod původním osobním číslem. Ověřte jeho roli a oddělení.',
+    potvrdit: 'Aktivovat',
+    provest: api.uzivatele.aktivovat,
+  },
+};
+
+const popisOsoby = (u: SpravovanyUcet) => `${u.jmeno} (${u.osobni_cislo})`;
+
+function popisPristupu(u: SpravovanyUcet) {
+  const rozsah = u.role === 'spravce' ? 'všechna oddělení' : u.oddeleni.join(', ');
+  return `${popisOsoby(u)} · ${ROLE_POPIS[u.role]} · ${rozsah}`;
+}
 
 function UzivateleSeznam() {
   const toast = useToast();
   const { uzivatel: ja } = useUcet();
   const { snapshot } = useLive();
   const oddeleni = snapshot?.nastaveni.oddeleni ?? [];
-  const [seznam, setSeznam] = useState<UzivatelVerejny[] | null>(null);
+  const [seznam, setSeznam] = useState<SpravovanyUcet[] | null>(null);
   const [chyba, setChyba] = useState<string | null>(null);
   const [hledat, setHledat] = useState('');
   const [filtrOdd, setFiltrOdd] = useState('');
   const [sort, setSort] = useState<SortState | null>({ id: 'jmeno', dir: 'asc' });
-  const [dialog, setDialog] = useState<{ u: UzivatelVerejny | null } | null>(null);
-  const [akce, setAkce] = useState<Akce | null>(null);
+  const [volba, setVolba] = useState<Volba | null>(null);
   const [busy, setBusy] = useState(false);
-  const [heslo, setHeslo] = useState<{ heslo: string; jmeno: string } | null>(null);
+  const [heslo, setHeslo] = useState<UcetSHeslem | null>(null);
+  const [upozorneni, setUpozorneni] = useState('');
+  const cteni = useRef<AbortController | null>(null);
+  const zapis = useRef<AbortController | null>(null);
 
   const nacist = useCallback(async () => {
+    cteni.current?.abort();
+    const rizeni = new AbortController();
+    cteni.current = rizeni;
+    setChyba(null);
     try {
-      setSeznam(await api.uzivatele.seznam());
-      setChyba(null);
+      const ucty = await api.uzivatele.seznam(rizeni.signal);
+      if (!rizeni.signal.aborted) setSeznam(ucty);
     } catch (e) {
+      if (rizeni.signal.aborted) return;
+      setSeznam(null);
       setChyba(e instanceof ApiChyba ? e.message : 'Uživatele se nepodařilo načíst.');
     }
   }, []);
-  useEffect(() => {
+  useLayoutEffect(() => {
     void nacist();
+    return () => {
+      cteni.current?.abort();
+      zapis.current?.abort();
+    };
   }, [nacist]);
 
   const aktivniSpravci = (seznam ?? []).filter((u) => u.aktivni && u.role === 'spravce').length;
   // poslední aktivní správce se nesmí deaktivovat ani degradovat (server to hlídá také)
-  const posledniSpravce = (u: UzivatelVerejny) => u.aktivni && u.role === 'spravce' && aktivniSpravci <= 1;
+  const posledniSpravce = (u: SpravovanyUcet) => u.aktivni && u.role === 'spravce' && aktivniSpravci <= 1;
 
   const viditelni = useMemo(() => {
     const q = hledat.trim().toLocaleLowerCase('cs');
@@ -190,96 +203,108 @@ function UzivateleSeznam() {
     );
   }, [seznam, hledat, filtrOdd]);
 
-  const sloupce: Column<UzivatelVerejny>[] = [
+  const akceUctu = (u: SpravovanyUcet) => (
+    <div className="flex flex-wrap gap-1.5 [overflow-wrap:anywhere]">
+      <Button icon={<Pencil className="h-4 w-4" />} onClick={() => setVolba({ druh: 'upravit', u })} aria-label={`Upravit: ${popisOsoby(u)}`}>Upravit</Button>
+      {u.aktivni ? (
+        <>
+          {/* vlastní heslo správce mění sám v menu; server reset sebe sama odmítá (409) */}
+          {u.id !== ja?.id ? <Button icon={<KeyRound className="h-4 w-4" />} onClick={() => setVolba({ druh: 'reset', u })} aria-label={`Vystavit dočasné heslo: ${popisOsoby(u)}`}>Vystavit dočasné heslo</Button> : null}
+          <Button
+            variant="ghost"
+            icon={<UserMinus className="h-4 w-4" />}
+            disabled={posledniSpravce(u)}
+            title={posledniSpravce(u) ? 'Poslední aktivní správce se nedá deaktivovat.' : undefined}
+            onClick={() => setVolba({ druh: 'deaktivovat', u })}
+            aria-label={`Deaktivovat: ${popisOsoby(u)}`}
+          >
+            Deaktivovat
+          </Button>
+        </>
+      ) : (
+        <Button icon={<UserCheck className="h-4 w-4" />} onClick={() => setVolba({ druh: 'aktivovat', u })} aria-label={`Znovu aktivovat: ${popisOsoby(u)}`}>Aktivovat</Button>
+      )}
+    </div>
+  );
+
+  const sloupce: Column<SpravovanyUcet>[] = [
     {
       id: 'jmeno',
       header: 'Jméno',
       sort: (a, b) => a.jmeno.localeCompare(b.jmeno, 'cs'),
       cell: (u) => (
         <>
-          <span className="font-medium">{u.jmeno}</span>
+          <span className="font-medium [overflow-wrap:anywhere]">{u.jmeno}</span>
           {u.id === ja?.id ? <span className="ml-2 text-text-muted">(vy)</span> : null}
           {u.musi_zmenit_heslo ? <span className="mt-0.5 block text-sm text-warn-ink">Čeká na změnu dočasného hesla</span> : null}
+          <div className="mt-1 flex flex-col gap-2 [overflow-wrap:anywhere] lg:hidden">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span className="num">{u.osobni_cislo}</span>
+              <StatusDot tone={u.aktivni ? 'ok' : 'offline'} text={u.aktivni ? 'Aktivní' : 'Deaktivovaný'} />
+            </div>
+            <p className="text-sm text-text-muted">{ROLE_POPIS[u.role]} · {u.role === 'spravce' ? 'všechna oddělení' : u.oddeleni.join(', ')}</p>
+            {akceUctu(u)}
+          </div>
         </>
       ),
     },
-    { id: 'cislo', header: 'Osobní číslo', sort: (a, b) => a.osobni_cislo.localeCompare(b.osobni_cislo, 'cs', { numeric: true }), cell: (u) => <span className="num">{u.osobni_cislo}</span> },
-    { id: 'role', header: 'Role', sort: (a, b) => a.role.localeCompare(b.role), cell: (u) => <Badge tone={u.role === 'spravce' ? 'accent' : 'neutral'}>{ROLE_POPIS[u.role]}</Badge> },
+    { id: 'cislo', hideBelow: 'lg', header: 'Osobní číslo', sort: (a, b) => a.osobni_cislo.localeCompare(b.osobni_cislo, 'cs', { numeric: true }), cell: (u) => <span className="num">{u.osobni_cislo}</span> },
+    { id: 'role', hideBelow: 'lg', header: 'Role', sort: (a, b) => a.role.localeCompare(b.role), cell: (u) => <Badge tone={u.role === 'spravce' ? 'accent' : 'neutral'}>{ROLE_POPIS[u.role]}</Badge> },
     { id: 'oddeleni', header: 'Oddělení', hideBelow: 'lg', cell: (u) => (u.role === 'spravce' ? <span className="text-text-muted">všechna</span> : u.oddeleni.join(', ') || '—') },
-    { id: 'stav', header: 'Stav', sort: (a, b) => Number(b.aktivni) - Number(a.aktivni), cell: (u) => <StatusDot tone={u.aktivni ? 'ok' : 'offline'} text={u.aktivni ? 'Aktivní' : 'Deaktivovaný'} /> },
+    { id: 'stav', hideBelow: 'lg', header: 'Stav', sort: (a, b) => Number(b.aktivni) - Number(a.aktivni), cell: (u) => <StatusDot tone={u.aktivni ? 'ok' : 'offline'} text={u.aktivni ? 'Aktivní' : 'Deaktivovaný'} /> },
     {
       id: 'prihlaseni',
       header: 'Poslední přihlášení',
-      hideBelow: 'md',
+      hideBelow: 'lg',
       sort: (a, b) => (a.posledni_prihlaseni ?? '').localeCompare(b.posledni_prihlaseni ?? ''),
       cell: (u) => (u.posledni_prihlaseni ? <time className="num" dateTime={u.posledni_prihlaseni}>{datumCas(u.posledni_prihlaseni)}</time> : <span className="text-text-muted">nikdy</span>),
     },
-    {
-      id: 'akce',
-      header: 'Akce',
-      cell: (u) => (
-        <div className="flex flex-wrap gap-1.5" onClick={(e) => e.stopPropagation()}>
-          <Button icon={<Pencil className="h-4 w-4" />} onClick={() => setDialog({ u })} aria-label={`Upravit: ${u.jmeno}`}>Upravit</Button>
-          {u.aktivni ? (
-            <>
-              {/* vlastní heslo správce mění sám v menu; server reset sebe sama odmítá (409) */}
-              {u.id !== ja?.id ? <Button icon={<KeyRound className="h-4 w-4" />} onClick={() => setAkce({ druh: 'reset', u })} aria-label={`Vystavit dočasné heslo: ${u.jmeno}`}>Vystavit dočasné heslo</Button> : null}
-              <Button
-                variant="ghost"
-                icon={<UserMinus className="h-4 w-4" />}
-                disabled={posledniSpravce(u)}
-                title={posledniSpravce(u) ? 'Poslední aktivní správce se nedá deaktivovat.' : undefined}
-                onClick={() => setAkce({ druh: 'deaktivovat', u })}
-                aria-label={`Deaktivovat: ${u.jmeno}`}
-              >
-                Deaktivovat
-              </Button>
-            </>
-          ) : (
-            <Button icon={<UserCheck className="h-4 w-4" />} onClick={() => void aktivovat(u)} aria-label={`Znovu aktivovat: ${u.jmeno}`}>Aktivovat</Button>
-          )}
-        </div>
-      ),
-    },
+    { id: 'akce', header: 'Akce', hideBelow: 'lg', cell: akceUctu },
   ];
 
-  async function aktivovat(u: UzivatelVerejny) {
-    try {
-      await api.uzivatele.aktivovat(u.id);
-      toast.show({ tone: 'ok', text: `${u.jmeno} je znovu aktivní.` });
-      void nacist();
-    } catch (e) {
-      toast.show({ tone: 'danger', text: e instanceof ApiChyba ? e.message : 'Uživatele se nepodařilo aktivovat.' });
-    }
-  }
-
-  async function provestAkci() {
-    if (!akce) return;
-    setBusy(true);
-    try {
-      if (akce.druh === 'reset') {
-        const r = await api.uzivatele.resetHesla(akce.u.id);
-        setHeslo({ heslo: r.docasne_heslo, jmeno: akce.u.jmeno });
-      } else {
-        await api.uzivatele.deaktivovat(akce.u.id);
-        toast.show({ tone: 'ok', text: `${akce.u.jmeno} je deaktivovaný a okamžitě odhlášený.` });
-      }
-      setAkce(null);
-      void nacist();
-    } catch (e) {
-      toast.show({ tone: 'danger', text: e instanceof ApiChyba ? e.message : 'Akci se nepodařilo provést.', durationMs: 10000 });
-      setAkce(null);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  function ulozeno(u: UzivatelVerejny, docasne?: string) {
-    setDialog(null);
+  function zavrit() {
+    setVolba(null);
+    if (!zapis.current) return;
+    zapis.current.abort();
+    zapis.current = null;
+    setBusy(false);
+    setUpozorneni('Okno jste zavřeli před potvrzením. Centrum už mohlo změnu uložit. Zkontrolujte účet v seznamu.');
     void nacist();
-    if (docasne) setHeslo({ heslo: docasne, jmeno: u.jmeno });
-    else toast.show({ tone: 'ok', text: `Změny uživatele ${u.jmeno} jsou uložené.` });
   }
+
+  async function zapsat(operace: (signal: AbortSignal) => Promise<Vysledek>) {
+    if (zapis.current || document.hidden) return;
+    const rizeni = new AbortController();
+    zapis.current = rizeni;
+    let predavam = false;
+    setBusy(true);
+    setUpozorneni('');
+    try {
+      const vysledek = await operace(rizeni.signal);
+      if (rizeni.signal.aborted || document.hidden) return;
+      if ('docasne_heslo' in vysledek) {
+        predavam = document.hasFocus();
+        if (predavam) setHeslo(vysledek);
+        else setUpozorneni('Předání hesla se přerušilo. Ověřte totožnost uživatele a vystavte nové heslo.');
+      } else toast.show({ tone: 'ok', text: 'Změna účtu je uložená.' });
+    } catch (e) {
+      if (!rizeni.signal.aborted) setUpozorneni(e instanceof ApiChyba ? e.message : 'Zkontrolujte stav účtu v seznamu.');
+    } finally {
+      if (!rizeni.signal.aborted) {
+        zapis.current = null;
+        setBusy(false);
+        setVolba(null);
+        if (!predavam) void nacist();
+      }
+    }
+  }
+
+  const zavritHeslo = useCallback((zprava?: string) => {
+    setHeslo(null);
+    if (zprava) setUpozorneni(zprava);
+    void nacist();
+  }, [nacist]);
+  const akce = volba && volba.druh !== 'upravit' ? volba : null;
 
   return (
     <div className="flex flex-col gap-4">
@@ -290,9 +315,10 @@ function UzivateleSeznam() {
         <div className="w-56 max-w-full">
           <Select ariaLabel="Filtrovat podle oddělení" value={filtrOdd} onChange={setFiltrOdd} options={oddeleni.map((o) => ({ value: o, label: o }))} placeholder="Všechna oddělení" />
         </div>
-        <Button variant="primary" icon={<UserPlus className="h-4 w-4" />} onClick={() => setDialog({ u: null })}>Přidat uživatele</Button>
+        <Button variant="primary" icon={<UserPlus className="h-4 w-4" />} disabled={!seznam} onClick={() => setVolba({ druh: 'upravit', u: null })}>Přidat uživatele</Button>
       </div>
 
+      {upozorneni ? <Banner tone="warn" onDismiss={() => setUpozorneni('')}>{upozorneni}</Banner> : null}
       {chyba ? (
         <Banner tone="danger" title="Seznam se nenačetl" action={<Button onClick={() => void nacist()}>Zkusit znovu</Button>}>{chyba}</Banner>
       ) : !seznam ? (
@@ -300,33 +326,55 @@ function UzivateleSeznam() {
       ) : viditelni.length === 0 ? (
         <EmptyState icon={<Users className="h-5 w-5" />} title="Nikdo neodpovídá hledání" action={<Button onClick={() => { setHledat(''); setFiltrOdd(''); }}>Zrušit filtry</Button>} />
       ) : (
-        <Table columns={sloupce} rows={seraditRadky(viditelni, sloupce, sort)} rowKey={(u) => u.id} caption="Uživatelé HUGO Centra" sort={sort} onSortChange={setSort} className="max-h-none" />
+        <Table columns={sloupce} rows={seraditRadky(viditelni, sloupce, sort)} rowKey={(u) => u.id} caption="Uživatelé HUGO Centra" sort={sort} onSortChange={setSort} className="max-h-none max-lg:[&_table]:table-fixed" />
       )}
 
-      <UzivatelDialog open={dialog != null} uzivatel={dialog?.u ?? null} oddeleni={oddeleni} onClose={() => setDialog(null)} onUlozeno={ulozeno} />
-      <ConfirmDialog
-        open={akce != null}
-        danger={akce?.druh === 'deaktivovat'}
-        busy={busy}
-        title={akce?.druh === 'reset' ? 'Vystavit dočasné heslo' : 'Deaktivovat uživatele'}
-        text={
-          akce?.druh === 'reset'
-            ? `${akce.u.jmeno} dostane nové dočasné heslo a při dalším přihlášení si zvolí vlastní. Staré heslo přestane platit a otevřené relace skončí.`
-            : `${akce?.u.jmeno ?? ''} se nebude moct přihlásit a otevřené relace skončí hned. Záznam o uživateli zůstane kvůli historii.`
-        }
-        confirmLabel={akce?.druh === 'reset' ? 'Vystavit dočasné heslo' : 'Deaktivovat'}
-        onConfirm={() => void provestAkci()}
-        onCancel={() => setAkce(null)}
-      />
-      <DocasneHesloDialog heslo={heslo?.heslo ?? null} jmeno={heslo?.jmeno ?? ''} onClose={() => setHeslo(null)} />
+      {volba?.druh === 'upravit' ? (
+        <UzivatelDialog uzivatel={volba.u} oddeleni={oddeleni} busy={busy} onClose={zavrit} zapsat={zapsat} />
+      ) : null}
+      {akce ? (
+        <ConfirmDialog
+          open
+          danger={akce.druh !== 'aktivovat'}
+          busy={busy}
+          title={POTVRZENI[akce.druh].title}
+          text={`${popisPristupu(akce.u)}. ${busy ? 'Čekám na potvrzení. Zavřením okna zápis nezrušíte.' : POTVRZENI[akce.druh].popis}`}
+          confirmLabel={POTVRZENI[akce.druh].potvrdit}
+          cancelLabel={busy ? 'Zavřít' : 'Zrušit'}
+          onConfirm={() => void zapsat((signal) => POTVRZENI[akce.druh].provest(akce.u, signal))}
+          onCancel={zavrit}
+        />
+      ) : null}
+      {heslo ? <DocasneHesloDialog vysledek={heslo} onClose={zavritHeslo} /> : null}
     </div>
   );
 }
 
 export default function UzivateleScreen() {
+  const { snapshot, spojeni } = useLive();
+  const { zamceno, revizePohledu } = useUcet();
+  const [skryto, setSkryto] = useState(() => document.hidden);
+  const [otevreni, setOtevreni] = useState(0);
+  usePriSkryti(() => {
+    setSkryto(true);
+    setOtevreni((n) => n + 1);
+  });
+  useLayoutEffect(() => {
+    const navrat = () => { if (!document.hidden) setSkryto(false); };
+    document.addEventListener('visibilitychange', navrat);
+    window.addEventListener('pageshow', navrat);
+    return () => {
+      document.removeEventListener('visibilitychange', navrat);
+      window.removeEventListener('pageshow', navrat);
+    };
+  }, []);
+  const pristup = revizePohledu && !zamceno && spojeni === 'pripojeno'
+    && snapshot && !snapshot.zamceno && snapshot.revize_pohledu === revizePohledu;
   return (
     <SpravceBrana titulek="Uživatele spravuje správce">
-      <UzivateleSeznam />
+      {!skryto && (pristup
+        ? <UzivateleSeznam key={revizePohledu + '-' + otevreni} />
+        : <Banner tone="warn">Čekám na spojení s Centrem. Po obnovení zkontrolujte stav účtů.</Banner>)}
     </SpravceBrana>
   );
 }

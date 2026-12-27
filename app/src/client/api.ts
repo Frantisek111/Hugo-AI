@@ -3,7 +3,7 @@ import type { FhirOperace, HledaniPacientu, IrisStav, IrisTest, NabidkaPacientu,
 import type { ApiError, Diagnostika, ExportNahled, NewDeviceRequest, ZapisVysledek } from '@shared/api';
 import { Upozorneni, type Dnes, type FirmwareSoubor, type ParovaniRequest, type PrikazRequest, type PrikazVysledek, type SouhrnDne, type UlozenaUdalost, type VydatRequest } from '@shared/udalosti';
 import type { Jazyk, Krok } from '@shared/protokol';
-import { UcetStav, type NovyUzivatel, type PrvniSpravce, type UpravaUzivatele, type UzivatelVerejny, type ZaznamCinnosti } from '@shared/ucty';
+import { SpravovanyUcet, UcetSHeslem, UcetStav, type NovyUzivatel, type PrvniSpravce, type UpravaUzivatele, type UzivatelVerejny, type ZaznamCinnosti } from '@shared/ucty';
 import type { NovaNavsteva, PozvankaRodice, StavNavstevy } from '@shared/rodic';
 import type { Navsteva, Vysledky } from '@shared/vysetreni';
 import type { Device, DevicePatch, HistoryEntry, Settings, SettingsPatch, Snapshot, TajnaHodnota } from '@shared/schema';
@@ -140,6 +140,73 @@ async function potvrditBezObsahu(cesta: 'aktivita' | 'odhlasit'): Promise<void> 
 const stejneCislo = (u: UzivatelVerejny, cislo: string) => u.osobni_cislo.trim().toLowerCase() === cislo.trim().toLowerCase();
 
 const e = encodeURIComponent;
+
+const SeznamUctu = SpravovanyUcet.array().refine((ucty) =>
+  new Set(ucty.map((u) => u.id)).size === ucty.length &&
+  new Set(ucty.map((u) => u.osobni_cislo.trim().toLowerCase())).size === ucty.length);
+
+async function seznamUctu(signal?: AbortSignal): Promise<SpravovanyUcet[]> {
+  if (!revizePohledu()) throw new ApiChyba(401, { chyba: 'Přihlaste se znovu.' });
+  const data = await sLhutou(
+    (s) => call<unknown>('GET', '/api/uzivatele', undefined, s),
+    10_000, () => new ApiChyba(408, { chyba: NEDOSTUPNE }), signal,
+  );
+  const seznam = SeznamUctu.safeParse(data);
+  if (!seznam.success) throw new ApiChyba(200, { chyba: 'Seznam uživatelů se nepodařilo ověřit.' });
+  return seznam.data;
+}
+
+type VystaveniHesla = { akce: 'pridat'; data: NovyUzivatel } | { akce: 'reset-hesla'; cil: SpravovanyUcet };
+type ZmenaPristupu = { akce: 'upravit'; cil: SpravovanyUcet; data: UpravaUzivatele }
+  | { akce: 'aktivovat' | 'deaktivovat'; cil: SpravovanyUcet };
+type ZmenaUzivatele = VystaveniHesla | ZmenaPristupu;
+
+function odpovidaZmena(u: SpravovanyUcet, z: ZmenaUzivatele): boolean {
+  const pred = z.akce === 'pridat' ? z.data : z.cil;
+  const uprava = z.akce === 'upravit' ? z.data : undefined;
+  const role = uprava?.role ?? pred.role;
+  const oddeleni = new Set(role === 'spravce' ? [] : (uprava?.oddeleni ?? pred.oddeleni).map((o) => o.trim()));
+  const jmeno = uprava?.jmeno?.trim() ?? (z.akce === 'pridat' ? z.data.jmeno.trim() : z.cil.jmeno);
+  if (!stejneCislo(u, pred.osobni_cislo) || u.jmeno !== jmeno
+    || u.role !== role || u.oddeleni.length !== oddeleni.size || u.oddeleni.some((o) => !oddeleni.delete(o))) return false;
+  if (z.akce === 'pridat') return u.aktivni && u.musi_zmenit_heslo && u.ma_pin === !!z.data.pin;
+  if (u.id !== z.cil.id || u.revize_uctu === z.cil.revize_uctu) return false;
+  if (z.akce === 'reset-hesla') return u.aktivni && u.musi_zmenit_heslo && !u.ma_pin;
+  return u.aktivni === (z.akce === 'upravit' ? z.cil.aktivni : z.akce === 'aktivovat')
+    && u.ma_pin === z.cil.ma_pin && u.musi_zmenit_heslo === z.cil.musi_zmenit_heslo;
+}
+
+/** Ztracená odpověď neznamená neprovedený zápis. Nikdy automaticky nevystavovat další heslo. */
+function zmenitUzivatele(z: VystaveniHesla, signal?: AbortSignal): Promise<UcetSHeslem>;
+function zmenitUzivatele(z: ZmenaPristupu, signal?: AbortSignal): Promise<SpravovanyUcet>;
+async function zmenitUzivatele(z: ZmenaUzivatele, signal?: AbortSignal) {
+  if (!revizePohledu()) throw new ApiChyba(401, { chyba: 'Přihlaste se znovu.' });
+  const cil = 'cil' in z ? z.cil : undefined;
+  const url = '/api/uzivatele' + (cil ? '/' + e(cil.id) : '')
+    + (z.akce === 'upravit' || z.akce === 'pridat' ? '' : '/' + z.akce);
+  const headers = new Headers();
+  if (cil) headers.set('X-Hugo-Ucet', cil.revize_uctu);
+  if ('data' in z) headers.set('Content-Type', 'application/json');
+  const chyba = 'Centrum změnu nepotvrdilo. Než budete pokračovat, zkontrolujte účet v seznamu.';
+  let data: unknown;
+  try {
+    data = await sLhutou((s) => pozadavek<unknown>(url, {
+      method: z.akce === 'upravit' ? 'PUT' : 'POST', headers, signal: s,
+      body: 'data' in z ? JSON.stringify(z.data) : undefined,
+    }), 10_000, () => new ApiChyba(408, { chyba }), signal);
+  } catch (err) {
+    if (err instanceof ApiChyba && err.status >= 400 && err.status < 500) throw err;
+    throw new ApiChyba(err instanceof ApiChyba ? err.status : 0, { chyba });
+  }
+  if (z.akce === 'pridat' || z.akce === 'reset-hesla') {
+    const r = UcetSHeslem.safeParse(data);
+    if (r.success && odpovidaZmena(r.data.uzivatel, z)) return r.data;
+  } else {
+    const r = SpravovanyUcet.safeParse(data);
+    if (r.success && odpovidaZmena(r.data, z)) return r.data;
+  }
+  throw new ApiChyba(200, { chyba });
+}
 
 type Reakce =
   | { akce: 'jdu'; telo?: undefined }
@@ -318,12 +385,12 @@ export const api = {
     nastavitPin: (pin: string | null, heslo: string) => zmenitUcet('pin', { pin, heslo }, (u) => u.ma_pin === (pin !== null)),
   },
   uzivatele: {
-    seznam: (signal?: AbortSignal) => call<UzivatelVerejny[]>('GET', '/api/uzivatele', undefined, signal),
-    pridat: (b: NovyUzivatel) => call<{ uzivatel: UzivatelVerejny; docasne_heslo: string }>('POST', '/api/uzivatele', b),
-    upravit: (id: string, b: UpravaUzivatele) => call<UzivatelVerejny>('PUT', `/api/uzivatele/${e(id)}`, b),
-    resetHesla: (id: string) => call<{ docasne_heslo: string }>('POST', `/api/uzivatele/${e(id)}/reset-hesla`),
-    deaktivovat: (id: string) => call<UzivatelVerejny>('POST', `/api/uzivatele/${e(id)}/deaktivovat`),
-    aktivovat: (id: string) => call<UzivatelVerejny>('POST', `/api/uzivatele/${e(id)}/aktivovat`),
+    seznam: seznamUctu,
+    pridat: (data: NovyUzivatel, signal?: AbortSignal) => zmenitUzivatele({ akce: 'pridat', data }, signal),
+    upravit: (cil: SpravovanyUcet, data: UpravaUzivatele, signal?: AbortSignal) => zmenitUzivatele({ akce: 'upravit', cil, data }, signal),
+    resetHesla: (cil: SpravovanyUcet, signal?: AbortSignal) => zmenitUzivatele({ akce: 'reset-hesla', cil }, signal),
+    deaktivovat: (cil: SpravovanyUcet, signal?: AbortSignal) => zmenitUzivatele({ akce: 'deaktivovat', cil }, signal),
+    aktivovat: (cil: SpravovanyUcet, signal?: AbortSignal) => zmenitUzivatele({ akce: 'aktivovat', cil }, signal),
   },
   zaznamCinnosti: (f: FiltrZaznamu = {}, signal?: AbortSignal) => call<ZaznamCinnosti[]>('GET', `/api/zaznam-cinnosti${dotazZaznamu(f)}`, undefined, signal),
   /** Pouze přes stahnoutCsv, které ověří oprávnění i po přenosu. */
@@ -390,17 +457,24 @@ function sLhutouFirmwaru<T>(odeslat: (signal: AbortSignal) => Promise<T>): Promi
   return sLhutou(odeslat, 15_000, () => new ApiChyba(408, { chyba: 'Centrum neodpovědělo včas. Načtěte přehled znovu.' }));
 }
 
-async function sLhutou<T>(odeslat: (signal: AbortSignal) => Promise<T>, ms: number, chyba: () => ApiChyba): Promise<T> {
+async function sLhutou<T>(odeslat: (signal: AbortSignal) => Promise<T>, ms: number, chyba: () => ApiChyba, zruseni?: AbortSignal): Promise<T> {
+  if (zruseni?.aborted) throw chyba();
   const rizeni = new AbortController();
   let casovac: ReturnType<typeof setTimeout> | undefined;
+  let zrusit!: () => void;
   const lhuta = new Promise<never>((_, odmitnout) => {
-    casovac = setTimeout(() => {
+    zrusit = () => {
       odmitnout(chyba());
       rizeni.abort();
-    }, ms);
+    };
+    casovac = setTimeout(zrusit, ms);
+    zruseni?.addEventListener('abort', zrusit, { once: true });
   });
   try { return await Promise.race([odeslat(rizeni.signal), lhuta]); }
-  finally { clearTimeout(casovac); }
+  finally {
+    clearTimeout(casovac);
+    zruseni?.removeEventListener('abort', zrusit);
+  }
 }
 
 /** Nahraje .bin jako surová data (ne JSON). Hugo 3 MB, hlídá server. */
