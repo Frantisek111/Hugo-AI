@@ -52,10 +52,15 @@ for (const [zarizeni, url, prepnout] of [
       await expect(pole).toBeFocused();
       await expect(pole).toHaveValue('');
       const heslo = page.getByLabel('Heslo', { exact: true });
+      const ukazat = page.getByRole('button', { name: /^(Zobrazit – Heslo|Ukázat heslo)$/ });
       await heslo.fill('zkusebni-heslo');
+      await ukazat.click();
+      await expect(heslo).toHaveAttribute('type', 'text');
       await pole.fill('   ');
       await pole.press('Enter');
       await expect(page.getByRole('alert')).toHaveText('Zadejte osobní číslo.');
+      await expect(heslo).toHaveAttribute('type', 'password');
+      await expect(heslo).toHaveValue('zkusebni-heslo');
       await pole.fill('Archiv/'.padEnd(61, 'X'));
       await pole.press('Enter');
       await expect(pole).toHaveAttribute('aria-invalid', 'true');
@@ -68,6 +73,12 @@ for (const [zarizeni, url, prepnout] of [
       await heslo.fill('ř'.repeat(37));
       await heslo.press('Enter');
       await overitDlouheHeslo(page, heslo);
+      // Stejná chyba se může opakovat i po ručním odkrytí. Pole se musí opět skrýt.
+      await ukazat.click();
+      await expect(heslo).toHaveAttribute('type', 'text');
+      await page.getByRole('button', { name: 'Přihlásit', exact: true }).click();
+      await overitDlouheHeslo(page, heslo);
+      await expect(heslo).toHaveValue('ř'.repeat(37));
       expect(zapisy).toEqual([]);
       if (zamceno) await expect(page.getByRole('dialog')).toBeVisible();
       await heslo.fill(presne72);
@@ -76,9 +87,14 @@ for (const [zarizeni, url, prepnout] of [
       const nove = page.getByLabel('Nové heslo', { exact: true });
       await page.getByLabel('Dočasné heslo', { exact: true }).fill('docasne-heslo');
       await nove.fill('x'.repeat(201));
-      await page.getByLabel('Nové heslo znovu', { exact: true }).fill('x'.repeat(201));
+      const potvrzeni = page.getByLabel('Nové heslo znovu', { exact: true });
+      await potvrzeni.fill('x'.repeat(201));
+      await page.getByRole('button', { name: /^(Zobrazit|Ukázat) – Nové heslo znovu$/ }).click();
+      await expect(potvrzeni).toHaveAttribute('type', 'text');
       await page.getByRole('button', { name: /^Uložit heslo/ }).click();
       await overitDlouheHeslo(page, nove);
+      await expect(potvrzeni).toHaveAttribute('type', 'password');
+      await expect(potvrzeni).toHaveValue('x'.repeat(201));
       expect(zapisy).toEqual(['/api/ucet/prihlasit']);
       expect(await page.evaluate(() => [localStorage.getItem('hugo-osobni-cislo'), localStorage.getItem('jina-volba')])).toEqual([null, 'zachovat']);
     });

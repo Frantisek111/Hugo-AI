@@ -30,9 +30,13 @@ Příkaz `npm run dev` spouští vývojový server. Při zapnutém `HUGO_MOBIL` 
 3. Okno se zavře i při přepnutí jinam nebo po dvou minutách od otevření okna. **Zavření okna neruší vydané heslo.** Pokud jste ho nepředali, ověřte příjemce a použijte **Vystavit dočasné heslo**. Tím zneplatníte předchozí heslo i PIN a ukončíte přihlášení uživatele na všech zařízeních.
 4. Při přerušení zápisu nechte načíst aktuální seznam. Ověřte stav účtu a záznam činností, než provedete další změnu. Při podezření na předání nesprávné osobě účet deaktivujte a postupujte podle pravidel pracoviště.
 
-Ponechte `HUGO_OTA=0`. Bezdrátový přenos obrazu ve starším protokolu používá HTTP. Před případnou údržbou prostudujte [přípravu firmwaru a ověření medvídka](FIRMWARE.md).
+Nové heslo musí mít aspoň osm znaků a vejít se do 72 bajtů v kódování UTF-8. Například písmeno „ř“ zabere dva bajty. Mezery na začátku i na konci se počítají. Řiďte se také pravidly pracoviště.
+
+PIN pro rychlé odemknutí účtu zaměstnance má přesně čtyři číslice. Na běžném zámku se ověří po zadání čtvrté číslice. U přivolání na počítači ještě zvolte **Potvrdit a jít**. Na služebním telefonu dokončíte potvrzení na číselné klávesnici čtvrtou číslicí. Vždy zkontrolujte, kdo přivolání skutečně převzal.
 
 ## Síť medvídka a přístupové klíče
+
+Ponechte `HUGO_OTA=0`. Bezdrátový přenos obrazu ve starším protokolu používá HTTP. Před případnou údržbou prostudujte [přípravu firmwaru a ověření medvídka](FIRMWARE.md).
 
 1. Na počítači Centra otevřete **Nastavení → Obecné → Wi-Fi profily**. Název profilu slouží obsluze. Název sítě (SSID) musí přesně odpovídat síti včetně mezer. Pro jinou síť použijte nový název profilu. Rozdíl jen v diakritice, mezerách nebo velikosti písmen nestačí.
 2. Uložte profil. V části **Klíče a hesla** porovnejte název profilu i síť a zvolte **Zadat** nebo **Změnit**. U hesla k Wi-Fi zůstanou mezery zachované. Správce vidí jen stav **Nastaveno** nebo **Nezadáno**. Samotné uložení neověří připojení ani nezmění firmware medvídka.
