@@ -100,7 +100,7 @@ export function usePredani(seznam: PohledZarizeni[]): PredaniMedvidka {
     if (zmena.stav === 'ceka' && faze === 'pred') continue;
     const zaostava = faze === 'cast' || (faze === 'pred' && zmena.stav !== 'nejiste');
     const stav = zaostava && zmena.stav === 'potvrzeno' ? 'prehled' : zmena.stav;
-    if (zaostava || (!zmena.vydani && faze === 'po' && stav !== 'potvrzeno')) blokovane.add(p.device.id);
+    if (zaostava || (faze === 'po' && stav !== 'potvrzeno' && (!zmena.vydani || !p.spojeni?.nepotvrzeno))) blokovane.add(p.device.id);
     zpravy.push({
       id: p.device.id,
       nazev: p.device.nazev,

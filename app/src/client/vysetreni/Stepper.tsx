@@ -92,14 +92,14 @@ export function Stepper({ kroky, aktualni, osa, odesilam = null, onKrok, zakazan
 
   return (
     <div data-hugo-vysetreni={!xl && aktualni !== kroky.at(-1) ? '' : undefined} className={cn('flex flex-col', xl ? 'gap-5' : 'gap-3')}>
-    <ol ref={koren} aria-label={ariaLabel} className={cn('m-0 list-none p-0', xl ? 'flex flex-wrap gap-4' : 'grid grid-cols-2 gap-2 sm:grid-cols-[repeat(auto-fit,minmax(7.25rem,1fr))]')}>
+    <ol ref={koren} aria-label={ariaLabel} className={cn('m-0 list-none p-0', xl ? 'flex flex-wrap gap-4' : 'grid grid-cols-[repeat(auto-fit,minmax(min(100%,11.5rem),1fr))] gap-2')}>
       {kroky.map((krok, i) => {
         const s = stavKroku(kroky, krok, aktualni);
         const cekam = odesilam === krok;
         const cas = casSekundy(casKroku(osa, krok));
         const jeAktualni = s === 'aktualni' || (s === 'hotovo' && aktualni === krok);
         return (
-          <li key={krok} className={cn('min-w-0', xl ? 'flex-1 basis-56' : 'max-sm:last:odd:col-span-2')}>
+          <li key={krok} className={cn('min-w-0', xl && 'flex-1 basis-56')}>
             <button
               type="button"
               ref={(el) => {
@@ -110,16 +110,18 @@ export function Stepper({ kroky, aktualni, osa, odesilam = null, onKrok, zakazan
               aria-disabled={odesilam != null || undefined}
               aria-current={jeAktualni ? 'step' : undefined}
               aria-busy={cekam || undefined}
-              // během odesílání zůstává tlačítko stisknutelné jen naoko: fokus se tak neztratí, ale druhý příkaz neodejde
+              // Při čekání zachováme fokus. Kliknutí ani klávesová zkratka další krok neodešlou.
               onClick={() => { if (aktualni !== krok && odesilam == null) onKrok(krok); }}
               className={cn(
-                'flex w-full flex-col items-start justify-between gap-2 rounded border-2 text-left font-semibold transition-colors duration-150',
-                'disabled:cursor-not-allowed disabled:opacity-60',
-                xl ? 'min-h-40 p-6 text-4xl' : 'h-full min-h-11 gap-1.5 px-2.5 py-2 text-base sm:min-h-[5.75rem] sm:p-3',
-                STAV_TRIDY[s],
+                'flex w-full justify-between rounded border-2 text-left font-semibold transition-colors duration-150',
+                'disabled:cursor-not-allowed disabled:opacity-60 aria-disabled:cursor-wait',
+                xl ? 'min-h-40 flex-col items-start gap-2 p-6 text-4xl'
+                  : 'h-full min-h-11 flex-wrap items-center gap-x-2 gap-y-1 px-2.5 py-2 text-base sm:min-h-[5rem] sm:flex-col sm:items-start sm:p-3',
+                cekam ? 'border-warn bg-warn/15 text-warn-ink'
+                  : odesilam && s === 'dalsi' ? 'border-border bg-surface-1 text-text-muted' : STAV_TRIDY[s],
               )}
             >
-              <span className="flex items-center gap-2">
+              <span className="flex min-w-0 max-w-full items-center gap-2">
                 <span
                   aria-hidden
                   className={cn(
@@ -130,9 +132,9 @@ export function Stepper({ kroky, aktualni, osa, odesilam = null, onKrok, zakazan
                 >
                   {cekam ? <Loader2 className={cn('animate-spin', xl ? 'h-7 w-7' : 'h-4 w-4')} /> : s === 'hotovo' ? <Check className={xl ? 'h-7 w-7' : 'h-4 w-4'} /> : i + 1}
                 </span>
-                <span>{KROK_POPIS[krok]}</span>
+                <span className="min-w-0 [overflow-wrap:anywhere]">{KROK_POPIS[krok]}</span>
               </span>
-              <span className={cn('num font-normal', xl ? 'text-2xl' : 'text-sm')}>
+              <span className={cn('num max-w-full font-normal [overflow-wrap:anywhere]', xl ? 'text-2xl' : 'text-sm')}>
                 {cekam ? 'Čekám…' : !xl && s === 'aktualni' ? 'Právě probíhá' : !xl && s === 'dalsi' ? 'Další krok' : cas || (s === 'dalsi' ? 'Další' : '')}
                 <span className="sr-only">
                   {s === 'hotovo' && !jeAktualni ? ', hotovo' : xl && jeAktualni ? ', právě probíhá' : xl && s === 'dalsi' ? ', další krok' : ''}

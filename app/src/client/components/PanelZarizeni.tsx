@@ -103,6 +103,7 @@ export function PanelZarizeni(props: PanelZarizeniProps) {
 
 function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { pohled: PohledZarizeni; open: boolean }) {
   const { device, navstevaId = null } = pohled;
+  const cekaNaPredani = pohled.cekaNaPredani || pohled.spojeni?.nepotvrzeno === 'vratit' || pohled.spojeni?.nepotvrzeno === 'vydat';
   const { snapshot, spojeni } = useLive();
   const pripojeno = spojeni === 'pripojeno' && !!snapshot && !snapshot.zamceno;
   const vNabidce = volni.some((p) => p.device.id === device.id && p.device.oddeleni === device.oddeleni);
@@ -228,7 +229,7 @@ function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { poh
               {tichaInfo && <TichaInformace />}
               <ChybaMedvidka id={device.id} />
             </p>
-            <RadkoveAkce
+            {!pohled.cekaNaPredani && (pohled.vydan || !cekaNaPredani) && <RadkoveAkce
               pohled={pohled}
               pripojeno={pripojeno}
               technik={technik}
@@ -236,7 +237,7 @@ function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { poh
               onVratit={() => setVratit(true)}
               onFirmware={() => setFirmware(true)}
               onVysetreni={() => prepnout('vysetreni')}
-            />
+            />}
           </div>
 
           <div className="flex min-h-0 flex-1 flex-col lg:grid lg:grid-cols-[13rem_minmax(0,1fr)] xl:grid-cols-[15rem_minmax(0,1fr)]">
@@ -285,7 +286,13 @@ function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { poh
                     onOdparovat={() => setOdparovat(cil)}
                   />
                 ) : null}
-                {aktivni === 'vysetreni' ? <VysetreniPanel id={device.id} /> : null}
+                {aktivni === 'vysetreni' && (cekaNaPredani ? (
+                  <p className="max-w-prose text-warn-ink">
+                    {pohled.spojeni?.nepotvrzeno === 'vratit'
+                      ? 'Před dalším použitím ověřte, že medvídek potvrdil smazání údajů.'
+                      : 'Medvídka zatím nepředávejte dítěti. Před dalším použitím ověřte jeho stav.'}
+                  </p>
+                ) : <VysetreniPanel id={device.id} />)}
                 {aktivni === 'rozhovory' ? <ConversationPanel id={device.id} /> : null}
                 {aktivni === 'pamet' ? <MemoryPanel device={device} navsteva={navstevaId} /> : null}
                 {aktivni === PRO_TECHNIKY.id ? <SpravceBrana titulek="Pro správce">{null}</SpravceBrana> : null}

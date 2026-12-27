@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Route } from '@playwright/test';
+import { expect, test, type Locator, type Page, type Route } from '@playwright/test';
 import type { Snapshot } from '../src/shared/schema';
 import type { Krok } from '../src/shared/protokol';
 import { MEDVIDEK, SESTRA, SPRAVCE, dorucitSnimek, pripravit, prihlasitUI, riditSnimky } from './pomocnici';
@@ -81,6 +81,7 @@ test('karta a panel čekají na tentýž poslední krok i při pomalé odpovědi
   const { pokusy, odpovedet } = await podrzet(page, 'faze');
   await page.clock.install();
   const karta = page.locator('#medvidek-' + id);
+  await celePopisky(karta.getByRole('list', { name: 'Kroky vyšetření' }));
   await karta.getByRole('button', { name: /^Hotovo/ }).click();
   await expect.poll(() => pokusy).toEqual([{ faze: 'hotovo', navsteva }]);
   await page.clock.fastForward(7_500);
@@ -97,7 +98,11 @@ test('karta a panel čekají na tentýž poslední krok i při pomalé odpovědi
   await hotovo.focus();
   await page.keyboard.press('Space');
   await expect(hotovo).toBeDisabled();
-  await panel.getByText('Čekám na potvrzení kroku „Hotovo“.').scrollIntoViewIfNeeded();
+  await celePopisky(kroky);
+  const zprava = panel.getByText('Čekám na potvrzení kroku „Hotovo“.');
+  await zprava.evaluate((el) => el.scrollIntoView({ block: 'start' }));
+  await expect(zprava).toBeInViewport({ ratio: 1 });
+  await expect(hotovo).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: info.outputPath('krok-320.png'), animations: 'disabled' });
   const prijato = page.waitForResponse('**/api/zarizeni/*/faze');
   odpovedet({ json: potvrzeno });
@@ -204,6 +209,20 @@ test('hlasitost u medvídka ukazuje poslední hlášení i při návratu k dří
   expect(pokusy).toEqual([{ prikaz: 'hlasitost', hodnota: 70, navsteva: null }]);
 });
 
+/** Hranice dokumentu samotná neodhalí zkrácený text uvnitř kroku ani kolizi se sousedem. */
+async function celePopisky(seznam: Locator) {
+  await expect(seznam.getByRole('listitem')).toHaveCount(5);
+  for (const popis of ['Příprava', 'Gumička', 'Dezinfekce', 'Vpich', 'Hotovo']) {
+    const nazev = seznam.getByText(popis, { exact: true });
+    await expect(nazev).toBeVisible();
+    expect(await nazev.evaluate((el) => {
+      const ramecek = el.closest('button, li')!.getBoundingClientRect();
+      const pismo = el.getBoundingClientRect();
+      return el.scrollWidth <= el.clientWidth + 1 && pismo.left >= ramecek.left - 1 && pismo.right <= ramecek.right + 1;
+    }), popis).toBe(true);
+  }
+}
+
 async function predVydanim(page: Page) {
   await page.getByRole('button', { name: 'Vydat: ' + MEDVIDEK.nazev }).click();
   const dialog = page.getByRole('dialog');
@@ -250,9 +269,19 @@ test('vydání čeká na potvrzení i po dvojici živých změn, varování nep�
   const oznameni = page.getByRole('status').filter({ hasText: 'Centrum vydání uložilo.' });
   await expect(oznameni).toContainText('počkejte na jeho potvrzení');
   await expect(oznameni).not.toContainText('Týna');
+  await expect(page.getByRole('button', { name: /^Začít:/ })).toHaveCount(0);
+  await expect(page.getByText(/Bez objednání můžete/)).toHaveCount(0);
   await page.screenshot({ path: info.outputPath('vydani-320.png'), animations: 'disabled' });
   await jina();
   await expect(oznameni).toHaveCount(0);
+  const karta = page.locator('#medvidek-' + id);
+  const zacit = karta.getByRole('button', { name: 'Začít: Příprava' });
+  await expect(zacit).toBeEnabled();
+  await celePopisky(karta.getByRole('list', { name: 'Kroky vyšetření' }));
+  const popisek = zacit.getByText('Začít: Příprava', { exact: true });
+  expect(await popisek.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  await zacit.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await page.screenshot({ path: info.outputPath('karta-320.png'), animations: 'disabled' });
 });
 
 for (const stav of ['odloženo', 'nejisté', 'potvrzeno']) {
@@ -278,7 +307,12 @@ for (const stav of ['odloženo', 'nejisté', 'potvrzeno']) {
       await expect(zprava).toContainText('nepředávejte', { ignoreCase: true });
       await expect(page.getByText(/Nyní ho očistěte/)).toHaveCount(0);
     }
-    if (stav === 'nejisté') await page.screenshot({ path: info.outputPath('vraceni-320.png'), animations: 'disabled' });
+    if (stav === 'nejisté') {
+      await expect(panel.getByText('Čeká na potvrzení předání', { exact: true })).toHaveCount(1);
+      await expect(panel).not.toContainText(/Vydat dítěti|Režim vyšetření se zapne/);
+      await expect(panel.getByRole('button', { name: /Vydat dítěti/ })).toHaveCount(0);
+      await page.screenshot({ path: info.outputPath('vraceni-320.png'), animations: 'disabled' });
+    }
     await jina();
     await expect(zprava).toHaveCount(0);
   });

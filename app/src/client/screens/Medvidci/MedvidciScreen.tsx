@@ -179,7 +179,7 @@ function MedvidciOddeleni() {
             </Link>
           </div>
           {cekajici === null ? (!chyba && <Skeleton className="h-20 w-full" />) : fronta.length === 0 ? (
-            <p className="border-y border-border py-4 text-text-muted">Žádná návštěva nečeká. Bez objednání můžete medvídka vydat přímo ze seznamu volných.</p>
+            <p className="border-y border-border py-4 text-text-muted">Žádná návštěva nečeká.{pripojeno && skupiny.volni.length > 0 ? ' Bez objednání můžete medvídka vydat přímo ze seznamu volných.' : ''}</p>
           ) : (
             <PrehledNavstev seznam={filtr.aktivni ? fronta : fronta.slice(0, 4)} volni={skupiny.volni} ted={now} vydat={(n) => vydat(null, n)} />
           )}
