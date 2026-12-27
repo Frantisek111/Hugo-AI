@@ -14,10 +14,10 @@ export interface Vyhodnoceni {
   text: string;
 }
 
-/** Jednotné čtení PrikazVysledek: odloženo má přednost, pak odmítnutí (česká zpráva), pak úspěch. */
+/** Jen uložené předání může čekat na potvrzení medvídka. Český pokyn vybere API podle akce. */
 export function vyhodnotit(r: PrikazVysledek, uspech: string): Vyhodnoceni {
-  if (r.odlozeno) return { hotovo: true, tone: 'info', text: ODLOZENO };
-  if (!r.ok) return { hotovo: false, tone: 'danger', text: r.zprava || NEPOTVRZENO };
+  if (r.ok !== true) return { hotovo: false, tone: 'danger', text: r.zprava || NEPOTVRZENO };
+  if (r.odlozeno === true) return { hotovo: true, tone: 'info', text: r.zprava || ODLOZENO };
   return { hotovo: true, tone: 'ok', text: uspech };
 }
 

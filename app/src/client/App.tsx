@@ -1,6 +1,7 @@
 import { createBrowserRouter, Outlet, ScrollRestoration, type RouteObject } from 'react-router-dom';
 import { AppShell } from './components/AppShell';
 import { Obnova } from './components/Obnova';
+import { PredaniProvider } from './components/PredaniProvider';
 import { FileErrorBanner } from './components/FileErrorBanner';
 import { ToastProvider } from './ui';
 import { AlertsProvider } from './alerts/AlertsProvider';
@@ -58,10 +59,12 @@ function Shell() {
                     Přeskočit na obsah
                   </a>
                   <CekarnaProvider>
-                    <AppShell>
-                      <FileErrorBanner />
-                      <Outlet />
-                    </AppShell>
+                    <PredaniProvider key={pristup}>
+                      <AppShell>
+                        <FileErrorBanner />
+                        <Outlet />
+                      </AppShell>
+                    </PredaniProvider>
                   </CekarnaProvider>
                 </>
               )}

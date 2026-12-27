@@ -15,7 +15,7 @@ export interface PohledVysetreni {
   device: Device;
   spojeni: SpojeniZarizeni | null;
   navsteva: Navsteva | null;
-  /** klíč vyšetření (vždy platný: prázdné = odber) */
+  /** klíč vyšetření (prázdné = bez vyšetření) */
   vysetreni: Procedura;
   vysetreniText: string;
   kroky: readonly Krok[];

@@ -203,8 +203,11 @@ function subscribe(l: () => void) {
   return () => listeners.delete(l);
 }
 
+/** Po dokončení požadavku ověřit, že odpověď stále patří k zobrazenému předání. */
+export const aktualniZiveUdaje = (): Readonly<LiveState> => state;
+
 export function useLive(): LiveState {
-  return useSyncExternalStore(subscribe, () => state);
+  return useSyncExternalStore(subscribe, aktualniZiveUdaje);
 }
 
 export function useDevice(id: string | undefined): Device | undefined {

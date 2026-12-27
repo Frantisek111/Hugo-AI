@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent, type MouseEvent } from 'react';
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { Download, LocateFixed, Minus, Plus, RotateCcw, Stethoscope, UserPlus } from 'lucide-react';
 import { useLive } from '../../hooks/useLive';
 import { api, ApiChyba } from '../../api';
@@ -9,7 +9,7 @@ import { KROK_HLASITOSTI, duvodBezAktualizace, omezitHlasitost, vyhodnotit } fro
 
 const textChyby = (e: unknown, nahrada: string) => (e instanceof ApiChyba ? e.message : nahrada);
 function useDostupny(p: PohledZarizeni) {
-  return useLive().spojeni === 'pripojeno' && !p.spojeni?.nepotvrzeno && (p.stav === 'online' || p.stav === 'chyba');
+  return useLive().spojeni === 'pripojeno' && !p.cekaNaPredani && !p.spojeni?.nepotvrzeno && (p.stav === 'online' || p.stav === 'chyba');
 }
 
 /** „Najít medvídka“: bliká a pípá. Jen u připojeného medvídka. */
@@ -22,7 +22,7 @@ export function NajitTlacitko({ pohled, popisek = 'Najít' }: { pohled: PohledZa
   async function najit() {
     setBusy(true);
     try {
-      toast.show(vyhodnotit(await api.prikaz(device.id, { prikaz: 'najit' }, pohled.navstevaId ?? null), 'Medvídek bliká a pípá.'));
+      toast.show(vyhodnotit(await api.prikaz(device.id, { prikaz: 'najit' }, pohled.navstevaId ?? null), 'Medvídek potvrdil pokyn k vyhledání.'));
     } catch (e) {
       toast.show({ tone: 'danger', text: textChyby(e, 'Medvídka se nepodařilo vyhledat.') });
     } finally {
@@ -44,37 +44,61 @@ export function NajitTlacitko({ pohled, popisek = 'Najít' }: { pohled: PohledZa
   );
 }
 
-/** Hlasitost po 10 %. Nová hodnota je vidět hned a drží se, dokud ji medvídek sám nenahlásí. */
+/** Číslo pochází vždy z hlášení medvídka. Při chybějícím hlášení označíme náhradní hodnotu. */
 export function Hlasitost({ pohled }: { pohled: PohledZarizeni }) {
   const toast = useToast();
   const { device, spojeni } = pohled;
-  const hlasena = spojeni?.hlasitost ?? device.DEFAULT_VOLUME;
-  const [odeslana, setOdeslana] = useState<{ cil: number; puvodni: number } | null>(null);
-  const hodnota = odeslana && odeslana.puvodni === hlasena ? odeslana.cil : hlasena;
+  const hlasena = spojeni?.hlasitost ?? null;
+  const hodnota = hlasena ?? device.DEFAULT_VOLUME;
+  const [pozadavek, setPozadavek] = useState<{ cil: number; pred: number | null; prijat: boolean } | null>(null);
   const dostupny = useDostupny(pohled);
+  const otevreno = useRef(false);
+
+  useLayoutEffect(() => {
+    otevreno.current = true;
+    return () => { otevreno.current = false; };
+  }, []);
+  useLayoutEffect(() => {
+    if (!pozadavek?.prijat) return;
+    if (hlasena !== pozadavek.pred) {
+      setPozadavek(null);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setPozadavek(null);
+      toast.show({ tone: 'warn', text: `${device.nazev} zatím nepotvrdil novou hlasitost. Zkontrolujte medvídka.` });
+    }, 8_000);
+    return () => window.clearTimeout(timer);
+  }, [pozadavek, hlasena, toast, device.nazev]);
 
   async function zmenit(delta: number) {
     const cil = omezitHlasitost(hodnota + delta);
-    if (cil === hodnota) return;
-    setOdeslana({ cil, puvodni: hlasena });
+    if (!dostupny || pozadavek || cil === hodnota) return;
+    setPozadavek({ cil, pred: hlasena, prijat: false });
     try {
       const v = vyhodnotit(await api.prikaz(device.id, { prikaz: 'hlasitost', hodnota: cil }, pohled.navstevaId ?? null), '');
-      // úspěch je vidět na čísle, oznámení jen když je co říct
-      if (v.tone !== 'ok') toast.show(v);
-      if (!v.hotovo) setOdeslana(null);
+      if (!otevreno.current) return;
+      if (v.hotovo) setPozadavek({ cil, pred: hlasena, prijat: true });
+      else {
+        setPozadavek(null);
+        toast.show(v);
+      }
     } catch (e) {
-      setOdeslana(null);
+      if (!otevreno.current) return;
+      setPozadavek(null);
       toast.show({ tone: 'danger', text: textChyby(e, 'Hlasitost se nepodařilo změnit.') });
     }
   }
 
   return (
     <span role="group" aria-label={`Hlasitost, ${device.nazev}`} className="inline-flex items-center">
-      <IconButton variant="secondary" label={`Ztišit ${device.nazev}`} icon={<Minus className="h-4 w-4" />} disabled={!dostupny || hodnota <= 0} onClick={() => void zmenit(-KROK_HLASITOSTI)} />
-      <span className={cn('num w-12 text-center', !dostupny && 'text-text-muted')} aria-live="polite">
+      <IconButton variant="secondary" label={`Ztišit ${device.nazev}`} icon={<Minus className="h-4 w-4" />} disabled={!dostupny || !!pozadavek || hodnota <= 0} onClick={() => void zmenit(-KROK_HLASITOSTI)} />
+      <span className={cn('num inline-flex min-w-14 flex-col text-center', !dostupny && 'text-text-muted')} aria-live="polite">
         {dostupny ? `${hodnota} %` : '—'}
+        {dostupny && hlasena === null ? <span className="text-xs text-text-muted">Výchozí</span> : null}
+        {pozadavek ? <span className="text-xs text-text-muted">Cíl {pozadavek.cil} %</span> : null}
       </span>
-      <IconButton variant="secondary" label={`Zesílit ${device.nazev}`} icon={<Plus className="h-4 w-4" />} disabled={!dostupny || hodnota >= 100} onClick={() => void zmenit(KROK_HLASITOSTI)} />
+      <IconButton variant="secondary" label={`Zesílit ${device.nazev}`} icon={<Plus className="h-4 w-4" />} disabled={!dostupny || !!pozadavek || hodnota >= 100} onClick={() => void zmenit(KROK_HLASITOSTI)} />
     </span>
   );
 }
@@ -122,7 +146,9 @@ export function RadkoveAkce({ pohled, pripojeno, technik, onVydat, onVratit, onF
 
   return (
     <div className={cn('flex cursor-default flex-wrap items-center gap-1.5', className)} onClick={nesiritKlik} onKeyDown={nesiritKlavesy}>
-      {vydan ? (
+      {pohled.cekaNaPredani ? (
+        <span className="text-sm text-warn-ink">{duvodNedostupnosti(pohled, pripojeno)}</span>
+      ) : vydan ? (
         <Button className="min-w-[7.5rem]" icon={<RotateCcw className="h-4 w-4" />} onClick={() => onVratit(pohled)} aria-label={`Odepnout pacienta od medvídka ${device.nazev}`}>
           Odepnout pacienta
         </Button>
@@ -135,9 +161,9 @@ export function RadkoveAkce({ pohled, pripojeno, technik, onVydat, onVratit, onF
           Vydat dítěti
         </Button>
       )}
-      {vydan && onVysetreni ? <VysetreniTlacitko pohled={pohled} onVysetreni={onVysetreni} /> : null}
+      {vydan && !pohled.cekaNaPredani && onVysetreni ? <VysetreniTlacitko pohled={pohled} onVysetreni={onVysetreni} /> : null}
       <NajitTlacitko pohled={pohled} />
-      <Hlasitost pohled={pohled} />
+      <Hlasitost key={JSON.stringify([device.id, device.mac, device.oddeleni, pohled.navstevaId])} pohled={pohled} />
       {technik && (pohled.spojeni?.ota_revize || pohled.spojeni?.nepotvrzeno === 'ota') ? (
         <span className="inline-flex flex-wrap items-center gap-x-2">
           <Button

@@ -65,7 +65,7 @@ export function MedvidekKarta({ pohled, upozorneni, onVyresit, onPrepis, onRict,
       {v?.kroky.length ? (
         <KrokyRada
           kroky={v.kroky}
-          aktualni={odesilam ?? v.faze}
+          aktualni={v.faze}
           odesilam={odesilam}
           dostupny={v.dostupny}
           chyba={chyba}

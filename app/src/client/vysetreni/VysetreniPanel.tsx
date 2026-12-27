@@ -1,8 +1,9 @@
-import { useEffect, useId, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { FhirStitek, IrisDetail } from '../iris/IrisDetail';
 import { Play, Send, UserPlus } from 'lucide-react';
 import { JAZYKY, JAZYK_DO, JAZYK_POPIS } from '@shared/protokol';
 import { api, ApiChyba } from '../api';
+import { useLive } from '../hooks/useLive';
 import { Badge, Button, Card, EmptyState, Field, Select, useToast } from '../ui';
 import { CONTROL_BASE, controlBorder } from '../ui/Field';
 import { detiText } from '../lib/zarizeni';
@@ -32,34 +33,58 @@ function HugoRadek({ id, cinnost }: { id: string; cinnost: string }) {
   );
 }
 
-function JazykDitete({ pohled }: { pohled: PohledVysetreni }) {
+interface KomunikaceProps {
+  pohled: PohledVysetreni;
+  blokovano?: boolean;
+  onCekani?: (ceka: boolean) => void;
+}
+
+function useOtevreno() {
+  const otevreno = useRef(false);
+  useLayoutEffect(() => {
+    otevreno.current = true;
+    return () => { otevreno.current = false; };
+  }, []);
+  return otevreno;
+}
+
+function JazykDitete({ pohled, blokovano, onCekani }: KomunikaceProps) {
   const toast = useToast();
+  const otevreno = useOtevreno();
   const [busy, setBusy] = useState(false);
   const { device } = pohled;
+  const pripojeno = useLive().spojeni === 'pripojeno';
+  const nelze = busy || blokovano || !pripojeno || !!pohled.spojeni?.nepotvrzeno;
 
   async function zmenit(hodnota: string) {
-    if (!jeJazyk(hodnota) || hodnota === pohled.jazyk) return;
+    if (nelze || !jeJazyk(hodnota) || hodnota === pohled.jazyk) return;
     setBusy(true);
+    onCekani?.(true);
     try {
       await api.jazyk(device.id, hodnota, pohled.navsteva?.id ?? null);
-      toast.show({ tone: 'ok', text: pohled.dostupny ? `Jazyk dítěte: ${JAZYK_POPIS[hodnota]}.` : `Jazyk je uložený. Medvídek ho dostane, až se připojí.` });
+      if (otevreno.current) toast.show({ tone: 'ok', text: `Centrum uložilo jazyk dítěte (${JAZYK_POPIS[hodnota]}).` });
     } catch (e) {
-      toast.show({ tone: 'danger', text: e instanceof ApiChyba ? e.message : 'Jazyk se nepodařilo změnit.' });
+      if (otevreno.current) toast.show({ tone: 'danger', text: e instanceof ApiChyba ? e.message : 'Jazyk se nepodařilo změnit.' });
     } finally {
-      setBusy(false);
+      if (otevreno.current) {
+        setBusy(false);
+        onCekani?.(false);
+      }
     }
   }
 
   return (
     <Field label="Jazyk dítěte" help="Hugo s dítětem mluví jeho jazykem. Přepis a zprávy zůstávají česky.">
-      <Select value={pohled.jazyk} disabled={busy || !!pohled.spojeni?.nepotvrzeno} onChange={(v) => void zmenit(v)} options={JAZYKY.map((j) => ({ value: j, label: JAZYK_POPIS[j] }))} />
+      <Select value={pohled.jazyk} disabled={nelze} onChange={(v) => void zmenit(v)} options={JAZYKY.map((j) => ({ value: j, label: JAZYK_POPIS[j] }))} />
     </Field>
   );
 }
 
 /** Zpráva dítěti přes Huga. Sdílí ji panel vyšetření i okno „Říct dítěti…“ na obrazovce Medvídci (`onOdeslano` ho zavře). */
-export function ZpravaDiteti({ pohled, onOdeslano }: { pohled: PohledVysetreni; onOdeslano?: () => void }) {
+export function ZpravaDiteti({ pohled, onOdeslano, blokovano, onCekani }: KomunikaceProps & { onOdeslano?: () => void }) {
   const poleId = useId();
+  const otevreno = useOtevreno();
+  const uprava = useRef(0);
   const toast = useToast();
   const [text, setText] = useState('');
   const [hlas, setHlas] = useState<'sestra' | 'hugo'>('sestra');
@@ -69,19 +94,29 @@ export function ZpravaDiteti({ pohled, onOdeslano }: { pohled: PohledVysetreni; 
   const prazdny = text.trim() === '';
 
   async function odeslat() {
-    if (prazdny || busy || !pohled.dostupny) return;
+    if (prazdny || blokovano || busy || !pohled.dostupny) return;
+    const odeslana = uprava.current;
     setBusy(true);
+    onCekani?.(true);
     setChyba('');
     try {
       const r = await api.rict(device.id, text.trim(), hlas, pohled.navsteva?.id ?? null);
+      if (!otevreno.current) return;
       if (!r.ok) { setChyba(r.zprava || 'Medvídek zprávu nepřijal.'); return; }
+      if (uprava.current !== odeslana) {
+        toast.show({ tone: 'ok', text: 'Medvídek potvrdil přijetí předchozí zprávy. Nový text zůstává rozepsaný.' });
+        return;
+      }
       setText('');
-      toast.show({ tone: 'ok', text: r.odlozeno ? 'Zpráva se pošle, až se medvídek připojí.' : 'Medvídek zprávu řekne dítěti.' });
+      toast.show({ tone: 'ok', text: 'Medvídek potvrdil přijetí zprávy.' });
       onOdeslano?.();
     } catch (e) {
-      setChyba(e instanceof ApiChyba ? e.message : 'Zprávu se nepodařilo poslat.');
+      if (otevreno.current) setChyba(e instanceof ApiChyba ? e.message : 'Zprávu se nepodařilo poslat.');
     } finally {
-      setBusy(false);
+      if (otevreno.current) {
+        setBusy(false);
+        onCekani?.(false);
+      }
     }
   }
 
@@ -94,7 +129,7 @@ export function ZpravaDiteti({ pohled, onOdeslano }: { pohled: PohledVysetreni; 
           rows={3}
           maxLength={MAX_ZPRAVA}
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => { uprava.current++; setText(e.target.value); }}
           className={`${CONTROL_BASE} ${controlBorder(false)} resize-y py-2`}
         />
       </Field>
@@ -104,13 +139,28 @@ export function ZpravaDiteti({ pohled, onOdeslano }: { pohled: PohledVysetreni; 
       </div>
       <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
         <Field label="Jak ji medvídek řekne">
-          <Select value={hlas} onChange={(v) => setHlas(v === 'hugo' ? 'hugo' : 'sestra')} options={[{ value: 'sestra', label: 'Jako vzkaz od sestřičky' }, { value: 'hugo', label: 'Hugo ji řekne po svém' }]} />
+          <Select value={hlas} onChange={(v) => { uprava.current++; setHlas(v === 'hugo' ? 'hugo' : 'sestra'); }} options={[{ value: 'sestra', label: 'Jako vzkaz od sestřičky' }, { value: 'hugo', label: 'Hugo ji řekne po svém' }]} />
         </Field>
-        <Button type="submit" variant="primary" icon={<Send className="h-4 w-4" />} loading={busy} disabled={prazdny || !pohled.dostupny}>Poslat medvídkovi</Button>
+        <Button type="submit" variant="primary" icon={<Send className="h-4 w-4" />} loading={busy} disabled={prazdny || blokovano || !pohled.dostupny}>Poslat medvídkovi</Button>
       </div>
       {!pohled.dostupny ? <p className="text-sm text-text-muted">Zprávu můžete poslat, až bude medvídek připravený.</p> : null}
       {chyba ? <p role="alert" className="text-sm font-medium text-danger-ink">{chyba}</p> : null}
     </form>
+  );
+}
+
+function Komunikace({ pohled }: { pohled: PohledVysetreni }) {
+  const [ceka, setCeka] = useState(false);
+  return (
+    <Card as="section" aria-label="Komunikace s dítětem" className="flex flex-col gap-4">
+      <h3 className="text-lg font-semibold">Komunikace s dítětem</h3>
+      <div className="grid gap-4 lg:grid-cols-[minmax(10rem,1fr)_minmax(0,2fr)] lg:gap-6">
+        <JazykDitete pohled={pohled} blokovano={ceka} onCekani={setCeka} />
+        <div className="min-w-0 border-t border-border pt-4 lg:border-s lg:border-t-0 lg:ps-6 lg:pt-0">
+          <ZpravaDiteti pohled={pohled} blokovano={ceka} onCekani={setCeka} />
+        </div>
+      </div>
+    </Card>
   );
 }
 
@@ -139,12 +189,8 @@ function CasovaOsa({ pohled }: { pohled: PohledVysetreni }) {
 export function VysetreniPanel({ id }: { id: string }) {
   const pohled = useVysetreni(id);
   const { odesilam, chyba, poslat } = useKroky(id, pohled?.faze ?? null, pohled?.navsteva?.id ?? null);
-  const [zahajeno, setZahajeno] = useState(false);
   const faze = pohled?.faze ?? null;
-
-  // po vrácení medvídka a novém vydání začíná průvodce znovu
   const navstevaId = pohled?.navsteva?.id ?? null;
-  useEffect(() => { setZahajeno(false); }, [id, navstevaId]);
 
   if (!pohled) return <p role="status" className="text-text-muted">Načítám…</p>;
   if (!pohled.vydan) {
@@ -157,20 +203,14 @@ export function VysetreniPanel({ id }: { id: string }) {
     );
   }
 
-  const bezi = faze != null || odesilam != null || zahajeno;
+  const bezi = faze != null || odesilam != null;
   const konec = faze != null && faze === pohled.kroky[pohled.kroky.length - 1];
-  const dalsi = dalsiKrok(pohled.kroky, odesilam ?? faze);
-  const aktualni = odesilam ?? faze;
+  const dalsi = odesilam ? null : dalsiKrok(pohled.kroky, faze);
   const cinnost = popisCinnosti(pohled.spojeni?.stav);
   const popisek = `${pohled.device.nazev}, ${detiText(pohled.device)}`;
   const zakazano = !pohled.dostupny;
 
   const predani = <PredaniKarta id={id} navsteva={navstevaId} dostupny={pohled.dostupny} popisek={popisek} souhrn={pohled.souhrn} />;
-
-  function zahajit() {
-    setZahajeno(true);
-    void poslat(pohled!.kroky[0]);
-  }
 
   return (
     <div className="flex min-w-0 flex-col gap-5">
@@ -201,15 +241,15 @@ export function VysetreniPanel({ id }: { id: string }) {
                 Po zahájení povede medvídek dítě krok za krokem: {pohled.kroky.map((k) => KROK_POPIS[k]).join(', ')}.
                 Další krok pošlete tlačítkem nebo mezerníkem.
               </p>
-              <Button variant="primary" size="lg" icon={<Play className="h-4 w-4" />} disabled={zakazano} onClick={zahajit}>Zahájit vyšetření</Button>
+              <Button variant="primary" size="lg" icon={<Play className="h-4 w-4" />} disabled={zakazano} onClick={() => void poslat(pohled.kroky[0])}>Zahájit vyšetření</Button>
               {zakazano ? <p className="text-sm text-text-muted">Počkejte, až bude medvídek připravený.</p> : null}
             </div>
           ) : (
             <>
               <div className="flex flex-wrap items-end justify-between gap-x-5 gap-y-2">
                 <div>
-                  <p className="text-sm font-medium text-text-muted" role="status">{konec ? 'Všechny kroky jsou hotové' : odesilam ? 'Odesílá se krok' : 'Aktuální krok'}</p>
-                  <h3 className="text-xl font-semibold">{konec ? 'Vyšetření je hotové' : aktualni ? KROK_POPIS[aktualni] : 'Vyšetření probíhá'}</h3>
+                  <p className="text-sm font-medium text-text-muted" role="status">{odesilam ? `Čekám na potvrzení kroku „${KROK_POPIS[odesilam]}“.` : konec ? 'Všechny kroky jsou hotové' : 'Aktuální krok'}</p>
+                  <h3 className="text-xl font-semibold">{konec ? 'Vyšetření je hotové' : faze ? KROK_POPIS[faze] : 'Čekáme na zahájení'}</h3>
                 </div>
                 {dalsi && !zakazano ? <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-text-muted">Další krok <span className="font-semibold text-text">{KROK_POPIS[dalsi]}</span><kbd className="rounded border border-border px-2 py-0.5 font-sans">Mezerník</kbd></p> : null}
               </div>
@@ -224,11 +264,11 @@ export function VysetreniPanel({ id }: { id: string }) {
                 podAktualnim={<HugoRadek id={id} cinnost={cinnost} />}
               />
               {zakazano ? <p role="status" className="text-sm font-medium text-warn-ink">Počkejte, až bude medvídek připravený. Až se připojí, ukáže se jeho aktuální krok.</p> : null}
-              {chyba ? <p role="alert" className="text-sm font-medium text-danger-ink">{chyba}</p> : null}
               <DychaciKruh aktivni={pohled.dychani} className="self-center py-2" />
               <CasovaOsa pohled={pohled} />
             </>
           )}
+          {chyba ? <p role="alert" className="text-sm font-medium text-danger-ink">{chyba}</p> : null}
         </Card>
       ) : null}
 
@@ -244,13 +284,7 @@ export function VysetreniPanel({ id }: { id: string }) {
         <IrisDetail zarizeni={id} navsteva={pohled.navsteva.id} patient={pohled.navsteva.fhir_patient} vysetreni={pohled.vysetreni} dostupny={pohled.dostupny} />
       ) : null}
 
-      <Card as="section" aria-label="Komunikace s dítětem" className="flex flex-col gap-4">
-        <h3 className="text-lg font-semibold">Komunikace s dítětem</h3>
-        <div className="grid gap-4 lg:grid-cols-[minmax(10rem,1fr)_minmax(0,2fr)] lg:gap-6">
-          <JazykDitete pohled={pohled} />
-          <div className="min-w-0 border-t border-border pt-4 lg:border-s lg:border-t-0 lg:ps-6 lg:pt-0"><ZpravaDiteti key={navstevaId ?? id} pohled={pohled} /></div>
-        </div>
-      </Card>
+      <Komunikace key={JSON.stringify([id, pohled.device.mac, pohled.device.oddeleni, navstevaId])} pohled={pohled} />
     </div>
   );
 }

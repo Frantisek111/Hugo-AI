@@ -24,6 +24,94 @@ describe('uložení nastavení medvídka', () => {
   const uprava = upravaZarizeni(pred, { umisteni: 'Pokoj 2', DEFAULT_VOLUME: 0 }, navsteva);
   const po = { ...pred, umisteni: uprava.umisteni, DEFAULT_VOLUME: 0, poznamka: 'Nová poznámka' };
 
+  it('při vydání pošle jen vybranou adresu a oddělení, cizí údaje z odpovědi nezobrazí', async () => {
+    const req = { jmeno: 'Týna', vek: '7', vysetreni: 'odber', zacit: false } as const;
+    const sit = vi.fn().mockResolvedValueOnce(Response.json({ ok: true, zprava: 'Tajný text', odlozeno: true }))
+      .mockResolvedValueOnce(Response.json({ ok: true, zprava: '', odlozeno: false }))
+      .mockResolvedValueOnce(Response.json({ ok: true, zprava: '', odlozeno: true }));
+    vi.stubGlobal('fetch', sit);
+    await expect(api.vydat(pred.id, req, pred)).rejects.toMatchObject({ status: 401 });
+    expect(sit).not.toHaveBeenCalled();
+    nastavitPohled(pohled);
+    const vydani = await api.vydat(pred.id, req, pred);
+    expect(vydani).toEqual({ ok: true, zprava: expect.stringMatching(/^Vydání je uložené v Centru/), odlozeno: true });
+    expect(vydani.zprava).not.toContain('Tajný text');
+    expect(JSON.parse(sit.mock.calls[0][1].body)).toEqual({ ...req, cil: { mac: pred.mac, oddeleni: pred.oddeleni } });
+    expect(sit.mock.calls[0][1].headers.get('X-Hugo-Pohled')).toBe(pohled);
+    await expect(api.vratit(pred.id, navsteva)).resolves.toEqual({ ok: true, zprava: '', odlozeno: false });
+    await expect(api.vratit(pred.id, navsteva)).resolves.toMatchObject({ odlozeno: true, zprava: expect.stringContaining('Nepředávejte') });
+  });
+
+  it('neprohlásí vrácení za potvrzené bez výslovného výsledku, 409 zachová', async () => {
+    nastavitPohled(pohled);
+    for (const odpoved of [
+      new Response(null, { status: 204 }), Response.json({ ok: true, zprava: '' }),
+      Response.json({ ok: true, odlozeno: 'false', zprava: '' }), Response.json({ ok: false, zprava: '', odlozeno: true }),
+      Response.json({ ok: true, odlozeno: false, zprava: '' }, { status: 202 }),
+      Response.json({ chyba: 'Neveřejný údaj' }, { status: 500 }),
+    ]) {
+      const sit = vi.fn().mockResolvedValueOnce(odpoved);
+      vi.stubGlobal('fetch', sit);
+      await expect(api.vratit(pred.id, navsteva)).rejects.toMatchObject({
+        status: 0, message: expect.stringMatching(/^Centrum nepotvrdilo vrácení\./),
+      });
+      expect(sit).toHaveBeenCalledTimes(1);
+    }
+    const chyba = 'Počkejte, až medvídek potvrdí předchozí příkaz.';
+    vi.stubGlobal('fetch', async () => Response.json({ chyba }, { status: 409 }));
+    await expect(api.vratit(pred.id, navsteva)).rejects.toMatchObject({ status: 409, message: chyba });
+  });
+
+  it('neopakuje příkaz při pomalé síti ani při nedokončeném těle odpovědi', async () => {
+    vi.useFakeTimers();
+    nastavitPohled(pohled);
+    const sit = vi.fn().mockReturnValueOnce(new Promise(() => {}))
+      .mockResolvedValueOnce({ status: 200, ok: true, json: () => new Promise(() => {}) });
+    vi.stubGlobal('fetch', sit);
+    for (const klik of [() => api.faze(pred.id, 'priprava', navsteva), () => api.rict(pred.id, 'Ahoj', 'sestra', navsteva)]) {
+      const vysledek = expect(klik()).rejects.toMatchObject({ status: 0, message: expect.stringMatching(/^Centrum nepotvrdilo/) });
+      const { signal, body } = sit.mock.calls.at(-1)![1];
+      expect(JSON.parse(body).navsteva).toBe(navsteva);
+      await vi.advanceTimersByTimeAsync(14_999);
+      expect(signal.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await vysledek;
+      expect(signal.aborted).toBe(true);
+    }
+    expect(sit).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('odliší přijetí od odmítnutí, nepřebírá volný text ani neúplný výsledek', async () => {
+    nastavitPohled(pohled);
+    const odmitnuti = { ok: false, zprava: 'Medvídek už je v rozhovoru.' };
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(Response.json(odmitnuti))
+      .mockResolvedValueOnce(Response.json({ ok: false, zprava: 'Tajný údaj' }))
+      .mockResolvedValueOnce(Response.json({ ok: true, zprava: '', odlozeno: true }))
+      .mockResolvedValueOnce(Response.json({ ok: 'true', zprava: '' }))
+      .mockResolvedValueOnce(Response.json({ ok: true, zprava: 'Tajný údaj' })));
+    const odeslat = () => api.prikaz(pred.id, { prikaz: 'zacit' }, navsteva);
+    await expect(odeslat()).resolves.toEqual(odmitnuti);
+    await expect(odeslat()).resolves.toEqual({ ok: false, zprava: 'Medvídek příkaz nepotvrdil.' });
+    await expect(odeslat()).rejects.toThrow(/^Centrum nepotvrdilo příkaz/);
+    await expect(odeslat()).rejects.toThrow(/^Centrum nepotvrdilo příkaz/);
+    await expect(odeslat()).resolves.toEqual({ ok: true, zprava: '' });
+  });
+
+  it('ověří medvídka i skutečně uložený jazyk', async () => {
+    nastavitPohled(pohled);
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(Response.json({ ...pred, jazyk: 'sk' }))
+      .mockResolvedValueOnce(Response.json({ ...pred, jazyk: 'sk', id: 'hugo-02' }))
+      .mockResolvedValueOnce(Response.json({ ...pred, jazyk: 'cs' }))
+      .mockResolvedValueOnce(Response.json({ ...pred, jazyk: undefined })));
+    await expect(api.jazyk(pred.id, 'sk', navsteva)).resolves.toEqual({ ...pred, jazyk: 'sk' });
+    for (const jazyk of ['sk', 'sk', 'cs'] as const) {
+      await expect(api.jazyk(pred.id, jazyk, navsteva)).rejects.toThrow(/^Centrum nepotvrdilo změnu jazyka/);
+    }
+  });
+
   it('pošle původní hodnoty právě upravovaných polí, návštěvu a pohled, zachová cizí poznámku', async () => {
     const sit = vi.fn().mockResolvedValueOnce(Response.json(po));
     vi.stubGlobal('fetch', sit);
@@ -449,7 +537,8 @@ describe('obnovení účtu na sdíleném zařízení', () => {
 
 describe('česká odezva pro Centrum a mobil', () => {
   it('při vrácení pošle původní návštěvu, i když původně žádná nebyla', async () => {
-    const fetch = vi.fn(async (_url: string, _init: RequestInit) => Response.json({ ok: true }));
+    nastavitPohled('00000000-0000-4000-8000-000000000001');
+    const fetch = vi.fn(async (_url: string, _init: RequestInit) => Response.json({ ok: true, zprava: '', odlozeno: false }));
     vi.stubGlobal('fetch', fetch);
     await api.vratit('bruno', 'navsteva-1');
     await api.vratit('bruno', null);

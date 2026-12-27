@@ -123,7 +123,7 @@ test('při údržbě jen vybraný medvídek stáhne ukázková data a po novém 
   assert.ok(token);
   const stahnout = async () => fetch(server.brana + '/ota/Hugo-2.4.0.bin', { headers: { 'X-Hugo-Token': token } });
   const cil = { mac, ota_revize, soubor, sha256 };
-  const vydani = { jmeno: 'Ema', vek: '6', vysetreni: 'odber', zacit: false };
+  const vydani = { jmeno: 'Ema', vek: '6', vysetreni: 'odber', zacit: false, cil: { mac, oddeleni } };
   if (process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH) {
     const tep = setInterval(() => prvni.send(JSON.stringify({ typ: 'stav', stav: 'klid', v_rozhovoru: false, fw: '2.3.0' })), 5000);
     try { await potvrditVProhlizeci(server, cil, data, stahnout); }
@@ -151,10 +151,11 @@ test('při údržbě jen vybraný medvídek stáhne ukázková data a po novém 
   const novaRevize = await klid();
   assert.notEqual(novaRevize, ota_revize);
   await volat(cesta + 'ota', cil, 409);
-  await volat(cesta + 'vydat', vydani);
+  assert.equal((await volat(cesta + 'vydat', vydani)).odlozeno, false);
   await volat(cesta + 'ota', { ...cil, ota_revize: novaRevize }, 409);
   const navsteva = (await volat('stav')).navstevy[id].id;
-  await volat(cesta + 'vratit', { navsteva });
+  assert.equal((await volat(cesta + 'vratit', { navsteva })).odlozeno, false);
   assert.deepEqual(prikazy.map((p) => p.prikaz), ['ota', 'vydat', 'vratit']);
+  assert.ok(!Object.hasOwn(prikazy[1], 'cil'));
   assert.ok(!server.log().includes(token));
 });

@@ -3,6 +3,7 @@
  * spárování simulovaného medvídka. Uživatelské kroky (Vydat → kroky → Vrátit) dělá test přes UI.
  */
 import { expect, request, type APIRequestContext, type Page } from '@playwright/test';
+import type { Snapshot } from '../src/shared/schema';
 import { PORTY } from './porty.mjs';
 
 export const WEB = `http://127.0.0.1:${PORTY.web}`;
@@ -60,4 +61,30 @@ export async function prihlasitUI(page: Page, kdo: { osobni_cislo: string; heslo
   await page.getByLabel(/osobní číslo/i).fill(kdo.osobni_cislo);
   await page.getByLabel('Heslo', { exact: true }).fill(kdo.heslo);
   await page.getByRole('button', { name: /přihlásit/i }).click();
+}
+
+/** Ověření účtu zůstává skutečné. Doručení dalších snímků řídí zkouška v této kartě. */
+export async function riditSnimky(page: Page, snimek?: Snapshot) {
+  const prvni: Snapshot = snimek ?? await (await page.request.get('/api/stav')).json();
+  await page.addInitScript((prvni) => {
+    window.EventSource = class extends EventTarget {
+      static CLOSED = 2;
+      readyState = 1;
+      onerror?: () => void;
+      constructor() {
+        super();
+        window.addEventListener('zkusebni-snimek', (e) => this.poslat((e as CustomEvent).detail));
+        window.addEventListener('zkusebni-vypadek', () => this.onerror?.());
+        setTimeout(() => this.poslat(prvni), 10);
+      }
+      poslat(stav: Snapshot) {
+        if (this.readyState === 1) this.dispatchEvent(new MessageEvent('snapshot', { data: JSON.stringify(stav) }));
+      }
+      close() { this.readyState = 2; }
+    } as unknown as typeof EventSource;
+  }, prvni);
+}
+
+export async function dorucitSnimek(page: Page, snimek: Snapshot) {
+  await page.evaluate((detail) => window.dispatchEvent(new CustomEvent('zkusebni-snimek', { detail })), snimek);
 }

@@ -36,7 +36,10 @@ describe('obsazenost medvídka', () => {
 
 describe('vyhodnotit', () => {
   it('odložená akce platí i bez potvrzení medvídka', () => {
-    expect(vyhodnotit({ ok: false, zprava: 'Medvídek je odpojený.', odlozeno: true }, 'x')).toEqual({ hotovo: true, tone: 'info', text: ODLOZENO });
+    const zprava = 'Před předáním počkejte na potvrzení medvídka.';
+    expect(vyhodnotit({ ok: true, zprava, odlozeno: true }, 'x')).toEqual({ hotovo: true, tone: 'info', text: zprava });
+    expect(vyhodnotit({ ok: true, zprava: '', odlozeno: true }, 'x').text).toBe(ODLOZENO);
+    expect(vyhodnotit({ ok: false, zprava, odlozeno: true }, 'x').hotovo).toBe(false);
   });
   it('odmítnutí ukáže českou zprávu serveru', () => {
     expect(vyhodnotit({ ok: false, zprava: 'Medvídek neodpověděl.' }, 'x')).toEqual({ hotovo: false, tone: 'danger', text: 'Medvídek neodpověděl.' });
