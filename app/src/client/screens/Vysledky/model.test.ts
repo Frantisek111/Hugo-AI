@@ -1,9 +1,77 @@
 import { describe, expect, it } from 'vitest';
-import type { VysledkyRadek } from '@shared/vysetreni';
-import { bodyText, cestaSloupce, cislo, dataGrafu, dvaRadky, jeObdobi, MAX_SKUPINA, MIN_SKUPINA, rozdeleni, sirkaSkupiny, snizeni, zmenaText } from './model';
+import { souhrnVysledku, type VysledkyRadek } from '@shared/vysetreni';
+import { bodyText, cestaSloupce, cislo, dataGrafu, dvaRadky, jeObdobi, MAX_SKUPINA, MIN_SKUPINA, overitVysledky, rozdeleni, sirkaSkupiny, snizeni, strankaVysledku, zmenaText } from './model';
 
 const radek = (navsteva: string, cas: string, pred: number | null, po: number | null): VysledkyRadek => ({
   navsteva, popisek: 'Ema, 6 let', vysetreni: 'odber', oddeleni: 'A', jazyk: 'cs', cas, pred, po, souhrn: null,
+});
+
+describe('ověření celého výběru před zobrazením', () => {
+  const filtr = { obdobi: 'vse' } as const;
+  const radky = [
+    radek('0', '2024-02-29T11:00:00+02:00', 0, 5),
+    radek('n-1', '2024-02-29T10:00:00Z', null, 0),
+  ];
+  const data = { ...filtr, radky, ...souhrnVysledku(radky) };
+
+  it('ponechá starší ID i nulu a řadí podle času bez změny odpovědi', () => {
+    const v = overitVysledky(data, filtr, ['A', 'B'])!;
+    expect(v.radky.map((r) => r.navsteva)).toEqual(['n-1', '0']);
+    expect(dataGrafu(v.radky)).toEqual(radky);
+    expect(radky[0].navsteva).toBe('0');
+    expect(v).toMatchObject({ pocet_s_merenim: 1, prumer_pred: 0, prumer_po: 5, snizeni_body: -5, snizeni_procent: null });
+    expect(overitVysledky({ ...filtr, radky: [], ...souhrnVysledku([]) }, filtr, [])).not.toBeNull();
+  });
+
+  it('odmítne i jediný řádek mimo oprávnění nebo výběr', () => {
+    const jine = { ...data, radky: [radky[0], { ...radky[1], oddeleni: 'B' }] };
+    expect(overitVysledky(jine, filtr, ['A'])).toBeNull();
+    expect(overitVysledky(jine, filtr, null)).not.toBeNull();
+    expect(overitVysledky(jine, { ...filtr, oddeleni: 'A' }, null)).toBeNull();
+    expect(overitVysledky(data, filtr, [])).toBeNull();
+    expect(overitVysledky(data, { ...filtr, vysetreni: 'ekg' }, ['A'])).toBeNull();
+    expect(overitVysledky(data, { obdobi: 'den' }, null)).toBeNull();
+    const bez = { ...data, radky: radky.map((r) => ({ ...r, oddeleni: '' })) };
+    expect(overitVysledky(bez, filtr, [''])).toBeNull();
+  });
+
+  it('odmítne nesprávný tvar i neplatnou nebo opakovanou návštěvu', () => {
+    for (const spatne of [null, {}, { ...data, navic: true }, { ...data, radky: {} }, { ...data, radky: [null, radky[1]] }]) {
+      expect(overitVysledky(spatne, filtr, null)).toBeNull();
+    }
+    for (const zmena of [
+      { navsteva: '' }, { navsteva: ' ' }, { navsteva: 'n-1' }, { navsteva: 0 }, { navsteva: 'n\n1' },
+      { cas: '2025-02-29T10:00:00Z' }, { cas: '2024-02-29' }, { cas: '2024-02-29T10:00:00+34:00' },
+      { popisek: ' ' }, { oddeleni: null }, { souhrn: [] }, { jazyk: 'de' }, { vysetreni: '' }, { vysetreni: 'rtg' },
+      { pred: '0' }, { pred: 1.5 }, { pred: -1 }, { po: 6 }, { po: undefined }, { navic: true },
+    ]) {
+      const spatne = { ...data, radky: [{ ...radky[0], ...zmena }, radky[1]] };
+      expect(overitVysledky(spatne, filtr, null), JSON.stringify(zmena)).toBeNull();
+    }
+  });
+
+  it('ověří každý souhrnný údaj včetně procent při nulovém základu', () => {
+    for (const klic of Object.keys(souhrnVysledku(radky))) {
+      expect(overitVysledky({ ...data, [klic]: 4 }, filtr, null), klic).toBeNull();
+    }
+    expect(overitVysledky({ ...data, snizeni_procent: 0 }, filtr, null)).toBeNull();
+    expect(overitVysledky({ ...data, prumer_pred: '0' }, filtr, null)).toBeNull();
+  });
+
+  it('rozdělí i neúplné návštěvy beze ztrát a graf se drží téže stránky', () => {
+    const vse = Array.from({ length: 83 }, (_, i) =>
+      radek(String(i), new Date(1_800_000_000_000 - i * 1000).toISOString(), i === 41 ? null : 0, null));
+    const stranky = [0, 1, 2].map((i) => strankaVysledku(vse, i));
+    expect(stranky).toMatchObject([
+      { od: 1, do: 40, predchozi: false, dalsi: true },
+      { od: 41, do: 80, predchozi: true, dalsi: true },
+      { od: 81, do: 83, predchozi: true, dalsi: false },
+    ]);
+    expect(stranky.flatMap((s) => s.radky)).toEqual(vse);
+    expect(dataGrafu(stranky[1].radky)).toEqual(vse.slice(40, 80).filter((r) => r.pred !== null).reverse());
+    expect(strankaVysledku(vse.slice(0, 40), 0)).toMatchObject({ predchozi: false, dalsi: false });
+    expect(strankaVysledku(vse.slice(0, 80), 1)).toMatchObject({ do: 80, dalsi: false });
+  });
 });
 
 describe('texty čísel', () => {

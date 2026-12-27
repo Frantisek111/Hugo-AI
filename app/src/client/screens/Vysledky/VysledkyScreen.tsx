@@ -1,7 +1,7 @@
 /**
  * Výsledky měření před a po vyšetření. Výběr se sdílí v adrese a platí i pro soubor CSV.
  */
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { BarChart3 } from 'lucide-react';
 import { JAZYK_POPIS } from '@shared/protokol';
@@ -17,7 +17,7 @@ import { useUcet } from '../../ucty/ucet';
 import { UcinekHuga } from './UcinekHuga';
 import { ExportVysledku } from './ExportVysledku';
 import { Graf, Legenda, nazevVysetreni } from './Graf';
-import { cislo, dataGrafu, jeObdobi, kdy, OBDOBI, podpisNavstev, rozdeleni, snizeni, zmenaText, type Obdobi } from './model';
+import { cislo, dataGrafu, jeObdobi, kdy, OBDOBI, overitVysledky, podpisNavstev, rozdeleni, snizeni, strankaVysledku, zmenaText, type Obdobi } from './model';
 
 const VYCHOZI_OBDOBI: Obdobi = 'tyden';
 const VYSETRENI = Object.entries(PROCEDURA_POPIS).filter(([k]) => k !== '').map(([value, label]) => ({ value, label }));
@@ -25,15 +25,18 @@ const VYSETRENI = Object.entries(PROCEDURA_POPIS).filter(([k]) => k !== '').map(
 /** Načte výsledky pro filtr; výsledky předchozího filtru se nesmí ukázat pod novým výběrem. */
 function useVysledky({ obdobi, oddeleni, vysetreni }: FiltrVysledku) {
   const { snapshot, spojeni } = useLive();
-  const { zamceno, revizePohledu } = useUcet();
+  const { zamceno, revizePohledu, uzivatel } = useUcet();
   const [pokus, setPokus] = useState(0);
   const [skryto, setSkryto] = useState(() => document.hidden);
   const podpis = podpisNavstev(snapshot?.navstevy);
-  const pristup = !skryto && !!snapshot && !snapshot.zamceno && !zamceno && spojeni === 'pripojeno'
+  const pristup = !!uzivatel && !skryto && !!snapshot && !snapshot.zamceno && !zamceno && spojeni === 'pripojeno'
     && !!revizePohledu && snapshot.revize_pohledu === revizePohledu;
   // I návrat A → B → A je nové načtení. Dřívější odpověď ani otevřený export už neplatí.
-  const dotaz = useMemo(() => pristup ? { obdobi, oddeleni, vysetreni } : null,
-    [pristup, obdobi, oddeleni, vysetreni, podpis, pokus]);
+  const rozsah = JSON.stringify([revizePohledu, uzivatel?.id, uzivatel?.role, uzivatel?.oddeleni]);
+  const dotaz = useMemo(() => pristup && uzivatel ? {
+    filtr: { obdobi, oddeleni, vysetreni },
+    povolena: uzivatel.role === 'spravce' ? null : uzivatel.oddeleni,
+  } : null, [pristup, rozsah, obdobi, oddeleni, vysetreni, podpis, pokus]);
   const [vysledek, setVysledek] = useState<{ dotaz: typeof dotaz; v: Vysledky | null; chyba: string } | null>(null);
 
   useEffect(() => {
@@ -44,10 +47,10 @@ function useVysledky({ obdobi, oddeleni, vysetreni }: FiltrVysledku) {
       rizeni.abort();
       setVysledek({ dotaz, v: null, chyba: 'Centrum neodpovědělo včas. Načtěte výsledky znovu.' });
     }, 15_000);
-    api.vysledky(dotaz, rizeni.signal).then((v) => {
+    api.vysledky(dotaz.filtr, rizeni.signal).then((data) => {
       if (rizeni.signal.aborted) return;
-      if (v?.obdobi !== dotaz.obdobi || !Array.isArray(v.radky) || v.radky.length !== v.pocet_vysetreni
-        || v.radky.some((r) => (dotaz.oddeleni && r.oddeleni !== dotaz.oddeleni) || (dotaz.vysetreni && r.vysetreni !== dotaz.vysetreni))) {
+      const v = overitVysledky(data, dotaz.filtr, dotaz.povolena);
+      if (!v) {
         setVysledek({ dotaz, v: null, chyba: 'Odpověď Centra neodpovídá výběru. Načtěte výsledky znovu.' });
         return;
       }
@@ -118,10 +121,11 @@ function Udaj({ nadpis, hodnota, hlavni }: { nadpis: string; hodnota: ReactNode;
 
 function Souhrny({ v }: { v: Vysledky }) {
   const s = snizeni(v);
-  const pocty = rozdeleni(v.radky);
+  const pocty = useMemo(() => rozdeleni(v.radky), [v.radky]);
   const zPeti = (n: number | null) => (n == null ? <span className="text-base">Nelze určit</span> : <>{cislo(n)} <span className="text-base font-medium text-text-muted">z 5</span></>);
   return (
     <section aria-label="Souhrn období" className="overflow-hidden rounded-lg border border-border bg-surface-1">
+      <h2 className="border-b border-border p-3 font-medium sm:px-4">Souhrn za celý výběr</h2>
       <dl className="m-0 grid grid-cols-2 gap-px bg-border lg:grid-cols-4">
         <Udaj nadpis="Obě hodnocení" hodnota={<>{v.pocet_s_merenim} <span className="text-base font-medium text-text-muted">z {v.pocet_vysetreni} vyšetření</span></>} />
         <Udaj nadpis="Průměr před" hodnota={zPeti(v.prumer_pred)} />
@@ -154,20 +158,87 @@ const hodnota = (n: number | null) => n == null
 
 const SLOUPCE: Column<VysledkyRadek>[] = [
   { id: 'dite', header: 'Dítě', cell: (r) => <span className="font-medium">{r.popisek}</span> },
-  { id: 'cas', header: 'Kdy', cell: (r) => <time dateTime={r.cas} className="whitespace-nowrap">{kdy(r.cas)}</time> },
+  { id: 'cas', header: 'Kdy', cell: (r) => <time dateTime={r.cas} className="whitespace-nowrap print:whitespace-normal">{kdy(r.cas)}</time> },
   { id: 'vysetreni', header: 'Vyšetření', cell: (r) => nazevVysetreni(r.vysetreni) },
   { id: 'oddeleni', header: 'Oddělení', cell: (r) => r.oddeleni || '—', hideBelow: 'xl' },
   { id: 'jazyk', header: 'Jazyk', cell: (r) => JAZYK_POPIS[r.jazyk] ?? 'Neuveden', hideBelow: '2xl' },
   { id: 'pred', header: 'Před', cell: (r) => hodnota(r.pred), align: 'right' },
   { id: 'po', header: 'Po', cell: (r) => hodnota(r.po), align: 'right' },
-  { id: 'zmena', header: 'Změna', cell: (r) => <span className="num whitespace-nowrap">{r.pred == null || r.po == null ? 'Nelze porovnat' : zmenaText(r.pred, r.po)}</span> },
+  { id: 'zmena', header: 'Změna', cell: (r) => <span className="num whitespace-nowrap print:whitespace-normal">{r.pred == null || r.po == null ? 'Nelze porovnat' : zmenaText(r.pred, r.po)}</span> },
   {
     id: 'souhrn',
     header: 'Předání pro sestru',
-    cell: (r) => (r.souhrn ? <p className="min-w-64 whitespace-pre-line break-words text-sm">{r.souhrn}</p> : <span className="text-text-muted">—</span>),
+    cell: (r) => (r.souhrn ? <p className="min-w-64 whitespace-pre-line break-words text-sm print:min-w-0 print:text-xs">{r.souhrn}</p> : <span className="text-text-muted">—</span>),
     className: 'w-2/5',
   },
 ];
+
+/** Při novém dotazu se celý přehled odpojí včetně stránky, posunu a detailu grafu. */
+function JednotlivaVysetreni({ radky }: { radky: VysledkyRadek[] }) {
+  const [strana, setStrana] = useState(0);
+  const vyber = strankaVysledku(radky, strana);
+  const graf = dataGrafu(vyber.radky);
+  const rozsah = `Vyšetření ${vyber.od}–${vyber.do} z ${radky.length}`;
+  const predchozi = useRef<HTMLButtonElement>(null);
+  const dalsi = useRef<HTMLButtonElement>(null);
+  const posledniStrana = useRef(0);
+
+  // Po přechodu na krajní stránku nenecháme zaměření na vypnutém tlačítku.
+  useLayoutEffect(() => {
+    if (strana !== posledniStrana.current) {
+      if (!vyber.dalsi) predchozi.current?.focus();
+      if (!vyber.predchozi) dalsi.current?.focus();
+      posledniStrana.current = strana;
+    }
+  }, [strana, vyber.dalsi, vyber.predchozi]);
+
+  return (
+    <>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p role="status" aria-atomic="true" className="num font-medium">
+          {rozsah}<span className="hidden print:inline">. Výtisk obsahuje jen tuto stránku přehledu.</span>
+        </p>
+        {vyber.predchozi || vyber.dalsi ? (
+          <nav aria-label="Stránky vyšetření" className="flex gap-2 print:hidden">
+            <Button ref={predchozi} aria-label="Předchozí stránka vyšetření" disabled={!vyber.predchozi} onClick={() => setStrana(strana - 1)}>Předchozí</Button>
+            <Button ref={dalsi} aria-label="Další stránka vyšetření" disabled={!vyber.dalsi} onClick={() => setStrana(strana + 1)}>Další</Button>
+          </nav>
+        ) : null}
+      </div>
+
+      <Card as="section" aria-labelledby="graf-nadpis" className="min-w-0 print:hidden">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
+          <h2 id="graf-nadpis" className="text-lg">Hodnocení při jednotlivých vyšetřeních</h2>
+          {graf.length > 0 ? <Legenda /> : null}
+        </div>
+        {graf.length > 0 ? (
+          <div className="mt-3">
+            <Graf key={strana} radky={graf} />
+            <p className="mt-1 text-center text-sm text-text-muted">
+              Vyšetření na této stránce s alespoň jedním hodnocením, od nejstaršího.
+              {graf.some((r) => r.pred == null || r.po == null) ? ' Otazník znamená chybějící hodnocení. Nula je platná odpověď.' : ''}
+            </p>
+          </div>
+        ) : (
+          <p className="mt-3 text-text-muted">Na této stránce chybí údaje o míře strachu. Přehled vyšetření najdete v tabulce.</p>
+        )}
+      </Card>
+
+      <section aria-labelledby="tabulka-nadpis" className="flex min-w-0 flex-col gap-2">
+        <h2 id="tabulka-nadpis" className="text-lg">Vyšetření a předání pro sestru</h2>
+        <p className="text-sm text-text-muted lg:hidden print:hidden">Posunutím tabulky doprava zobrazíte obě hodnocení i předání.</p>
+        <Table
+          key={strana}
+          className="relative print:max-h-none print:overflow-visible print:[&_table]:table-fixed print:[&_table]:text-xs print:[&_table]:[overflow-wrap:anywhere] print:[&_td]:px-1 print:[&_th]:px-1"
+          columns={SLOUPCE}
+          rows={vyber.radky}
+          rowKey={(r) => r.navsteva}
+          caption={rozsah + ', nejnovější nahoře'}
+        />
+      </section>
+    </>
+  );
+}
 
 export default function VysledkyScreen() {
   const [params, setParams] = useSearchParams();
@@ -202,8 +273,6 @@ export default function VysledkyScreen() {
     }
     setParams(next, { replace: true });
   };
-
-  const graf = v ? dataGrafu(v.radky) : [];
 
   return (
     <div className="flex flex-col gap-5">
@@ -260,29 +329,7 @@ export default function VysledkyScreen() {
             <>
               <Souhrny v={v} />
 
-              <Card as="section" aria-labelledby="graf-nadpis">
-                <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
-                  <h2 id="graf-nadpis" className="text-lg">Hodnocení při jednotlivých vyšetřeních</h2>
-                  {graf.length > 0 ? <Legenda /> : null}
-                </div>
-                {graf.length > 0 ? (
-                  <div className="mt-3">
-                    <Graf radky={graf} />
-                    <p className="mt-1 text-center text-sm text-text-muted">
-                      Vyšetření s alespoň jedním hodnocením, od nejstaršího.
-                      {graf.some((r) => r.pred == null || r.po == null) ? ' Otazník znamená chybějící hodnocení. Nula je platná odpověď.' : ''}
-                    </p>
-                  </div>
-                ) : (
-                  <p className="mt-3 text-text-muted">Pro tento výběr chybí údaje o míře strachu. Přehled vyšetření najdete v tabulce.</p>
-                )}
-              </Card>
-
-              <section aria-labelledby="tabulka-nadpis" className="flex flex-col gap-2">
-                <h2 id="tabulka-nadpis" className="text-lg">Vyšetření a předání pro sestru</h2>
-                <p className="text-sm text-text-muted lg:hidden">Posunutím tabulky doprava zobrazíte obě hodnocení i předání.</p>
-                <Table className="relative print:max-h-none print:overflow-visible" columns={SLOUPCE} rows={v.radky} rowKey={(r) => r.navsteva} caption="Vyšetření s medvídkem ve zvoleném období, nejnovější nahoře" />
-              </section>
+              <JednotlivaVysetreni radky={v.radky} />
             </>
           )}
         </div>
