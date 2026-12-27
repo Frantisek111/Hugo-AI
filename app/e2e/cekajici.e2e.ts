@@ -138,8 +138,12 @@ test('při uzavření na jiné stanici se rozpracované vydání nepřepne na ji
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
     expect((await page.request.post('/api/navstevy/' + id + '/uzavrit')).ok()).toBe(true);
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
-    await expect(okno.getByRole('alert')).toContainText('Návštěva už nečeká');
-    await expect(okno.getByRole('button', { name: 'Vydat medvídka' })).toBeDisabled();
+    const overeni = page.getByRole('dialog', { name: 'Zkontrolujte výběr' });
+    await expect(overeni.getByRole('alert')).toContainText('Návštěva se mezitím změnila nebo už nečeká na vydání.');
+    await expect(okno).toHaveCount(0);
+    await expect(overeni).not.toContainText(/Eliška|Anna/);
+    await expect(overeni.getByRole('button', { name: 'Vydat medvídka' })).toHaveCount(0);
+    await expect(overeni.getByRole('button', { name: 'Zavřít', exact: true })).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(page.getByRole('heading', { name: /Anna/ })).toBeVisible();
     expect((await (await page.request.get('/api/stav')).json()).navstevy[medvidek]).toBeUndefined();

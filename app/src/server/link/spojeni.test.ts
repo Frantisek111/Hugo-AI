@@ -549,6 +549,190 @@ describe('události', () => {
   });
 });
 
+describe('automatický config v produkci', () => {
+  const id = 'hugo-01';
+  const volny = { CHILD_NAME: '', CHILD_AGE: '', PROCEDURE: '', jazyk: 'cs' } as const;
+  const dite = { CHILD_NAME: 'Zorka', CHILD_AGE: '8', PROCEDURE: 'ekg', jazyk: 'sk' } as const;
+  const udaje = { jmeno: 'Zorka', vek: '8', vysetreni: 'ekg', jazyk: 'sk' } as const;
+  const vydani = { prikaz: 'vydat', ...udaje, zacit: false } as const;
+  const navsteva = {
+    zarizeni: id, nazev_zarizeni: 'Medvídek Bruno', umisteni: 'pokoj 12', oddeleni: 'Odběry',
+    dite_jmeno: dite.CHILD_NAME, dite_vek: dite.CHILD_AGE, vysetreni: dite.PROCEDURE, jazyk: dite.jazyk,
+  };
+  const bezDitete = (z: Record<string, unknown>) => {
+    expect(z).toMatchObject({ typ: 'config', nazev: 'Medvídek Bruno' });
+    for (const k of Object.keys(udaje)) expect(z).not.toHaveProperty(k);
+  };
+  async function pripojit() {
+    const t = await testovaciSpojeni({ casy: { ackMs: 2000 } });
+    vi.stubEnv('NODE_ENV', 'production');
+    t.jadro.upravZarizeni(id, volny);
+    const { m, token } = await t.sparovany();
+    return { t, m, token };
+  }
+
+  it('při neúspěšném zápisu knihy neodejde dítě ani během změny YAML a jejího vrácení', async () => {
+    const { t, m } = await pripojit();
+    t.jadro.upravZarizeni(id, dite);
+    const zapis = vi.spyOn(fs, 'openSync').mockImplementationOnce(() => { throw new Error('Zápis selhal'); });
+    expect(() => t.f2.navstevy.vydat(navsteva)).toThrow('Zápis selhal');
+    zapis.mockRestore();
+    t.jadro.upravZarizeni(id, volny);
+    // Změna hlasitosti dorazí až za všemi případnými mezisnímky.
+    t.jadro.upravZarizeni(id, { DEFAULT_VOLUME: 34 });
+    expect(await m.cekej('config')).toEqual({ typ: 'config', hlasitost: 34 });
+    const configy = m.vse.filter((z) => z.typ === 'config');
+    expect(configy).toHaveLength(2);
+    bezDitete(configy[0]);
+    expect(m.vse.some((z) => z.typ === 'prikaz')).toBe(false);
+  });
+
+  it('po změně YAML propustí hlasitost, údaje až po zápisu návštěvy a po každé dokončené opravě', async () => {
+    const { t, m } = await pripojit();
+    t.jadro.upravZarizeni(id, { ...dite, DEFAULT_VOLUME: 35 });
+    expect(await m.cekej('config')).toEqual({ typ: 'config', hlasitost: 35 });
+    t.f2.navstevy.vydat(navsteva);
+    expect(await m.cekej('config')).toEqual({ typ: 'config', ...udaje });
+    const odeslano = t.spravce.prikaz(id, vydani);
+    const prikaz = await m.cekej('prikaz');
+    expect(prikaz).toMatchObject(vydani);
+    m.posli({ typ: 'ack', id: prikaz.id, ok: true });
+    expect((await odeslano).ok).toBe(true);
+
+    t.jadro.upravZarizeni(id, { CHILD_AGE: '9', DEFAULT_VOLUME: 36 });
+    expect(await m.cekej('config')).toEqual({ typ: 'config', hlasitost: 36 });
+    t.f2.navstevy.upravit(id, { dite_vek: '9' });
+    expect(await m.cekej('config')).toEqual({ typ: 'config', ...udaje, vek: '9' });
+    t.spravce.pripravitVraceni(id);
+    t.jadro.upravZarizeni(id, volny);
+    expect(await m.cekej('config')).toEqual({ typ: 'config', jmeno: '', vek: '' });
+    t.f2.navstevy.ukoncit(id);
+    t.jadro.upravZarizeni(id, { DEFAULT_VOLUME: 37 });
+    expect(await m.cekej('config')).toEqual({ typ: 'config', hlasitost: 37 });
+  });
+
+  it('po připojení čeká config i odložené vydání na shodu s návštěvou', async () => {
+    const { t, m, token } = await pripojit();
+    await m.odpoj();
+    await az(() => !t.spravce.pripojeno(id));
+    t.jadro.upravZarizeni(id, dite);
+    const bezNavstevy = await t.pripoj();
+    bezNavstevy.hello({ token });
+    bezDitete(await bezNavstevy.cekej('config'));
+    await bezNavstevy.odpoj();
+    await az(() => !t.spravce.pripojeno(id));
+    t.f2.navstevy.vydat(navsteva);
+    await t.spravce.prikaz(id, vydani);
+    t.f2.navstevy.upravit(id, { vysetreni: 'uzv' });
+    const druhy = await t.pripoj();
+    druhy.hello({ token });
+    bezDitete(await druhy.cekej('config'));
+    t.jadro.upravZarizeni(id, { DEFAULT_VOLUME: 38 });
+    expect(await druhy.cekej('config')).toEqual({ typ: 'config', hlasitost: 38 });
+    expect(druhy.vse.some((z) => z.typ === 'prikaz')).toBe(false);
+    expect(t.spravce.spojeni(id)?.nepotvrzeno).toBe('vydat');
+    t.f2.navstevy.upravit(id, { vysetreni: 'ekg' });
+    expect(await druhy.cekej('config')).toEqual({ typ: 'config', ...udaje });
+    const treti = await t.pripoj();
+    treti.hello({ token });
+    expect(await treti.cekej('config')).toMatchObject(udaje);
+    const prikaz = await treti.cekej('prikaz');
+    expect(prikaz).toMatchObject(vydani);
+    treti.posli({ typ: 'ack', id: prikaz.id, ok: true });
+    await az(() => !t.spravce.spojeni(id)?.nepotvrzeno);
+    expect(fs.readFileSync(path.join(t.dir, 'parovani.json'), 'utf8')).not.toContain(dite.CHILD_NAME);
+  });
+
+  it('nevezme cizí oddělení ani jiné jméno a po odebrání párování už nic nepošle', async () => {
+    const { t, m } = await pripojit();
+    t.jadro.upravZarizeni(id, dite);
+    for (const n of [{ ...navsteva, oddeleni: 'EKG' }, { ...navsteva, dite_jmeno: 'Tonda' }]) {
+      t.f2.navstevy.vydat(n);
+      expect(t.spravce.posliConfig(id)).toBe(true);
+      bezDitete(await m.cekej('config'));
+    }
+    // Při smazání může starý socket ještě čekat na potvrzení příkazu odparovat.
+    t.spravce.zarizeniSmazano(id);
+    const konec = await m.cekej('prikaz');
+    expect(konec.prikaz).toBe('odparovat');
+    t.f2.navstevy.vydat(navsteva);
+    expect(t.spravce.posliConfig(id)).toBe(false);
+    m.posli({ typ: 'ack', id: konec.id, ok: true });
+    await m.zavreno;
+    expect(m.vse.filter((z) => z.typ === 'config')).toHaveLength(3);
+  });
+
+  it('schválený jazyk a kontext jdou samostatně, domů jen domácí profil bez čekajícího vydání', async () => {
+    const { t, m, token } = await pripojit();
+    t.jadro.upravZarizeni(id, dite);
+    t.f2.navstevy.vydat(navsteva);
+    await m.cekej('config');
+    for (const zmena of [{ jazyk: 'sk' }, { kontext: 'Zkušební profil' }] as const) {
+      expect(t.spravce.posliConfig(id, zmena)).toBe(true);
+      expect(await m.cekej('config')).toEqual({ typ: 'config', ...zmena });
+    }
+    await m.odpoj();
+    await az(() => !t.spravce.pripojeno(id));
+    await t.spravce.prikaz(id, vydani);
+    // Běžné testovací jádro nemá domácí službu. Doplníme její izolovanou projekci.
+    let jazyk: 'en' | 'uk' = 'en';
+    t.spravce['d'].domov = {
+      rezervovano: (kdo) => kdo === id, zprava: () => true,
+      konfigurace: (d) => ({ ...d, ...volny, jazyk, DEFAULT_VOLUME: 19 }),
+    };
+    const doma = await t.pripoj();
+    doma.hello({ token });
+    const config = await doma.cekej('config');
+    expect(config).toMatchObject({ hlasitost: 19, jazyk: 'en', vek: '', vysetreni: '' });
+    expect(config).not.toHaveProperty('jmeno');
+    expect(t.spravce.posliConfig(id, { kontext: 'Zkušební profil' })).toBe(false);
+    jazyk = 'uk';
+    t.jadro.notifyChange();
+    expect(await doma.cekej('config')).toEqual({ typ: 'config', jazyk, vek: '', vysetreni: '' });
+    expect(doma.vse.some((z) => z.typ === 'prikaz')).toBe(false);
+    expect(JSON.stringify(doma.vse)).not.toContain(dite.CHILD_NAME);
+  });
+
+  it('po pádu před vyčištěním zůstane vrácení i po ack, až čisté opakování ho uvolní', async () => {
+    const { t, m, token } = await pripojit();
+    const puvodni = t.jadro.upravZarizeni(id, dite);
+    t.f2.navstevy.vydat(navsteva);
+    await m.cekej('config');
+    t.spravce.pripravitVraceni(id);
+    await m.odpoj();
+    const po = await testovaciSpojeni({ dir: t.dir, casy: { ackMs: 2000 } });
+    po.zarizeni.set(id, puvodni);
+    const znovu = await po.pripoj();
+    znovu.hello({ token });
+    bezDitete(await znovu.cekej('config'));
+    const mazani = await znovu.cekej('prikaz');
+    expect(mazani.prikaz).toBe('vratit');
+    znovu.posli({ typ: 'ack', id: mazani.id, ok: true });
+    znovu.posli({ typ: 'stav', stav: 'klid', v_rozhovoru: false, hlasitost: 46, ts: TS });
+    await az(() => po.spravce.spojeni(id)?.hlasitost === 46);
+    expect(po.spravce.spojeni(id)?.nepotvrzeno).toBe('vratit');
+    expect((await po.spravce.prikaz(id, vydani)).ok).toBe(false);
+
+    async function vratit() {
+      const vysledek = po.spravce.prikaz(id, { prikaz: 'vratit' });
+      const p = await znovu.cekej('prikaz');
+      expect(p.prikaz).toBe('vratit');
+      znovu.posli({ typ: 'ack', id: p.id, ok: true });
+      return (await vysledek).ok;
+    }
+    po.jadro.upravZarizeni(id, volny);
+    expect(await vratit()).toBe(false); // návštěva ještě neskončila
+    po.f2.navstevy.ukoncit(id);
+    po.jadro.upravZarizeni(id, dite);
+    expect(await vratit()).toBe(false); // v YAML zůstalo dítě
+    po.jadro.upravZarizeni(id, volny);
+    expect(await vratit()).toBe(true);
+    expect(po.spravce.spojeni(id)?.nepotvrzeno).toBeUndefined();
+    expect(JSON.stringify(znovu.vse)).not.toContain(dite.CHILD_NAME);
+    expect(znovu.vse.filter((z) => z.typ === 'config')).toHaveLength(1);
+  });
+});
+
 describe('config a příkazy', () => {
   it('posílá účinný hlas oddělení, přepis medvídka a zachovává částečné config zprávy', async () => {
     const t = await testovaciSpojeni();
