@@ -85,6 +85,7 @@ export function useKroky(id: string, aktualni: Krok | null, navsteva: string | n
   }, [id, navsteva, aktualni, klic, revize]);
 
   return {
+    poslat,
     odesilam: stav && stav.druh !== 'chyba' ? stav.krok : null,
     chyba: stav?.druh === 'chyba' && stav.pred === aktualni ? stav.zprava : '',
     zrusitChybu: () => { if (klic && stav?.druh === 'chyba' && stavy.get(klic) === stav) zmenit(klic); },
