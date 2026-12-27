@@ -15,7 +15,8 @@ export function ExportVysledku({ filtr, pocet }: { filtr: FiltrVysledku; pocet: 
       <p className="break-words font-medium">
         {OBDOBI.find((o) => o.id === filtr.obdobi)?.label} · {filtr.oddeleni || 'Všechna dostupná oddělení'} · {filtr.vysetreni ? nazevVysetreni(filtr.vysetreni) : 'Všechna vyšetření'}
       </p>
-      <p>Počet zobrazených vyšetření je <strong className="num">{pocet}</strong>. Centrum při stažení výběr znovu načte a export zaznamená. Počet se může změnit.</p>
+      <p>CSV zahrne celý výběr ze všech stránek. Nyní je ve výběru <strong className="num">{pocet}</strong> vyšetření.
+        Centrum při stažení výběr znovu načte a export zaznamená. Počet se může změnit.</p>
     </StazeniCsv>
   );
 }

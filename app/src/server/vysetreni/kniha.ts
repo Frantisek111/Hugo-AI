@@ -408,12 +408,16 @@ export class KnihaNavstev {
     return misto;
   }
 
-  /** Na pravidelný dotaz čekárny nekopírujeme ani neřadíme uzavřenou historii. */
-  vse(stav?: StavNavstevy): Navsteva[] {
-    return [...this.zaznamy.values()].reverse()
-      .filter((z) => !stav || stavNavstevy(z.navsteva) === stav)
-      .map((z) => this.vystup(z))
-      .sort((a, b) => b.zacatek.localeCompare(a.zacatek));
+  /** Oprávnění a filtr vyhodnotíme dřív, než zkopírujeme historii a doplníme údaje rodičů a FHIR. */
+  vse(stav?: StavNavstevy, vyhovuje?: (n: Readonly<Navsteva>) => boolean): Navsteva[] {
+    const vysledek: Navsteva[] = [];
+    for (const z of this.zaznamy.values()) {
+      if (stav && stavNavstevy(z.navsteva) !== stav) continue;
+      if (vyhovuje && !vyhovuje(z.navsteva)) continue;
+      vysledek.push(this.vystup(z));
+    }
+    // Pro stejný okamžik zachováme pořadí od poslední založené návštěvy.
+    return vysledek.reverse().sort((a, b) => Date.parse(b.zacatek) - Date.parse(a.zacatek));
   }
 
   /* --------------------------------------------------------------- soukromí */

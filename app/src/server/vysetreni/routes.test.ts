@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Snapshot } from '../../shared/schema.js';
 import { testovaciServer, type TestovaciServer } from '../routes/testovaci-server.js';
 import { tokenZCookie } from '../ucty/pristup.js';
@@ -178,6 +178,67 @@ describe('GET /api/navstevy a /api/vysledky', () => {
     s.navstevy.strach(ekg, { hodnota: 3, kdy: 'po' }, s.hodiny.ted);
     return s;
   }
+
+  it('odmítne smyšlená data, obrácené meze i neznámé nebo opakované parametry', async () => {
+    const s = await server();
+    for (const q of [
+      'od=2026-04-31', 'do=2025-02-29T13:00:00Z', 'od=2024-02-29T25:00:00', 'do=',
+      'od=2026-03-02&do=2026-03-01', 'od=1970-01-01T00:00:00.001Z&do=1970-01-01T00:00:00Z',
+      'oddelen=EKG', 'od=2026-02-01&od=2026-02-01', 'stav=ceka&stav=hotovo',
+    ]) {
+      const r = await get(s, '/api/navstevy?' + q);
+      expect(r.statusCode, q).toBe(400);
+      expect(r.json().chyba).toMatch(/Zkontrolujte datum|Konec období/);
+    }
+  });
+
+  it('místní den zahrne obě meze a přesný čas přijme i s posunem', async () => {
+    const s = await server();
+    const ted = s.hodiny.ted;
+    const plan = { vek: '8', vysetreni: 'odber', oddeleni: 'Odběry' } as const;
+    for (const [jmeno, cas] of [
+      ['Včera', '2024-02-28T23:59:59.999'], ['Ráno', '2024-02-29T00:00:00'],
+      ['Večer', '2024-02-29T23:59:59.999'], ['Zítra', '2024-03-01T00:00:00'],
+      ['Čas', '2024-04-01T12:00:00+02:00'],
+    ]) {
+      s.hodiny.ted = Date.parse(cas);
+      s.navstevy.naplanovat({ ...plan, jmeno });
+    }
+    s.hodiny.ted = ted;
+    const den = await get(s, '/api/navstevy?od=2024-02-29&do=2024-02-29');
+    expect(den.json()).toMatchObject([{ dite_jmeno: 'Večer' }, { dite_jmeno: 'Ráno' }]);
+    const q = new URLSearchParams({ od: '2024-04-01T12:00:00+02:00', do: '2024-04-01T10:00:00Z' });
+    expect((await get(s, '/api/navstevy?' + q)).json()).toMatchObject([{ dite_jmeno: 'Čas' }]);
+    expect((await get(s, '/api/navstevy?od=2024-02-29T00:00:00&do=2024-02-29T00:00:00')).json())
+      .toMatchObject([{ dite_jmeno: 'Ráno' }]);
+  });
+
+  it('ověří oddělení, stav i čas také při čtení z knihy, která ignoruje filtr', async () => {
+    const s = await sDaty();
+    const vse = s.navstevy.vse();
+    vi.spyOn(s.navstevy, 'vse').mockReturnValue(vse);
+    const headers = cizi(s);
+    expect((await get(s, '/api/navstevy?stav=ceka', headers)).json()).toEqual([]);
+    const pred = new Date(s.hodiny.ted - 1).toISOString();
+    expect((await get(s, '/api/navstevy?do=' + pred, headers)).json()).toEqual([]);
+    expect((await get(s, '/api/vysledky', headers)).json().radky).toMatchObject([{ popisek: 'Petr, 9 let' }]);
+    expect((await get(s, '/api/vysledky?vysetreni=odber', headers)).json().radky).toEqual([]);
+  });
+
+  it('nevydá jména ani nezapíše export, pokud nelze rozlišit dvě návštěvy', async () => {
+    const s = await sDaty();
+    const [prvni, druha] = s.navstevy.vse();
+    vi.spyOn(s.navstevy, 'vse').mockReturnValue([prvni, { ...druha, id: prvni.id }]);
+    const p = s.ucty.sluzba.prihlaseny(tokenZCookie({ headers: s.spravce }))!;
+    const headers = { ...s.spravce, 'x-hugo-pohled': p.relace.revizePohledu };
+    for (const format of ['json', 'csv']) {
+      const r = await get(s, '/api/vysledky?format=' + format, headers);
+      expect(r.statusCode).toBe(500);
+      expect(r.headers['content-disposition']).toBeUndefined();
+      expect(r.body).not.toMatch(/Ema|Petr|jehly/);
+    }
+    expect(akce(s, 'export_vysledku')).toHaveLength(0);
+  });
 
   it('čekárna neobsahuje návštěvy cizího oddělení ani ty s přiděleným medvídkem', async () => {
     const s = await sDaty();
