@@ -47,6 +47,7 @@ export function PrehledNavstev({ seznam, volni, ted, vydat, sprava }: Vlastnosti
               {cas ? (
                 <time dateTime={cas.iso} className="num block">
                   <span className="block text-lg font-semibold leading-tight">{cas.cas}</span>
+                  {cas.pasmo && <span className="block text-sm">{cas.pasmo}</span>}
                   <span className="mt-1 block text-sm text-text-muted">{cas.den}</span>
                 </time>
               ) : <span className="text-sm text-text-muted">Čas neurčen</span>}

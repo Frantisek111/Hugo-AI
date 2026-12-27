@@ -10,6 +10,10 @@ Přesné dvojice metod a cest uvádí [seznam pro tunel](../relay/cesty.json). N
 
 ## Návštěva na oddělení
 
+Termín není povinný. V okně **Nová návštěva** otevřete **Přidat termín**. Datum i čas zadejte podle hodin na oddělení v Česku. Před uložením zkontrolujte i den v týdnu. Při jarní změně času nelze zadat hodinu, která se přeskočí. Na podzim u opakované hodiny určete, zda jde o první výskyt v letním čase, nebo o druhý v zimním čase.
+
+Centrum posílá v poli `cas` jednoznačný okamžik v UTC. Například 25. října 2026 ve 2.30 v letním čase odpovídá `2026-10-25T00:30:00.000Z`, v zimním čase `2026-10-25T01:30:00.000Z`. Čekárna, výběr návštěvy při vydání medvídka i přehled pro rodiče používají pásmo `Europe/Prague` bez ohledu na nastavení telefonu.
+
 1. Personál v Centru založí návštěvu a zvolí **Pozvat rodiče**. Před předáním kódu zkontroluje dítě a vyšetření. Ukáže rodiči také celou adresu z pole `qr.url`. Stejně postupuje u samostatného aktivačního kódu pro zápůjčku. Rodič před připojením nebo volbou PINu porovná adresu i kód s údaji na obrazovce Centra.
 2. První `POST /api/navstevy/:id/rodic` v interním API přijímá `{"revize":null}`. Odpověď obsahuje `navsteva`, `kod`, `vyprsi`, `revize` a `qr`. Číslo návštěvy ověřuje obrazovka personálu. Do QR kódu patří pouze adresa a kód. Při neúplné odpovědi kód nepředávejte a zkontrolujte přístup v přehledu návštěv. Při nahrazení i při `DELETE` na stejné cestě musí personál odeslat aktuální hodnotu `revize`. Odpověď 409 znamená, že je nutné načíst pozvánku znovu.
 3. Rodič načte QR kód nebo zadá šest znaků. `POST /api/rodic/pripojit` s tělem `{"kod":"ABC-234"}` vrátí `token` a údaje návštěvy. Pomlčka, mezery a velikost písmen nehrají roli. Kód lze během platnosti použít opakovaně. Server uchovává otisky nejvýše deseti posledních tokenů. Z jedné IP adresy připouští pět pokusů za minutu, po dvaceti chybných pokusech následuje patnáctiminutová přestávka.

@@ -282,7 +282,9 @@ test('vydání čeká na potvrzení i po dvojici živých změn, varování nep�
   await celePopisky(karta.getByRole('list', { name: 'Kroky vyšetření' }));
   const popisek = zacit.getByText('Začít: Příprava', { exact: true });
   expect(await popisek.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
-  await zacit.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await karta.evaluate((el) => el.scrollIntoView({ block: 'start' }));
+  await expect(karta.getByRole('heading').first()).toBeInViewport({ ratio: 1 });
+  await expect(zacit).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: info.outputPath('karta-320.png'), animations: 'disabled' });
 });
 
