@@ -34,7 +34,8 @@ const skore = z.number().int().min(0).max(5).nullable();
 const Data = z.object({
   ucty: z.array(Ucet),
   zapujcky: z.record(Device.shape.id, z.object({
-    ucet: z.string().uuid(), od: iso, do: iso, nastaveni: Nastaveni.default({}),
+    // Den sjednaný při předání zachováme i po obnově na jiném počítači. Přístup končí podle do.
+    ucet: z.string().uuid(), od: iso, do: iso, den: z.string().date().optional(), nastaveni: Nastaveni.default({}),
   })),
   schranky: z.record(z.string().uuid(), z.array(z.object({
     id: z.string().uuid(), typ: z.enum(['prosba', 'upozorneni', 'souhrn', 'strach', 'zapujcka']),

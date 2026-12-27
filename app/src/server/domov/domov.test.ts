@@ -209,6 +209,36 @@ describe('předání a vrácení medvídka', () => {
     expect(sluzba.zapujcky()).toEqual({});
   });
 
+  it('sdílí stejný den vrácení v Centru, v telefonu a v živém přehledu i po změně času', async () => {
+    const { sluzba, modul, volat, aktivovat, rodic } = pripravit();
+    const { token } = await aktivovat();
+    const den = '2027-03-28';
+    const z = await sluzba.pujcit(medved, rodic.id, den);
+    const zapujcka = { den, od: z.od, do: z.do };
+    expect(sluzba.zapujcky()[medved]).toMatchObject(zapujcka);
+    const pohled = await volat('GET', 'medvidek', token);
+    expect(pohled.status).toBe(200);
+    expect(pohled.telo).toHaveProperty('zapujcka', zapujcka);
+    const data: DomovUdalost[] = [];
+    const ws = modul.wsOtevrit(token, (u) => data.push(u as DomovUdalost), vi.fn());
+    expect(data[0]).toMatchObject({ typ: 'stav', medvidek: { zapujcka } });
+    ws?.zavrit();
+  });
+
+  it('po obnově zachová sjednaný den a starou zápůjčku bez dne přečte podle Centra', async () => {
+    const { d, pujcit, rodic, ucty } = pripravit();
+    const { z } = await pujcit();
+    const kontrola = () => {
+      const obnoveno = vytvoritDomov(d);
+      uklid.push(() => obnoveno.sluzba.zastavit());
+      expect(obnoveno.sluzba.zapujcky()[medved].den).toBe('2026-11-29');
+      expect(obnoveno.sluzba.medvidek(rodic.id)?.zapujcka).toEqual({ od: z.od, do: z.do, den: '2026-11-29' });
+    };
+    kontrola();
+    ucty.zmen((data) => { delete data.zapujcky[medved].den; });
+    kontrola();
+  });
+
   it('upravená hlasitost a jas se dostanou do configu i po restartu, do YAML se nezapíšou', async () => {
     const { sluzba, pujcit, d, volat, rodic, najit, vycistit } = pripravit();
     const { token, z } = await pujcit();
@@ -380,7 +410,7 @@ describe('předání domů z přihlášeného Centra v produkci', () => {
     expect(z.ucet).toBe(zadost.ucet);
     expect(z).not.toHaveProperty('zarizeni');
     expect(JSON.parse(readFileSync(soubor, 'utf8')).zapujcky[medved]).toEqual({
-      ucet: zadost.ucet, od: z.od, do: z.do, nastaveni: {},
+      ucet: zadost.ucet, od: z.od, do: z.do, den: z.den, nastaveni: {},
     });
     expect((await vratit(z.od)).statusCode).toBe(200);
     const a = await post('/api/domov/ucty/' + zadost.ucet + '/aktivace', { revize: ucty.ucet(zadost.ucet).revize });

@@ -49,6 +49,8 @@ Personál ověří rodinu a příslušné oddělení. Požadavek `POST /api/domo
 
 Při zápůjčce odešle Centrum na `POST /api/zarizeni/:id/domov` číslo účtu `ucet`, jeho `revize`, sjednaný den vrácení `do` a výběr `cil` s původní adresou `mac` a hodnotou `oddeleni`. Server ověří párování, oddělení a oprávnění personálu před smazáním paměti i po potvrzení od medvídka. Odpověď musí potvrdit stejné zařízení v poli `zarizeni`, stejnou rodinu a sjednaný den. Teprve potom ověřte spojení s telefonem rodiče a medvídka předejte.
 
+Telefon rodiče získá z `GET /api/rodic/medvidek` a z živého přehledu shodné údaje o zápůjčce. Pole `zapujcka.den` obsahuje sjednané datum vrácení ve tvaru `RRRR-MM-DD` podle kalendáře Centra. Zobrazuje se přímo i po cestě do jiného časového pásma. U starších zápůjček bez uloženého dne ho Centrum odvodí z konce přístupu podle svého místního kalendáře. Pole `od` a `do` zůstávají přesné okamžiky začátku a konce přístupu. Při chybějícím či nečitelném dni ověřte datum s oddělením.
+
 Při fyzickém převzetí zpět odešlete na `POST /api/zarizeni/:id/domov/konec` původní `ucet` a `od`. Vrácení funguje i při výpadku spojení s aplikací rodičů. Pokud odpověď na předání nebo vrácení chybí, zvolte **Zkontrolovat přehled**. Změnu neopakujte, dokud neověříte skutečný stav zápůjčky.
 
 ### Aplikace rodiče
