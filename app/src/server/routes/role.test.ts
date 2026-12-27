@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { revizePameti } from '../ucty/pamet.js';
+import { revizeVraceni } from '../ucty/vraceni.js';
 import { uceniHook } from '../uceni/hooks.js';
 import { testovaciServer, type TestovaciServer } from './testovaci-server.js';
 
@@ -111,6 +112,33 @@ describe('jen správce', () => {
 });
 
 describe('sestra a oddělení', () => {
+  it.each(['vratit', 'nove-dite'])('%s neprovede s platnou revizí mimo oddělení ani po zamčení při zápisu', async (cesta) => {
+    const s = await server();
+    const pred = s.zarizeni();
+    const payload = { navsteva: null, revize_vraceni: revizeVraceni(pred, null) };
+    const vratit = (headers: { cookie: string }) => s.app.inject({
+      method: 'POST', url: '/api/zarizeni/' + pred.id + '/' + cesta, headers, payload,
+    });
+    const zachytit = vi.spyOn(uceniHook, 'zachytit');
+    const pripravit = vi.spyOn(s.link, 'pripravitVraceni');
+    try {
+      expect((await vratit(s.ucty.hlavicky('sestra', ['EKG']))).statusCode).toBe(403);
+      const { relace } = s.ucty.sluzba.prihlaseny(s.sestra.cookie.split('=')[1])!;
+      const patch = s.store.patch.bind(s.store);
+      vi.spyOn(s.store, 'patch').mockImplementationOnce((klic, zmena) => {
+        s.ucty.sluzba.relace.zamknout(relace);
+        return patch(klic, zmena);
+      });
+      expect((await vratit(s.sestra)).statusCode).toBe(403);
+      expect(s.zarizeni()).toEqual(pred);
+      expect(zachytit).not.toHaveBeenCalled();
+      expect(pripravit).not.toHaveBeenCalled();
+      expect(s.volaniFaze2).toEqual([]);
+      expect(s.link.prikazy).toEqual([]);
+      expect(s.ucty.zaznamy).toEqual([]);
+    } finally { zachytit.mockRestore(); }
+  });
+
   it.each(['vydat', 'vratit', 'nove-dite', 'jazyk'])('%s zastaví přesun oddělení uvnitř zápisu ještě před úklidem', async (cesta) => {
     const s = await testovaciServer({ volny: cesta === 'vydat' });
     servery.push(s);

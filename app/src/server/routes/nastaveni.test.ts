@@ -5,6 +5,7 @@ import YAML from 'yaml';
 import { UctyDomova } from '../domov/ucty.js';
 import { revizeNastaveni } from '../storage/revizeNastaveni.js';
 import { pouzitUcty } from '../ucty/pristup.js';
+import { revizeVraceni } from '../ucty/vraceni.js';
 import { testovaciServer, type TestovaciServer } from './testovaci-server.js';
 
 const test = vi.hoisted(() => ({ historie: '', tajne: {} as Record<string, string> }));
@@ -267,7 +268,7 @@ it('do výchozích údajů ani do historie nepřenese údaje dítěte při vydá
   expect(vydano.statusCode).toBe(200);
   expect(s.zarizeni()).toMatchObject({ CHILD_NAME: 'SOUKROME', CHILD_AGE: '7', pas: true });
   const navsteva = s.navstevy.aktivni('hugo-01')!.id;
-  expect((await post('vratit', { navsteva })).statusCode).toBe(200);
+  expect((await post('vratit', { navsteva, revize_vraceni: revizeVraceni(s.zarizeni(), navsteva) })).statusCode).toBe(200);
   expect(s.zarizeni()).toMatchObject({ CHILD_NAME: '', CHILD_AGE: '', pas: false });
   expect(JSON.stringify(s.historie)).not.toContain('SOUKROME');
   expect(fs.readFileSync(s.soubory.settings, 'utf8')).not.toContain('SOUKROME');
