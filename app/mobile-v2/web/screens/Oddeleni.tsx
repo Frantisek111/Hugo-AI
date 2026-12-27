@@ -78,7 +78,19 @@ function RadekVolny({ p, misto, onVydat }: { p: PohledZarizeni; misto: string; o
   );
 }
 
-function RadekNedostupny({ p, misto, ted, pripojeno }: { p: PohledZarizeni; misto: string; ted: number; pripojeno: boolean }) {
+function RadekNedostupny({ p, misto, ted, pripojeno, ceka }: {
+  p: PohledZarizeni; misto: string; ted: number; pripojeno: boolean; ceka: boolean;
+}) {
+  if (ceka) return (
+    <div className="medvidek">
+      <Kruh nazev={p.device.nazev} stav={pripojeno ? stavKruhu(p) : 'offline'} />
+      <span className="medvidek-text">
+        <b>{p.device.nazev}</b>
+        <span>{pripojeno ? 'Čekáme na aktuální přehled' : 'Čekám na spojení s Centrem'}</span>
+        {misto ? <span>{misto}</span> : null}
+      </span>
+    </div>
+  );
   return (
     <Link className="medvidek" to={`/medvidek/${encodeURIComponent(p.device.id)}`}>
       <Kruh nazev={p.device.nazev} stav={pripojeno ? stavKruhu(p) : 'offline'} mluvi={pripojeno && mluvi(p)} />
@@ -178,9 +190,10 @@ function Seznam({ seznam, snapshot, oddeleni, pripojeno, ted }: {
     const text = bezDiakritiky([d.nazev, d.CHILD_NAME, d.umisteni, d.oddeleni].join(' '));
     return slova.every((s) => text.includes(s));
   }) : seznam;
-  const uDeti = vysledky.filter((p) => p.vydan);
-  const volni = pripojeno ? vysledky.filter((p) => volny(p) && !predani.blokovane.has(p.device.id)) : [];
-  const nedostupni = vysledky.filter((p) => !p.vydan && (!pripojeno || !volny(p)));
+  const ceka = (p: PohledZarizeni) => predani.blokovane.has(p.device.id);
+  const uDeti = vysledky.filter((p) => p.vydan && !ceka(p));
+  const volni = pripojeno ? vysledky.filter((p) => volny(p) && !ceka(p)) : [];
+  const nedostupni = vysledky.filter((p) => ceka(p) || (!p.vydan && (!pripojeno || !volny(p))));
   const misto = ({ device: d }: PohledZarizeni) => [d.umisteni, !oddeleni && d.oddeleni].filter(Boolean).join(', ');
 
   return (
@@ -237,7 +250,7 @@ function Seznam({ seznam, snapshot, oddeleni, pripojeno, ted }: {
         <section className="sekce" aria-labelledby="s-nedostupni">
           <h2 id="s-nedostupni">Nedostupní <span className="num">{nedostupni.length}</span></h2>
           <ul className="seznam">
-            {nedostupni.map((p) => <li key={p.device.id}><RadekNedostupny p={p} misto={misto(p)} ted={ted} pripojeno={pripojeno} /></li>)}
+            {nedostupni.map((p) => <li key={p.device.id}><RadekNedostupny p={p} misto={misto(p)} ted={ted} pripojeno={pripojeno} ceka={ceka(p)} /></li>)}
           </ul>
         </section>
       ) : null}

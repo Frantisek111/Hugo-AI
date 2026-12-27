@@ -250,9 +250,12 @@ export function StavPredani({ predani }: { predani: PredaniMedvidka }) {
       posledni.current?.scrollIntoView({ block: 'center' });
     }
   }, [zprava?.id, zprava?.text]);
-  return predani.zpravy.map(({ id, nazev, text, zavrit }) => (
+  return predani.zpravy.map(({ id, nazev, text, zaostava, zavrit }) => (
     <div key={id} className="pruh zvuk" ref={id === zprava?.id ? posledni : undefined}>
-      <p role="status" style={{ overflowWrap: 'anywhere' }}><strong>{nazev}</strong> · {text}</p>
+      <p role="status" style={{ overflowWrap: 'anywhere' }}>
+        <strong>{nazev}</strong> · {text}
+        {zaostava && ' Pokud se přehled nezmění, obnovte stránku a zkontrolujte medvídka.'}
+      </p>
       {zavrit ? <Tlacitko male varianta="tiche" onClick={zavrit} aria-label={`Skrýt oznámení pro medvídka ${nazev}`}>Skrýt</Tlacitko> : null}
     </div>
   ));

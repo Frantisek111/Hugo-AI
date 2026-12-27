@@ -27,12 +27,19 @@ function useDeti(pripojeno: boolean, vydane: ReadonlySet<string>) {
   useEffect(() => {
     setNavstevy(undefined);
     if (!pripojeno) return;
-    let aktivni = true;
-    void api.navstevy.seznam('ceka').then(
-      (l) => { if (aktivni) setNavstevy(Array.isArray(l) ? l : null); },
-      () => { if (aktivni) setNavstevy(null); },
-    );
-    return () => { aktivni = false; };
+    const rizeni = new AbortController();
+    const lhuta = window.setTimeout(() => {
+      rizeni.abort();
+      setNavstevy(null);
+    }, 15_000);
+    void api.navstevy.seznam('ceka', rizeni.signal).then(
+      (l) => { if (!rizeni.signal.aborted) setNavstevy(Array.isArray(l) ? l : null); },
+      () => { if (!rizeni.signal.aborted) setNavstevy(null); },
+    ).finally(() => window.clearTimeout(lhuta));
+    return () => {
+      window.clearTimeout(lhuta);
+      rizeni.abort();
+    };
   }, [pokus, pripojeno]);
 
   // Po vrácení medvídka zmizí návštěva ze snapshotu. Ve starém seznamu se tím nesmí znovu uvolnit.
@@ -138,7 +145,7 @@ function Vydani({ zarizeniId, oddeleni, predani, onZavrit }: Omit<Props, 'otevre
     : konflikt ? 'Před dalším pokusem zkontrolujte medvídka a zvolte „Změnit dítě“.'
     : !plati ? 'Výběr z nemocnice už neplatí. Zvolte „Změnit dítě“.'
     : nutnyVyber ? 'Návštěva se změnila nebo už není volná. Zvolte „Změnit dítě“.'
-    : propojena && !navsteva ? (navstevy === undefined ? 'Ověřuji návštěvu…' : 'Obnovte seznam návštěv.')
+    : propojena && !navsteva ? (navstevy === undefined ? 'Ověřuji návštěvu…' : 'Návštěvu se nepodařilo ověřit. Zvolte „Obnovit“.')
     : '';
 
   // Během výpadku ponechat rozepsané údaje. Ztráta nebo přesun medvídka ruší celý list.
@@ -210,7 +217,7 @@ function Vydani({ zarizeniId, oddeleni, predani, onZavrit }: Omit<Props, 'otevre
     if (Object.keys(e).length) return;
     setBusy(true);
     try {
-      await predani.predat(vybrany.id, { vydat: teloVydani(f) });
+      await predani.predat(vybrany, { vydat: teloVydani(f) });
       if (!formular.current) return;
       onZavrit();
     } catch (err) {
@@ -264,7 +271,7 @@ function Vydani({ zarizeniId, oddeleni, predani, onZavrit }: Omit<Props, 'otevre
                   <Tlacitko male varianta="tiche" disabled={!pripojeno || navstevy === undefined} onClick={obnovit} ikona={<RefreshCw size={17} aria-hidden />}>Obnovit</Tlacitko>
                 </div>
                 {navstevy === undefined ? <p className="muted" role="status">Načítám návštěvy…</p>
-                  : navstevy === null ? <p className="pruh spojeni" role="alert">Návštěvy se nepodařilo načíst. Obnovte seznam.</p>
+                  : navstevy === null ? <p className="pruh spojeni" role="alert">Návštěvy se nepodařilo načíst. Zvolte „Obnovit“.</p>
                   : !cekajici.length ? <p className="muted">Na oddělení nikdo nečeká.</p> : null}
                 </>}
                 {polozky.length > 0 ? (

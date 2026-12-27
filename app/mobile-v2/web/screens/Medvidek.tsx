@@ -312,7 +312,7 @@ function VratitList({ p, navsteva, pripojeno, predat, onZavrit }: {
     setChyba('');
     try {
       // I původní stav bez návštěvy musí server porovnat s aktuálním přiřazením.
-      await predat(p.device.id, { vratit: navsteva });
+      await predat(p.device, { vratit: navsteva });
       onZavrit();
     } catch (e) {
       if (e instanceof ApiChyba && e.status === 409) {
@@ -384,7 +384,7 @@ export default function MedvidekScreen() {
     );
   }
 
-  if (predani.blokovane.has(id) && !p.spojeni?.nepotvrzeno) {
+  if (predani.blokovane.has(id) && (p.vydan || !p.spojeni?.nepotvrzeno)) {
     return (
       <>
         {hlava}
