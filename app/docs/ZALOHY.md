@@ -4,11 +4,19 @@
 
 Ve složce `app` spusťte `node --test scripts/zaloha.test.mjs`. Zkouška vytvoří smyšlená data v dočasné složce, projde zálohu, kontrolu i obnovu a porovná soubory po bajtech. Nepoužívá živé Centrum. Ověřuje kopírování souborů. Správnost údajů pro provoz musí po obnově potvrdit pracoviště.
 
-## Před zálohou
+## Před zálohou i obnovou
 
-- Postup provádí pověřený správce. Zajistěte náhradní postup pro přivolání a evidenci změn. Zastavte Centrum i ostatní zápisy. Přepínač `--offline` je vaše potvrzení. Nástroj nekontroluje spuštěné procesy ani nedrží zámek.
+- Postup provádí pověřený správce. Zajistěte náhradní postup pro přivolání a evidenci změn. Zastavte Centrum i všechny ostatní zápisy. Přepínačem `--offline` potvrzujete, že jste to udělali. Nástroj sám žádnou aplikaci nezastaví.
 - Připravte šifrované úložiště s omezenými přístupovými právy (ACL) pro zálohu i obnovu. **Nástroj nešifruje.** Citlivé jsou také názvy souborů a jejich seznam. Omezte přístup k nadřazeným složkám ještě před spuštěním. Uchovávání, oddělené kopie a likvidaci řiďte pravidly pracoviště.
 - Zkontrolujte skutečnou datovou složku (`HUGO_DATA_DIR`, jinak `app/data`). Zálohují se všechny její běžné soubory včetně podadresářů. Vynechávají se soubory začínající `.env`, soubor `.sim-tokeny.json` a přípony `.env`, `.pem`, `.key`, `.p12`, `.pfx`, `.tmp`, `.swp`, `.part`, `.lock`, `.pid` a `~`. Správce IT ukládá tajné hodnoty, klíče, certifikáty a nastavení mimo datovou složku zvlášť. Obsah souborů nástroj neanonymizuje.
+
+## Když složku používá jiný proces
+
+Příkazy `vytvor` a `obnov` si před kopírováním na stejném počítači rezervují obě datové složky. Při zálohování jde o původní data a budoucí podsložku `data` v záloze. Při obnově jde o podsložku `data` v záloze a novou cílovou složku. Příkaz `over` jen čte a žádnou složku nerezervuje.
+
+Pokud se rezervace nezdaří, příkaz skončí ještě před vytvořením cíle. Zkontrolujte, zda neběží jiné Centrum, záloha nebo obnova. Počkejte na dokončení práce a ověřte odstávku. Příkaz spusťte znovu ručně. Nástroj cizí rezervaci neruší ani se sám nepokouší v práci pokračovat.
+
+Rezervaci respektují jen verze Centra a nástroje se stejnou kontrolou na témže počítači. Starší verze, jiné programy, další počítače nebo jiné připojení téhož disku mohou stále zapisovat. Odstávku proto vždy ověřte i při použití `--offline`.
 
 ## Ruční postup
 
