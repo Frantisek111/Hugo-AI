@@ -102,7 +102,7 @@ public final class CentrumActivity extends Activity {
     private void applyWebState() {
         main.removeCallbacks(expireWebState);
         long remaining = callState.remaining();
-        VolaniService.setWebReady(callState.handlesCalls());
+        VolaniService.setWebReady(origin, checkedSession, callState.handlesCalls());
         if (!mobilni) awake(visible && callState.keepAwake());
         // Lhůta běží od posledního ověřeného dotazu, další pokusy ji bez odpovědi neposunou.
         if (remaining > 0) main.postDelayed(expireWebState, remaining);
@@ -472,9 +472,10 @@ public final class CentrumActivity extends Activity {
 
         @JavascriptInterface public void session(boolean prihlaseno) {
             naHlavnim(() -> {
-                boolean signedIn = prihlaseno && !ServerAddress.sessionCookie(origin).isEmpty();
-                hlidatPrivolani(signedIn);
-                if (!signedIn) resetWebState();
+                String cookie = prihlaseno && origin.equals(ServerAddress.read(CentrumActivity.this))
+                    ? ServerAddress.sessionCookie(origin) : "";
+                hlidatPrivolani(!cookie.isEmpty());
+                if (cookie.isEmpty() || !checkedSession.equals(cookie)) resetWebState();
             });
         }
 

@@ -12,6 +12,31 @@ final class WebCallState {
         + "(document.querySelector('[data-hugo-volani]') ? 1 : 0) + "
         + "(document.querySelector('[data-hugo-vysetreni]') ? 2 : 0) : 0";
 
+    /** Stejná relace přežije výpadek sítě. Po přepnutí účtu nesmí ožít ani stará čekající událost. */
+    static final class Session {
+        final String origin;
+        final String cookie;
+
+        private Session(String origin, String cookie) {
+            this.origin = origin;
+            this.cookie = cookie;
+        }
+
+        boolean matches(String origin, String cookie) {
+            return this.origin.equals(origin) && this.cookie.equals(cookie);
+        }
+
+        void deliver(Session current, Runnable update) {
+            if (current == this) update.run();
+        }
+
+        static Session select(Session previous, String origin, String cookie) {
+            if (origin.isEmpty() || cookie.isEmpty()) return null;
+            if (previous != null && previous.matches(origin, cookie)) return previous;
+            return new Session(origin, cookie);
+        }
+    }
+
     private final LongSupplier clock;
     private long sequence;
     private long started;

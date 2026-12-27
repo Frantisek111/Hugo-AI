@@ -1,5 +1,7 @@
 package cz.hugo.centrum;
 
+import cz.hugo.centrum.WebCallState.Session;
+
 /** Spouští trust.mjs pro každou edici. Čas posouváme bez čekání a bez telefonu. */
 public final class WebCallStateTest {
     private long now = 100;
@@ -84,6 +86,35 @@ public final class WebCallStateTest {
         assert !state.handlesCalls() && !state.keepAwake();
     }
 
+    private void accountChange() {
+        String origin = "https://centrum.test";
+        Session first = Session.select(null, origin, "one");
+        assert first != null && first.matches(origin, "one");
+        // Při výpadku stejné relace zůstane zachovaná i připomínka přivolání.
+        Session retry = Session.select(first, origin, "one");
+        assert retry == first;
+        // Stejná adresa nestačí. Ani návrat ke stejnému účtu nesmí přijmout starou zprávu.
+        Session second = Session.select(first, origin, "two");
+        assert second != null && second != first && !second.matches(origin, "one");
+        Session back = Session.select(second, origin, "one");
+        assert back != null && back.matches(origin, "one") && back != first && back != second;
+        Session elsewhere = Session.select(back, "https://jine.test", "one");
+        assert elsewhere != null && elsewhere != back && !elsewhere.matches(origin, "one");
+        assert Session.select(first, "", "one") == null;
+        assert Session.select(first, origin, "") == null;
+        assert Session.select(null, origin, "one") != first;
+
+        StringBuilder delivered = new StringBuilder();
+        first.deliver(retry, () -> delivered.append("retry"));
+        first.deliver(second, () -> delivered.append("old call"));
+        second.deliver(back, () -> delivered.append("old request"));
+        first.deliver(back, () -> delivered.append("old disconnect"));
+        back.deliver(elsewhere, () -> delivered.append("old server"));
+        elsewhere.deliver(null, () -> delivered.append("signed out"));
+        elsewhere.deliver(elsewhere, () -> delivered.append("/new"));
+        assert "retry/new".contentEquals(delivered);
+    }
+
     public static void main(String[] args) {
         assert WebCallState.POLL_MS == 1_800;
         WebCallStateTest test = new WebCallStateTest();
@@ -91,6 +122,7 @@ public final class WebCallStateTest {
         test.stalledRenderer();
         test.reordered();
         test.navigationAndResume();
+        test.accountChange();
         // Node ověří přímo výraz použitý ve WebView s náhradou dokumentu.
         System.out.print(WebCallState.PROBE);
     }

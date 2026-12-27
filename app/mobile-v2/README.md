@@ -88,6 +88,8 @@ Zkouška `node --test mobile-v2/tests/release.mjs` ze složky `app` ověřuje ob
 
 Android přenechá přivolání a prosby viditelné stránce až po ověření přihlášení, adresy Centra, živých dat a spuštěného zvuku. Kontrola probíhá každých 1,8 sekundy i při použití počítačového rozhraní. Bez potvrzení do 5 sekund se obnoví systémová oznámení. Spojení služby Androidu musí být dál funkční. Zapnutý displej při vyšetření sám o sobě připravenost přivolání nepotvrzuje.
 
+Při výpadku spojení telefonu s Centrem se objeví **Připojuji se k centru**. Připomínka již přijatého přivolání může pokračovat, ale nová přivolání mohou přijít až po obnovení spojení. Při změně účtu ověřte, že zmizí i staré připomínky a prosby.
+
 V obou rozhraních ověřte i mírnou prosbu a naléhavé přivolání při načítání, po návratu z pozadí a při výpadku stránky. Na zamčeném telefonu smí být pouze obecná výzva. Při vyšetření ověřte také chování displeje nezávisle na tom, která část aplikace právě upozorňuje personál.
 
 Před pilotním provozem ověřte na stejné adrese přihlášení, mobilní rozhraní `/mobile-v2/web/`, živé spojení a [kontroly na skutečném zařízení](../mobile/README.md#kontroly-před-pilotním-provozem). Správa uživatelů, párování, firmware, IRIS a Profil pro Huga zůstávají na počítači.

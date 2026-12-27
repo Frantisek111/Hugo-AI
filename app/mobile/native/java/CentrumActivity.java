@@ -81,7 +81,7 @@ public final class CentrumActivity extends Activity {
     private void applyWebState() {
         main.removeCallbacks(expireWebState);
         long remaining = callState.remaining();
-        VolaniService.setWebReady(callState.handlesCalls());
+        VolaniService.setWebReady(origin, checkedSession, callState.handlesCalls());
         awake(visible && callState.keepAwake());
         // Lhůta běží od posledního ověřeného dotazu, další pokusy ji bez odpovědi neposunou.
         if (remaining > 0) main.postDelayed(expireWebState, remaining);

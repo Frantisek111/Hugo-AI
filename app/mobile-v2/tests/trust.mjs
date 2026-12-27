@@ -124,10 +124,10 @@ for (const edice of ['mobile', 'mobile-v2']) {
     assert.match(okno, /onPause\(\)[^]*?visible = false;\s*resetWebState\(\)/);
     assert.match(okno, /onRenderProcessGone[^]*?web = null;[^]*?removeView\(view\);[^]*?view\.destroy\(\);[^]*?showConnectionError\(\)/);
     assert.match(okno, /setCancelable\(false\)[^]*?Zkusit znovu[^]*?Odhlásit/);
-    assert.match(okno, /VolaniService\.setWebReady\(callState\.handlesCalls\(\)\)/);
+    assert.match(okno, /VolaniService\.setWebReady\(origin, checkedSession, callState\.handlesCalls\(\)\)/);
     assert.doesNotMatch(okno, /VolaniService\.set(?:WebReady|Visible)\(true\)/);
     // Beze změny stavu nesmí každé měření odstranit a přeplánovat vibrace.
-    assert.match(sluzba, /setWebReady\(boolean ready\) \{\s*if \(webReady == ready\) return;[^]*?removeCallbacks\([^)]*repeat\)/);
+    assert.match(sluzba, /setWebReady\([^)]*\) \{[^]*?s\.syncSession\(\)[^]*?current\.matches\(origin, cookie\)[^]*?if \(s\.webReady == ready\) return;[^]*?removeCallbacks\(s\.repeat\)/);
     assert.match(sluzba, /postDelayed\(this, 12_000\)/);
     if (edice === 'mobile-v2') {
       assert.match(okno, /if \(!mobilni\) awake\(visible && callState\.keepAwake\(\)\)/);
@@ -136,6 +136,31 @@ for (const edice of ['mobile', 'mobile-v2']) {
     } else {
       assert.match(okno, /web\.setVisibility\(View\.INVISIBLE\)/);
     }
+  });
+
+  test(edice + ' • po změně účtu zahodí připomínky i události původní relace', () => {
+    const sluzba = precist('java/VolaniService.java');
+    const vymazani = sluzba.split('private void clearSession()')[1].split('\n    }')[0];
+    assert.match(vymazani, /main\.removeCallbacks\(repeat\)/);
+    assert.match(vymazani, /previous = Collections\.emptyMap\(\)/);
+    assert.match(vymazani, /notifications\.cancel\(CALL_ID\)/);
+    assert.match(vymazani, /monitor\.close\(\)/);
+    if (edice === 'mobile-v2') {
+      assert.match(vymazani, /prosby = Collections\.emptyMap\(\)/);
+      assert.match(vymazani, /zobrazenePrivolani = ""/);
+      assert.match(vymazani, /notifications\.cancel\(PROSBA_ID\)/);
+    }
+    assert.match(sluzba, /syncSession\(\) \{[^]*?ServerAddress\.read\(this\)[^]*?ServerAddress\.sessionCookie\(origin\)[^]*?Session\.select\(session, origin, cookie\)/);
+    assert.match(sluzba, /if \(current != session\) \{\s*clearSession\(\);[^]*?connect\(current\)/);
+    assert.match(sluzba, /syncSession\(\) != expected [^]*?return;\s*vibrate\(isUrgent\(\)\)/);
+    assert.match(sluzba, /origin\.equals\(ServerAddress\.read\(VolaniService\.this\)\)[^]*?source\.matches\(origin, ServerAddress\.sessionCookie\(origin\)\)[^]*?ServerAddress\.request\(origin,/);
+    assert.match(sluzba, /setRequestProperty\("Cookie", source\.cookie\)/);
+    assert.match(sluzba, /main\.post\(\(\) -> source\.deliver\(syncSession\(\), update\)\)/);
+    assert.match(sluzba, /postUpdate\(\(\) -> publish\(calls/);
+    assert.match(sluzba, /startForeground\(LINK_ID, persistent\(false\)\)/);
+    assert.match(sluzba, /"Čekám na spojení s Centrem\."/);
+    assert.match(sluzba, /status == 200 [^]*?text\/event-stream[^]*?postUpdate\(\(\) -> \{[^]*?spojeni\(true\)/);
+    assert.match(sluzba, /finally \{[^]*?postUpdate\(\(\) -> \{[^]*?spojeni\(false\)[^]*?postDelayed\(reconnect, pause\)/);
   });
 
   test(edice + ' • oznámení platí pro oddělení i domácí zápůjčku', () => {

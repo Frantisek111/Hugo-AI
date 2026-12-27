@@ -75,10 +75,12 @@ Ve složce `app` s nainstalovanými závislostmi, prohlížečem Chromium pro Pl
 
 Na spravovaném telefonu vyzkoušejte první připojení i přechod ze starší verze, odmítnutí chybného certifikátu, přesměrování mimo Centrum, odhlášení a návrat po ztrátě Wi-Fi. Zkontrolujte, že běžné i naléhavé přivolání funguje v popředí, na pozadí i při zamčení. Vyzkoušejte zvuk, vibrace, režim Nerušit a úsporu baterie. V2 ověřte také s povoleným a zakázaným celoobrazovkovým oznámením.
 
-Na oddělené zkušební síti se smyšlenými údaji vyzkoušejte v obou edicích také předání přivolání. Po celou dobu musí být dostupné samostatné spojení služby Androidu s Centrem.
+Na oddělené zkušební síti se smyšlenými údaji vyzkoušejte v obou edicích také předání přivolání. Při prvních třech zkouškách ponechte samostatné spojení služby Androidu s Centrem v provozu.
 
 1. Vyvolejte zkušební přivolání při načítání stránky a při vypnutém zvuku stránky. Ověřte, že systémové oznámení zůstane dostupné a při povolených vibracích se připomínka opakuje po 12 sekundách. Po obnovení živých dat a zvuku ověřte přivolání přímo na stránce.
 2. S otevřeným přivoláním rychle přepněte aplikaci na pozadí a zpět. Zkuste i přechod na jinou stránku, zamčení telefonu a zastavení odpovědí stránky na déle než 5 sekund. Opožděná odpověď z předchozí obrazovky nesmí skrýt oznámení.
 3. S technikem ověřte chybu načtení i ukončení procesu WebView. Při chybě musí být dostupná česká volba opakování a odhlášení. Nesmí se objevit technický výpis ani docházet k opakovaným restartům. Po odhlášení nesmí pokračovat hlídání předchozí relace.
+4. Odpojte telefon od sítě při nevyřízeném přivolání. Po zjištění výpadku má být v oznámení **Připojuji se k centru**. Připomínka už přijatého přivolání má pokračovat. Nová přivolání mohou dorazit až po obnovení spojení. Po návratu sítě ověřte **Hlídám přivolání** a aktuální seznam.
+5. Přepněte na jiný zkušební účet bez přístupu k původnímu oddělení. Staré přivolání, vibrace i prosba ve druhé edici musí zmizet. Opožděná událost je nesmí obnovit. Vyzkoušejte nové přivolání na druhém účtu.
 
 Ověřte skrytí údajů v přehledu posledních aplikací a při pořizování snímku. Obě verze používají [ochranu okna Androidu](https://developer.android.com/security/fraud-prevention/activities). Zkontrolujte také, že se relace neobnoví ze zálohy ani přenosem na jiný telefon. Manifest vypíná zálohování a explicitní [pravidla pro přenos dat](https://developer.android.com/identity/data/autobackup) vylučují soukromá data aplikace. Chování konkrétního výrobce ověřte na používaném zařízení.
