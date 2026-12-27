@@ -53,28 +53,28 @@ export type RoleUctu = z.infer<typeof RoleUctu>;
 export const ROLE_POPIS: Record<RoleUctu, string> = { spravce: 'Správce', sestra: 'Sestra' };
 
 /** Co server o uživateli smí poslat prohlížeči (nikdy hash hesla ani PINu). */
-export interface UzivatelVerejny {
-  id: string;
-  jmeno: string;
-  /** login */
-  osobni_cislo: string;
-  role: RoleUctu;
-  /** u sestry aspoň jedno; u správce prázdné = všechna */
-  oddeleni: string[];
-  aktivni: boolean;
-  ma_pin: boolean;
-  musi_zmenit_heslo: boolean;
-  vytvoreno: string;
-  posledni_prihlaseni: string | null;
-}
+const VerejnyUcet = z.object({
+  id: z.string().min(1),
+  jmeno: z.string(),
+  osobni_cislo: z.string().min(1),
+  role: RoleUctu,
+  /** U sestry aspoň jedno oddělení, u správce prázdné pole znamená všechna. */
+  oddeleni: z.array(z.string()),
+  aktivni: z.boolean(),
+  ma_pin: z.boolean(),
+  musi_zmenit_heslo: z.boolean(),
+  vytvoreno: z.string(),
+  posledni_prihlaseni: z.string().nullable(),
+});
+export type UzivatelVerejny = z.infer<typeof VerejnyUcet>;
 
-export interface UcetStav {
-  /** true = v databázi není žádný uživatel → průvodce „Vytvořit prvního správce“ */
-  prvniSpusteni: boolean;
-  uzivatel: UzivatelVerejny | null;
-  /** relace je zamčená (15 min nečinnosti) → zámek obrazovky */
-  zamceno: boolean;
-}
+/** Neúplná odpověď nesmí otevřít ani úvodního průvodce, ani přístup bez zámku. */
+export const UcetStav = z.object({
+  prvniSpusteni: z.boolean(),
+  uzivatel: VerejnyUcet.nullable(),
+  zamceno: z.boolean(),
+}).refine((s) => s.uzivatel ? !s.prvniSpusteni && s.uzivatel.aktivni : !s.zamceno);
+export type UcetStav = z.infer<typeof UcetStav>;
 
 const jmeno = z.string().trim().min(2, 'Zadejte jméno a příjmení').max(80);
 export const OsobniCislo = z.string().trim().regex(/^[A-Za-z0-9._-]{2,30}$/, 'Osobní číslo: 2–30 znaků, písmena, číslice, tečka, pomlčka');

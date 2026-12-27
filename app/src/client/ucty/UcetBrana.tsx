@@ -1,10 +1,10 @@
-import { Fragment, useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
-import { LogIn, ServerOff, ShieldCheck } from 'lucide-react';
+import { Fragment, useLayoutEffect, useState, type ReactNode } from 'react';
+import { LogIn, ShieldCheck } from 'lucide-react';
 import { OsobniCislo, PrvniSpravce } from '@shared/ucty';
 import { useLive } from '../hooks/useLive';
-import { Banner, Button, EmptyState, Field, SkeletonRows, TextInput } from '../ui';
+import { Banner, Button, Field, SkeletonRows, TextInput } from '../ui';
 import { HesloPole, Stranka, chybyPoli } from './prvky';
-import { obnovitUcet, snapshotRekl, textChyby, ucet, ulozeneCislo, useUcet } from './ucet';
+import { snapshotRekl, textChyby, ucet, ulozeneCislo, useObnoveniUctu, useUcet } from './ucet';
 import { ZamekObrazovky } from './ZamekObrazovky';
 import { ZmenaHeslaForm } from './ZmenaHesla';
 
@@ -126,19 +126,12 @@ function PovinnaZmenaHesla() {
 }
 
 function Nacitani({ nedostupny }: { nedostupny: boolean }) {
-  useEffect(() => {
-    if (!nedostupny) return;
-    // server ještě nenaběhl nebo spadl: zkoušíme to, dokud neodpoví
-    const t = window.setInterval(() => void obnovitUcet(), 4000);
-    return () => window.clearInterval(t);
-  }, [nedostupny]);
+  const { zkousim, znovu } = useObnoveniUctu(nedostupny);
+  if (!nedostupny) return <Stranka titulek="Ověřuji přihlášení…"><SkeletonRows rows={3} columns={1} /></Stranka>;
   return (
-    <Stranka titulek={nedostupny ? 'Server neodpovídá' : 'Načítám'}>
-      {nedostupny ? (
-        <EmptyState icon={<ServerOff className="h-5 w-5" />} title="Spojení s HUGO Centrem se nezdařilo" text="Zkontrolujte připojení k síti a ověřte, zda HUGO Centrum běží. Stránka se připojí automaticky." />
-      ) : (
-        <SkeletonRows rows={3} columns={1} />
-      )}
+    <Stranka titulek="Centrum neodpovídá" popis="Zkontrolujte připojení k síti a ověřte, zda HUGO Centrum běží. Spojení zkoušíme obnovit automaticky.">
+      <Banner tone="warn">Přivolání se tady nemusí zobrazit. Použijte náhradní postup oddělení.</Banner>
+      <Button variant="primary" size="lg" loading={zkousim} onClick={znovu}>Zkusit znovu</Button>
     </Stranka>
   );
 }

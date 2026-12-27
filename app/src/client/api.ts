@@ -3,7 +3,7 @@ import type { FhirOperace, HledaniPacientu, IrisStav, IrisTest, NabidkaPacientu,
 import type { ApiError, Diagnostika, ExportNahled, NewDeviceRequest, ZapisVysledek } from '@shared/api';
 import type { Dnes, FirmwareSoubor, ParovaniRequest, PrikazRequest, PrikazVysledek, SouhrnDne, UlozenaUdalost, Upozorneni, VydatRequest } from '@shared/udalosti';
 import type { Jazyk, Krok } from '@shared/protokol';
-import type { NovyUzivatel, PrvniSpravce, UcetStav, UpravaUzivatele, UzivatelVerejny, ZaznamCinnosti } from '@shared/ucty';
+import { UcetStav, type NovyUzivatel, type PrvniSpravce, type UpravaUzivatele, type UzivatelVerejny, type ZaznamCinnosti } from '@shared/ucty';
 import type { NovaNavsteva, PozvankaRodice, StavNavstevy } from '@shared/rodic';
 import type { Navsteva, Vysledky } from '@shared/vysetreni';
 import type { Device, DevicePatch, HistoryEntry, Settings, SettingsPatch, Snapshot, TajnaHodnota } from '@shared/schema';
@@ -65,6 +65,28 @@ async function call<T>(method: string, url: string, body?: unknown, signal?: Abo
     headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
+}
+
+function overitUcet(data: unknown): UcetStav {
+  const stav = UcetStav.safeParse(data);
+  if (!stav.success) throw new ApiChyba(200, { chyba: NEPLATNA_ODPOVED });
+  return stav.data;
+}
+
+/** Limit zahrnuje i čtení těla odpovědi. Opakujeme pouze dotaz na stav. */
+async function nacistUcet(): Promise<UcetStav> {
+  return overitUcet(await sLhutou(
+    (signal) => call<unknown>('GET', '/api/ucet/stav', undefined, signal),
+    10_000, () => new ApiChyba(0, { chyba: NEDOSTUPNE }),
+  ));
+}
+
+async function zmenitUcet(cesta: 'prvni-spravce' | 'prihlasit' | 'odemknout' | 'zamknout' | 'zmenit-heslo' | 'pin', data?: unknown): Promise<UcetStav> {
+  const stav = overitUcet(await call<unknown>('POST', '/api/ucet/' + cesta, data));
+  if (!stav.uzivatel || (cesta === 'zamknout' && !stav.zamceno)) {
+    throw new ApiChyba(200, { chyba: NEPLATNA_ODPOVED });
+  }
+  return stav;
 }
 
 const e = encodeURIComponent;
@@ -181,16 +203,16 @@ export const api = {
 
   /* FÁZE 4 – účty (viz src/shared/ucty.ts) */
   ucet: {
-    stav: () => call<UcetStav>('GET', '/api/ucet/stav'),
-    prvniSpravce: (b: PrvniSpravce) => call<UcetStav>('POST', '/api/ucet/prvni-spravce', b),
-    prihlasit: (osobni_cislo: string, heslo: string) => call<UcetStav>('POST', '/api/ucet/prihlasit', { osobni_cislo, heslo }),
-    odemknout: (b: { pin?: string; heslo?: string }) => call<UcetStav>('POST', '/api/ucet/odemknout', b),
+    stav: nacistUcet,
+    prvniSpravce: (b: PrvniSpravce) => zmenitUcet('prvni-spravce', b),
+    prihlasit: (osobni_cislo: string, heslo: string) => zmenitUcet('prihlasit', { osobni_cislo, heslo }),
+    odemknout: (b: { pin?: string; heslo?: string }) => zmenitUcet('odemknout', b),
     /** ruční zamknutí obrazovky (odchod od sdíleného počítače) */
-    zamknout: () => call<UcetStav>('POST', '/api/ucet/zamknout'),
+    zamknout: () => zmenitUcet('zamknout'),
     aktivita: () => call<void>('POST', '/api/ucet/aktivita'),
     odhlasit: () => call<void>('POST', '/api/ucet/odhlasit'),
-    zmenitHeslo: (stare: string, nove: string) => call<UcetStav>('POST', '/api/ucet/zmenit-heslo', { stare, nove }),
-    nastavitPin: (pin: string | null, heslo: string) => call<UcetStav>('POST', '/api/ucet/pin', { pin, heslo }),
+    zmenitHeslo: (stare: string, nove: string) => zmenitUcet('zmenit-heslo', { stare, nove }),
+    nastavitPin: (pin: string | null, heslo: string) => zmenitUcet('pin', { pin, heslo }),
   },
   uzivatele: {
     seznam: () => call<UzivatelVerejny[]>('GET', '/api/uzivatele'),
@@ -223,14 +245,18 @@ function dotazZaznamu(f: FiltrZaznamu): string {
 }
 
 /** SSE může fungovat i při výpadku jednotlivé odpovědi. Medvídek má na potvrzení 8 s. */
-async function sLhutouFirmwaru<T>(odeslat: (signal: AbortSignal) => Promise<T>): Promise<T> {
+function sLhutouFirmwaru<T>(odeslat: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  return sLhutou(odeslat, 15_000, () => new ApiChyba(408, { chyba: 'Centrum neodpovědělo včas. Načtěte přehled znovu.' }));
+}
+
+async function sLhutou<T>(odeslat: (signal: AbortSignal) => Promise<T>, ms: number, chyba: () => ApiChyba): Promise<T> {
   const rizeni = new AbortController();
   let casovac: ReturnType<typeof setTimeout> | undefined;
   const lhuta = new Promise<never>((_, odmitnout) => {
     casovac = setTimeout(() => {
-      odmitnout(new ApiChyba(408, { chyba: 'Centrum neodpovědělo včas. Načtěte přehled znovu.' }));
+      odmitnout(chyba());
       rizeni.abort();
-    }, 15_000);
+    }, ms);
   });
   try { return await Promise.race([odeslat(rizeni.signal), lhuta]); }
   finally { clearTimeout(casovac); }

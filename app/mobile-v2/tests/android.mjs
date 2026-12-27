@@ -163,6 +163,10 @@ const navsteva = {
   plan: { text: 'Chci držet tátu za ruku.', zdroj: 'domov' },
   priprava: [{ krok: 'priprava', jak: 'vysvetleno' }, { krok: 'nalepky', jak: 'zkouska' }],
 };
+const sestra = {
+  jmeno: 'Eva Testová', osobni_cislo: 'EVA1', aktivni: true, ma_pin: true, musi_zmenit_heslo: false,
+  vytvoreno: '2025-01-01T10:00:00Z', posledni_prihlaseni: null,
+};
 const zvire = { id: 'b1', nazev: 'Bruno', oddeleni: 'Odběry', umisteni: 'Pokoj 1', CHILD_NAME: '', CHILD_AGE: '', PROCEDURE: '', DEFAULT_VOLUME: 40 };
 const zive = {
   zarizeni: [{ ...zvire, id: 'b2', nazev: 'Běla', umisteni: 'Pokoj 2', oddeleni: 'Ambulance' }, zvire],
@@ -208,7 +212,7 @@ async function oddeleni(t) {
     if (cesta === '/api/ucet/odemknout') api.zamceno = false;
     if (cesta === '/api/ucet/stav' || cesta === '/api/ucet/odemknout') return route.fulfill({ json: {
       prvniSpusteni: false, zamceno: api.zamceno,
-      uzivatel: { id: api.uzivatel ?? 'demo', role: api.role, oddeleni: zive.nastaveni.oddeleni, jmeno: 'Eva Testová', ma_pin: true },
+      uzivatel: { ...sestra, id: api.uzivatel ?? 'demo', role: api.role, oddeleni: zive.nastaveni.oddeleni },
     } });
     if (cesta === '/api/navstevy' && route.request().url().endsWith('?stav=ceka')) {
       return api.chybaSeznamu ? route.fulfill({ status: 503, json: {} }) : route.fulfill({ json: api.cekajici });
@@ -752,7 +756,7 @@ test('Po zamčení během prvního přihlášení je možné nejdřív odemknout
   const { page } = await oddeleni(t);
   await page.route('**/api/ucet/stav', route => route.fulfill({ json: {
     prvniSpusteni: false, zamceno: true,
-    uzivatel: { id: 'nova', role: 'sestra', oddeleni: ['Odběry'], jmeno: 'Eva Testová', musi_zmenit_heslo: true },
+    uzivatel: { ...sestra, id: 'nova', role: 'sestra', oddeleni: ['Odběry'], ma_pin: false, musi_zmenit_heslo: true },
   } }));
   await page.reload();
   await expect(tlacitko(page, 'Odemknout')).toBeVisible();
