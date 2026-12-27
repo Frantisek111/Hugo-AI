@@ -72,7 +72,7 @@ export function OdparovaniDialog({ cil, zavrit, poOdparovani }: {
       </>}>
       <PopisParovani cil={cil} />
       {blokace && !busy ? <Banner tone="warn">{blokace}</Banner> : (
-        <p>Medvídek ztratí přístup k Centru. {!cil.pripojen && 'Teď je offline. '}Odpárování nepotvrzuje smazání paměti.</p>
+        <p>Medvídek ztratí přístup k Centru. {!cil.pripojen && 'Teď je odpojený. '}Odpárování nepotvrzuje smazání paměti.</p>
       )}
     </Dialog>
   );

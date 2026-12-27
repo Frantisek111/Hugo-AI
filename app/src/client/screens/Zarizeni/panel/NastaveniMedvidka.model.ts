@@ -30,7 +30,7 @@ export interface StavZmeny {
   tone: 'muted' | 'ok' | 'danger';
 }
 
-export const TEXT_OFFLINE = 'Medvídek je offline – použije se po připojení.';
+export const TEXT_OFFLINE = 'Medvídek není připojený. Změna se projeví po připojení.';
 export const TEXT_ULOZENO = 'Uloženo ✓';
 export const TEXT_ODESILAM = 'Odesílám…';
 export const TEXT_ODESLANO = 'Odesláno medvídkovi.';
@@ -67,7 +67,7 @@ export const ZKUSEBNI_VETA = 'Ahoj, takhle nahlas teď mluvím.';
 
 /** Proč teď nejde vyzkoušet hlasitost (věta pro sestru), nebo null, když jde. */
 export function duvodBezZkousky(spojeni: Pick<SpojeniZarizeni, 'pripojeno' | 'v_rozhovoru'> | null): string | null {
-  if (!spojeni?.pripojeno) return 'Medvídek je offline.';
+  if (!spojeni?.pripojeno) return 'Medvídek není připojený.';
   if (spojeni.v_rozhovoru) return 'Medvídek je v rozhovoru, zkouška by ho přerušila.';
   return null;
 }

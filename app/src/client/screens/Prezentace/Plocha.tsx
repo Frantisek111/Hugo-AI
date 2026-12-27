@@ -57,6 +57,12 @@ export interface PlochaProps {
 
 const repliky = (udalosti: UlozenaUdalost[]) => udalosti.filter((u) => u.typ === 'replika');
 
+/** Výběr i plátno rozliší chybějící párování od odpojeného medvídka. */
+export function stavPrezentace({ device, spojeni }: Pick<PohledVysetreni, 'device' | 'spojeni'>): ReturnType<typeof stavMedvidka> {
+  if (!spojeni && !device.mac) return { text: 'Nespárovaný', tone: 'offline' };
+  return stavMedvidka(spojeni);
+}
+
 /** Plátno jednoho medvídka: vlevo přepis, vpravo kroky, strach a upozornění, dole stav a ukončení. */
 export function Plocha({ pohled, celaObrazovka, onCelaObrazovka, onZmenit, onUkoncit }: PlochaProps) {
   const { snapshot, spojeni: server } = useLive();
@@ -77,7 +83,7 @@ export function Plocha({ pohled, celaObrazovka, onCelaObrazovka, onZmenit, onUko
   const karta = kartaUpozorneni(vsechna, privolani, id, jmenoVNavsteve ? (zacatek ?? null) : null, prosby);
 
   const jmeno = jmenoVNavsteve || device.CHILD_NAME;
-  const stav = stavMedvidka(spojeni);
+  const stav = stavPrezentace(pohled);
   const hlasitost = spojeni?.hlasitost ?? device.DEFAULT_VOLUME;
   const dalsi = dalsiKrok(kroky, prikazy.odesilam ?? faze);
   const nazev = /^medv[ií]dek(\s|$)/i.test(device.nazev.trim()) ? device.nazev : `Medvídek ${device.nazev}`;
@@ -147,7 +153,7 @@ export function Plocha({ pohled, celaObrazovka, onCelaObrazovka, onZmenit, onUko
       </main>
 
       <footer className="flex flex-wrap items-center gap-x-[1.6rem] gap-y-[0.3rem] border-t border-border bg-surface-1 px-[1.5rem] py-[0.4rem]">
-        <span role="status" className="text-[1.8rem]">
+        <span role="status" className="min-w-0 max-w-full text-[1.8rem] [overflow-wrap:anywhere]">
           <StatusDot tone={stav.tone} text={stav.text} size={16} />
         </span>
         <span className="num inline-flex items-center gap-[0.5rem]">

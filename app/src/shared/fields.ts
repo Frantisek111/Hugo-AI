@@ -56,7 +56,7 @@ export const FIELDS: FieldMeta[] = [
   { klic: 'umisteni', zalozka: 'zarizeni', stitek: 'Místnost', napoveda: 'Konkrétní místnost nebo ordinace, např. „Odběrová místnost 2“.', typ: 'text', firmware: false },
   { klic: 'stav', zalozka: 'zarizeni', stitek: 'Stav', napoveda: 'Ruční stav, dokud medvídek neumí hlásit stav sám přes Wi-Fi.', typ: 'vyber', firmware: false,
     moznosti: [
-      { hodnota: 'online', stitek: 'Online' }, { hodnota: 'offline', stitek: 'Offline' }, { hodnota: 'nabíjí', stitek: 'Nabíjí se' },
+      { hodnota: 'online', stitek: 'Připojený' }, { hodnota: 'offline', stitek: 'Odpojený' }, { hodnota: 'nabíjí', stitek: 'Nabíjí se' },
       { hodnota: 'chyba', stitek: 'Chyba' }, { hodnota: 'údržba', stitek: 'Údržba' },
     ] },
   { klic: 'wifi_profil', zalozka: 'zarizeni', stitek: 'Wi-Fi síť', napoveda: 'K jaké síti se medvídek připojí. Heslo se bere z Nastavení.', typ: 'wifi', firmware: false },

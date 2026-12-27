@@ -147,34 +147,55 @@ test('opožděná odpověď nepřepíše nové období a zamčení zastaví rozp
   expect(stazene).toEqual([]);
 });
 
-test('při přepnutí účtu během přenosu nevydá soubor předchozí sestry', async ({ page }) => {
-  const cesta = `/api/zarizeni/${medvidek}`;
-  const vydani = await page.request.post(cesta + '/vydat', { data: { jmeno: 'Zkušební Ada', vek: '9', vysetreni: 'ekg', zacit: false } });
-  expect(vydani.ok()).toBe(true);
-  const stav = await (await page.request.get('/api/stav')).json();
-  const navsteva = stav.navstevy[medvidek].id;
-  expect((await page.request.post(cesta + '/vratit', { data: { navsteva } })).ok()).toBe(true);
+for (const novyUcet of [true, false]) {
+  const zmena = novyUcet ? 'přepnutí účtu' : 'ztrátě přihlášení';
+  test(`při ${zmena} během přenosu nevydá soubor předchozí sestry`, async ({ page }) => {
+    const cesta = `/api/zarizeni/${medvidek}`;
+    const vydani = await page.request.post(cesta + '/vydat', { data: { jmeno: 'Zkušební Ada', vek: '9', vysetreni: 'ekg', zacit: false } });
+    expect(vydani.ok()).toBe(true);
+    const stav = await (await page.request.get('/api/stav')).json();
+    const navsteva = stav.navstevy[medvidek].id;
+    expect((await page.request.post(cesta + '/vratit', { data: { navsteva } })).ok()).toBe(true);
 
-  const stazene: string[] = [];
-  page.on('download', (d) => stazene.push(d.suggestedFilename()));
-  await page.route('**/api/vysledky*', async (route) => {
-    if (!route.request().url().includes('format=csv')) return route.continue();
-    const response = await route.fetch();
-    expect(response.status()).toBe(200);
-    expect(await response.text()).toContain('Zkušební Ada');
-    const { osobni_cislo, heslo } = SPRAVCE;
-    const ucet = await page.request.post('/api/ucet/prihlasit', { data: { osobni_cislo, heslo } });
-    expect(ucet.ok()).toBe(true);
-    await route.fulfill({ response });
+    const stazene: string[] = [];
+    let odeslano = false;
+    let overenoPoPrenosu = false;
+    page.on('request', (r) => {
+      if (odeslano && new URL(r.url()).pathname === '/api/ucet/stav') overenoPoPrenosu = true;
+    });
+    page.on('download', (d) => stazene.push(d.suggestedFilename()));
+    await page.route('**/api/vysledky*', async (route) => {
+      if (!route.request().url().includes('format=csv')) return route.continue();
+      const response = await route.fetch();
+      expect(response.status()).toBe(200);
+      expect(await response.text()).toContain('Zkušební Ada');
+      // Přenos ověříme i bez signálu z živého spojení. Přihlášení s původní cookie
+      // totiž nejdřív zruší relaci sestry a odpojí její proud ještě před odpovědí.
+      await page.context().clearCookies();
+      if (novyUcet) {
+        const { osobni_cislo, heslo } = SPRAVCE;
+        const ucet = await page.request.post('/api/ucet/prihlasit', { data: { osobni_cislo, heslo } });
+        expect(ucet.ok()).toBe(true);
+        expect((await ucet.json()).revize_pohledu).not.toBe(stav.revize_pohledu);
+      }
+      odeslano = true;
+      await route.fulfill({ response });
+    });
+
+    await page.goto('/vysledky?obdobi=vse&vysetreni=ekg');
+    await page.getByRole('button', { name: 'Stáhnout CSV' }).click();
+    await page.getByRole('button', { name: 'Potvrdit a stáhnout' }).click();
+    if (novyUcet) {
+      await expect(page.getByRole('button', { name: SPRAVCE.jmeno })).toBeVisible();
+    } else {
+      await expect(page.getByRole('button', { name: 'Přihlásit', exact: true })).toBeVisible();
+      await expect(page.getByText('Vaše přihlášení skončilo. Přihlaste se znovu.')).toBeVisible();
+    }
+    expect(overenoPoPrenosu).toBe(true);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    expect(stazene).toEqual([]);
   });
-
-  await page.goto('/vysledky?obdobi=vse&vysetreni=ekg');
-  await page.getByRole('button', { name: 'Stáhnout CSV' }).click();
-  await page.getByRole('button', { name: 'Potvrdit a stáhnout' }).click();
-  await expect(page.getByRole('button', { name: SPRAVCE.jmeno })).toBeVisible();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-  expect(stazene).toEqual([]);
-});
+}
 
 test('neúplný přehled z nemocnice má vlastní obnovu i při prázdném místním výběru', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 720 });

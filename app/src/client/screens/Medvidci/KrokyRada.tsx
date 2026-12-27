@@ -100,7 +100,7 @@ export function KrokyRada({ kroky, aktualni, odesilam, dostupny, chyba, onKrok, 
         )}
       </div>
       {!dostupny && akce.druh === 'krok' ? (
-        <p className="text-sm font-medium text-warn-ink">Medvídek je offline, kroky mu teď nejde poslat.</p>
+        <p className="text-sm font-medium text-warn-ink">Medvídkovi teď nelze posílat kroky vyšetření.</p>
       ) : null}
       {chyba ? <p role="alert" className="text-sm font-medium text-danger-ink">{chyba}</p> : null}
     </div>

@@ -48,8 +48,8 @@ const text = (max = 200) => z.string().max(max, `Nejvýše ${max} znaků`);
 export const FirmwareConfig = z.object({
   // Dítě a vyšetření
   CHILD_NAME: text(40),
-  CHILD_AGE: z.string().regex(/^(\d{1,2})?$/, 'Věk zadej číslem 0–18, nebo nech prázdné')
-    .refine((s) => s === '' || Number(s) <= 18, 'Věk zadej číslem 0–18, nebo nech prázdné'),
+  CHILD_AGE: z.string().regex(/^(\d{1,2})?$/, 'Věk zadejte celým číslem od 0 do 18 nebo nechte pole prázdné.')
+    .refine((s) => s === '' || Number(s) <= 18, 'Věk zadejte celým číslem od 0 do 18 nebo nechte pole prázdné.'),
   PROCEDURE: Procedura,
 
   // Hlas a osobnost
@@ -58,7 +58,7 @@ export const FirmwareConfig = z.object({
   TTS_MODEL: z.enum(TTS_MODELY),
   VOICE_SPEED: num(0.7, 1.2),
   LLM_MODEL: z.enum(LLM_MODELY),
-  STT_MODEL: z.string().min(1, 'Zadej model').max(64),
+  STT_MODEL: z.string().min(1, 'Zadejte název modelu.').max(64),
 
   // Zvuk a mikrofon
   DEFAULT_VOLUME: int(0, 100),
@@ -79,7 +79,7 @@ export const FirmwareConfig = z.object({
   BARGE_FACTOR: num(1, 10),
   BARGE_MIN_RMS: int(100, 5000),
   BARGE_MS: int(50, 2000),
-  SONIOX_MODEL: z.string().min(1, 'Zadej model').max(64),
+  SONIOX_MODEL: z.string().min(1, 'Zadejte název modelu.').max(64),
   SONIOX_SENSITIVITY: num(-1, 1),
   SONIOX_MAX_END_MS: int(500, 3000),
 });
@@ -91,7 +91,7 @@ export const FIRMWARE_KEYS = Object.keys(FirmwareConfig.shape) as FirmwareKey[];
 
 export const DeviceMeta = z.object({
   id: z.string().regex(/^[a-z0-9][a-z0-9-]{1,31}$/, 'ID: malá písmena, číslice a pomlčky (např. hugo-05)'),
-  nazev: text(60).min(1, 'Zadej název medvídka'),
+  nazev: text(60).min(1, 'Zadejte název medvídka.'),
   oddeleni: text(80),
   umisteni: text(80),
   poznamka: text(1000),
@@ -128,14 +128,14 @@ export type DevicePatch = z.infer<typeof DevicePatch>;
 /* ---------------------------------------------------------- nastavení */
 
 export const WifiProfil = z.object({
-  nazev: text(40).min(1, 'Zadej název profilu'),
-  ssid: text(64).min(1, 'Zadej název sítě (SSID)'),
+  nazev: text(40).min(1, 'Zadejte název profilu.'),
+  ssid: text(64).min(1, 'Zadejte název sítě (SSID).'),
 });
 export type WifiProfil = z.infer<typeof WifiProfil>;
 
 export const Hlas = z.object({
-  nazev: text(40).min(1, 'Zadej název hlasu'),
-  id: z.string().min(1, 'Zadej ID hlasu z ElevenLabs').max(64),
+  nazev: text(40).min(1, 'Zadejte název hlasu.'),
+  id: z.string().min(1, 'Zadejte ID hlasu z ElevenLabs.').max(64),
 });
 export type Hlas = z.infer<typeof Hlas>;
 
@@ -159,7 +159,7 @@ export const Settings = z.object({
     eskalace_s: z.number().int().min(30).max(1800).default(120),
     /** push na telefon přes ntfy (téma je tajné, v .env NTFY_TOPIC) */
     ntfy_zapnuto: z.boolean().default(false),
-    ntfy_server: z.string().url('Zadej celou adresu, např. https://ntfy.sh').default('https://ntfy.sh'),
+    ntfy_server: z.string().url('Zadejte celou adresu serveru (např. https://ntfy.sh).').default('https://ntfy.sh'),
     zvuk: z.boolean().default(true),
   }).default({}),
   /** FÁZE 2: brána, přes kterou medvídci posílají události (0.0.0.0:port, token DEVICE_TOKEN v .env) */
@@ -264,7 +264,7 @@ export const LED_POPIS: Record<LedBarva, string> = {
   premysli: 'Přemýšlí',
   mluvi: 'Mluví',
   chyba: 'Chyba',
-  offline: 'Offline',
+  offline: 'Odpojený',
 };
 
 export const PROCEDURA_POPIS: Record<Procedura, string> = {

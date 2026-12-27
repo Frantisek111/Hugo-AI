@@ -105,10 +105,26 @@ describe('kartaUpozorneni', () => {
 });
 
 describe('stavMedvidka', () => {
+  const spojeni = { pripojeno: true, stav: 'klid', v_rozhovoru: false };
+
   it('slovy popíše stav z firmwaru', () => {
-    expect(stavMedvidka(null)).toEqual({ text: 'Offline', tone: 'offline' });
-    expect(stavMedvidka({ pripojeno: true, stav: 'mluví' })).toEqual({ text: 'Mluví', tone: 'ok' });
-    expect(stavMedvidka({ pripojeno: true, stav: 'něco nového' })).toEqual({ text: 'V klidu', tone: 'ok' });
-    expect(stavMedvidka({ pripojeno: true, stav: 'chyba' })).toEqual({ text: 'Chyba', tone: 'danger' });
+    expect(stavMedvidka(null)).toEqual({ text: 'Odpojený', tone: 'offline' });
+    expect(stavMedvidka({ ...spojeni, pripojeno: false })).toEqual({ text: 'Odpojený', tone: 'offline' });
+    expect(stavMedvidka({ ...spojeni, stav: 'start' })).toEqual({ text: 'Spouští se', tone: 'offline' });
+    expect(stavMedvidka({ ...spojeni, stav: 'wifi' })).toEqual({ text: 'Připojuje se k Wi-Fi', tone: 'offline' });
+    expect(stavMedvidka({ ...spojeni, stav: 'mluví', v_rozhovoru: true })).toEqual({ text: 'Mluví', tone: 'ok' });
+    expect(stavMedvidka({ ...spojeni, stav: 'chyba' })).toEqual({ text: 'Chyba', tone: 'danger' });
+  });
+
+  it('klid vyžaduje výslovné hlášení mimo rozhovor a žádný čekající příkaz', () => {
+    expect(stavMedvidka(spojeni)).toEqual({ text: 'V klidu', tone: 'ok' });
+    expect(stavMedvidka({ ...spojeni, v_rozhovoru: true }).text).toBe('V rozhovoru');
+    for (const stav of [null, 'něco nového', 'constructor']) {
+      expect(stavMedvidka({ ...spojeni, stav })).toEqual({ text: 'Připojený', tone: 'offline' });
+    }
+    for (const pripojeno of [true, false]) {
+      expect(stavMedvidka({ ...spojeni, pripojeno, nepotvrzeno: 'vratit' }))
+        .toEqual({ text: 'Čeká na potvrzení smazání', tone: 'warn' });
+    }
   });
 });

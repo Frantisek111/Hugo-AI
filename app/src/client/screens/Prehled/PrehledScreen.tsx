@@ -62,7 +62,7 @@ function MobilniMedvidci({ rows, now, otevrit, vydat, navstevy, tiche }: {
             </div>
           )}
           {p.stav === 'offline' && p.videnoNaposled && (
-            <div className="border-t border-border px-3.5 py-2.5 text-sm text-text-muted">Naposledy online {videnoText(p, now)}</div>
+            <div className="border-t border-border px-3.5 py-2.5 text-sm text-text-muted">Naposledy připojen {videnoText(p, now)}</div>
           )}
           {vydat && (
             <div className="border-t border-border p-2">
@@ -76,7 +76,7 @@ function MobilniMedvidci({ rows, now, otevrit, vydat, navstevy, tiche }: {
 }
 
 /**
- * Přehled = nástěnka oddělení: nejdřív nepřevzatá upozornění, pak medvídci v používání, volní a offline.
+ * Přehled = nástěnka oddělení: nejdřív nepřevzatá upozornění, pak medvídci v používání, volní, odpojení a nespárovaní.
  * Při prvním otevření aplikace s nepřevzatým upozorněním se místo toho otevře Dnes.
  */
 export default function PrehledScreen() {
@@ -277,8 +277,8 @@ export default function PrehledScreen() {
             </Sekce>
           ) : null}
           {skupiny.offline.length > 0 ? (
-            <Sekce id="p-offline" nadpis="Offline" pocet={skupiny.offline.length}>
-              {stranka(skupiny.offline, sloupceOffline, 'Medvídci offline')}
+            <Sekce id="p-offline" nadpis="Odpojení a nespárovaní" pocet={skupiny.offline.length}>
+              {stranka(skupiny.offline, sloupceOffline, 'Odpojení a nespárovaní medvídci')}
             </Sekce>
           ) : null}
         </>

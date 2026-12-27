@@ -15,7 +15,7 @@ import type { SluzbaDomova } from '../domov/sluzba.js';
 import { PredaniFirmwaru, type PripravenyMedvidek } from '../firmware/predani.js';
 import { casUdalosti } from '../events/ingest.js';
 import type { Jadro } from '../events/jadro.js';
-import type { Link, PrikazBezId } from './index.js';
+import { MEDVIDEK_ODPOJEN, type Link, type PrikazBezId } from './index.js';
 import { Parovani } from './parovani.js';
 import { produkce } from '../podminky.js';
 import { klicUpozorneni, naUdalost, zkratitPole, type Klic } from './prevod.js';
@@ -40,7 +40,7 @@ const OPAKOVAT_CEKAJICI_MS = 30_000;
 /** a kolikrát za jedno připojení: kdyby se potvrzení pořád ztrácelo, nesmí „vydat" mazat paměť dokola */
 const MAX_OPAKOVANI = 3;
 
-const OFFLINE: PrikazVysledek = { ok: false, zprava: 'Medvídek je offline.' };
+const OFFLINE: PrikazVysledek = { ok: false, zprava: MEDVIDEK_ODPOJEN };
 
 export class ChybaParovani extends Error {
   constructor(readonly kod: number, zprava: string) {

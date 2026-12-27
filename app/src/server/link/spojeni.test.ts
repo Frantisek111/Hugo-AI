@@ -636,7 +636,7 @@ describe('config a příkazy', () => {
 
   it('příkaz čeká na ack se stejným id: potvrzení, odmítnutí, ticho, offline, odpojení', async () => {
     const t = await testovaciSpojeni();
-    expect(await t.spravce.prikaz('hugo-01', { prikaz: 'najit' })).toEqual({ ok: false, zprava: 'Medvídek je offline.' });
+    expect(await t.spravce.prikaz('hugo-01', { prikaz: 'najit' })).toEqual({ ok: false, zprava: 'Medvídek je odpojený.' });
     const { m } = await t.sparovany();
     const a = t.spravce.prikaz('hugo-01', { prikaz: 'hlasitost', hodnota: 55 });
     const b = t.spravce.prikaz('hugo-01', { prikaz: 'zacit' });
@@ -653,7 +653,7 @@ describe('config a příkazy', () => {
     await m.cekej('prikaz');
     await m.cekej('prikaz');
     await m.odpoj();
-    expect(await c).toEqual({ ok: false, zprava: 'Medvídek je offline.' });
+    expect(await c).toEqual({ ok: false, zprava: 'Medvídek je odpojený.' });
   });
 
   it('„vrátit" offline se nezapomene: pošle se po připojení (i po restartu serveru), jen do potvrzení', async () => {
@@ -661,7 +661,7 @@ describe('config a příkazy', () => {
     const { m, token } = await t.sparovany();
     await m.odpoj();
     await az(() => !t.spravce.pripojeno('hugo-01'));
-    expect(await t.spravce.prikaz('hugo-01', { prikaz: 'vratit' })).toEqual({ ok: false, zprava: 'Medvídek je offline.' });
+    expect(await t.spravce.prikaz('hugo-01', { prikaz: 'vratit' })).toEqual({ ok: false, zprava: 'Medvídek je odpojený.' });
     expect(t.spravce.spojeni('hugo-01')?.nepotvrzeno).toBe('vratit');
 
     const po = await testovaciSpojeni({ dir: t.dir });
