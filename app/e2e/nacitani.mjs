@@ -25,6 +25,7 @@ test('přehled funguje i při zpoždění nebo výpadku další stránky', { tim
     const odkaz = page.getByRole('navigation', { name: 'Hlavní navigace' }).getByRole('link', { name: 'Výsledky' });
     const zamknout = page.getByRole('button', { name: 'Zamknout obrazovku' });
     const potvrzeni = page.getByRole('button', { name: 'Odemknout', exact: true });
+    await page.clock.install();
     await page.goto(server.api);
     await expect(medvidci).toBeVisible();
     assert.ok(skripty.size > 0);
@@ -35,22 +36,27 @@ test('přehled funguje i při zpoždění nebo výpadku další stránky', { tim
     const vstupni = new Set(skripty);
     let uvolnit;
     const ceka = new Promise((resolve) => { uvolnit = resolve; });
-    const zpozdit = async (route) => {
+    let pozdrzeno = 0;
+    await page.route('**/assets/*.js', async (route) => {
+      pozdrzeno++;
       await ceka;
-      await route.continue();
-    };
-    await page.route('**/assets/*.js', zpozdit);
+      await route.fallback();
+    });
     try {
       await odkaz.click();
       await expect(page.getByText('Načítám výsledky…', { exact: true })).toBeVisible();
+      await expect.poll(() => pozdrzeno).toBeGreaterThan(0);
       await expect(zamknout).toBeEnabled();
       const zpet = page.getByRole('link', { name: 'Zpět k medvídkům' });
-      await expect(zpet).toBeVisible({ timeout: 9000 });
+      await expect(zpet).toHaveCount(0);
+      await page.clock.fastForward(6100);
+      await expect(zpet).toBeVisible();
       await zpet.click();
       await expect(medvidci).toBeVisible();
     } finally {
       uvolnit();
-      await page.unroute('**/assets/*.js', zpozdit);
+      // Než začneme další přechod, necháme doběhnout i zachycené požadavky.
+      await page.unrouteAll({ behavior: 'wait' });
     }
     await odkaz.click();
     await expect(vysledky).toBeVisible();
