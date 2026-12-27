@@ -2,6 +2,7 @@ import { useId, useState } from 'react';
 import { cz, type FieldMeta, type Moznost } from '@shared/fields';
 import type { Device, Settings } from '@shared/schema';
 import { jasNaProcenta, procentaNaJas } from '@shared/jas';
+import { wifiProExport } from '@shared/wifi';
 import { Button, Field, Select, Slider, Switch, TextInput, useFieldCtx } from '../ui';
 import { CONTROL_BASE, controlBorder } from '../ui/Field';
 
@@ -23,7 +24,10 @@ function asText(value: Value) {
 
 function choicesFor(field: FieldMeta, settings: Settings): Moznost[] {
   if (field.typ === 'oddeleni') return [{ hodnota: '', stitek: 'Bez oddělení' }, ...settings.oddeleni.map((name) => ({ hodnota: name, stitek: name }))];
-  if (field.typ === 'wifi') return [{ hodnota: '', stitek: 'Bez profilu' }, ...settings.wifi_profily.map((profile) => ({ hodnota: profile.nazev, stitek: profile.nazev }))];
+  if (field.typ === 'wifi') {
+    const available = settings.wifi_profily.filter((p) => wifiProExport(p.nazev, settings.wifi_profily).stav === 'vybrany');
+    return [{ hodnota: '', stitek: 'Bez profilu' }, ...available.map((profile) => ({ hodnota: profile.nazev, stitek: profile.nazev }))];
+  }
   if (field.typ === 'hlas') return settings.hlasy.map((voice) => ({ hodnota: voice.id, stitek: voice.nazev }));
   return [...(field.moznosti ?? [])];
 }
@@ -66,16 +70,19 @@ function Control({ meta: field, value, settings, onChange, onBlur, customVoice, 
     case 'hlas': {
       const choices = choicesFor(field, settings);
       let selected = choices.findIndex((choice) => choice.hodnota === value);
+      const missingWifi = selected < 0 && field.typ === 'wifi';
       if (selected < 0 && field.typ !== 'hlas') {
         selected = choices.length;
-        choices.push({ hodnota: value, stitek: String(value) });
+        choices.push({ hodnota: value, stitek: missingWifi ? 'Nedostupný profil „' + value + '“' : String(value) });
       }
       const showCustom = field.typ === 'hlas' && (customVoice || selected < 0);
-      const options = choices.map((choice, index) => ({ value: String(index), label: choice.stitek }));
+      const options = choices.map((choice, index) => ({
+        value: String(index), label: choice.stitek, ...(missingWifi && index === selected && { disabled: true }),
+      }));
       if (field.typ === 'hlas') options.push({ value: 'custom', label: 'Vlastní ID hlasu' });
       return (
         <>
-          <Select options={options} value={showCustom ? 'custom' : String(selected)} onChange={(selection) => {
+          <Select options={options} zalomit={field.typ === 'wifi' || field.typ === 'oddeleni'} value={showCustom ? 'custom' : String(selected)} onChange={(selection) => {
             setCustomVoice(selection === 'custom');
             const choice = choices[Number(selection)];
             if (choice) onChange(choice.hodnota);

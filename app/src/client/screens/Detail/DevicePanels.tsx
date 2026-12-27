@@ -3,12 +3,23 @@ import { cz } from '@shared/fields';
 import { PLATNOST_EXPORTU_MS } from '@shared/api';
 import { hlaseniAktualizace } from '@shared/diagnostika';
 import { FIRMWARE_KEYS, type Device, type Settings } from '@shared/schema';
+import { wifiProExport } from '@shared/wifi';
 import { api, ApiChyba } from '../../api';
 import { useLive } from '../../hooks/useLive';
 import { Button, ConfirmDialog, Dialog } from '../../ui';
 
 const CHYBI = '—';
-const serviceKeys = new Set(['ANTHROPIC_API_KEY', 'SONIOX_API_KEY', 'ELEVENLABS_API_KEY']);
+const serviceKeys = new Map([
+  ['ANTHROPIC_API_KEY', 'Klíč Anthropic (Claude)'],
+  ['SONIOX_API_KEY', 'Klíč Soniox'],
+  ['ELEVENLABS_API_KEY', 'Klíč ElevenLabs'],
+]);
+
+function popisKlice(klic: string) {
+  if (klic === 'DEVICE_TOKEN') return 'Přístupový klíč medvídků';
+  if (klic.startsWith('WIFI_PASS_')) return 'Heslo k Wi-Fi';
+  return serviceKeys.get(klic);
+}
 
 function errorMessage(error: unknown, fallback: string) {
   return error instanceof ApiChyba ? error.message : fallback;
@@ -250,7 +261,8 @@ async function readPreview(id: string, signal: AbortSignal) {
   const data = await api.exportNahled(id, signal);
   if (!data || typeof data.revize_exportu !== 'string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(data.revize_exportu)
     || typeof data.nahled !== 'string' || !data.nahled || typeof data.sluzbyPovoleny !== 'boolean'
-    || !Array.isArray(data.chybejiciTajne) || !data.chybejiciTajne.every((name) => typeof name === 'string')
+    || !Array.isArray(data.chybejiciTajne) || !data.chybejiciTajne.every((name) => typeof name === 'string' && popisKlice(name))
+    || new Set(data.chybejiciTajne).size !== data.chybejiciTajne.length
     || typeof data.cilExistuje !== 'boolean' || typeof data.cilovaCesta !== 'string' || !data.cilovaCesta) throw new Error();
   const missing = data.chybejiciTajne.filter((key) => data.sluzbyPovoleny || !serviceKeys.has(key));
   return { ...data, expiresAt, missing };
@@ -266,7 +278,15 @@ function downloadFile(id: string, revision: string) {
   try { link.click(); } finally { link.remove(); }
 }
 
-export function ExportPanel({ device, settings, dirty }: { device: Device; settings: Settings; dirty: boolean }) {
+interface ExportPanelProps {
+  device: Device;
+  settings: Settings;
+  dirty: boolean;
+  onVybratWifi?: () => void;
+}
+
+export function ExportPanel({ device, settings, dirty, onVybratWifi }: ExportPanelProps) {
+  const { snapshot, spojeni } = useLive();
   const [view, setView] = useState({ visible: !document.hidden, generation: 0 });
   useLayoutEffect(() => {
     const refresh = () => setView((prev) => ({ visible: !document.hidden, generation: prev.generation + 1 }));
@@ -281,16 +301,42 @@ export function ExportPanel({ device, settings, dirty }: { device: Device; setti
     };
   }, []);
   if (!view.visible) return null;
+  if (spojeni !== 'pripojeno' || !snapshot || snapshot.zamceno) {
+    return <p role="status">Před exportem počkejte na spojení s Centrem.</p>;
+  }
+  const wifi = wifiProExport(device.wifi_profil, settings.wifi_profily);
+  if (wifi.stav === 'chybi' || wifi.stav === 'kolize') {
+    return (
+      <section aria-label="Export config.h" className="space-y-3 [overflow-wrap:anywhere]">
+        <p role="alert" className="font-semibold text-danger-ink">
+          {wifi.stav === 'chybi' ? 'Uložený profil Wi-Fi není dostupný.' : 'Více profilů Wi-Fi odkazuje na stejné heslo.'}
+        </p>
+        <p>V údajích medvídka vyberte jinou síť nebo možnost „Bez profilu“. Změnu uložte a vraťte se k exportu.</p>
+        {onVybratWifi && <Button onClick={onVybratWifi}>Vybrat Wi-Fi</Button>}
+      </section>
+    );
+  }
   // Změna výběru zahodí i otevřené potvrzení a opožděnou odpověď předchozího zápisu.
   const revision = JSON.stringify([
-    view.generation, dirty, device.id, device.mac, device.nazev, device.wifi_profil,
+    view.generation, dirty, device.id, device.mac, device.nazev, device.oddeleni, device.wifi_profil,
     settings.wifi_profily, settings.brana, settings.firmware_slozka, ...FIRMWARE_KEYS.map((key) => device[key]),
   ]);
-  return <SavedExport key={revision} id={device.id} name={device.nazev} dirty={dirty} />;
+  return <SavedExport key={revision} id={device.id} name={device.nazev} dirty={dirty}
+    wifi={wifi.stav === 'vybrany' ? wifi : null} />;
 }
 
-function SavedExport({ id, name, dirty }: { id: string; name: string; dirty: boolean }) {
-  const { data, error, retry } = useResource(id, readPreview, 15_000);
+type VybranaWifi = Extract<ReturnType<typeof wifiProExport>, { stav: 'vybrany' }>;
+
+function SavedExport({ id, name, dirty, wifi }: { id: string; name: string; dirty: boolean; wifi: VybranaWifi | null }) {
+  const { data: preview, error, retry } = useResource(id, readPreview, 15_000);
+  // Disk může obsahovat jinou, také platnou síť dřív, než dorazí nový snímek.
+  const data = preview?.cil?.id === id && preview.cil.wifi_profil === (wifi?.profil.nazev ?? '')
+    && preview.cil.ssid === (wifi?.profil.ssid ?? '')
+    && preview.missing.every((key) => !key.startsWith('WIFI_PASS_') || key === wifi?.klic)
+    ? preview : undefined;
+  const chybaNahledu = preview && !data ? 'Náhled neodpovídá vybranému medvídkovi nebo síti Wi-Fi. Zkontrolujte výběr a načtěte náhled znovu.' : error;
+  const sit = wifi ? `Profil „${wifi.profil.nazev}“ používá síť „${wifi.profil.ssid}“.`
+    : 'Bez profilu Wi-Fi zůstanou název sítě i heslo v souboru prázdné.';
   const [confirmation, setConfirmation] = useState<{ action: 'download' | 'write'; revision: string }>();
   const submitted = useRef<string>();
   const panel = useRef<HTMLElement>(null);
@@ -378,14 +424,15 @@ function SavedExport({ id, name, dirty }: { id: string; name: string; dirty: boo
       {writing && <p id={pendingId} role="status">Čekám na potvrzení zápisu souboru config.h.</p>}
       {message && <p role="status">{message}</p>}
       {actionError && <p role="alert" className="text-danger-ink">{actionError}</p>}
-      {!data ? <LoadStatus error={error} retry={retry} /> : <>
+      {!data ? <LoadStatus error={chybaNahledu} retry={retry} /> : <>
+        <p className="font-semibold whitespace-pre-wrap">{sit}</p>
         <p className="text-sm text-text-muted">Náhled a kopie do schránky skrývají hesla a klíče. Stažený i zapsaný soubor může obsahovat skutečné hodnoty.</p>
         {stale && <p role="status">Platnost náhledu vypršela. Obnovte náhled a zkontrolujte nastavení.</p>}
         {dirty && <p role="status">Náhled ukazuje uložené nastavení. Před stažením nebo zápisem změny uložte nebo zahoďte.</p>}
         {!data.sluzbyPovoleny && <p className="text-sm">Cloudové služby jsou vypnuté. Pole pro klíče Anthropic, Soniox a ElevenLabs proto zůstanou prázdná.</p>}
         {data.missing.length > 0 && <div>
           <h3 className="text-sm font-semibold">Chybějící tajné hodnoty</h3>
-          <ul className="list-disc break-all ps-5 font-mono text-sm">{data.missing.map((key) => <li key={key}>{key}</li>)}</ul>
+          <ul className="list-disc ps-5 text-sm">{data.missing.map((key) => <li key={key}>{popisKlice(key)}</li>)}</ul>
         </div>}
         <pre tabIndex={0} aria-label="Maskovaný náhled config.h" className="max-h-96 overflow-auto rounded border border-border bg-surface-2 p-4 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">{data.nahled}</pre>
         <div className="flex flex-wrap gap-2">
@@ -398,7 +445,7 @@ function SavedExport({ id, name, dirty }: { id: string; name: string; dirty: boo
         <ConfirmDialog
           open={confirmation?.revision === data.revize_exportu}
           title={download ? 'Stáhnout config.h?' : 'Zapsat config.h do firmwaru?'}
-          text={`Soubor pro zařízení ${name} (${id}) může obsahovat skutečné klíče a hesla. ${download
+          text={`Soubor pro zařízení ${name} (${id}) může obsahovat skutečné klíče a hesla. ${sit} ${download
             ? 'Uložte ho do soukromé složky.'
             : 'Zkontrolujte cílovou cestu ' + data.cilovaCesta + '.'}`}
           confirmLabel={download ? 'Stáhnout config.h' : 'Zapsat do firmware'}

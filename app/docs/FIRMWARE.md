@@ -11,7 +11,11 @@ Export připraví soubor `config.h` pro sestavení firmwaru. Samotné stažení 
 
 ## Stažení nebo zápis
 
-Na kartě **Export** nejprve zkontrolujte uložené nastavení. Neuložené změny před stažením nebo zápisem uložte nebo zahoďte. **Zkopírovat** vloží do schránky jen maskovaný náhled. Stažený i zapsaný soubor může obsahovat skutečné heslo Wi-Fi, token brány a povolené klíče služeb.
+Na kartě **Export** porovnejte název profilu i název sítě (SSID) se zadáním správce sítě. Volba **Bez profilu** ponechá název sítě i heslo prázdné. Použijte ji jen při přípravě bez Wi-Fi. S takovým souborem nepočítejte s připojením medvídka k Centru.
+
+Pokud síť chybí nebo dva názvy odkazují na stejné heslo (například „Dětské“ a „Detske“), Centrum export nepovolí. Tlačítko **Vybrat Wi-Fi** vás přenese do údajů medvídka. Vyberte platný profil, změnu uložte a vraťte se na kartu **Export**. Potřebujete-li původní síť, nejprve v Nastavení zkontrolujte její profil a heslo.
+
+Neuložené změny před stažením nebo zápisem uložte nebo zahoďte. **Zkopírovat** vloží do schránky jen maskovaný náhled. Stažený i zapsaný soubor může obsahovat skutečné heslo Wi-Fi, token brány a povolené klíče služeb.
 
 - **Stáhnout config.h** otevře potvrzení s názvem a ID medvídka. Nejprve je vybráno **Zrušit**. Po potvrzení zkontrolujte seznam stažených souborů v prohlížeči a složku, kam se soubor uložil. Pokud soubor chybí, zvolte **Obnovit náhled**, zkontrolujte hodnoty a stažení znovu potvrďte.
 - **Zapsat do firmware** vytvoří soubor na počítači Centra ve složce projektu pro Arduino. Před potvrzením ověřte medvídka a celou cílovou cestu. Cestu určuje `FIRMWARE_DIR`, případně `firmware_slozka` v nastavení. Relativní cesta začíná ve složce `app`. Vyberte soukromou složku mimo web a synchronizovaná úložiště. Omezte přístup ke složce i souborům na pověřené osoby.

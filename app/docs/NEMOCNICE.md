@@ -28,6 +28,7 @@ Začněte na jednom oddělení s jedním medvídkem. Celou zkoušku proveďte v 
 | Na dvou stanicích otevřete u stejného medvídka **Údaje**. Na první upravte místnost i poznámku, na druhé uložte jinou místnost. | První stanice upozorní na změnu místnosti. Volba **Načíst aktuální hodnoty** zachová rozepsanou poznámku. Po uložení poznámky ji změňte i na druhé stanici. Volba **Vrátit zpět** na první stanici nesmí přepsat novější poznámku. |
 | U zkušební návštěvy se dvěma smyšlenými údaji otevřete na obou stanicích **Paměť**. Na obou zvolte první údaj, ale smazání potvrďte jen na první stanici. | Druhá stanice vyžádá novou kontrolu seznamu. Druhý údaj zůstane uložený. Potvrzení smazání v Centru platí jen pro jeho záznam. Při vrácení medvídka počkejte zvlášť na potvrzení smazání z přístroje. |
 | Ve výsledcích změňte výběr, otevřete stažení a místo potvrzení zamkněte obrazovku. | Soubor se nestáhne. Po odemčení ověřte období, oddělení a vyšetření znovu. CSV zahrnuje celý výběr ze všech stránek a může obsahovat jména. |
+| Ve zkušební instalaci zvolte u medvídka **Bez profilu** a otevřete [náhled firmwaru](FIRMWARE.md). Potom přiřaďte zkušební síť a v druhém okně ji změňte během potvrzování exportu. | Bez profilu zůstanou název sítě i heslo prázdné. Po změně sítě nesmí staré potvrzení vydat soubor. Před dalším pokusem znovu ověřte ID přístroje, profil i síť. |
 
 ## Připojte jen to, co pracoviště schválilo
 

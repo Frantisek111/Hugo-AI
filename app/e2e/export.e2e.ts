@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { SPRAVCE, pripravit, prihlasitUI } from './pomocnici';
+import type { Snapshot, WifiProfil } from '../src/shared/schema';
+import { SPRAVCE, dorucitSnimek, pripravit, prihlasitUI, riditSnimky } from './pomocnici';
 
 let id: string;
 test.beforeAll(async () => { id = (await pripravit()).medvidek; });
@@ -10,8 +11,9 @@ const cilovaCesta = 'C:/Test/Arduino/' + 'synteticky-projekt-'.repeat(4) + 'Hugo
 const maska = '#define WIFI_PASS "•••••"';
 const chyba = 'Náhled už neplatí. Načtěte ho znovu a zkontrolujte nastavení.';
 
-async function otevrit(page: Page, sluzby = { sluzbyPovoleny: true, chybejiciTajne: [] as string[] }) {
+async function otevrit(page: Page, sluzby = { sluzbyPovoleny: true, chybejiciTajne: [] as string[] }, profil?: WifiProfil) {
   const zaklad = '/api/zarizeni/' + id + '/';
+  const cil = { id, wifi_profil: profil?.nazev ?? '', ssid: profil?.ssid ?? '' };
   const revize: string[] = [];
   const zapisy: unknown[] = [];
   const primeCteni: string[] = [];
@@ -37,7 +39,7 @@ async function otevrit(page: Page, sluzby = { sluzbyPovoleny: true, chybejiciTaj
       const rev = randomUUID();
       revize.push(rev);
       return route.fulfill({ json: {
-        revize_exportu: rev, nahled: maska + '\n// Náhled ' + revize.length, ...sluzby, prepsanaPole: [],
+        cil, revize_exportu: rev, nahled: maska + '\n// Náhled ' + revize.length, ...sluzby, prepsanaPole: [],
         cilovaCesta, cilExistuje: true,
       } });
     }
@@ -50,6 +52,11 @@ async function otevrit(page: Page, sluzby = { sluzbyPovoleny: true, chybejiciTaj
   });
   await prihlasitUI(page, SPRAVCE);
   await expect(page.getByRole('heading', { name: 'Medvídci', level: 1 })).toBeVisible();
+  const stav: Snapshot = await (await page.request.get('/api/stav')).json();
+  const medvidek = stav.zarizeni.find((d) => d.id === id)!;
+  medvidek.wifi_profil = cil.wifi_profil;
+  stav.nastaveni.wifi_profily = profil ? [profil] : [];
+  await riditSnimky(page, stav);
   await page.goto('/zarizeni?zarizeni=' + id + '&tab=export');
   const nahled = page.getByLabel('Maskovaný náhled config.h');
   await expect(nahled).toContainText(maska);
@@ -63,7 +70,7 @@ async function otevrit(page: Page, sluzby = { sluzbyPovoleny: true, chybejiciTaj
       return revize.length > pred && text === maska + '\n// Náhled ' + revize.length;
     }).toBe(true);
   };
-  return { zaklad, revize, zapisy, primeCteni, odpoved, nahled, stahnout, zapsat, dialog, novyNahled };
+  return { zaklad, revize, zapisy, primeCteni, odpoved, nahled, stahnout, zapsat, dialog, novyNahled, stav, cil };
 }
 
 for (const width of [320, 1280]) {
@@ -79,6 +86,7 @@ for (const width of [320, 1280]) {
     await expect(s.dialog.getByRole('button', { name: 'Zrušit' })).toBeFocused();
     await expect(s.dialog).toContainText(id);
     await expect(s.dialog).toContainText('skutečné klíče a hesla');
+    await expect(s.dialog).toContainText('Bez profilu Wi-Fi zůstanou název sítě i heslo v souboru prázdné.');
     await expect(odkazy).toHaveCount(0);
     expect(await s.dialog.evaluate((el) => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth)).toBe(true);
     if (process.env.E2E_SHOTS) {
@@ -108,11 +116,64 @@ for (const width of [320, 1280]) {
   });
 }
 
+test('při odebrání profilu zavře potvrzení a nabídne výběr sítě bez další žádosti o soubor', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 820 });
+  const profil = { nazev: 'Cvičná síť', ssid: 'Hugo-Test' };
+  const s = await otevrit(page, undefined, profil);
+  const panel = page.getByRole('region', { name: 'Export config.h' });
+  await expect(panel).toContainText('Profil „Cvičná síť“ používá síť „Hugo-Test“.');
+  await s.zapsat.click();
+  await expect(s.dialog).toContainText('Hugo-Test');
+  const pred = s.revize.length;
+  s.stav.nastaveni.wifi_profily = [];
+  await dorucitSnimek(page, s.stav);
+  await expect(s.dialog).toHaveCount(0);
+  await expect(s.nahled).toHaveCount(0);
+  await expect(panel.getByRole('alert')).toContainText('Uložený profil Wi-Fi není dostupný.');
+  s.stav.nastaveni.wifi_profily = [profil, { nazev: 'Cvicna-sit', ssid: 'Jina-Test' }];
+  await dorucitSnimek(page, s.stav);
+  await expect(panel.getByRole('alert')).toContainText('Více profilů Wi-Fi');
+  await expect(s.stahnout).toHaveCount(0);
+  await expect(s.zapsat).toHaveCount(0);
+  expect(s.revize).toHaveLength(pred);
+  if (process.env.E2E_SHOTS) {
+    await page.screenshot({ animations: 'disabled', path: join(process.env.E2E_SHOTS, 'export-profil-320.png') });
+  }
+  await panel.getByRole('button', { name: 'Vybrat Wi-Fi' }).click();
+  const sit = page.getByRole('combobox', { name: /Wi-Fi síť/ });
+  await expect(sit).toBeFocused();
+  await expect(sit.locator('option:checked')).toHaveText('Nedostupný profil „Cvičná síť“');
+  await expect(sit.locator('option:enabled')).toHaveText(['Bez profilu']);
+  await sit.selectOption({ label: 'Bez profilu' });
+  await expect(page.getByRole('button', { name: 'Zahodit', exact: true })).toBeEnabled();
+  expect(s.primeCteni).toEqual([]);
+  expect(s.zapisy).toEqual([]);
+});
+
+test('nespojí údaje z náhledu s jiným medvídkem ani sítí po změně na disku', async ({ page }) => {
+  const s = await otevrit(page, undefined, { nazev: 'Cvičná', ssid: 'Sit A' });
+  const panel = page.getByRole('region', { name: 'Export config.h' });
+  const puvodni = { ...s.cil };
+  for (const zmena of [{ ssid: 'Sit B' }, { wifi_profil: 'Jiný profil' }, { id: 'hugo-99' }]) {
+    Object.assign(s.cil, zmena);
+    await panel.getByRole('button', { name: 'Obnovit náhled' }).click();
+    await expect(panel.getByRole('alert')).toContainText('Náhled neodpovídá');
+    await expect(s.nahled).toHaveCount(0);
+    await expect(s.zapsat).toHaveCount(0);
+    await expect(s.stahnout).toHaveCount(0);
+    Object.assign(s.cil, puvodni);
+    await panel.getByRole('button', { name: 'Zkusit znovu' }).click();
+    await expect(s.nahled).toContainText(maska);
+  }
+  expect(s.primeCteni).toEqual([]);
+  expect(s.zapisy).toEqual([]);
+});
+
 test('odliší vypnuté služby od chybějících klíčů i při změně povolení', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 820 });
   const klice = ['ANTHROPIC_API_KEY', 'SONIOX_API_KEY', 'ELEVENLABS_API_KEY'];
   const sluzby = { sluzbyPovoleny: false, chybejiciTajne: [...klice] };
-  const s = await otevrit(page, sluzby);
+  const s = await otevrit(page, sluzby, { nazev: 'Test', ssid: 'Hugo-Test' });
   const panel = page.getByRole('region', { name: 'Export config.h' });
   const duvod = panel.getByText(/Cloudové služby jsou vypnuté/);
   const nadpis = panel.getByRole('heading', { name: 'Chybějící tajné hodnoty' });
@@ -128,14 +189,14 @@ test('odliší vypnuté služby od chybějících klíčů i při změně povole
   await obnovit();
   await expect(duvod).toBeVisible();
   await expect(nadpis).toBeVisible();
-  await expect(panel.getByRole('listitem')).toHaveText(['WIFI_PASS_TEST']);
+  await expect(panel.getByRole('listitem')).toHaveText(['Heslo k Wi-Fi']);
   if (process.env.E2E_SHOTS) {
     await page.screenshot({ animations: 'disabled', path: join(process.env.E2E_SHOTS, 'export-sluzby-320.png') });
   }
   sluzby.sluzbyPovoleny = true;
   await obnovit();
   await expect(duvod).toHaveCount(0);
-  await expect(panel.getByRole('listitem')).toHaveText([...klice, 'WIFI_PASS_TEST']);
+  await expect(panel.getByRole('listitem')).toHaveText(['Klíč Anthropic (Claude)', 'Klíč Soniox', 'Klíč ElevenLabs', 'Heslo k Wi-Fi']);
   expect(s.primeCteni).toEqual([]);
   expect(s.zapisy).toEqual([]);
 });
@@ -151,7 +212,7 @@ test('po pomalé obnově nezpřístupní starý náhled ani pozdní odpověď', 
     ceka = true;
     await cekani;
     await route.fulfill({ json: {
-      nahled: 'Opožděný náhled', revize_exportu: randomUUID(), sluzbyPovoleny: true, chybejiciTajne: [], prepsanaPole: [], cilovaCesta, cilExistuje: true,
+      cil: s.cil, nahled: 'Opožděný náhled', revize_exportu: randomUUID(), sluzbyPovoleny: true, chybejiciTajne: [], prepsanaPole: [], cilovaCesta, cilExistuje: true,
     } });
   }, { times: 1 });
   await page.getByRole('button', { name: 'Obnovit náhled' }).click();

@@ -124,6 +124,7 @@ function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { poh
     ? duvodOdparovani(cil, snapshot?.cekajiciNaParovani ?? []) : bezSpojeni;
   const [focusInvalid, setFocusInvalid] = useState(false);
   const content = useRef<HTMLDivElement>(null);
+  const prejitNaWifi = useRef(false);
   const orientation = useSectionOrientation();
   const tichaInfo = vsechna.some((u) => !mimoNavstevu(u) && u.zarizeni === device.id && u.stav === 'nove' && u.uroven === 'info' && jenVSeznamu(u));
 
@@ -189,6 +190,15 @@ function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { poh
     }
     setFocusInvalid(false);
   }, [open, focusInvalid, draft.saving, blocker.state, chybnePole, aktivni, zalozky, params, setParams]);
+
+  useLayoutEffect(() => {
+    if (!prejitNaWifi.current) return;
+    prejitNaWifi.current = false;
+    if (!open || aktivni !== 'zarizeni') return;
+    const wifi = content.current?.querySelector<HTMLSelectElement>('[data-config-field="wifi_profil"] select');
+    wifi?.focus({ preventScroll: true });
+    wifi?.scrollIntoView({ block: 'center' });
+  }, [open, aktivni]);
 
   function prepnout(tab: string) {
     const next = new URLSearchParams(params);
@@ -307,7 +317,12 @@ function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { poh
                     ) : null}
                   </div>
                 ) : null}
-                {aktivni === 'export' && snapshot ? <ExportPanel device={device} settings={snapshot.nastaveni} dirty={dirty} /> : null}
+                {aktivni === 'export' && snapshot ? (
+                  <ExportPanel device={device} settings={snapshot.nastaveni} dirty={dirty} onVybratWifi={() => {
+                    prejitNaWifi.current = true;
+                    prepnout('zarizeni');
+                  }} />
+                ) : null}
               </TabPanel>
             </div>
           </div>

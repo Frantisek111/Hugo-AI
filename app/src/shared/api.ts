@@ -107,6 +107,8 @@ export type Diagnostika = z.infer<typeof Diagnostika>;
 export const PLATNOST_EXPORTU_MS = 5 * 60_000;
 
 export interface ExportNahled {
+  /** Stejné zařízení a síť jako v tomto náhledu. Bez profilu jsou obě pole Wi-Fi prázdná. */
+  cil: { id: string; wifi_profil: string; ssid: string };
   /** Jednorázová volba správce pro stažení nebo zápis. Platí nejvýše pět minut. */
   revize_exportu: string;
   /** config.h, tajemství nahrazená maskou ("sk-ant-…gAA" / "•••••") */
