@@ -6,7 +6,7 @@ import type { FastifyPluginAsync, FastifyReply, preHandlerAsyncHookHandler } fro
 import { z } from 'zod';
 import { DeviceMeta } from '../../shared/schema.js';
 import { ChybaParovani, type SpravceSpojeni } from '../link/spravce.js';
-import { StorageError } from '../storage/index.js';
+import { StorageError, validBody } from '../storage/index.js';
 import { zaznamenatCinnost } from '../ucty/pristup.js';
 
 const Mac = z.string().regex(/^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$/, 'Neplatná adresa medvídka.').transform((s) => s.toUpperCase());
@@ -26,6 +26,7 @@ const Parovat = z.object({
 function chybaParovani(e: unknown, reply: FastifyReply) {
   if (e instanceof ChybaParovani) return reply.code(e.kod).send({ chyba: e.message });
   if (e instanceof StorageError) {
+    if (e.statusCode === 400 && e.pole) return reply.code(400).send({ chyba: 'Zkontrolujte zadané hodnoty.', pole: e.pole });
     return reply.code(409).send({ chyba: 'Záznam nelze bezpečně změnit. Zkontrolujte seznam medvídků a nastavení Centra.' });
   }
   throw e;
@@ -35,15 +36,10 @@ export const parovaniRoutes: FastifyPluginAsync<{ spravce: SpravceSpojeni; prist
   app.addHook('preHandler', pristup);
 
   app.post('/api/parovani', async (request, reply) => {
-    const telo = Parovat.safeParse(request.body);
-    if (!telo.success) {
-      const pole = Object.fromEntries(telo.error.issues.map((i) =>
-        [i.path.join('.'), i.code === 'unrecognized_keys' ? 'Nepovolené údaje.' : i.message]));
-      return reply.code(400).send({ chyba: 'Zkontrolujte zadané hodnoty.', pole });
-    }
     try {
-      const zarizeni = spravce.parovat(telo.data);
-      zaznamenatCinnost(request, { akce: 'parovani', popis: `Spárován medvídek ${zarizeni.nazev} (${telo.data.mac})`, zarizeni: zarizeni.id });
+      const telo = validBody(Parovat, request.body);
+      const zarizeni = spravce.parovat(telo);
+      zaznamenatCinnost(request, { akce: 'parovani', popis: `Spárován medvídek ${zarizeni.nazev} (${telo.mac})`, zarizeni: zarizeni.id });
       return zarizeni;
     } catch (e) {
       return chybaParovani(e, reply);
