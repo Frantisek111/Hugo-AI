@@ -4,6 +4,7 @@ import type { AktivaceRodice, UcetRodiceSestra } from '@shared/domov';
 import { kodProCteni } from '@shared/rodic';
 import { api, ApiChyba } from '../../api';
 import { Button, Dialog, Field, Select, TextInput, useToast } from '../../ui';
+import { usePredaniKodu } from '../../ui/predaniKodu';
 import { Kontrola } from './Kontrola';
 import { popisUctu, pristupRodicu, stejnaRodina } from './model';
 import { useZapis, type OknoDomova } from './useDomov';
@@ -28,7 +29,7 @@ export function NovyUcet({ oddeleni, vytvoreno, stav, overeno, obnovit, zavrit, 
   const stejne = stav.ucty.some((u) => u.oddeleni === vyber && u.jmeno.localeCompare(jmeno.trim(), 'cs', { sensitivity: 'accent' }) === 0
     && u.dite.localeCompare(dite.trim(), 'cs', { sensitivity: 'accent' }) === 0);
   return (
-    <Dialog open title="Nový účet rodiče" description="Účet slouží k zápůjčkám domů. Pro každé dítě založte vlastní účet."
+    <Dialog open skrytPozadi title="Nový účet rodiče" description="Účet slouží k zápůjčkám domů. Pro každé dítě založte vlastní účet."
       onClose={() => { if (!ukladam) zavrit(); }}
       footer={<>
         <Button onClick={zavrit} disabled={ukladam}>Zrušit</Button>
@@ -92,7 +93,7 @@ function KodTelefonu({ data }: { data: AktivaceRodice }) {
         <p className="mt-2 text-sm text-text-muted">Adresa centra</p>
         <p className="font-medium [overflow-wrap:anywhere]" dir="ltr">{data.qr.url}</p>
       </div>
-      <p className="text-sm text-text-muted">Kód lze použít jednou, nejpozději do <time dateTime={data.vyprsi}>{vyprsi(data.vyprsi)}</time>. Za pět minut se okno zavře. Kód už nepůjde znovu zobrazit.</p>
+      <p className="text-sm text-text-muted">Jednorázový kód platí do <time dateTime={data.vyprsi}>{vyprsi(data.vyprsi)}</time>. Na obrazovce zůstane nejvýše pět minut. Znovu ho už nelze zobrazit.</p>
     </div>
   );
 }
@@ -103,6 +104,8 @@ export function SpravaUctu({ ucet, stav, overeno, obnovit, zavrit, kontrola }: O
   const [kod, setKod] = useState<AktivaceRodice>();
   const [akce, setAkce] = useState<Akce>();
   const [kodNeoveren, setKodNeoveren] = useState(false);
+  const [konec, setKonec] = useState<'aktivace' | 'limit'>();
+  usePredaniKodu(Boolean(kod || konec || kodNeoveren), zavrit);
   const { chyba, nejiste, ukladam, provest } = useZapis(obnovit);
   const toast = useToast();
   const zpet = useRef<HTMLButtonElement>(null);
@@ -120,9 +123,10 @@ export function SpravaUctu({ ucet, stav, overeno, obnovit, zavrit, kontrola }: O
 
   useEffect(() => {
     if (!aktivovano) return;
-    toast.show({ tone: 'ok', text: 'Účet má aktivní telefon. Ověřte ho s rodičem.' });
-    zavrit();
-  }, [aktivovano, toast, zavrit]);
+    // Po aktivaci nezobrazit rodiči seznam ostatních rodin.
+    setKod(undefined);
+    setKonec('aktivace');
+  }, [aktivovano]);
   useEffect(() => {
     if (!kod || platny || cekame || aktivovano) return;
     // Ani po obnovení spojení už nezobrazit kód z neověřeného přehledu.
@@ -142,7 +146,10 @@ export function SpravaUctu({ ucet, stav, overeno, obnovit, zavrit, kontrola }: O
     const skryt = () => { if (document.hidden) zavrit(); };
     document.addEventListener('visibilitychange', skryt);
     window.addEventListener('pagehide', zavrit);
-    const lhuta = kod && window.setTimeout(zavrit, Math.min(300_000, Math.max(0, Date.parse(kod.vyprsi) - Date.now())));
+    const lhuta = kod && window.setTimeout(() => {
+      setKod(undefined);
+      setKonec('limit');
+    }, Math.min(300_000, Math.max(0, Date.parse(kod.vyprsi) - Date.now())));
     return () => {
       if (lhuta) clearTimeout(lhuta);
       document.removeEventListener('visibilitychange', skryt);
@@ -172,6 +179,12 @@ export function SpravaUctu({ ucet, stav, overeno, obnovit, zavrit, kontrola }: O
   }
 
   if (nejiste) return <Kontrola text={nejiste} kontrola={kontrola} />;
+  if (konec) {
+    return <Dialog open skrytPozadi title={konec === 'aktivace' ? 'Telefon byl aktivován' : 'Kód je skrytý'}
+      size="sm" onClose={zavrit} footer={<Button autoFocus variant="primary" onClick={zavrit}>Zpět k přehledu</Button>}>
+      <p role="status">Otočte obrazovku zpět k personálu. Ověřte s rodičem přístup na jeho telefonu.</p>
+    </Dialog>;
+  }
   if (kodNeoveren || (kod && !platny && !cekame && !aktivovano)) {
     return <Kontrola kontrola={kontrola} text="Platnost aktivačního kódu se nepodařilo ověřit. Kód nepředávejte. Zkontrolujte účet rodiče v přehledu." />;
   }
@@ -185,7 +198,7 @@ export function SpravaUctu({ ucet, stav, overeno, obnovit, zavrit, kontrola }: O
   const nazev = akce === 'smazat' ? 'Smazat účet' : akce === 'novy' ? 'Vystavit nový kód' : odhlasit;
   const zpetDoMenu = () => { if (akce && !zmena && !kod) setAkce(undefined); else zavrit(); };
   return (
-    <Dialog open title={platny ? 'Aktivační kód' : akce && !zmena ? nazev + '?' : 'Účet rodiče'}
+    <Dialog open skrytPozadi title={platny ? 'Aktivační kód' : akce && !zmena ? nazev + '?' : 'Účet rodiče'}
       description={souhlasi ? popisUctu(ucet, stav) : undefined}
       onClose={() => { if (!ukladam) zpetDoMenu(); }}
       footer={<>

@@ -1,5 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
-import { ODDELENI, SESTRA, pripravit, prihlasitUI, rodic, ukliditCekajici } from './pomocnici';
+import type { Snapshot } from '../src/shared/schema';
+import type { Upozorneni } from '../src/shared/udalosti';
+import { ODDELENI, SESTRA, dorucitSnimek, pripravit, prihlasitUI, riditSnimky, rodic, ukliditCekajici } from './pomocnici';
 
 test.beforeAll(async () => { await pripravit(); });
 
@@ -187,5 +189,59 @@ test('opožděná odpověď nepřepíše novější revizi v čekárně ani krá
     expect(potvrzeno).toBe(true);
     await expect(kod).toHaveCount(0);
     expect(await page.evaluate(() => document.body.dataset.ukazanyKod)).toBeUndefined();
+  } finally { await ukliditCekajici(page, id); }
+});
+
+test('během předání kódu zůstane volání naléhavé, podrobnosti uvidí až personál', async ({ page }, info) => {
+  await page.setViewportSize({ width: 320, height: 750 });
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
+  const { id, otevrit, okno, kod } = await navsteva(page);
+  try {
+    const stav = await (await page.request.get('/api/stav')).json() as Snapshot;
+    await riditSnimky(page, stav);
+    await page.reload();
+    await otevrit.click();
+    await expect(kod).toBeVisible();
+    await page.mouse.click(4, 12);
+    await expect(kod).toBeVisible();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    expect(await okno.evaluate((e) => {
+      const pozadi = e.parentElement!.previousElementSibling!;
+      return /^rgb\(/.test(getComputedStyle(pozadi).backgroundColor);
+    })).toBe(true);
+    const zmeny: string[] = [];
+    await page.route('**/api/upozorneni/**', (r) => {
+      zmeny.push(r.request().method());
+      return r.fulfill({ status: 409 });
+    });
+    const prosba: Upozorneni = {
+      id: 'zkouska-prosba', zarizeni: stav.zarizeni[0].id, nazev_zarizeni: 'Oliver', umisteni: 'pokoj 15',
+      cas: new Date().toISOString(), uroven: 'dulezite', popis: 'Ema čeká na pití', citace: '',
+      zdroj: 'medvidek', stav: 'nove', volat: true, prosba: true, eskalovano: false, ponechat: false,
+    };
+    await dorucitSnimek(page, { ...stav, upozorneni: [prosba] });
+    const pruh = page.locator('[data-prubeh-privolani]');
+    await expect(pruh.getByRole('alert')).toHaveText('Nová prosba');
+    await expect(pruh).not.toContainText(/Ema|Oliver|pokoj 15|pití/);
+    await expect(pruh.getByRole('button', { name: 'Zobrazit pro personál' })).toBeVisible();
+    await dorucitSnimek(page, { ...stav, upozorneni: [{ ...prosba, uroven: 'nalehave', prosba: false }] });
+    const volani = page.getByRole('alertdialog');
+    await expect(volani.getByRole('heading', { name: 'Naléhavé přivolání' })).toBeFocused();
+    await expect(volani).not.toContainText(/Tereza|Ema|Oliver|pokoj 15|pití/);
+    await expect(volani.getByRole('button', { name: 'Jdu tam' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(volani).toBeVisible();
+    const zobrazit = volani.getByRole('button', { name: 'Zobrazit přivolání' });
+    await expect(zobrazit).toBeEnabled();
+    await volani.screenshot({ path: info.outputPath('privolani-pri-kodu-320.png'), animations: 'disabled' });
+    await page.keyboard.press('Tab');
+    await expect(zobrazit).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(okno).toHaveCount(0);
+    await expect(kod).toHaveCount(0);
+    await expect(volani).toContainText('Ema čeká na pití');
+    await expect(volani.getByRole('button', { name: 'Jdu tam' })).toBeVisible();
+    await expect(volani.locator('[data-prvni]')).toBeFocused();
+    expect(zmeny).toEqual([]);
   } finally { await ukliditCekajici(page, id); }
 });

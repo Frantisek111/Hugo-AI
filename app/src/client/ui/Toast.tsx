@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { AlertTriangle, CheckCircle2, Info, OctagonAlert, X } from 'lucide-react';
 import { TONE_SOFT, type Tone } from './Badge';
 import { cn } from './cn';
+import { useUkoncitPredaniKodu } from './predaniKodu';
 
 export interface ToastAction {
   label: string;
@@ -127,8 +128,10 @@ export function ToastProvider({ children, pristup = '', vPanelu = false }: { chi
   const api = useMemo(() => ({ show, dismiss, undo }), [show, dismiss, undo]);
   const aplikace = useMemo(() => ({ api, umistit }), [api]);
   const uvnitr = vPanelu || !!cil;
+  const predani = useUkoncitPredaniKodu();
 
-  const zpravy = (blokace = '') => items.length ? (
+  // Čtečka nesmí během předání číst oznámení z jiné návštěvy ani za neprůhledným oknem.
+  const zpravy = (blokace = '') => items.length && !predani ? (
     <div className={uvnitr ? '' : 'pointer-events-none fixed inset-x-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-40 flex flex-col items-end gap-2 sm:left-auto sm:right-5 sm:w-[26rem] md:bottom-5'}>
       {items.map((t) => (
         <div

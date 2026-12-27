@@ -8,6 +8,7 @@ import { usePriSkryti } from '../ucty/heslo';
 import { textChyby, ucet, useUcet } from '../ucty/ucet';
 import { Badge, Button, Dialog, Field, TextInput, cn } from '../ui';
 import { blokovatAplikaci } from '../ui/overlay';
+import { useUkoncitPredaniKodu } from '../ui/predaniKodu';
 import { useAlerts } from './AlertsProvider';
 import { useReakce } from './reakce';
 import { BEZ_ZVUKU } from './zvuk';
@@ -166,12 +167,28 @@ function KartaPrivolani({ u, prvni }: { u: Upozorneni; prvni: boolean }) {
   );
 }
 
+/** Při čtení kódu je obrazovka otočená k rodině. Zobrazit podrobnosti a převzít volání jsou dvě různé akce. */
+function ZpetProPersonal({ ukoncit, velke }: { ukoncit: () => void; velke?: boolean }) {
+  const [chraneno, nastavit] = useState(true);
+  useEffect(() => {
+    const t = window.setTimeout(() => nastavit(false), 800);
+    return () => clearTimeout(t);
+  }, []);
+  return (
+    <Button size={velke ? 'lg' : 'md'} variant="primary" disabled={chraneno} onClick={ukoncit}
+      className={velke ? 'min-h-14 text-lg' : undefined}>
+      {velke ? 'Zobrazit přivolání' : 'Zobrazit pro personál'}
+    </Button>
+  );
+}
+
 /**
  * Přivolání sestry přes celou obrazovku. Zůstane, dokud na každé přivolání někdo neklikne „Jdu tam“; zvuk hraje celou dobu
  * a nejde ztlumit. Leží mimo kontejner #aplikace i mimo okna, takže ho nic nezakryje ani nezablokuje. Běží i na zamčené obrazovce.
  */
 export function PrivolaniOverlay() {
   const { privolani, zvuk } = useAlerts();
+  const ukoncitPredani = useUkoncitPredaniKodu();
   const zive = useLive();
   const koren = useRef<HTMLDivElement>(null);
   const otevreno = privolani.length > 0;
@@ -212,7 +229,7 @@ export function PrivolaniOverlay() {
       document.removeEventListener('keydown', tab, true);
       uvolnit();
     };
-  }, [otevreno]);
+  }, [otevreno, ukoncitPredani]);
 
   if (!otevreno) return null;
 
@@ -233,7 +250,15 @@ export function PrivolaniOverlay() {
           </h1>
         </div>
         {vypadek(zive) && <p role="alert" className="font-semibold">Poslední známý stav. {BEZ_SPOJENI}</p>}
-        {privolani.map((u, i) => (
+        {ukoncitPredani ? (
+          <section className="flex flex-col gap-3 rounded-lg bg-surface-1 p-4 text-text sm:p-6">
+            <h2 tabIndex={-1} data-prvni className="text-xl">
+              {naleh ? 'Naléhavé přivolání' : 'Čeká přivolání'}
+            </h2>
+            <p>Otočte obrazovku zpět k personálu. Zobrazením podrobností skryjete kód pro rodiče.</p>
+            <ZpetProPersonal velke ukoncit={ukoncitPredani} />
+          </section>
+        ) : privolani.map((u, i) => (
           <KartaPrivolani key={`${u.id}:${mimoNavstevu(u)}`} u={u} prvni={i === 0} />
         ))}
         {zvuk !== 'pripraven' ? (
@@ -291,6 +316,7 @@ export function VyreseniDialog({ u, onClose }: { u: Upozorneni | null; onClose: 
  */
 export function PrubehPrivolani() {
   const { probihajici, prosby } = useAlerts();
+  const ukoncitPredani = useUkoncitPredaniKodu();
   const { zamceno } = useUcet();
   const { snapshot } = useLive();
   const koren = useRef<HTMLDivElement>(null);
@@ -321,39 +347,50 @@ export function PrubehPrivolani() {
 
   if (prazdny) return null;
 
+  const nove = prosby.filter((u) => u.stav === 'nove').length;
   return (
     <>
       {/* Průsvitné stavové barvy karet potřebují neprůhledný podklad nad obsahem stránky. */}
       <div ref={koren} data-prubeh-privolani className="sticky top-0 z-40 bg-surface-1 max-md:max-h-[32dvh] max-md:overflow-y-auto max-md:overscroll-contain">
-        {prosby.map((u) => (
-          <ProsbaKarta key={u.id} u={u} zarizeni={mimoNavstevu(u) ? undefined : snapshot?.zarizeni.find((d) => d.id === u.zarizeni)} onVyresit={() => setVyresit(u.id)} />
-        ))}
-        <div role="status">
-        {probihajici.map((u) => {
-          const zarizeni = zamceno || mimoNavstevu(u) ? null : snapshot?.zarizeni.find((d) => d.id === u.zarizeni);
-          const Ikona = mimoNavstevu(u) ? Hand : DoorOpen;
-          return (
-            <div key={u.id} className="border-b border-ok/30 bg-ok/15 text-ok-ink">
-              <div className="mx-auto flex max-w-page flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2 sm:px-6">
-                <Ikona className="hidden h-5 w-5 shrink-0 sm:block" aria-hidden />
-                <p className="min-w-0 flex-1 basis-72 break-words">
-                  <strong>{mimoNavstevu(u) ? 'Převzal/a' : 'Jde'}: {u.jde_kdo ?? u.prevzal ?? 'někdo ze sester'}{u.jde_cas ? `, ${jenCas(u.jde_cas).slice(0, 5)}` : ''}.</strong>{' '}
-                  {u.domov ? `${textUpozorneni(u)} – ${popisMedvidka(u)}` : u.predchozi ? popisMedvidka(u) : <>{popisMedvidka(u, zarizeni)} volal sestru{zamceno ? '.' : `: ${textUpozorneni(u)}`}</>}
-                </p>
-                {zamceno ? (
-                  <span>Po odemknutí obrazovky potvrdíte „Vyřešeno“.</span>
-                ) : (
-                  <Button icon={<Check className="h-4 w-4" />} onClick={() => setVyresit(u.id)} className="border-ok bg-surface-1 text-ok-ink hover:bg-surface-2">
-                    Vyřešeno
-                  </Button>
-                )}
-              </div>
-            </div>
-          );
-        })}
-        </div>
+        {ukoncitPredani ? (
+          <div className={cn('flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2',
+            nove ? 'border-warn bg-warn/15' : 'border-border bg-surface-2')}>
+            <p role={nove ? 'alert' : 'status'} className="font-medium">
+              {nove === 1 ? 'Nová prosba' : nove ? 'Nové prosby (' + nove + ')' : 'Řeší se (' + (prosby.length + probihajici.length) + ')'}
+            </p>
+            <ZpetProPersonal ukoncit={ukoncitPredani} />
+          </div>
+        ) : <>
+          {prosby.map((u) => (
+            <ProsbaKarta key={u.id} u={u} zarizeni={mimoNavstevu(u) ? undefined : snapshot?.zarizeni.find((d) => d.id === u.zarizeni)} onVyresit={() => setVyresit(u.id)} />
+          ))}
+          <div role="status">
+            {probihajici.map((u) => {
+              const zarizeni = zamceno || mimoNavstevu(u) ? null : snapshot?.zarizeni.find((d) => d.id === u.zarizeni);
+              const Ikona = mimoNavstevu(u) ? Hand : DoorOpen;
+              return (
+                <div key={u.id} className="border-b border-ok/30 bg-ok/15 text-ok-ink">
+                  <div className="mx-auto flex max-w-page flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2 sm:px-6">
+                    <Ikona className="hidden h-5 w-5 shrink-0 sm:block" aria-hidden />
+                    <p className="min-w-0 flex-1 basis-72 break-words">
+                      <strong>{mimoNavstevu(u) ? 'Převzal/a' : 'Jde'}: {u.jde_kdo ?? u.prevzal ?? 'někdo ze sester'}{u.jde_cas ? `, ${jenCas(u.jde_cas).slice(0, 5)}` : ''}.</strong>{' '}
+                      {u.domov ? `${textUpozorneni(u)} – ${popisMedvidka(u)}` : u.predchozi ? popisMedvidka(u) : <>{popisMedvidka(u, zarizeni)} volal sestru{zamceno ? '.' : `: ${textUpozorneni(u)}`}</>}
+                    </p>
+                    {zamceno ? (
+                      <span>Po odemknutí obrazovky potvrdíte „Vyřešeno“.</span>
+                    ) : (
+                      <Button icon={<Check className="h-4 w-4" />} onClick={() => setVyresit(u.id)} className="border-ok bg-surface-1 text-ok-ink hover:bg-surface-2">
+                        Vyřešeno
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </>}
       </div>
-      {vybrane && <VyreseniDialog key={vybrane.id} u={vybrane} onClose={() => setVyresit(null)} />}
+      {!ukoncitPredani && vybrane && <VyreseniDialog key={vybrane.id} u={vybrane} onClose={() => setVyresit(null)} />}
     </>
   );
 }
