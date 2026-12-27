@@ -48,6 +48,17 @@ function vlastniRelace(request: FastifyRequest, volby: { iZamcena?: boolean } = 
   return p;
 }
 
+function sReviziUctu({ headers }: FastifyRequest): boolean {
+  return headers['x-hugo-pohled'] !== undefined || headers['x-hugo-ucet'] !== undefined;
+}
+
+function revizeUctu(request: FastifyRequest): string | undefined {
+  // Pouze původní klient bez obou hlaviček může změnu poslat bez revize.
+  if (!sReviziUctu(request)) return undefined;
+  const hodnota = request.headers['x-hugo-ucet'];
+  return typeof hodnota === 'string' ? hodnota : '';
+}
+
 const Hranice = z.union([z.string().date(), z.string().max(40).datetime({ offset: true, local: true })]);
 const DotazZaznamu = z.object({
   od: Hranice.optional(), do: Hranice.optional(),
@@ -127,21 +138,22 @@ export const uctyRoutes = (sluzba: SluzbaUctu, volby: { auditSoubor?: string } =
   const spravce = { onRequest: requireSpravce };
   type PodleId = { Params: { id: string } };
 
-  app.get('/api/uzivatele', spravce, async () => sluzba.seznam());
+  app.get('/api/uzivatele', spravce, async (request) => sluzba.seznam(sReviziUctu(request)));
 
-  app.post('/api/uzivatele', spravce, async (request) => sluzba.vytvorit(vlastniRelace(request), telo(NovyUzivatel, request.body)));
+  app.post('/api/uzivatele', spravce, async (request) =>
+    sluzba.vytvorit(vlastniRelace(request), telo(NovyUzivatel, request.body), sReviziUctu(request)));
 
   app.put<PodleId>('/api/uzivatele/:id', spravce, async (request) =>
-    sluzba.upravit(request.uzivatel!, request.params.id, telo(UpravaUzivatele.strict(), request.body)));
+    sluzba.upravit(request.uzivatel!, request.params.id, telo(UpravaUzivatele.strict(), request.body), revizeUctu(request)));
 
   app.post<PodleId>('/api/uzivatele/:id/reset-hesla', spravce, async (request) =>
-    sluzba.resetHesla(vlastniRelace(request), request.params.id));
+    sluzba.resetHesla(vlastniRelace(request), request.params.id, revizeUctu(request)));
 
   app.post<PodleId>('/api/uzivatele/:id/deaktivovat', spravce, async (request) =>
-    sluzba.deaktivovat(request.uzivatel!, request.params.id));
+    sluzba.deaktivovat(request.uzivatel!, request.params.id, revizeUctu(request)));
 
   app.post<PodleId>('/api/uzivatele/:id/aktivovat', spravce, async (request) =>
-    sluzba.aktivovat(request.uzivatel!, request.params.id));
+    sluzba.aktivovat(request.uzivatel!, request.params.id, revizeUctu(request)));
 
   /* ----------------------------------------------------- záznam činností */
 
