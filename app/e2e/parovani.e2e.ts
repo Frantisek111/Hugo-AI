@@ -138,13 +138,15 @@ test('výměna ukáže obě adresy a vyžádá novou kontrolu po změně cíle n
   expect(pozadavky[0].data).toMatchObject({ id, mac: nova, ceka_od: obnovenyCas, puvodni_mac: MEDVIDEK.mac, oddeleni: ODDELENI });
 });
 
-test('obnova vrácení patří stejnému medvídkovi a odpárování vyžaduje aktuální stav', async ({ page }) => {
+test('obnova vrácení patří stejnému medvídkovi a odpárování vyžaduje aktuální stav', async ({ page }, info) => {
   const { id, zadost, offline, poslat, odparovat, sekce, dialog, tlacitko, pokracovat, pozadavky } = await nastaveni(page);
+  await page.setViewportSize({ width: 320, height: 780 });
   pokracovat();
   await odparovat.click();
   await expect(tlacitko('Zrušit')).toBeFocused();
-  await expect(dialog).toContainText('Teď je offline');
-  await expect(dialog).toContainText('Odpárování nepotvrzuje smazání paměti');
+  await expect(dialog.getByText('Medvídek ztratí přístup k Centru. Teď je odpojený. Odpárování nepotvrzuje smazání paměti.', { exact: true })).toBeVisible();
+  await expect.poll(() => dialog.evaluate((d) => d.scrollWidth <= d.clientWidth && d.getBoundingClientRect().right <= innerWidth)).toBe(true);
+  await dialog.screenshot({ path: info.outputPath('odparovani-320.png'), animations: 'disabled' });
   await poslat({ spojeni: { [id]: { ...offline, nepotvrzeno: 'vratit' } }, cekajiciNaParovani: [{ ...zadost, mac: MEDVIDEK.mac }] });
   await expect(tlacitko('Odpárovat')).toHaveCount(0);
   await tlacitko('Zavřít').click();

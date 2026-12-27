@@ -70,7 +70,7 @@ export function falesnyLink(): FalesnyLink {
     } : undefined),
     prikaz: async (id, p) => {
       l.prikazy.push([id, p]);
-      return l.pripojene.has(id) ? l.odpoved : { ok: false, zprava: 'Medvídek je offline.' };
+      return l.pripojene.has(id) ? l.odpoved : { ok: false, zprava: 'Medvídek je odpojený.' };
     },
     posliConfig: (id, zmeny) => { l.configy.push([id, zmeny]); return l.pripojene.has(id); },
     overToken: (t) => (t === 'token-hugo-01' ? 'hugo-01' : null),

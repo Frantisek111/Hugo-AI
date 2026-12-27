@@ -23,9 +23,9 @@ export function vyhodnotit(r: PrikazVysledek, uspech: string): Vyhodnoceni {
 }
 
 export const FILTRY_STAVU = [
-  { value: 'online', label: 'Online' },
+  { value: 'online', label: 'Připojený' },
   { value: 'v_rozhovoru', label: 'V rozhovoru' },
-  { value: 'offline', label: 'Offline' },
+  { value: 'offline', label: 'Bez připojení' },
   { value: 'chyba', label: 'Chyba' },
   { value: 'volny', label: 'Volní, bez dítěte' },
   { value: 'vydany', label: 'U dítěte' },

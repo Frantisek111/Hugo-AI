@@ -122,10 +122,19 @@ describe('POST faze / souhrn / rict / jazyk', () => {
     s.link.pripojene.clear();
     for (const [cesta, telo] of [['faze', { faze: 'priprava' }], ['souhrn', undefined], ['rict', { text: 'a', hlas: 'sestra' }]] as const) {
       const r = await post(s, `/api/zarizeni/hugo-01/${cesta}`, telo);
-      expect([r.statusCode, r.json().chyba]).toEqual([409, 'Medvídek je offline.']);
+      expect([r.statusCode, r.json().chyba]).toEqual([409, 'Medvídek je odpojený.']);
     }
     expect(s.link.prikazy).toEqual([]);
     expect(s.ucty.zaznamy.filter((z) => ['faze', 'souhrn_vyzadan', 'zprava_diteti'].includes(z.akce))).toEqual([]);
+  });
+
+  it('odpojení během žádosti o souhrn vrátí 409 bez zápisu do činností', async () => {
+    const s = await server();
+    s.link.odpoved = { ok: false, zprava: 'Medvídek je odpojený.' };
+    const r = await post(s, '/api/zarizeni/hugo-01/souhrn', undefined);
+    expect(s.link.prikazy).toHaveLength(1);
+    expect([r.statusCode, r.json().chyba]).toEqual([409, 'Medvídek je odpojený.']);
+    expect(akce(s, 'souhrn_vyzadan')).toEqual([]);
   });
 
   it('odmítnutí medvídkem se vrátí a v záznamu je „nepotvrzeno"', async () => {

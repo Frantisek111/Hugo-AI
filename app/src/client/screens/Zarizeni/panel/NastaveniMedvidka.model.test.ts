@@ -11,6 +11,7 @@ describe('stavZmeny: co napsat pod ovládací prvek', () => {
   });
 
   it('offline medvídek: použije se po připojení', () => {
+    expect(TEXT_OFFLINE).toBe('Medvídek není připojený. Změna se projeví po připojení.');
     for (const spojeni of [null, { ...online, pripojeno: false }]) {
       expect(stavZmeny('hlasitost', { hodnota: 70, put: 'ok' }, spojeni)).toEqual({ text: TEXT_OFFLINE, tone: 'muted' });
       expect(stavZmeny('preruseni', { hodnota: 1, put: 'probiha' }, spojeni)?.text).toBe(TEXT_OFFLINE);
@@ -75,8 +76,8 @@ describe('jas: posuvník v %, medvídek 0–255', () => {
 
 describe('duvodBezZkousky', () => {
   it('offline a rozhovor zkoušku zakážou', () => {
-    expect(duvodBezZkousky(null)).toBe('Medvídek je offline.');
-    expect(duvodBezZkousky({ pripojeno: false, v_rozhovoru: false })).toBe('Medvídek je offline.');
+    expect(duvodBezZkousky(null)).toBe('Medvídek není připojený.');
+    expect(duvodBezZkousky({ pripojeno: false, v_rozhovoru: false })).toBe('Medvídek není připojený.');
     expect(duvodBezZkousky({ pripojeno: true, v_rozhovoru: true })).toMatch(/v rozhovoru/);
     expect(duvodBezZkousky({ pripojeno: true, v_rozhovoru: false })).toBeNull();
   });

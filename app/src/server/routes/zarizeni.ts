@@ -13,7 +13,7 @@ import { Device, DevicePatch, Procedura } from '../../shared/schema.js';
 import type { AkceCinnosti } from '../../shared/ucty.js';
 import type { PrikazVysledek } from '../../shared/udalosti.js';
 import { faze2 as hackyFaze2 } from '../events/hooks.js';
-import { link as spojka, type Link, type PrikazBezId } from '../link/index.js';
+import { MEDVIDEK_ODPOJEN, link as spojka, type Link, type PrikazBezId } from '../link/index.js';
 import { produkce } from '../podminky.js';
 import { storage, StorageError, validBody, type YamlStorage } from '../storage/index.js';
 import { BEZ_OPRAVNENI, requireSpravce, requireUzivatel, vidiOddeleni, zaznamenatCinnost } from '../ucty/pristup.js';
@@ -78,7 +78,6 @@ const Prikaz = z.discriminatedUnion('prikaz', [
 ]);
 
 const BEZ_DITETE = { CHILD_NAME: '', CHILD_AGE: '', pamet: [] as string[], jazyk: 'cs' as const, pas: false };
-const OFFLINE = 'Medvídek je offline.';
 
 export interface ZavislostiZarizeni {
   store: YamlStorage;
@@ -122,8 +121,8 @@ export const zarizeniRoutes: FastifyPluginAsync<Partial<ZavislostiZarizeni>> = a
     if (v.ok) return { ok: true, zprava: v.zprava, odlozeno: false };
     const spojeni = link.spojeni(id);
     const zprava = !spojeni ? 'Medvídek není spárovaný. Údaje jsou uložené.'
-      : spojeni.pripojeno ? 'Medvídek zatím nepotvrdil. Pošleme mu příkaz znovu, nejpozději po připojení.'
-        : 'Medvídek je offline. Údaje jsou uložené a pošlou se po připojení.';
+      : spojeni.pripojeno ? 'Medvídek příkaz zatím nepotvrdil. Pošleme ho znovu, nejpozději po připojení.'
+        : `${MEDVIDEK_ODPOJEN} Údaje jsou uložené a pošlou se po připojení.`;
     return { ok: true, odlozeno: true, zprava };
   }
 
@@ -288,9 +287,9 @@ export const zarizeniRoutes: FastifyPluginAsync<Partial<ZavislostiZarizeni>> = a
     const { navsteva, ...prikaz } = validBody(Prikaz, request.body);
     if (prikaz.prikaz === 'restart' && request.uzivatel!.role !== 'spravce') return reply.code(403).send({ chyba: BEZ_OPRAVNENI });
     overitPrikaz(id, navsteva);
-    if (!link.pripojeno(id)) throw new StorageError(409, OFFLINE);
+    if (!link.pripojeno(id)) throw new StorageError(409, MEDVIDEK_ODPOJEN);
     const { ok, zprava } = await link.prikaz(id, prikaz as PrikazBezId);
-    if (!ok && zprava === OFFLINE) throw new StorageError(409, OFFLINE);
+    if (!ok && zprava === MEDVIDEK_ODPOJEN) throw new StorageError(409, MEDVIDEK_ODPOJEN);
     // změny nastavení do záznamu činností (najít / začít / ukončit jsou jen úkony)
     const zmena = prikaz.prikaz === 'restart' ? 'restart' : prikaz.prikaz === 'hlasitost' ? `hlasitost ${prikaz.hodnota} %` : null;
     if (ok && zmena) zaznamenatCinnost(request, { akce: 'nastaveni_zmeneno', zarizeni: id, popis: `${store.requireDevice(id).nazev}: ${zmena}` });
@@ -304,9 +303,9 @@ export const zarizeniRoutes: FastifyPluginAsync<Partial<ZavislostiZarizeni>> = a
     request: FastifyRequest, id: string, prikaz: PrikazBezId, akce: AkceCinnosti, popis: string,
   ): Promise<PrikazVysledek> {
     const { nazev } = store.requireDevice(id);
-    if (!link.pripojeno(id)) throw new StorageError(409, OFFLINE);
+    if (!link.pripojeno(id)) throw new StorageError(409, MEDVIDEK_ODPOJEN);
     const { ok, zprava } = await link.prikaz(id, prikaz);
-    if (!ok && zprava === OFFLINE) throw new StorageError(409, OFFLINE);
+    if (!ok && zprava === MEDVIDEK_ODPOJEN) throw new StorageError(409, MEDVIDEK_ODPOJEN);
     zaznamenatCinnost(request, { akce, popis: `${nazev}: ${popis}${ok ? '' : ' (nepotvrzeno)'}`, zarizeni: id });
     return { ok, zprava };
   }
@@ -342,7 +341,7 @@ export const zarizeniRoutes: FastifyPluginAsync<Partial<ZavislostiZarizeni>> = a
     const { text, navsteva } = validBody(Kontext, request.body);
     overitPrikaz(id, navsteva);
     const { nazev } = store.requireDevice(id);
-    if (!link.posliConfig(id, { kontext: text })) throw new StorageError(409, OFFLINE);
+    if (!link.posliConfig(id, { kontext: text })) throw new StorageError(409, MEDVIDEK_ODPOJEN);
     zaznamenatCinnost(request, { akce: 'profil_odeslan', popis: `${nazev}: Profil pro HUGO ${text ? 'odeslán' : 'smazán'}`, zarizeni: id });
     return { ok: true, zprava: '' } satisfies PrikazVysledek;
   });
