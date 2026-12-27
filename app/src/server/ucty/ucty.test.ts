@@ -7,7 +7,7 @@ import path from 'node:path';
 import bcrypt from 'bcryptjs';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { NovyUzivatel, PrvniSpravce, SpravovanyUcet, UcetSHeslem, type ZaznamCinnosti } from '../../shared/ucty.js';
+import { Heslo, NovyUzivatel, PrihlasovaciHeslo, PrvniSpravce, SpravovanyUcet, UcetSHeslem, type ZaznamCinnosti } from '../../shared/ucty.js';
 import { zapsatCinnost } from '../audit.js';
 import { registerFaze2 } from '../events/hooks.js';
 import { davka, START, testovaciFaze2, udalost } from '../events/testovaci-jadro.js';
@@ -405,6 +405,48 @@ describe('obnova účtů', () => {
 });
 
 describe('přihlášení', () => {
+  it('měří celé heslo v bajtech UTF-8 a ponechá mezery i krátké heslo stávajícího účtu', () => {
+    expect(PrihlasovaciHeslo.parse(' x ')).toBe(' x ');
+    expect(Heslo.safeParse(' x ').success).toBe(false);
+    for (const presne of ['a'.repeat(72), ` ${'ř'.repeat(35)} `, '🐻'.repeat(18)]) {
+      expect(Buffer.byteLength(presne)).toBe(72);
+      for (const schema of [PrihlasovaciHeslo, Heslo]) {
+        expect(schema.parse(presne)).toBe(presne);
+        expect(schema.safeParse(presne + 'a').success).toBe(false);
+      }
+    }
+  });
+
+  it('vrací českou chybu u správného pole a nezkrátí přihlašovací údaje ani při odemčení', async () => {
+    const s = await server();
+    const dlouhe = 'ř'.repeat(37);
+    const chybaHesla = 'Heslo je příliš dlouhé. Limit je 72 bajtů. Písmeno „ř“ zabere dva.';
+    const chybaPinu = 'Zadejte čtyřmístný PIN.';
+    const odmitne = async (cesta: string, vstup: object, pole: string, chyba: string, cookie?: string) => {
+      const r = await s.volat('POST', '/api/ucet/' + cesta, cookie, vstup);
+      expect(r.statusCode).toBe(400);
+      expect(r.json()).toEqual({ chyba, pole: { [pole]: chyba } });
+      expect(r.headers['set-cookie']).toBeUndefined();
+    };
+    await odmitne('prvni-spravce', { ...SPRAVCE, heslo: dlouhe, heslo2: dlouhe }, 'heslo', chybaHesla);
+    const cookie = await s.zalozitSpravce();
+    for (const heslo of ['a'.repeat(73), dlouhe, 'x'.repeat(201)]) {
+      await odmitne('prihlasit', { osobni_cislo: SPRAVCE.osobni_cislo, heslo }, 'heslo', chybaHesla);
+    }
+    await odmitne('zmenit-heslo', { stare: dlouhe, nove: SPRAVCE.heslo }, 'stare', chybaHesla, cookie);
+    await odmitne('zmenit-heslo', { stare: SPRAVCE.heslo, nove: dlouhe }, 'nove', chybaHesla, cookie);
+    await odmitne('pin', { pin: '0123', heslo: dlouhe }, 'heslo', chybaHesla, cookie);
+    await odmitne('pin', { pin: '01234', heslo: SPRAVCE.heslo }, 'pin', chybaPinu, cookie);
+    expect((await s.volat('POST', '/api/ucet/pin', cookie, { pin: '0123', heslo: SPRAVCE.heslo })).statusCode).toBe(200);
+    await s.volat('POST', '/api/ucet/zamknout', cookie);
+    await odmitne('odemknout', { heslo: dlouhe }, 'heslo', chybaHesla, cookie);
+    for (const pin of ['01234', '0x123', ' 0123', '012']) {
+      await odmitne('odemknout', { pin }, 'pin', chybaPinu, cookie);
+    }
+    expect((await s.volat('GET', '/api/ucet/stav', cookie)).json().zamceno).toBe(true);
+    expect((await s.volat('POST', '/api/ucet/odemknout', cookie, { pin: '0123' })).json().zamceno).toBe(false);
+  });
+
   it('pro prvního správce i další účty zachová původní formát a délku 2 až 30 znaků', () => {
     for (const [osobni_cislo, platne] of [
       ['A', false], ['A1', true], ['A'.repeat(30), true], ['A'.repeat(31), false], ['Archiv/1', false],

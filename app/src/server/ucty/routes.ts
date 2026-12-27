@@ -1,7 +1,7 @@
 /** /api/ucet/*, /api/uzivatele* a /api/zaznam-cinnosti (tabulka cest v shared/ucty.ts). */
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { Heslo, LIMIT_ZAZNAMU, NovyUzivatel, Pin, PrihlasovaciCislo, PrvniSpravce, UpravaUzivatele } from '../../shared/ucty.js';
+import { Heslo, LIMIT_ZAZNAMU, NovyUzivatel, Pin, PrihlasovaciCislo, PrihlasovaciHeslo, PrvniSpravce, UpravaUzivatele } from '../../shared/ucty.js';
 import { AUDIT_SOUBOR, cinnostiCsv, nacistCinnosti, type FiltrCinnosti } from '../audit.js';
 import { requireLocalRequest, sendApiError } from '../routes/stav.js';
 import {
@@ -12,11 +12,11 @@ import { zachytitPristup, ZmenaPohledu, type NovePrihlaseni, type Prihlaseny, ty
 import { ChybaUctu } from './uloziste.js';
 
 // u přihlášení záměrně jen meze délky: tvar neprozradí, jestli účet existuje
-const Prihlaseni = z.object({ osobni_cislo: PrihlasovaciCislo, heslo: z.string().min(1).max(200) }).strict();
-const Odemceni = z.object({ pin: z.string().max(20).optional(), heslo: z.string().max(200).optional() }).strict()
+const Prihlaseni = z.object({ osobni_cislo: PrihlasovaciCislo, heslo: PrihlasovaciHeslo }).strict();
+const Odemceni = z.object({ pin: Pin.optional(), heslo: PrihlasovaciHeslo.optional() }).strict()
   .refine((v) => (v.pin === undefined) !== (v.heslo === undefined), 'Zadejte PIN nebo heslo.');
-const ZmenaHesla = z.object({ stare: z.string().min(1, 'Zadejte staré heslo.').max(200), nove: Heslo }).strict();
-const NastaveniPinu = z.object({ pin: Pin.nullable(), heslo: z.string().min(1, 'Zadejte heslo.').max(200) }).strict();
+const ZmenaHesla = z.object({ stare: PrihlasovaciHeslo, nove: Heslo }).strict();
+const NastaveniPinu = z.object({ pin: Pin.nullable(), heslo: PrihlasovaciHeslo }).strict();
 
 /** hlášky u polí, hodnoty se nikdy nevracejí zpět */
 function telo<T extends z.ZodTypeAny>(schema: T, vstup: unknown): z.output<T> {

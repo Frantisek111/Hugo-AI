@@ -1,4 +1,13 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+
+async function overitDlouheHeslo(page: Page, pole: Locator) {
+  const zprava = 'Heslo je příliš dlouhé. Limit je 72 bajtů. Písmeno „ř“ zabere dva.';
+  await expect(page.getByRole('alert').filter({ hasText: zprava })).toHaveText(zprava);
+  await expect(pole).toHaveAttribute('aria-invalid', 'true');
+  await expect(pole).toHaveAttribute('type', 'password');
+  await expect(pole).toBeFocused();
+  await expect(pole).toBeInViewport();
+}
 
 // Odpovědi na této stránce nahrazujeme, aby starší čísla nevyžadovala změnu účtů Centra.
 const ucet = {
@@ -18,6 +27,7 @@ for (const [zarizeni, url, prepnout] of [
         localStorage.setItem('jina-volba', 'zachovat');
       });
       const cislo = zamceno ? 'Archiv/'.padEnd(60, 'X') : 'A';
+      const presne72 = ` ${'ř'.repeat(35)} `;
       const zapisy: string[] = [];
       await page.route('**/api/**', (route) => {
         const req = route.request();
@@ -27,7 +37,7 @@ for (const [zarizeni, url, prepnout] of [
           prvniSpusteni: false, zamceno, uzivatel: zamceno ? ucet : null,
           revize_pohledu: zamceno ? '00000000-0000-4000-8000-000000000001' : undefined,
         } });
-        if (cesta === '/api/ucet/prihlasit' && req.postDataJSON().osobni_cislo === cislo) {
+        if (cesta === '/api/ucet/prihlasit' && req.postDataJSON().osobni_cislo === cislo && req.postDataJSON().heslo === presne72) {
           return route.fulfill({ json: {
             prvniSpusteni: false, zamceno: false, revize_pohledu: '00000000-0000-4000-8000-000000000002',
             uzivatel: { ...ucet, id: 'obnoveny', osobni_cislo: cislo },
@@ -41,7 +51,8 @@ for (const [zarizeni, url, prepnout] of [
       const pole = page.getByLabel('Osobní číslo', { exact: true });
       await expect(pole).toBeFocused();
       await expect(pole).toHaveValue('');
-      await page.getByLabel('Heslo', { exact: true }).fill('zkusebni-heslo');
+      const heslo = page.getByLabel('Heslo', { exact: true });
+      await heslo.fill('zkusebni-heslo');
       await pole.fill('   ');
       await pole.press('Enter');
       await expect(page.getByRole('alert')).toHaveText('Zadejte osobní číslo.');
@@ -54,8 +65,20 @@ for (const [zarizeni, url, prepnout] of [
       await page.screenshot({ path: info.outputPath('osobni-cislo.png'), fullPage: true });
 
       await pole.fill(`  ${cislo}  `);
+      await heslo.fill('ř'.repeat(37));
+      await heslo.press('Enter');
+      await overitDlouheHeslo(page, heslo);
+      expect(zapisy).toEqual([]);
+      if (zamceno) await expect(page.getByRole('dialog')).toBeVisible();
+      await heslo.fill(presne72);
       await page.getByRole('button', { name: 'Přihlásit', exact: true }).click();
       await expect(page.getByRole('heading', { name: 'Nastavte si vlastní heslo' })).toBeVisible();
+      const nove = page.getByLabel('Nové heslo', { exact: true });
+      await page.getByLabel('Dočasné heslo', { exact: true }).fill('docasne-heslo');
+      await nove.fill('x'.repeat(201));
+      await page.getByLabel('Nové heslo znovu', { exact: true }).fill('x'.repeat(201));
+      await page.getByRole('button', { name: /^Uložit heslo/ }).click();
+      await overitDlouheHeslo(page, nove);
       expect(zapisy).toEqual(['/api/ucet/prihlasit']);
       expect(await page.evaluate(() => [localStorage.getItem('hugo-osobni-cislo'), localStorage.getItem('jina-volba')])).toEqual([null, 'zachovat']);
     });
@@ -104,6 +127,10 @@ for (const [zarizeni, url, prepnout] of [
         await expect(cislo).toHaveValue('');
         await cislo.fill(ucet.osobni_cislo);
       }
+      await heslo.fill('x'.repeat(73));
+      await potvrdit.click();
+      await overitDlouheHeslo(page, heslo);
+      expect(pokusy).toBe(0);
       await heslo.fill('zkusebni-heslo');
       try {
         await potvrdit.click();
