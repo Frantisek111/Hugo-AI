@@ -15,11 +15,15 @@
         <p>Připojte se k Wi-Fi oddělení a ověřte adresu se správcem.</p>
       </header>
       <p id="test-info" hidden>Testovací aplikace. Používejte jen smyšlené údaje.</p>
-      <form class="panel" novalidate>
+      <div id="spousteni" class="panel" role="status">
+        <p>Načítám adresu Centra. Pokud se nezobrazí, zkuste stránku načíst znovu nebo požádejte o pomoc správce.</p>
+        <a href="./index.html">Načíst znovu</a>
+      </div>
+      <form class="panel" hidden novalidate>
         <label for="server">Adresa centra</label>
         <output id="provozni-adresa" hidden></output>
         <input id="server" hidden name="server" type="text" inputmode="url" autocomplete="off" spellcheck="false"
-          autocapitalize="none" enterkeyhint="go" placeholder="https://centrum.nemocnice.cz" aria-describedby="address-help error" required>
+          autocapitalize="none" enterkeyhint="go" placeholder="192.168.10.8" aria-describedby="address-help error" required>
         <small id="address-help">Tato instalace se připojí jen k uvedenému Centru přes HTTPS.</small>
         <p id="target" hidden></p>
         <p id="error" role="alert" tabindex="-1" hidden></p>

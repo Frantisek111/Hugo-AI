@@ -130,6 +130,14 @@ button:disabled { opacity: 0.6; }
 .seznam button b { flex: none; color: var(--brand); font-size: 0.9375rem; font-weight: 800; }
 input[aria-invalid="true"] { border-color: var(--err); }
 #target { background: var(--card); padding: .5rem .75rem; border-inline-start: 3px solid var(--rule-2); font-size: .9375rem; }
+#spousteni a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 3rem;
+  color: var(--brand);
+  font-weight: 600;
+  text-underline-offset: .2em;
+}
 #progress:empty, #hledani-stav:empty { display: none; }
 #error { color: var(--err); background: var(--err-soft); padding: 0.75rem 0.875rem; border-radius: 12px; font-weight: 800; font-size: 0.9375rem; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
