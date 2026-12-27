@@ -51,6 +51,60 @@ const makety = {
     }`,
 };
 
+// JDK neobsahuje androidí org.json. Tato náhrada předá podle klíče připravený strom hodnot.
+// Skutečný AlertStream čte řádky SSE a ověřuje celý snímek i změny. Parser JSON vyžaduje telefon.
+const maketyJson = {
+  'JSONException.java': `package org.json;
+    public class JSONException extends Exception {}`,
+  'JSONObject.java': `package org.json;
+    import java.util.HashMap;
+    import java.util.Map;
+    public class JSONObject {
+      private static final Map<String, JSONObject> fixtures = new HashMap<>();
+      private final Map<String, Object> values;
+      public JSONObject() { values = new HashMap<>(); }
+      public JSONObject(String key) throws JSONException {
+        JSONObject fixture = fixtures.get(key.trim());
+        if (fixture == null) throw new JSONException();
+        values = fixture.values;
+      }
+      public String register() {
+        String key = "test-" + fixtures.size();
+        fixtures.put(key, this);
+        return key;
+      }
+      public JSONObject put(String name, Object value) { values.put(name, value); return this; }
+      public Object opt(String name) { return values.get(name); }
+      public boolean has(String name) { return values.containsKey(name); }
+      public JSONObject getJSONObject(String name) throws JSONException {
+        if (opt(name) instanceof JSONObject object) return object;
+        throw new JSONException();
+      }
+      public JSONArray getJSONArray(String name) throws JSONException {
+        if (opt(name) instanceof JSONArray array) return array;
+        throw new JSONException();
+      }
+    }`,
+  'JSONArray.java': `package org.json;
+    public class JSONArray {
+      private final Object[] values;
+      public JSONArray(Object... values) { this.values = values; }
+      public int length() { return values.length; }
+      public JSONObject getJSONObject(int i) throws JSONException {
+        if (values[i] instanceof JSONObject object) return object;
+        throw new JSONException();
+      }
+    }`,
+};
+
+function ulozitMakety(tmp, tridy) {
+  return Object.entries(tridy).map(([nazev, zdroj]) => {
+    const soubor = join(tmp, nazev);
+    writeFileSync(soubor, zdroj);
+    return soubor;
+  });
+}
+
 for (const edice of ['mobile', 'mobile-v2']) {
   const cesta = soubor => fileURLToPath(new URL('../../' + edice + '/' + soubor, import.meta.url));
   const precist = soubor => readFileSync(cesta('native/' + soubor), 'utf8');
@@ -75,11 +129,7 @@ for (const edice of ['mobile', 'mobile-v2']) {
   test(edice + ' • Java ověřuje adresu, uloženou relaci, přesměrování a čtení cookie', () => {
     const tmp = mkdtempSync(join(tmpdir(), 'hugo-test-'));
     try {
-      const soubory = Object.entries(makety).map(([nazev, zdroj]) => {
-        const soubor = join(tmp, nazev);
-        writeFileSync(soubor, zdroj);
-        return soubor;
-      });
+      const soubory = ulozitMakety(tmp, makety);
       execFileSync('javac', ['-encoding', 'UTF-8', '-d', tmp, ...soubory, cesta('native/java/ServerAddress.java'),
         fileURLToPath(new URL('ServerAddressTest.java', import.meta.url))]);
       execFileSync('java', ['-ea', '-cp', tmp, 'cz.hugo.centrum.ServerAddressTest', edice]);
@@ -88,12 +138,14 @@ for (const edice of ['mobile', 'mobile-v2']) {
     }
   });
 
-  test(edice + ' • přivolání přebírá jen viditelná a připravená stránka do pěti sekund od kontroly', () => {
+  test(edice + ' • Java ověřuje platnost stránky, snímek přivolání a změnu účtu', () => {
     const tmp = mkdtempSync(join(tmpdir(), 'hugo-volani-'));
     try {
-      execFileSync('javac', ['-encoding', 'UTF-8', '-d', tmp, cesta('native/java/WebCallState.java'),
+      const soubory = ulozitMakety(tmp, maketyJson);
+      execFileSync('javac', ['-encoding', 'UTF-8', '-d', tmp, ...soubory, cesta('native/java/WebCallState.java'),
+        cesta('native/java/AlertStream.java'),
         fileURLToPath(new URL('WebCallStateTest.java', import.meta.url))]);
-      const probe = execFileSync('java', ['-ea', '-cp', tmp, 'cz.hugo.centrum.WebCallStateTest'], { encoding: 'utf8' });
+      const probe = execFileSync('java', ['-ea', '-cp', tmp, 'cz.hugo.centrum.WebCallStateTest', edice], { encoding: 'utf8' });
       for (const visibilityState of ['visible', 'hidden', 'prerender']) {
         for (const flags of [0, 1, 2, 3]) {
           const document = {
@@ -157,9 +209,20 @@ for (const edice of ['mobile', 'mobile-v2']) {
     assert.match(sluzba, /setRequestProperty\("Cookie", source\.cookie\)/);
     assert.match(sluzba, /main\.post\(\(\) -> source\.deliver\(syncSession\(\), update\)\)/);
     assert.match(sluzba, /postUpdate\(\(\) -> publish\(calls/);
-    assert.match(sluzba, /startForeground\(LINK_ID, persistent\(false\)\)/);
+  });
+
+  test(edice + ' • služba běží v popředí, spojení potvrdí až úplný snímek', () => {
+    const sluzba = precist('java/VolaniService.java');
+    assert.match(sluzba, /int onStartCommand\([^)]*\) \{\s*startForeground\(LINK_ID, persistent\(pripojeno\)\);\s*syncSession\(\)/);
     assert.match(sluzba, /"Čekám na spojení s Centrem\."/);
-    assert.match(sluzba, /status == 200 [^]*?text\/event-stream[^]*?postUpdate\(\(\) -> \{[^]*?spojeni\(true\)/);
+    assert.match(sluzba, /postDelayed\(monitor\.initialTimeout, 15_000\)/);
+    assert.match(sluzba, /initialTimeout = this::close/);
+    assert.match(sluzba, /void close\(\) \{[^]*?closed = true;[^]*?current\.disconnect\(\)/);
+    assert.match(sluzba, /ServerAddress\.request\(origin, ServerAddress\.EVENTS, 35_000\)/);
+    const pripojeni = sluzba.split('private final class Monitor')[1].split('private PendingIntent')[0];
+    assert.match(pripojeni, /status == 200 [^]*?text\/event-stream[^]*?new AlertStream\(\)\.listen/);
+    assert.doesNotMatch(pripojeni, /spojeni\(true\)|pause = 800|clearSession\(\)/);
+    assert.match(sluzba, /void publish\([^\n]*\{\s*if \(monitor == null \|\| monitor\.closed\) return;[^]*?removeCallbacks\(monitor\.initialTimeout\);\s*pause = 800;\s*spojeni\(true\)/);
     assert.match(sluzba, /finally \{[^]*?postUpdate\(\(\) -> \{[^]*?spojeni\(false\)[^]*?postDelayed\(reconnect, pause\)/);
   });
 

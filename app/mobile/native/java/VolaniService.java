@@ -132,7 +132,7 @@ public final class VolaniService extends Service {
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
-        if (session == null) startForeground(LINK_ID, persistent(false));
+        startForeground(LINK_ID, persistent(pripojeno));
         syncSession();
         return START_NOT_STICKY;
     }
@@ -153,6 +153,8 @@ public final class VolaniService extends Service {
 
     private void connect(Session current) {
         monitor = new Monitor(current);
+        // Centrum posílá snímek ihned. Ani průběžná data nesmí prodloužit čekání za první ping.
+        main.postDelayed(monitor.initialTimeout, 15_000);
         monitor.start();
     }
 
@@ -160,6 +162,8 @@ public final class VolaniService extends Service {
     private final class Monitor extends Thread {
         private final Session source;
         private volatile HttpURLConnection connection;
+        private final Runnable initialTimeout = this::close;
+        private boolean closed; // jen hlavní vlákno
 
         Monitor(Session source) {
             super("hugo-nurse-calls");
@@ -171,6 +175,8 @@ public final class VolaniService extends Service {
         }
 
         void close() {
+            main.removeCallbacks(initialTimeout);
+            closed = true;
             interrupt();
             HttpURLConnection current = connection;
             if (current != null) current.disconnect();
@@ -191,10 +197,6 @@ public final class VolaniService extends Service {
                 String type = current.getContentType();
                 if (status == 200 && type != null && type.startsWith("text/event-stream")) {
                     try (BufferedReader reader = new BufferedReader(new InputStreamReader(current.getInputStream(), StandardCharsets.UTF_8))) {
-                        postUpdate(() -> {
-                            pause = 800;
-                            spojeni(true);
-                        });
                         new AlertStream().listen(reader, calls -> postUpdate(() -> publish(calls)));
                     }
                 }
@@ -204,6 +206,7 @@ public final class VolaniService extends Service {
                 if (connection != null) connection.disconnect();
                 boolean denied = status == 401 || status == 403;
                 postUpdate(() -> {
+                    main.removeCallbacks(initialTimeout);
                     monitor = null;
                     spojeni(false);
                     if (denied) {
@@ -224,6 +227,13 @@ public final class VolaniService extends Service {
     }
 
     private void publish(Map<String, Integer> calls) {
+        if (monitor == null || monitor.closed) return;
+        // První zpráva od AlertStream je vždy celý ověřený snímek.
+        if (!pripojeno) {
+            main.removeCallbacks(monitor.initialTimeout);
+            pause = 800;
+            spojeni(true);
+        }
         boolean newlyUrgent = calls.entrySet().stream().anyMatch(entry ->
             entry.getValue() > previous.getOrDefault(entry.getKey(), 0));
         previous = calls;
