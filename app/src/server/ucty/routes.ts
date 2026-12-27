@@ -1,13 +1,14 @@
 /** /api/ucet/*, /api/uzivatele* a /api/zaznam-cinnosti (tabulka cest v shared/ucty.ts). */
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { Heslo, NovyUzivatel, Pin, PrihlasovaciCislo, PrvniSpravce, UpravaUzivatele } from '../../shared/ucty.js';
+import { Heslo, LIMIT_ZAZNAMU, NovyUzivatel, Pin, PrihlasovaciCislo, PrvniSpravce, UpravaUzivatele } from '../../shared/ucty.js';
 import { AUDIT_SOUBOR, cinnostiCsv, nacistCinnosti, type FiltrCinnosti } from '../audit.js';
 import { requireLocalRequest, sendApiError } from '../routes/stav.js';
 import {
-  COOKIE, naPocitaciCentra, NEPRIHLASEN, odmitnoutZmenuPohledu, prihlasenyZPozadavku, requireSpravce, tokenZCookie, ZAMCENO,
+  COOKIE, naPocitaciCentra, NEPRIHLASEN, odmitnoutZmenuPohledu, overitPohledExportu,
+  prihlasenyZPozadavku, requireSpravce, tokenZCookie, ZAMCENO, zaznamenatPovinne,
 } from './pristup.js';
-import { ZmenaPohledu, type NovePrihlaseni, type Prihlaseny, type SluzbaUctu } from './sluzba.js';
+import { zachytitPristup, ZmenaPohledu, type NovePrihlaseni, type Prihlaseny, type SluzbaUctu } from './sluzba.js';
 import { ChybaUctu } from './uloziste.js';
 
 // u přihlášení záměrně jen meze délky: tvar neprozradí, jestli účet existuje
@@ -47,13 +48,18 @@ function vlastniRelace(request: FastifyRequest, volby: { iZamcena?: boolean } = 
   return p;
 }
 
-/** „2026-11-28“ = celý den v místním čase; jinak musí jít o platný čas */
+const Hranice = z.union([z.string().date(), z.string().max(40).datetime({ offset: true, local: true })]);
+const DotazZaznamu = z.object({
+  od: Hranice.optional(), do: Hranice.optional(),
+  uzivatel: z.string().min(1).max(60).refine((id) => id === id.trim()).optional(),
+  format: z.enum(['json', 'csv']).optional(),
+}).strict();
+
+/** Nejprve ověřit kalendářní datum. Date by jinak například 31. duben posunul do května. */
 function mez(hodnota: string | undefined, konecDne: boolean): string | undefined {
-  if (!hodnota) return undefined;
-  const den = /^(\d{4})-(\d{2})-(\d{2})$/.exec(hodnota);
-  const cas = den
-    ? new Date(Number(den[1]), Number(den[2]) - 1, Number(den[3]), ...(konecDne ? [23, 59, 59, 999] : [0, 0, 0, 0]) as [number, number, number, number])
-    : new Date(hodnota);
+  if (hodnota === undefined) return undefined;
+  // Bez časového pásma znamená datum celý místní den i při přechodu na letní čas.
+  const cas = new Date(hodnota.length === 10 ? hodnota + (konecDne ? 'T23:59:59.999' : 'T00:00:00.000') : hodnota);
   if (Number.isNaN(cas.getTime())) throw new ChybaUctu(400, 'Neplatné datum.');
   return cas.toISOString();
 }
@@ -140,13 +146,44 @@ export const uctyRoutes = (sluzba: SluzbaUctu, volby: { auditSoubor?: string } =
   /* ----------------------------------------------------- záznam činností */
 
   app.get<{ Querystring: Record<string, unknown> }>('/api/zaznam-cinnosti', spravce, async (request, reply) => {
-    const q = telo(z.object({
-      od: z.string().max(40).optional(), do: z.string().max(40).optional(),
-      uzivatel: z.string().max(60).optional(), format: z.enum(['json', 'csv']).optional(),
-    }), request.query);
-    const filtr: FiltrCinnosti = { od: mez(q.od, false), do: mez(q.do, true), uzivatel: q.uzivatel || undefined };
-    const zaznamy = nacistCinnosti(filtr, 5000, volby.auditSoubor ?? AUDIT_SOUBOR);
+    const dotaz = DotazZaznamu.safeParse(request.query);
+    if (!dotaz.success) throw new ChybaUctu(400, 'Zkontrolujte období, uživatele a formát záznamu.');
+    const q = dotaz.data;
+    const filtr: FiltrCinnosti = { od: mez(q.od, false), do: mez(q.do, true), uzivatel: q.uzivatel };
+    if (filtr.od && filtr.do && Date.parse(filtr.od) > Date.parse(filtr.do)) {
+      throw new ChybaUctu(400, 'Konec období nesmí být před začátkem.');
+    }
+    if (q.format === 'csv' && !overitPohledExportu(request, reply)) return reply;
+    if (q.uzivatel !== undefined && !sluzba.uloziste.podleId(q.uzivatel)) {
+      throw new ChybaUctu(400, 'Vyberte uživatele ze seznamu.');
+    }
+    const overit = zachytitPristup(vlastniRelace(request));
+    const rizeni = new AbortController();
+    const zrusit = () => rizeni.abort();
+    request.raw.once('aborted', zrusit);
+    reply.raw.once('close', zrusit);
+    let zaznamy;
+    try {
+      if (request.raw.aborted || reply.raw.destroyed) zrusit();
+      zaznamy = await nacistCinnosti(filtr, LIMIT_ZAZNAMU, volby.auditSoubor ?? AUDIT_SOUBOR, rizeni.signal);
+      if (request.raw.aborted || reply.raw.destroyed) zrusit();
+      rizeni.signal.throwIfAborted();
+    } catch (e) {
+      if (!rizeni.signal.aborted) throw e;
+      reply.hijack(); // Klient odešel, nic neposílat ani nezapisovat jako export.
+      return;
+    } finally {
+      request.raw.off('aborted', zrusit);
+      reply.raw.off('close', zrusit);
+    }
+    // Mezi bloky mohl správce odejít, zamknout obrazovku nebo přijít o oprávnění.
+    overit(prihlasenyZPozadavku(request));
     if (q.format !== 'csv') return zaznamy;
+    if (!overitPohledExportu(request, reply)) return reply;
+    // Událost patří až do dalšího čtení. Pokud ji nelze uložit, soubor nevydáme.
+    zaznamenatPovinne(request, {
+      akce: 'export_zaznamu', popis: `Export záznamu činností do CSV (počet řádků ${zaznamy.length})`,
+    });
     return reply.type('text/csv; charset=utf-8')
       .header('X-Content-Type-Options', 'nosniff')
       .header('Content-Disposition', 'attachment; filename="zaznam-cinnosti.csv"')
