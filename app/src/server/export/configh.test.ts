@@ -10,7 +10,7 @@ import { NASTAVENI_VZOR } from '../paths.js';
 import { testovaciUcty } from '../ucty/testovaci.js';
 import { exportRoutes } from '../routes/export.js';
 import { YamlStorage } from '../storage/index.js';
-import { generateConfigH, sketchOverrides } from './configh.js';
+import { firmwareSecrets, generateConfigH, sketchOverrides } from './configh.js';
 
 const testEnv = vi.hoisted(() => ({ FIRMWARE_DIR: '', ANTHROPIC_API_KEY: 'test-only-placeholder' }));
 vi.mock('../secrets.js', async (importOriginal) => ({
@@ -35,6 +35,42 @@ const placeholderSecrets = {
 };
 
 describe('export config.h', () => {
+  it('bez jednoznačného profilu nečte ani nemaskuje žádné heslo Wi-Fi', () => {
+    const cteni: string[] = [];
+    const env = new Proxy({ WIFI_PASS_PROFIL: 'test-offline', WIFI_PASS_DOMOV: 'test-network' }, {
+      get(target, key, receiver) {
+        if (typeof key === 'string' && key.startsWith('WIFI_PASS_')) cteni.push(key);
+        return Reflect.get(target, key, receiver);
+      },
+    });
+    const domov = { nazev: 'Domov', ssid: '  Testovací síť  ' };
+    vi.stubEnv('NODE_ENV', 'production');
+    try {
+      for (const [wifi_profil, wifi_profily] of [
+        ['', [domov]], ['Domov', []], ['Domov', [{ ...domov, ssid: '   ' }]],
+        ['Domov', [domov, domov]], ['Domov', [domov, { ...domov, nazev: 'Dómov' }]],
+      ] as const) {
+        const d = { ...device, wifi_profil };
+        const s = { ...settings, wifi_profily: [...wifi_profily] };
+        const tajne = firmwareSecrets(d, s, env);
+        expect(tajne).toMatchObject({ ssid: '', values: { WIFI_PASS: '' } });
+        expect(tajne.missing.some((key) => key.startsWith('WIFI_PASS'))).toBe(false);
+        for (const mask of [true, false]) {
+          const text = generateConfigH(d, s, env, { mask });
+          expect(text).toMatch(/^#define WIFI_SSID\s+""$/m);
+          expect(text).toMatch(/^#define WIFI_PASS\s+""$/m);
+          expect(text).not.toMatch(/test-offline|test-network/);
+        }
+      }
+      expect(cteni).toEqual([]);
+      const d = { ...device, wifi_profil: domov.nazev };
+      const s = { ...settings, wifi_profily: [domov] };
+      expect(firmwareSecrets(d, s, env)).toMatchObject({ ssid: domov.ssid, values: { WIFI_PASS: 'test-network' } });
+      expect(cteni).toEqual(['WIFI_PASS_DOMOV']);
+      expect(firmwareSecrets(d, s, {}).missing).toContain('WIFI_PASS_DOMOV');
+    } finally { vi.unstubAllEnvs(); }
+  });
+
   it('pro výchozí hugo-01 zachová přesný tvar referenčního firmware', () => {
     expect(generateConfigH(device, settings, placeholderSecrets, { mask: false })).toBe(reference);
   });
