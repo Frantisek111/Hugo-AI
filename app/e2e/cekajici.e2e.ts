@@ -1,6 +1,6 @@
 /** Celé předání od přípravy doma po vrácení medvídka ve zkušební ordinaci. */
 import { expect, test, type Page } from '@playwright/test';
-import { MEDVIDEK, ODDELENI, SESTRA, pripravit, prihlasitUI, rodic } from './pomocnici';
+import { MEDVIDEK, ODDELENI, SESTRA, pripravit, prihlasitUI, rodic, ukliditCekajici } from './pomocnici';
 
 let medvidek: string;
 test.beforeAll(async () => { medvidek = (await pripravit()).medvidek; });
@@ -29,7 +29,7 @@ async function uklidit(page: Page, id: string) {
   if (stav.navstevy?.[medvidek]?.id === id) {
     await page.request.post('/api/zarizeni/' + medvidek + '/vratit', { data: { navsteva: id } });
   } else {
-    await page.request.post('/api/navstevy/' + id + '/uzavrit');
+    await ukliditCekajici(page, id);
   }
 }
 

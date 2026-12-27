@@ -151,8 +151,10 @@ async function predat(volat: Volat, ws: WebSocket, id: string, signal: AbortSign
   const cesta = 'zarizeni/' + encodeURIComponent(id);
   const { id: navsteva } = await volat<{ id: string }>('navstevy', { ...diteti, oddeleni });
   const nav = 'navstevy/' + encodeURIComponent(navsteva);
+  let revize: string | null = null;
   try {
     const pozvanka = await volat<PozvankaRodice>(nav + '/rodic', {});
+    revize = pozvanka.revize;
     signal.throwIfAborted();
     const vydani = await volat<PrikazVysledek>(cesta + '/vydat', { ...diteti, zacit: false, jazyk: 'cs', navsteva });
     if (!vydani.ok || vydani.odlozeno) throw new ChybaUkazky('Medvídek nepotvrdil vydání.');
@@ -168,7 +170,7 @@ async function predat(volat: Volat, ws: WebSocket, id: string, signal: AbortSign
       const vraceni = await volat<PrikazVysledek>(cesta + '/vratit', { navsteva });
       cekame = !vraceni.ok || !!vraceni.odlozeno;
     }
-    await volat(nav + '/uzavrit', {});
+    await volat(nav + '/uzavrit', { revize });
     console.log('Ukázková návštěva skončila. Přístup rodiče je zrušený.');
     if (cekame) throw new ChybaUkazky('Ukončení návštěvy se uložilo. Medvídek zatím nepotvrdil vymazání paměti.');
   }

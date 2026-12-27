@@ -11,9 +11,11 @@ Přesné dvojice metod a cest uvádí [seznam pro tunel](../relay/cesty.json). N
 ## Návštěva na oddělení
 
 1. Personál v Centru založí návštěvu a zvolí **Pozvat rodiče**. Před předáním kódu zkontroluje dítě a vyšetření. Ukáže rodiči také celou adresu z pole `qr.url`. Stejně postupuje u samostatného aktivačního kódu pro zápůjčku. Rodič před připojením nebo volbou PINu porovná adresu i kód s údaji na obrazovce Centra.
-2. První `POST /api/navstevy/:id/rodic` v interním API přijímá `{"revize":null}`. Odpověď obsahuje `kod`, `vyprsi`, `revize` a `qr`. Do QR kódu patří pouze adresa a kód. Při nahrazení i při `DELETE` na stejné cestě musí personál odeslat aktuální hodnotu `revize`. Odpověď 409 znamená, že je nutné načíst pozvánku znovu.
+2. První `POST /api/navstevy/:id/rodic` v interním API přijímá `{"revize":null}`. Odpověď obsahuje `navsteva`, `kod`, `vyprsi`, `revize` a `qr`. Číslo návštěvy ověřuje obrazovka personálu. Do QR kódu patří pouze adresa a kód. Při neúplné odpovědi kód nepředávejte a zkontrolujte přístup v přehledu návštěv. Při nahrazení i při `DELETE` na stejné cestě musí personál odeslat aktuální hodnotu `revize`. Odpověď 409 znamená, že je nutné načíst pozvánku znovu.
 3. Rodič načte QR kód nebo zadá šest znaků. `POST /api/rodic/pripojit` s tělem `{"kod":"ABC-234"}` vrátí `token` a údaje návštěvy. Pomlčka, mezery a velikost písmen nehrají roli. Kód lze během platnosti použít opakovaně. Server uchovává otisky nejvýše deseti posledních tokenů. Z jedné IP adresy připouští pět pokusů za minutu, po dvaceti chybných pokusech následuje patnáctiminutová přestávka.
-4. Nová pozvánka odvolá starý kód i všechna jeho spojení. Platnost končí nejpozději za sedm dní, při uzavření návštěvy nebo 24 hodin po dokončení vyšetření, podle toho, co přijde dřív. Probíhající návštěvu s medvídkem personál ukončuje jeho vrácením. Čekající návštěvu bez medvídka může přímo uzavřít.
+4. Nová pozvánka odvolá starý kód i všechna jeho spojení. Platnost končí nejpozději za sedm dní, při uzavření návštěvy nebo 24 hodin po dokončení vyšetření, podle toho, co přijde dřív. Probíhající návštěvu s medvídkem personál ukončuje jeho vrácením. Čekající návštěvu bez medvídka uzavře přes `POST /api/navstevy/:id/uzavrit`. Do pole `revize` patří hodnota z kontrolované pozvánky nebo `null`, pokud pozvánka chybí. Jestliže jiná stanice mezitím přístup změnila, Centrum vrátí 409 a návštěva zůstane otevřená.
+
+Při výpadku po založení nebo uzavření návštěvy otevřete **Návštěvy** a zkontrolujte záložku **Čeká** na zvoleném oddělení. Stejnou návštěvu nezakládejte znovu jen proto, že původní okno nedostalo odpověď.
 
 ### Příprava a průběh
 
@@ -35,7 +37,7 @@ Přes `/ws/rodic?token=<token>` dostane aplikace nejprve zprávu `snapshot`, pak
 
 ## Hugo domů
 
-Na stránce **Rodiče** personál založí účet na příslušném oddělení a předá jednorázový aktivační kód. Ten platí nejvýše 72 hodin. V aplikaci rodič otevře **Můj Hugo** a **Hugo domů**. Aktivace `POST /api/rodic/aktivovat` přijme `kod` a šestimístný `pin` jako řetězce. Aplikace uchová přijatý token v chráněném úložišti telefonu. Pro další přihlášení vyžaduje `POST /api/rodic/prihlasit` token aktivovaného telefonu i pole `ucet` a `pin`. Po pěti chybných pokusech se přístup zamkne na 15 minut. Při ztrátě telefonu nejdřív odvolejte jeho přístup v Centru.
+Na stránce **Zápůjčky domů** personál založí účet na příslušném oddělení a předá jednorázový aktivační kód. Ten platí nejvýše 72 hodin. V aplikaci rodič otevře **Můj Hugo** a **Hugo domů**. Aktivace `POST /api/rodic/aktivovat` přijme `kod` a šestimístný `pin` jako řetězce. Aplikace uchová přijatý token v chráněném úložišti telefonu. Pro další přihlášení vyžaduje `POST /api/rodic/prihlasit` token aktivovaného telefonu i pole `ucet` a `pin`. Po pěti chybných pokusech se přístup zamkne na 15 minut. Při ztrátě telefonu nejdřív odvolejte jeho přístup v Centru.
 
 | Požadavek za `/api/rodic/` | Výsledek nebo potřebné údaje |
 | --- | --- |

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { CalendarClock, Plus } from 'lucide-react';
 import type { Navsteva } from '@shared/vysetreni';
@@ -10,7 +10,7 @@ import { useLive } from '../../hooks/useLive';
 import { useOddeleni } from '../../hooks/useOddeleni';
 import { usePohledy } from '../../hooks/usePohledy';
 import { useRole } from '../../hooks/useRole';
-import { Banner, Button, ConfirmDialog, EmptyState, PageHeader, SkeletonRows, TabPanel, Tabs, useToast } from '../../ui';
+import { Banner, Button, ConfirmDialog, Dialog, EmptyState, PageHeader, SkeletonRows, TabPanel, Tabs, useToast } from '../../ui';
 import { rozdelit } from '../Medvidci/model';
 import { Hledat } from './Hledat';
 import { hledani, seraditCekajici } from './model';
@@ -49,6 +49,11 @@ function NavstevyOddeleni() {
   const [uzavrit, setUzavrit] = useState<Navsteva | null>(null);
   const [vydat, setVydat] = useState<Navsteva | null>(null);
   const [busy, setBusy] = useState(false);
+  const odesilani = useRef<AbortController>();
+  useEffect(() => () => {
+    odesilani.current?.abort();
+    odesilani.current = undefined;
+  }, []);
   const [stav, setStav] = useState<StavZalozky>('ceka');
   const moznostiOddeleni = role.spravce ? snapshot?.nastaveni.oddeleni ?? [] : role.oddeleni;
   const vychozi = oddeleni && moznostiOddeleni.includes(oddeleni) ? oddeleni : moznostiOddeleni.length === 1 ? moznostiOddeleni[0] : '';
@@ -73,19 +78,44 @@ function NavstevyOddeleni() {
     prejit({ pathname: '/', search: oddeleni ? '?oddeleni=' + encodeURIComponent(oddeleni) : '', hash: '#medvidek-' + encodeURIComponent(id) });
   }
 
+  function zkontrolovatCekarnu(cilove: string) {
+    setNova(false);
+    setUzavrit(null);
+    setDotaz('');
+    setStav('ceka');
+    if (oddeleni !== cilove) nastavit(cilove);
+    obnovit();
+  }
+
+  const platiUzavreni = uzavrit && spojeno && !chyba && cekajici?.some((n) =>
+    n.id === uzavrit.id && n.oddeleni === uzavrit.oddeleni && n.dite_jmeno === uzavrit.dite_jmeno
+    && n.dite_vek === uzavrit.dite_vek && n.vysetreni === uzavrit.vysetreni && n.fhir_patient === uzavrit.fhir_patient
+    && n.planovano === uzavrit.planovano && n.rodic?.revize === uzavrit.rodic?.revize);
+
   async function potvrditUzavreni() {
-    if (!uzavrit || busy) return;
+    if (!uzavrit || !platiUzavreni || busy || odesilani.current) return;
+    const dotaz = new AbortController();
+    odesilani.current = dotaz;
     setBusy(true);
     try {
-      await api.navstevy.uzavrit(uzavrit.id);
+      await api.navstevy.uzavrit(uzavrit.id, uzavrit.rodic?.revize ?? null, dotaz.signal);
+      if (dotaz.signal.aborted) return;
       vyradit(uzavrit.id);
-      setUzavrit(null);
       toast.show({ tone: 'ok', text: 'Návštěva byla uzavřena.' });
     } catch (error) {
-      setUzavrit(null);
+      if (dotaz.signal.aborted) return;
       obnovit();
-      toast.show({ tone: 'danger', text: error instanceof ApiChyba ? error.message : 'Návštěvu se nepodařilo uzavřít.' });
-    } finally { setBusy(false); }
+      toast.show({
+        tone: 'danger', durationMs: error instanceof ApiChyba && error.status !== 0 ? undefined : 0,
+        text: error instanceof ApiChyba ? error.message : 'Uzavření návštěvy se nepodařilo ověřit. Zkontrolujte čekárnu.',
+      });
+    } finally {
+      if (odesilani.current === dotaz) {
+        odesilani.current = undefined;
+        setUzavrit(null);
+        setBusy(false);
+      }
+    }
   }
 
   return (
@@ -119,7 +149,7 @@ function NavstevyOddeleni() {
           />
         )}
       </TabPanel>
-      {nova && <NovaNavstevaDialog oddeleni={moznostiOddeleni} vychoziOddeleni={vychozi} onClose={() => setNova(false)} onHotovo={(n) => {
+      {nova && <NovaNavstevaDialog oddeleni={moznostiOddeleni} vychoziOddeleni={vychozi} onClose={() => setNova(false)} onKontrola={zkontrolovatCekarnu} onHotovo={(n) => {
         if (oddeleni && n.oddeleni !== oddeleni) nastavit(n.oddeleni);
         pridat(n);
         setDotaz('');
@@ -128,7 +158,15 @@ function NavstevyOddeleni() {
         toast.show({ tone: 'ok', text: 'Návštěva byla založena.' });
       }} />}
       {vydat && <VydatDialog open zarizeni={null} navsteva={vydat} volni={volni} onClose={() => setVydat(null)} onHotovo={kMedvidkovi} />}
-      <ConfirmDialog
+      {uzavrit && !platiUzavreni ? (
+        <Dialog open title="Zkontrolujte návštěvu" size="sm"
+          onClose={() => { if (!busy) setUzavrit(null); }}
+          footer={!busy && <Button autoFocus onClick={() => zkontrolovatCekarnu(oddeleni)}>Zkontrolovat čekárnu</Button>}>
+          {busy ? <p role="status">Ověřuji uzavření návštěvy…</p> : (
+            <p role="alert">Návštěva se mezitím změnila nebo ji nelze ověřit. Zkontrolujte aktuální seznam.</p>
+          )}
+        </Dialog>
+      ) : <ConfirmDialog
         open={Boolean(uzavrit)}
         title="Uzavřít čekající návštěvu?"
         text={`${uzavrit?.dite_jmeno ?? ''} · ${uzavrit?.oddeleni ?? ''}. Rodič ztratí přístup a medvídka už k této návštěvě nepůjde vydat.`}
@@ -137,7 +175,7 @@ function NavstevyOddeleni() {
         busy={busy}
         onCancel={() => { if (!busy) setUzavrit(null); }}
         onConfirm={() => void potvrditUzavreni()}
-      />
+      />}
     </div>
   );
 }

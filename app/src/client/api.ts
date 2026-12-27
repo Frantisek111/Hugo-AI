@@ -4,7 +4,7 @@ import { Diagnostika, type ApiError, type ExportNahled, type NewDeviceRequest, t
 import { Upozorneni, type Dnes, type FirmwareSoubor, type ParovaniRequest, type PrikazRequest, type PrikazVysledek, type SouhrnDne, type UlozenaUdalost, type VydatRequest } from '@shared/udalosti';
 import type { Jazyk, Krok } from '@shared/protokol';
 import { SpravovanyUcet, UcetSHeslem, UcetStav, type NovyUzivatel, type PrvniSpravce, type UpravaUzivatele, type UzivatelVerejny, type ZaznamCinnosti } from '@shared/ucty';
-import type { NovaNavsteva, PozvankaRodice, StavNavstevy } from '@shared/rodic';
+import type { NovaNavsteva, StavNavstevy } from '@shared/rodic';
 import type { Navsteva, Vysledky } from '@shared/vysetreni';
 import { Device, type HistoryEntry, type Settings, type SettingsPatch, type Snapshot, type TajnaHodnota } from '@shared/schema';
 import { z } from 'zod';
@@ -13,6 +13,7 @@ import type { HlasOddeleni, SeznamHlasu } from '@shared/hlas';
 import type { AktivaceRodice, NovyUcetRodice, PrehledDomova, UcetRodiceSestra, Zapujcka } from '@shared/domov';
 import { hlavickyPohledu, jinyPohled, revizePohledu } from './ucty/pohled';
 import { potvrzenaUprava } from './lib/upravaZarizeni';
+import { cekajiciNavstevy, pozvankaRodice, uzavrenaNavsteva, zalozenaNavsteva } from './lib/potvrzeniNavstev';
 
 export class ApiChyba extends Error {
   constructor(public status: number, public data: ApiError) {
@@ -281,20 +282,23 @@ async function ulozitZarizeni(id: string, uprava: UpravaZarizeni): Promise<Devic
 /** Jediný pokus. Neúplná odpověď po zápisu neříká, jestli se změna provedla. */
 async function potvrzenyZapis<T>(
   method: 'DELETE' | 'POST', url: string, data: unknown, lhuta: number, hlaska: string,
-  overit: (odpoved: unknown) => T | null,
+  overit: (odpoved: unknown) => T | null, zruseni?: AbortSignal,
 ): Promise<T> {
   if (!revizePohledu()) throw new ApiChyba(401, { chyba: 'Přihlaste se znovu.' });
   const nejiste = () => new ApiChyba(0, { chyba: hlaska });
   try {
     const odpoved = await sLhutou(
       (signal) => call<unknown>(method, url, data, signal, 200),
-      lhuta, nejiste,
+      lhuta, nejiste, zruseni,
     );
+    if (zruseni?.aborted) throw nejiste();
     const potvrzeni = overit(odpoved);
     if (potvrzeni === null) throw nejiste();
     return potvrzeni;
   } catch (error) {
     if (error instanceof ApiChyba && error.status >= 400 && error.status < 500 && error.status !== 408) throw error;
+    if (error instanceof ApiChyba && error.status === 503 && url.endsWith('/rodic')
+      && error.message === 'Přístup pro rodiče není nastavený. Požádejte správce Centra.') throw error;
     throw nejiste();
   }
 }
@@ -425,11 +429,30 @@ export const api = {
   zkusitHlas: (id: string, navsteva: string | null) => prikazMedvidkovi(id, 'zkusit-hlas', { navsteva }),
   jazyk: zmenitJazyk,
   navstevy: {
-    seznam: (stav: StavNavstevy, signal?: AbortSignal) => call<Navsteva[]>('GET', `/api/navstevy?stav=${e(stav)}`, undefined, signal),
-    nova: (req: NovaNavsteva) => call<Navsteva>('POST', '/api/navstevy', req),
-    pozvat: (id: string, revize: string | null, signal?: AbortSignal) => call<PozvankaRodice>('POST', `/api/navstevy/${e(id)}/rodic`, { revize }, signal),
-    zneplatnit: (id: string, revize: string, signal?: AbortSignal) => call<{ ok: boolean }>('DELETE', `/api/navstevy/${e(id)}/rodic`, { revize }, signal),
-    uzavrit: (id: string) => call<Navsteva>('POST', `/api/navstevy/${e(id)}/uzavrit`),
+    seznam: async (stav: StavNavstevy, signal?: AbortSignal) => {
+      const seznam = await sLhutou(
+        (s) => call<Navsteva[]>('GET', `/api/navstevy?stav=${e(stav)}`, undefined, s, 200),
+        10_000, () => new ApiChyba(408, { chyba: 'Seznam návštěv se nepodařilo načíst včas. Zkuste to znovu.' }), signal,
+      );
+      const overeno = stav === 'ceka' ? cekajiciNavstevy(seznam) : seznam;
+      if (!Array.isArray(overeno)) throw new ApiChyba(200, { chyba: 'Seznam návštěv se nepodařilo ověřit. Načtěte ho znovu.' });
+      return overeno;
+    },
+    nova: (req: NovaNavsteva, signal?: AbortSignal) =>
+      potvrzenyZapis('POST', '/api/navstevy', req, 12_000,
+        'Centrum nepotvrdilo založení návštěvy. Než ji založíte znovu, zkontrolujte čekárnu.',
+        (raw) => zalozenaNavsteva(raw, req), signal),
+    pozvat: (id: string, revize: string | null, signal?: AbortSignal) =>
+      potvrzenyZapis('POST', `/api/navstevy/${e(id)}/rodic`, { revize }, 12_000,
+        'Centrum nepotvrdilo pozvánku. Kód zatím nepředávejte. Zkontrolujte přístup rodiče v přehledu návštěv.',
+        (raw) => pozvankaRodice(raw, id, revize), signal),
+    zneplatnit: (id: string, revize: string, signal?: AbortSignal) =>
+      potvrzenyZapis('DELETE', `/api/navstevy/${e(id)}/rodic`, { revize }, 12_000,
+        'Centrum nepotvrdilo odebrání přístupu. Zkontrolujte přístup rodiče v přehledu návštěv.', jenPotvrzeni, signal),
+    uzavrit: (id: string, revize: string | null, signal?: AbortSignal) =>
+      potvrzenyZapis('POST', `/api/navstevy/${e(id)}/uzavrit`, { revize }, 12_000,
+        'Centrum nepotvrdilo uzavření návštěvy. Zkontrolujte aktuální seznam návštěv.',
+        (raw) => uzavrenaNavsteva(raw, id), signal),
   },
   domov: {
     prehled: (signal: AbortSignal) => call<PrehledDomova>('GET', '/api/domov', undefined, signal),

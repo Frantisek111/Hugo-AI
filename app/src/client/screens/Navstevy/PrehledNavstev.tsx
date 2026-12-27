@@ -24,7 +24,7 @@ interface Vlastnosti {
 }
 
 export function PrehledNavstev({ seznam, volni, ted, vydat, sprava }: Vlastnosti) {
-  const { pozvanka, chyba } = useCekarna();
+  const { chyba } = useCekarna();
   const { spojeni } = useLive();
   const { oddeleni } = useOddeleni();
   const dostupne = new Set(volni.map((p) => p.device.oddeleni));
@@ -78,7 +78,7 @@ export function PrehledNavstev({ seznam, volni, ted, vydat, sprava }: Vlastnosti
               )}
               {sprava && (
                 <>
-                  <PozvatRodice key={n.id} navsteva={n} onZmena={(udaje) => { if (ceka) pozvanka(n.id, udaje); }} />
+                  <PozvatRodice key={n.id} navsteva={n} />
                   {ceka && <Button variant="ghost" disabled={!spojeno || Boolean(chyba)} onClick={() => sprava.uzavrit(n)}>Uzavřít</Button>}
                 </>
               )}

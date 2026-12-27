@@ -5,7 +5,7 @@
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type { WebSocket } from 'ws';
 import { z } from 'zod';
-import { PLAN_MAX } from '../../shared/rodic.js';
+import { PLAN_MAX, type PotvrzeniPozvanky } from '../../shared/rodic.js';
 import { Device, Procedura } from '../../shared/schema.js';
 import { sendApiError } from '../routes/stav.js';
 import { StorageError, validBody } from '../storage/index.js';
@@ -157,7 +157,7 @@ export function vytvoritRodice(d: ZavislostiRodicu & { vyberPacienta?: VyberPaci
       sluzba.overitPozvanku(request.params.id, validBody(Pozvani, request.body ?? {}).revize);
       const p = sluzba.pozvat(request.params.id);
       zaznamenatCinnost(request, { akce: 'nastaveni_zmeneno', popis: 'Pozvánka rodiče vytvořena' });
-      return p;
+      return { ...p, navsteva: request.params.id } satisfies PotvrzeniPozvanky;
     });
     app.delete<{ Params: { id: string } }>('/api/navstevy/:id/rodic', async (request) => {
       vlastni(request, request.params.id);
@@ -168,8 +168,18 @@ export function vytvoritRodice(d: ZavislostiRodicu & { vyberPacienta?: VyberPaci
     });
     app.post<{ Params: { id: string } }>('/api/navstevy/:id/uzavrit', async (request) => {
       const puvodni = vlastni(request, request.params.id);
-      if (!puvodni.konec && puvodni.zarizeni) {
+      if (puvodni.konec) {
+        // Vrácení už uzavřelo návštěvu. Dokončit případný úklid bez druhého záznamu v deníku.
+        sluzba.uzavreno(request.params.id);
+        return puvodni;
+      }
+      if (puvodni.zarizeni) {
         throw new ChybaRodice(409, 'Návštěva má přiděleného medvídka. Ukončete ji vrácením medvídka.');
+      }
+      if (puvodni.anonymizovano || puvodni.stav !== 'ceka') throw new ChybaRodice(409, 'Návštěva už není v čekárně.');
+      const { revize } = validBody(Pozvani, request.body ?? {});
+      if ((puvodni.rodic?.revize ?? null) !== revize) {
+        throw new ChybaRodice(409, 'Přístup rodiče se mezitím změnil. Před uzavřením zkontrolujte návštěvu v čekárně.');
       }
       const n = d.kniha.uzavrit(request.params.id)!;
       sluzba.uzavreno(request.params.id);
