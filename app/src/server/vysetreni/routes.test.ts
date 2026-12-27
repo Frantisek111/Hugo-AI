@@ -4,6 +4,7 @@ import { testovaciServer, type TestovaciServer } from '../routes/testovaci-serve
 import { tokenZCookie } from '../ucty/pristup.js';
 import { snapshotProPohled } from '../ucty/pohled.js';
 import { verejny } from '../ucty/uloziste.js';
+import { revizeVraceni } from '../ucty/vraceni.js';
 
 const servery: TestovaciServer[] = [];
 afterEach(async () => { await Promise.all(servery.splice(0).map((s) => s.app.close())); });
@@ -354,6 +355,26 @@ describe('GET /api/navstevy a /api/vysledky', () => {
 });
 
 describe('snapshot.navstevy', () => {
+  it('přepočítá revizi vrácení jen pro viditelné medvídky, i bez návštěvy, a při zamčení ji skryje', async () => {
+    const s = await server();
+    expect((await post(s, '/api/zarizeni/hugo-01/vydat', VYDAT)).statusCode).toBe(200);
+    const vstup = {
+      ...s.store.getSnapshot(), navstevy: s.navstevy.aktivniVsechny(),
+      revize_vraceni: { 'hugo-01': 'stará', 'hugo-02': 'cizí', jiny: 'neznámá' },
+    };
+    const sestra = verejny(s.ucty.uzivatel('sestra', ['Odběry']));
+    const spravce = verejny(s.ucty.uzivatel('spravce'));
+    const prvni = { 'hugo-01': revizeVraceni(s.zarizeni(), vstup.navstevy['hugo-01'].id) };
+    expect(snapshotProPohled(vstup, { uzivatel: sestra, zamceno: false }).revize_vraceni).toEqual(prvni);
+    expect(snapshotProPohled(vstup, { uzivatel: spravce, zamceno: false }).revize_vraceni).toEqual({
+      ...prvni, 'hugo-02': revizeVraceni(s.zarizeni('hugo-02'), null),
+    });
+    for (const uzivatel of [sestra, spravce]) {
+      expect(snapshotProPohled(vstup, { uzivatel, zamceno: true }).revize_vraceni).toEqual({});
+    }
+    expect(vstup.revize_vraceni['hugo-01']).toBe('stará');
+  });
+
   async function snimek() {
     const s = await server();
     await post(s, '/api/zarizeni/hugo-01/vydat', { ...VYDAT, jmeno: 'Ema', vek: '6' });

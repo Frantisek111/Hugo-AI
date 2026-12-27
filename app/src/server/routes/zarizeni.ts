@@ -17,6 +17,7 @@ import { MEDVIDEK_ODPOJEN, link as spojka, type Link, type PrikazBezId } from '.
 import { produkce } from '../podminky.js';
 import { storage, StorageError, validBody, type YamlStorage } from '../storage/index.js';
 import { revizePameti } from '../ucty/pamet.js';
+import { revizeVraceni } from '../ucty/vraceni.js';
 import { BEZ_OPRAVNENI, prihlasenyZPozadavku, requireSpravce, requireUzivatel, vidiOddeleni, zaznamenatCinnost } from '../ucty/pristup.js';
 import { overitNavstevu, pouzeNavsteva, vazba } from '../vysetreni/prikazy.js';
 import { navstevy as spojkaNavstev, type Navstevy } from '../vysetreni/hooks.js';
@@ -58,6 +59,13 @@ const ZMENA_NASTAVENI = 'Nastavení medvídka se mezitím změnilo. Zkontrolujte
 const SmazaniPameti = z.object({ ...vazba, revize_pameti: z.string().optional() }).strict();
 const ZMENA_PAMETI = 'Paměť se mezitím změnila. Zkontrolujte aktuální seznam.';
 const ZMENA_CILE = 'Zkontrolujte oddělení a vyberte medvídka znovu.';
+const ZMENA_VRACENI = 'Údaje pro vrácení se změnily. Zkontrolujte medvídka a návštěvu znovu.';
+// I poškozenou revizi posuzujeme až po kontrole původní návštěvy.
+const Vraceni = z.object({ ...vazba, revize_vraceni: z.unknown().optional() }).strict();
+const VRATIT = '/api/zarizeni/:id/vratit';
+const NOVE_DITE = '/api/zarizeni/:id/nove-dite';
+const chybaCile = (request: FastifyRequest) =>
+  request.routeOptions.url === VRATIT || request.routeOptions.url === NOVE_DITE ? ZMENA_VRACENI : ZMENA_CILE;
 const nejistePredani = () => new StorageError(503, 'Předání se nepodařilo ověřit. Zkontrolujte aktuální návštěvu a stav medvídka.');
 
 function uzivatelProZapis(request: FastifyRequest, d: Device) {
@@ -159,7 +167,7 @@ export const zarizeniRoutes: FastifyPluginAsync<Partial<ZavislostiZarizeni>> = a
     if (!zarizeni) return reply.code(404).send({ chyba: 'Zařízení nebylo nalezeno.' });
     if (!vidiOddeleni(request.uzivatel!, zarizeni.oddeleni)) return reply.code(403).send({ chyba: BEZ_OPRAVNENI });
     if (request.method === 'POST') {
-      const { mac, oddeleni } = vPrehledu(zarizeni, ZMENA_CILE);
+      const { mac, oddeleni } = vPrehledu(zarizeni, chybaCile(request));
       priPrijeti.set(request, { mac, oddeleni, navsteva: navstevy.aktivni(id)?.id ?? null });
     }
     return undefined;
@@ -168,19 +176,21 @@ export const zarizeniRoutes: FastifyPluginAsync<Partial<ZavislostiZarizeni>> = a
   /** Tělo může dorazit až po přesunu, novém párování nebo předání medvídka. */
   function stejnyMedvidek(request: FastifyRequest, d: Device) {
     const pred = priPrijeti.get(request);
-    if (!pred || pred.oddeleni !== d.oddeleni || pred.mac !== vPrehledu(d, ZMENA_CILE).mac) {
-      throw new StorageError(409, ZMENA_CILE);
+    const chyba = chybaCile(request);
+    const viditelny = vPrehledu(d, chyba);
+    if (!pred || pred.oddeleni !== d.oddeleni || pred.mac !== viditelny.mac) {
+      throw new StorageError(409, chyba);
     }
-    return pred;
+    return { cil: pred, viditelny };
   }
 
   function overitCil(request: FastifyRequest, d: Device) {
     const uzivatel = uzivatelProZapis(request, d);
-    const cil = stejnyMedvidek(request, d);
+    const { cil, viditelny } = stejnyMedvidek(request, d);
     const aktivni = navstevy.aktivni(d.id);
     if (aktivni && !vidiOddeleni(uzivatel, aktivni.oddeleni)) throw new StorageError(403, BEZ_OPRAVNENI);
     overitNavstevu(aktivni?.id, cil.navsteva);
-    return { uzivatel, cil };
+    return { uzivatel, cil, viditelny };
   }
 
   /** Při chybě YAML úložiště dál nabízí poslední čitelné údaje. Pro odeslání nestačí. */
@@ -212,7 +222,7 @@ export const zarizeniRoutes: FastifyPluginAsync<Partial<ZavislostiZarizeni>> = a
   function overitVraceni(request: FastifyRequest, id: string) {
     try {
       const nyni = nacistProOdeslani(id);
-      const pred = stejnyMedvidek(request, nyni);
+      const { cil: pred } = stejnyMedvidek(request, nyni);
       const aktivni = navstevy.aktivni(id);
       const ceka = link.spojeni(id)?.nepotvrzeno;
       if (obsazeny(nyni) || (aktivni && aktivni.id !== pred.navsteva)
@@ -372,12 +382,15 @@ export const zarizeniRoutes: FastifyPluginAsync<Partial<ZavislostiZarizeni>> = a
   });
 
   function odebratDite(request: FastifyRequest, id: string): Device {
-    const navsteva = pouzeNavsteva(request.body);
+    const { navsteva, revize_vraceni } = validBody(Vraceni, request.body === undefined ? {} : request.body);
     let pripraveno = false;
     try {
       return store.patch(id, (nyni) => {
-        overitCil(request, nyni);
+        const { cil, viditelny } = overitCil(request, nyni);
         overitPrikaz(id, navsteva, true);
+        if ((produkce() || revize_vraceni !== undefined) && revize_vraceni !== revizeVraceni(viditelny, cil.navsteva)) {
+          throw new StorageError(409, ZMENA_VRACENI);
+        }
         uceniHook.zachytit(id);
         // Trvalý požadavek na smazání musí předcházet uvolnění v YAML.
         link.pripravitVraceni(id);
@@ -411,10 +424,10 @@ export const zarizeniRoutes: FastifyPluginAsync<Partial<ZavislostiZarizeni>> = a
     }
   }
 
-  app.post<{ Params: { id: string } }>('/api/zarizeni/:id/vratit', async (request) =>
+  app.post<{ Params: { id: string } }>(VRATIT, async (request) =>
     vratit(request, request.params.id, true));
 
-  app.post<{ Params: { id: string } }>('/api/zarizeni/:id/nove-dite', async (request) =>
+  app.post<{ Params: { id: string } }>(NOVE_DITE, async (request) =>
     vratit(request, request.params.id, false));
 
   app.post<{ Params: { id: string } }>('/api/zarizeni/:id/prikaz', async (request, reply) => {

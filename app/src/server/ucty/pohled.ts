@@ -8,6 +8,7 @@ import type { UzivatelVerejny } from '../../shared/ucty.js';
 import { revizeNastaveni } from '../storage/revizeNastaveni.js';
 import { revizePameti } from './pamet.js';
 import { vidiOddeleni, vidiUpozorneni } from './pristup.js';
+import { revizeVraceni } from './vraceni.js';
 
 export interface Pohled {
   uzivatel: UzivatelVerejny;
@@ -54,6 +55,8 @@ export function snapshotProPohled(s: Snapshot, pohled: Pohled): Snapshot {
     ...zaklad,
     ...(spravce && !zamceno ? { revize_nastaveni: revizeNastaveni(s.nastaveni) } : {}),
     revize_pohledu: pohled.revize_pohledu,
+    revize_vraceni: zamceno ? {} : Object.fromEntries(zarizeni
+      .map((d) => [d.id, revizeVraceni(d, s.navstevy?.[d.id]?.id ?? null)])),
     revize_pameti: zamceno ? {} : Object.fromEntries(zarizeni
       .filter((d) => d.pamet.length)
       .map((d) => [d.id, revizePameti(d, s.navstevy?.[d.id]?.id ?? null)])),

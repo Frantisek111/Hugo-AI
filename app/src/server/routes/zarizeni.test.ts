@@ -6,6 +6,7 @@ import { uceniHook } from '../uceni/hooks.js';
 import { revizePameti } from '../ucty/pamet.js';
 import { snapshotProPohled } from '../ucty/pohled.js';
 import { verejny } from '../ucty/uloziste.js';
+import { revizeVraceni } from '../ucty/vraceni.js';
 import { testovaciServer, type TestovaciServer } from './testovaci-server.js';
 
 const servery: TestovaciServer[] = [];
@@ -21,6 +22,12 @@ const VYDAT = { jmeno: ' Ola ', vek: '7', vysetreni: 'uzv', umisteni: 'Sonografi
 function vybrane(s: TestovaciServer, id = 'hugo-01') {
   const { mac, oddeleni } = s.zarizeni(id);
   return { ...VYDAT, cil: { mac, oddeleni } };
+}
+function potvrzeniVraceni(s: TestovaciServer, id = 'hugo-01') {
+  const { uzivatel } = s.ucty.sluzba.prihlaseny(s.sestra.cookie.split('=')[1])!;
+  const snimek = snapshotProPohled({ ...s.store.getSnapshot(), navstevy: s.navstevy.aktivniVsechny() },
+    { uzivatel: verejny(uzivatel), zamceno: false });
+  return { navsteva: snimek.navstevy?.[id]?.id ?? null, revize_vraceni: snimek.revize_vraceni![id] };
 }
 const predZmenou = ({ mac, oddeleni }: Device, hodnoty: DevicePatch) => ({ mac, oddeleni, hodnoty });
 
@@ -321,6 +328,134 @@ describe('Mazání paměti podle zkontrolovaného seznamu', () => {
   });
 });
 
+describe('Potvrzení vrácení medvídka', () => {
+  const id = 'hugo-01';
+  const url = '/api/zarizeni/' + id + '/';
+  const konflikt = { chyba: 'Údaje pro vrácení se změnily. Zkontrolujte medvídka a návštěvu znovu.' };
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  });
+
+  it('váže potvrzení k medvídkovi, místu, návštěvě a dítěti, nikoli k živému stavu či poznámce', async () => {
+    const s = await server();
+    const d = s.zarizeni();
+    const revize = revizeVraceni(d, null);
+    expect(revize).toMatch(/^[a-f0-9]{64}$/);
+    expect(revizeVraceni({ ...d, stav: 'online', posledni_aktivita: 'novější', VOICE_SPEED: 1.1, poznamka: 'Jiná' }, null)).toBe(revize);
+    expect(revizeVraceni(d, '00000000-0000-4000-8000-000000000001')).not.toBe(revize);
+    for (const zmena of [
+      { id: 'hugo-02' }, { mac: '' }, { oddeleni: 'EKG' }, { nazev: 'Jiný' }, { umisteni: 'Jinde' },
+      { CHILD_NAME: 'Ola' }, { CHILD_AGE: '7' },
+    ]) expect(revizeVraceni({ ...d, ...zmena }, null)).not.toBe(revize);
+  });
+
+  it.each(['vratit', 'nove-dite'])('%s vyžaduje v provozu výslovné null a revizi i bez párování', async (cesta) => {
+    const s = await server();
+    vi.stubEnv('NODE_ENV', 'production');
+    s.link.sparovane.clear();
+    vi.spyOn(faze2, 'overlay').mockImplementation((ds) => ds.map((d) => ({ ...d, mac: '' })));
+    const potvrzeni = potvrzeniVraceni(s);
+    expect(potvrzeni.navsteva).toBeNull();
+    expect(potvrzeni.revize_vraceni).toBe(revizeVraceni({ ...s.zarizeni(), mac: '' }, null));
+    const pred = fs.readFileSync(s.soubory.devices, 'utf8');
+    const zachytit = vi.spyOn(uceniHook, 'zachytit');
+    const pripravit = vi.spyOn(s.link, 'pripravitVraceni');
+    const chybi = await post(s, url + cesta, { revize_vraceni: potvrzeni.revize_vraceni });
+    expect(chybi.statusCode).toBe(409);
+    expect(chybi.json().chyba).toContain('Návštěva se mezitím změnila');
+    for (const revize_vraceni of [undefined, null, 123, '', '0'.repeat(64), revizeVraceni(s.zarizeni(), null)]) {
+      const r = await post(s, url + cesta, { navsteva: null, revize_vraceni });
+      expect([r.statusCode, r.json()]).toEqual([409, konflikt]);
+    }
+    expect(zachytit).not.toHaveBeenCalled();
+    expect(pripravit).not.toHaveBeenCalled();
+    expect(s.link.prikazy).toEqual([]);
+    expect(s.volaniFaze2).toEqual([]);
+    expect(s.historie).toEqual([]);
+    expect(s.ucty.zaznamy).toEqual([]);
+    expect(fs.readFileSync(s.soubory.devices, 'utf8')).toBe(pred);
+    const r = await post(s, url + cesta, potvrzeni);
+    expect(r.statusCode).toBe(200);
+    expect(s.zarizeni()).toMatchObject({ CHILD_NAME: '', CHILD_AGE: '', pamet: [] });
+    expect(s.link.prikazy).toEqual([[id, { prikaz: 'vratit' }]]);
+    expect(zachytit).toHaveBeenCalledTimes(1);
+    expect(pripravit).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify([r.json(), s.historie, s.ucty.zaznamy, fs.readFileSync(s.soubory.devices, 'utf8')]))
+      .not.toContain(potvrzeni.revize_vraceni);
+  });
+
+  it.each(['vratit', 'nove-dite'])('%s ověří místnost při zápisu i při stejné probíhající návštěvě', async (cesta) => {
+    const s = await server(true);
+    vi.stubEnv('NODE_ENV', 'production');
+    s.link.pripojene.add(id);
+    expect((await post(s, url + 'vydat', vybrane(s))).statusCode).toBe(200);
+    const potvrzeni = potvrzeniVraceni(s);
+    expect(potvrzeni.navsteva).toBe(s.navstevy.aktivni(id)!.id);
+    const pred = s.zarizeni();
+    const presun = fs.readFileSync(s.soubory.devices, 'utf8').replace(pred.umisteni, 'Pokoj 7');
+    const patch = s.store.patch.bind(s.store);
+    vi.spyOn(s.store, 'patch').mockImplementationOnce((klic, zmena) => {
+      fs.writeFileSync(s.soubory.devices, presun);
+      return patch(klic, zmena);
+    });
+    const zachytit = vi.spyOn(uceniHook, 'zachytit');
+    const pripravit = vi.spyOn(s.link, 'pripravitVraceni');
+    const pocet = s.historie.length;
+    const r = await post(s, url + cesta, potvrzeni);
+    expect([r.statusCode, r.json()]).toEqual([409, konflikt]);
+    expect(s.zarizeni()).toEqual({ ...pred, umisteni: 'Pokoj 7' });
+    expect(s.navstevy.aktivni(id)?.id).toBe(potvrzeni.navsteva);
+    expect(fs.readFileSync(s.soubory.devices, 'utf8')).toBe(presun);
+    expect(zachytit).not.toHaveBeenCalled();
+    expect(pripravit).not.toHaveBeenCalled();
+    expect(s.volaniFaze2).toHaveLength(1);
+    expect(s.link.prikazy).toHaveLength(1);
+    expect(s.ucty.zaznamy.map((z) => z.akce)).toEqual(['vydat']);
+    expect(s.historie).toHaveLength(pocet);
+    const aktualni = potvrzeniVraceni(s);
+    s.store.patch(id, { poznamka: 'Nezávislá poznámka' });
+    s.link.pripojene.clear();
+    s.link.zive.set(id, { nepotvrzeno: 'vydat' });
+    expect((await post(s, url + cesta, aktualni)).statusCode).toBe(200);
+    expect(s.navstevy.aktivni(id)).toBeUndefined();
+    expect(s.link.prikazy.at(-1)).toEqual([id, { prikaz: 'vratit' }]);
+  });
+
+  it.each(['párování', 'rezervace', 'dítě'])('odmítne staré potvrzení při změně během ukládání (%s)', async (co) => {
+    const s = await server();
+    vi.stubEnv('NODE_ENV', 'production');
+    const potvrzeni = potvrzeniVraceni(s);
+    const pred = s.zarizeni();
+    const patch = s.store.patch.bind(s.store);
+    vi.spyOn(s.store, 'patch').mockImplementationOnce((klic, zmena) => {
+      if (co === 'párování') vi.spyOn(faze2, 'overlay').mockImplementation((ds) => ds.map((d) => ({ ...d, mac: '02:00:00:00:00:72' })));
+      if (co === 'rezervace') vi.spyOn(faze2, 'overlay').mockReturnValue([]);
+      if (co === 'dítě') patch(klic, { CHILD_NAME: 'Ola' });
+      return patch(klic, zmena);
+    });
+    const zachytit = vi.spyOn(uceniHook, 'zachytit');
+    const pripravit = vi.spyOn(s.link, 'pripravitVraceni');
+    const r = await post(s, url + 'vratit', potvrzeni);
+    expect([r.statusCode, r.json()]).toEqual([409, konflikt]);
+    expect(zachytit).not.toHaveBeenCalled();
+    expect(pripravit).not.toHaveBeenCalled();
+    expect(s.zarizeni()).toEqual(co === 'dítě' ? { ...pred, CHILD_NAME: 'Ola' } : pred);
+    expect(s.link.prikazy).toEqual([]);
+    expect(s.volaniFaze2).toEqual([]);
+    expect(s.ucty.zaznamy).toEqual([]);
+  });
+
+  it('ve vývoji dovolí revizi vynechat, ale předanou revizi vždy ověří', async () => {
+    const s = await server();
+    const pred = potvrzeniVraceni(s);
+    s.store.patch(id, { CHILD_AGE: '8' });
+    expect((await post(s, url + 'vratit', pred)).json()).toEqual(konflikt);
+    expect(s.zarizeni().CHILD_AGE).toBe('8');
+    expect((await post(s, url + 'vratit', { navsteva: null })).statusCode).toBe(200);
+  });
+});
+
 describe('Cíl předání při souběžných změnách', () => {
   const id = 'hugo-01';
   const url = '/api/zarizeni/' + id + '/';
@@ -512,9 +647,9 @@ describe('Vydat dítěti', () => {
       expect(s.link.prikazy).toEqual([]);
       s.link.pripojene.add('hugo-01');
       expect((await post(s, '/api/zarizeni/hugo-01/vydat', vybrane(s))).statusCode).toBe(200);
-      const navsteva = s.navstevy.aktivni('hugo-01')!.id;
+      const potvrzeni = potvrzeniVraceni(s);
       s.link.pripojene.clear();
-      expect((await post(s, '/api/zarizeni/hugo-01/vratit', { navsteva })).json()).toMatchObject({ ok: true, odlozeno: true });
+      expect((await post(s, '/api/zarizeni/hugo-01/vratit', potvrzeni)).json()).toMatchObject({ ok: true, odlozeno: true });
       expect(s.zarizeni().CHILD_NAME).toBe('');
     } finally {
       vi.unstubAllEnvs();
@@ -746,8 +881,10 @@ describe('Ovládání v ostrém provozu patří původní návštěvě', () => {
     vi.stubEnv('NODE_ENV', 'production');
     s.link.pripojene.add(id);
     expect((await post(s, url + '/vydat', vybrane(s))).statusCode).toBe(200);
+    const potvrzeni = potvrzeniVraceni(s);
     const predchozi = s.navstevy.aktivni(id)!.id;
-    expect((await post(s, url + '/vratit', { navsteva: predchozi })).statusCode).toBe(200);
+    expect(potvrzeni.navsteva).toBe(predchozi);
+    expect((await post(s, url + '/vratit', potvrzeni)).statusCode).toBe(200);
     expect((await post(s, url + '/vydat', { ...vybrane(s), jmeno: 'Tereza' })).statusCode).toBe(200);
     const nova = s.navstevy.aktivni(id)!.id;
     expect(nova).not.toBe(predchozi);
@@ -755,6 +892,7 @@ describe('Ovládání v ostrém provozu patří původní návštěvě', () => {
     const pocet = s.link.prikazy.length;
     const cesty: ['POST' | 'PUT' | 'DELETE', string, object][] = [
       ['POST', '/vratit', {}], ['POST', '/nove-dite', {}],
+      ['POST', '/vratit', { revize_vraceni: potvrzeni.revize_vraceni }], ['POST', '/nove-dite', { revize_vraceni: 123 }],
       ['POST', '/prikaz', { prikaz: 'zacit' }], ['POST', '/prikaz', { prikaz: 'hlasitost', hodnota: 19 }],
       ['POST', '/faze', { faze: 'priprava' }], ['POST', '/souhrn', {}], ['POST', '/jazyk', { jazyk: 'uk' }],
       ['POST', '/rict', { text: 'Návrh pro první dítě', hlas: 'sestra' }], ['POST', '/kontext', { text: 'Původní profil' }],
