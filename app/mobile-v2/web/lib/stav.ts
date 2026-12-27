@@ -2,6 +2,7 @@
  * Drobné sdílené stavy mobilní aplikace: systémové Zpět, téma, vybrané oddělení, tikající čas.
  */
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { jenCas } from '@client/lib/format';
 import { nativni } from './native';
 
 /* ------------------------------------------------------------------ systémové tlačítko Zpět */
@@ -138,11 +139,7 @@ export function useTed(ms = 1000): number {
   return ted;
 }
 
-export const hhmm = (iso: string | undefined | null): string => {
-  if (!iso) return '';
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleTimeString('cs-CZ', { hour: '2-digit', minute: '2-digit' });
-};
+export const hhmm = (iso: string | undefined | null): string => iso ? jenCas(iso).slice(0, 5) : '';
 
 /** „6 let“, „1 rok“, „3 roky“ */
 export function let_(vek: string | number): string {
