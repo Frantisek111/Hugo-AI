@@ -9,12 +9,13 @@ import type { Navsteva, Vysledky } from '@shared/vysetreni';
 import { Device, type HistoryEntry, type Settings, type SettingsPatch, type Snapshot, type TajnaHodnota } from '@shared/schema';
 import { z } from 'zod';
 import type { StavUceni, VerzeLekci } from '@shared/uceni';
-import type { HlasOddeleni, SeznamHlasu } from '@shared/hlas';
+import { VOICE_ID_VZOR, type HlasOddeleni, type SeznamHlasu } from '@shared/hlas';
 import type { CilZapujcky, NovyUcetRodice, UcetRodiceSestra, Zapujcka } from '@shared/domov';
 import { hlavickyPohledu, jinyPohled, revizePohledu } from './ucty/pohled';
 import { potvrzenaUprava } from './lib/upravaZarizeni';
 import { aktivaceRodice, potvrzenaZapujcka, prehledDomova, zalozenyUcet } from './lib/potvrzeniDomova';
 import { cekajiciNavstevy, pozvankaRodice, uzavrenaNavsteva, zalozenaNavsteva } from './lib/potvrzeniNavstev';
+import { potvrzeneNastaveni, revizeSekce, type RevizeNastaveni, ZMENA_NASTAVENI } from './lib/potvrzeniNastaveni';
 
 export class ApiChyba extends Error {
   constructor(public status: number, public data: ApiError) {
@@ -82,10 +83,11 @@ async function pozadavek<T>(url: string, init: RequestInit, ocekavanyStav?: numb
   return data as T;
 }
 
-async function call<T>(method: string, url: string, body?: unknown, signal?: AbortSignal, ocekavanyStav?: number): Promise<T> {
+async function call<T>(method: string, url: string, body?: unknown, signal?: AbortSignal, ocekavanyStav?: number,
+  headers?: Record<string, string>): Promise<T> {
   return pozadavek<T>(url, {
     method, signal,
-    headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
+    headers: body === undefined ? headers : { 'Content-Type': 'application/json', ...headers },
     body: body === undefined ? undefined : JSON.stringify(body),
   }, ocekavanyStav);
 }
@@ -282,14 +284,14 @@ async function ulozitZarizeni(id: string, uprava: UpravaZarizeni): Promise<Devic
 
 /** Jediný pokus. Neúplná odpověď po zápisu neříká, jestli se změna provedla. */
 async function potvrzenyZapis<T>(
-  method: 'DELETE' | 'POST', url: string, data: unknown, lhuta: number, hlaska: string,
-  overit: (odpoved: unknown) => T | null, zruseni?: AbortSignal,
+  method: 'DELETE' | 'POST' | 'PUT', url: string, data: unknown, lhuta: number, hlaska: string,
+  overit: (odpoved: unknown) => T | null, zruseni?: AbortSignal, headers?: Record<string, string>,
 ): Promise<T> {
   if (!revizePohledu()) throw new ApiChyba(401, { chyba: 'Přihlaste se znovu.' });
   const nejiste = () => new ApiChyba(0, { chyba: hlaska });
   try {
     const odpoved = await sLhutou(
-      (signal) => call<unknown>(method, url, data, signal, 200),
+      (signal) => call<unknown>(method, url, data, signal, 200, headers),
       lhuta, nejiste, zruseni,
     );
     if (zruseni?.aborted) throw nejiste();
@@ -374,6 +376,48 @@ function sparovat(req: ParovaniRequest, existujiciId: readonly string[], signal?
     }, signal);
 }
 
+const HLAS = z.object({
+  voice_id: z.string().regex(VOICE_ID_VZOR), jmeno: z.string().trim().min(1).max(120),
+  pohlavi: z.string().nullable(), vek: z.string().nullable(), prizvuk: z.string().nullable(), popis: z.string().nullable(),
+  preview_url: z.string().max(2048).refine((text) => {
+    try {
+      const url = new URL(text);
+      return url.origin === 'https://storage.googleapis.com' && !url.username && !url.password
+        && url.pathname.startsWith('/eleven-public-prod/');
+    } catch { return false; }
+  }).nullable().catch(null),
+});
+const SEZNAM_HLASU = z.object({ klic: z.boolean(), hlasy: z.array(HLAS), chyba: z.string().optional() });
+
+async function hlasy(signal?: AbortSignal): Promise<SeznamHlasu> {
+  const chyba = () => new ApiChyba(0, { chyba: 'Seznam hlasů se nepodařilo načíst. Zkontrolujte připojení a obnovte seznam.' });
+  const raw = await sLhutou((s) => call<unknown>('GET', '/api/hlasy', undefined, s, 200), 12_000, chyba, signal);
+  const data = SEZNAM_HLASU.safeParse(raw);
+  if (!data.success || signal?.aborted || data.data.chyba || (!data.data.klic && data.data.hlasy.length)
+    || new Set(data.data.hlasy.map((h) => h.voice_id)).size !== data.data.hlasy.length) throw chyba();
+  return data.data;
+}
+
+async function ulozitNastaveni(zmena: SettingsPatch, puvodni: RevizeNastaveni, signal?: AbortSignal, hlas?: HlasOddeleni) {
+  const verze = revizeSekce(puvodni, Object.keys(zmena) as (keyof Settings)[]);
+  if (!verze) throw new ApiChyba(409, { chyba: ZMENA_NASTAVENI });
+  const cesta = hlas ? '/api/nastaveni/hlas-oddeleni' : '/api/nastaveni';
+  return potvrzenyZapis('PUT', cesta, hlas ?? zmena, 12_000,
+    'Centrum nepotvrdilo uložení. Zkontrolujte změny, než budete pokračovat.',
+    (raw) => potvrzeneNastaveni(raw, zmena), signal, { 'X-Hugo-Nastaveni': JSON.stringify(verze) });
+}
+
+async function zkontrolovatNastaveni(klice: readonly (keyof Settings)[], signal?: AbortSignal) {
+  if (!revizePohledu()) throw new ApiChyba(401, { chyba: 'Přihlaste se znovu.' });
+  const chyba = () => new ApiChyba(0, { chyba: 'Nastavení se nepodařilo ověřit. Zkuste kontrolu znovu.' });
+  const stav = await sLhutou((s) => call<Snapshot>('GET', '/api/stav', undefined, s, 200), 10_000, chyba, signal);
+  if (!stav || signal?.aborted || stav.zamceno || stav.revize_pohledu !== revizePohledu()) throw chyba();
+  const verze = revizeSekce(stav.revize_nastaveni, klice);
+  const nastaveni = potvrzeneNastaveni(stav.nastaveni, {});
+  if (!nastaveni || !verze) throw chyba();
+  return { nastaveni, verze };
+}
+
 async function smazatPamet(id: string, navsteva: string | null, revize: string, index?: number): Promise<void> {
   if (!/^[a-f0-9]{64}$/.test(revize) || (index !== undefined && (!Number.isSafeInteger(index) || index < 0))) {
     throw new ApiChyba(409, { chyba: 'Paměť se mezitím změnila. Zkontrolujte aktuální seznam.' });
@@ -408,7 +452,8 @@ export const api = {
       || (vysledek.zaloha !== null && typeof vysledek.zaloha !== 'string')) throw new ApiChyba(200, { chyba: NEPLATNA_ODPOVED });
     return vysledek;
   }, 15_000, () => new ApiChyba(408, { chyba: 'Centrum nepotvrdilo zápis. Zkontrolujte soubor ve složce firmwaru.' })),
-  ulozitNastaveni: (patch: SettingsPatch) => call<Settings>('PUT', '/api/nastaveni', patch),
+  ulozitNastaveni,
+  zkontrolovatNastaveni,
   tajne: () => call<TajnaHodnota[]>('GET', '/api/tajne'),
   zmenitTajne: (klic: string, hodnota: string) => call<TajnaHodnota>('PUT', `/api/tajne/${e(klic)}`, { hodnota }),
   historie: (zarizeni?: string) => call<HistoryEntry[]>('GET', `/api/historie${zarizeni ? `?zarizeni=${e(zarizeni)}` : ''}`),
@@ -446,9 +491,8 @@ export const api = {
   /** požádá medvídka o nový souhrn pro sestru; souhrn přijde ve snapshotu (Navsteva.souhrn) */
   souhrn: (id: string, navsteva: string | null) => prikazMedvidkovi(id, 'souhrn', { navsteva }),
   rict: (id: string, text: string, hlas: 'sestra' | 'hugo', navsteva: string | null) => prikazMedvidkovi(id, 'rict', { text, hlas, navsteva }),
-  hlasy: () => call<SeznamHlasu>('GET', '/api/hlasy'),
+  hlasy,
   ukazkaHlasuUrl: (voiceId: string) => `/api/hlasy/${e(voiceId)}/ukazka-cs`,
-  ulozitHlasOddeleni: (nastaveni: HlasOddeleni) => call<Settings>('PUT', '/api/nastaveni/hlas-oddeleni', nastaveni),
   hlasStav: (id: string) => call<{ hlasChybi: boolean | null; hlasNazev?: string | null }>('GET', `/api/zarizeni/${e(id)}/hlas-stav`),
   zkusitHlas: (id: string, navsteva: string | null) => prikazMedvidkovi(id, 'zkusit-hlas', { navsteva }),
   jazyk: zmenitJazyk,

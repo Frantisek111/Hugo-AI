@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { FIELDS, fieldsFor, type FieldMeta } from '@shared/fields';
 import { VOICE_ID_VZOR } from '@shared/hlas';
 import { FirmwareConfig, type Device, type FirmwareKey, type Settings } from '@shared/schema';
-import { api, ApiChyba } from '../api';
-import { useToast, TabPanel, Tabs } from '../ui';
+import { useDraft } from '../hooks/useDraft';
+import { TabPanel, Tabs } from '../ui';
 import { chybaPole } from '../ui/overeni';
 import { SettingsSection } from './SettingsSection';
 import { FieldControl } from './FieldControl';
@@ -41,14 +41,13 @@ const ukladane = CASTI.flatMap((c) => c.id === 'hlavni' ? [] : polePro(c.id));
  * Kontrolu rozsahů dělá stejné schéma jako server (FirmwareConfig).
  */
 export function DefaultsEditor({ settings }: { settings: Settings }) {
-  const toast = useToast();
   const [cast, setCast] = useState<string>('hlavni');
-  const [zmeny, setZmeny] = useState<Entries>({});
-  const [saving, setSaving] = useState(false);
-  const [serverChyba, setServerChyba] = useState<string | null>(null);
-  const [poleChyby, setPoleChyby] = useState<Record<string, string>>({});
-
-  const dirtyKeys = (Object.keys(zmeny) as FirmwareKey[]).filter((k) => zmeny[k] !== undefined && String(zmeny[k]) !== String(settings.vychozi[k]));
+  const sekce = useDraft<Entries>(settings.vychozi, ['vychozi']);
+  const { draft: zmeny, pred } = sekce;
+  const dirtyKeys = (Object.keys(zmeny) as FirmwareKey[]).filter((k) =>
+    k !== 'CHILD_NAME' && k !== 'CHILD_AGE' && String(zmeny[k]) !== String(pred[k]));
+  const poleChyby = Object.fromEntries(Object.entries(sekce.pole ?? {})
+    .filter(([, v]) => typeof v === 'string').map(([k, v]) => [k.replace(/^vychozi\./, ''), v]));
 
   // Kontrola jen změněných polí
   const chyby: Record<string, string> = { ...poleChyby };
@@ -64,24 +63,11 @@ export function DefaultsEditor({ settings }: { settings: Settings }) {
   }
   const chybnePole = ukladane.find((f) => chyby[f.klic] && dirtyKeys.includes(f.klic as FirmwareKey));
 
-  async function ulozit() {
-    if (!dirtyKeys.length || chybnePole || saving) return;
-    setSaving(true);
-    setServerChyba(null);
-    try {
-      // Server očekává úplnou skupinu. Ani starší nastavení nesmí znovu předat údaje dítěte.
-      await api.ulozitNastaveni({ vychozi: { ...vychozi, CHILD_NAME: '', CHILD_AGE: '' } });
-      toast.show({ tone: 'ok', text: 'Výchozí hodnoty jsou uložené. Použijí se u nových medvídků.' });
-      setZmeny({});
-      setPoleChyby({});
-    } catch (e) {
-      setServerChyba(e instanceof ApiChyba ? e.message : 'Výchozí hodnoty se nepodařilo uložit.');
-      if (e instanceof ApiChyba && e.data.pole) {
-        setPoleChyby(Object.fromEntries(Object.entries(e.data.pole).map(([k, v]) => [k.replace(/^vychozi\./, ''), v])));
-      }
-    } finally {
-      setSaving(false);
-    }
+  function ulozit() {
+    if (!dirtyKeys.length || chybnePole) return;
+    // Při zápisu celé skupiny nepřevzít údaje dítěte ani ze starého souboru.
+    void sekce.save({ vychozi: { ...vychozi, CHILD_NAME: '', CHILD_AGE: '' } },
+      'Výchozí hodnoty jsou uložené. Použijí se u nových medvídků.');
   }
 
   return (
@@ -89,16 +75,13 @@ export function DefaultsEditor({ settings }: { settings: Settings }) {
       id="s-vychozi"
       title="Výchozí nastavení medvídků"
       description="Tyto hodnoty se použijí u nových medvídků. Jméno a věk dítěte zadávejte až při vydání medvídka."
-      dirty={dirtyKeys.length > 0}
-      saving={saving}
-      invalid={Boolean(chybnePole)}
-      error={chybnePole ? `Před uložením opravte pole „${chybnePole.stitek}“ v části „${CASTI.find((c) => c.id === chybnePole.zalozka)?.label}“.` : serverChyba}
-      onReset={() => {
-        setZmeny({});
-        setPoleChyby({});
-        setServerChyba(null);
-      }}
-      onSave={() => void ulozit()}
+      dirty={sekce.dirty}
+      saving={sekce.saving}
+      invalid={sekce.invalid || !dirtyKeys.length || Boolean(chybnePole)}
+      error={sekce.error ?? (chybnePole ? `Před uložením opravte pole „${chybnePole.stitek}“ v části „${CASTI.find((c) => c.id === chybnePole.zalozka)?.label}“.` : null)}
+      onReset={sekce.reset}
+      onCheck={sekce.onCheck}
+      onSave={ulozit}
     >
       {settings.vychozi.CHILD_NAME || settings.vychozi.CHILD_AGE ? (
         <p role="status">Starší nastavení obsahuje údaje dítěte. Uložením změn je z výchozích hodnot odstraníte.</p>
@@ -114,9 +97,9 @@ export function DefaultsEditor({ settings }: { settings: Settings }) {
               value={(zmeny[meta.klic as FirmwareKey] ?? settings.vychozi[meta.klic as FirmwareKey]) as Value}
               error={chyby[meta.klic]}
               onChange={(v) => {
-                setServerChyba(null);
-                setPoleChyby(({ [meta.klic]: _, ...ostatni }) => ostatni);
-                setZmeny((z) => ({ ...z, [meta.klic as FirmwareKey]: v }));
+                const dalsi = { ...zmeny, [meta.klic]: v };
+                if (ukladane.every((f) => String(dalsi[f.klic as FirmwareKey]) === String(pred[f.klic as FirmwareKey]))) sekce.reset();
+                else sekce.setDraft(dalsi);
               }}
             />
           ))}

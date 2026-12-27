@@ -12,6 +12,7 @@ import { VOICE_ID_NAHRADNI, VOICE_ID_VZOR } from '../../shared/hlas.js';
 import { faze2 } from '../events/hooks.js';
 import { appendHistory, verejnaZmena } from '../history.js';
 import { NASTAVENI_VZOR, NASTAVENI_YAML, ZARIZENI_VZOR, ZARIZENI_YAML } from '../paths.js';
+import { produkce } from '../podminky.js';
 import { writeAtomic } from './atomic.js';
 
 export class StorageError extends Error {
@@ -28,7 +29,10 @@ export class StorageError extends Error {
 export function validBody<T extends z.ZodTypeAny>(schema: T, input: unknown): z.output<T> {
   const result = schema.safeParse(input);
   if (result.success) return result.data;
-  const pole = Object.fromEntries(result.error.issues.map((issue) => [issue.path.join('.'), issueText(issue)]));
+  // Druhý klíč mapy hlasů je volně zadaný název oddělení, do odpovědi patří jen název sekce.
+  const pole = Object.fromEntries(result.error.issues.map((issue) => [
+    issue.path[0] === 'hlas_oddeleni' ? 'hlas_oddeleni' : issue.path.join('.'), issueText(issue),
+  ]));
   throw new StorageError(400, 'Zkontrolujte zadané hodnoty.', pole);
 }
 
@@ -394,13 +398,23 @@ export class YamlStorage {
     this.commit(this.paths.devices, this.devices, doc, [{ zarizeni: id, pole: 'zařízení', stara: device.nazev, nova: '' }]);
   }
 
+  /** Kontrola revizí a sestavení změny probíhá po načtení YAML nad stejným stavem jako zápis. */
+  patchSettings(change: (before: Settings) => unknown): Settings;
+  patchSettings(input: unknown): Settings;
   patchSettings(input: unknown): Settings {
     this.reload();
     const doc = this.editable(this.settings);
     const before = this.settings.value;
-    const patch = validBody(SettingsPatch.strict(), input);
-    if (process.env.NODE_ENV === 'production' && (patch.vychozi?.CHILD_NAME || patch.vychozi?.CHILD_AGE)) {
+    const patch = validBody(SettingsPatch.strict(), typeof input === 'function' ? input(proPouziti(before)) : input);
+    if (produkce() && (patch.vychozi?.CHILD_NAME || patch.vychozi?.CHILD_AGE)) {
       throw new StorageError(400, 'Výchozí jméno a věk nechte prázdné. Údaje dítěte vyplňte až při vydání medvídka.');
+    }
+    if (produkce() && patch.upozorneni?.ntfy_zapnuto) {
+      const cil = new URL(patch.upozorneni.ntfy_server);
+      if (cil.protocol !== 'https:' || cil.username || cil.password || /[?#]/.test(patch.upozorneni.ntfy_server)) {
+        const zprava = 'Pro oznámení zadejte adresu HTTPS bez přihlašovacích údajů, dotazu a fragmentu.';
+        throw new StorageError(400, zprava, { 'upozorneni.ntfy_server': zprava });
+      }
     }
     if (patch.oddeleni) {
       const nova = new Set(patch.oddeleni);
@@ -415,7 +429,7 @@ export class YamlStorage {
     for (const [oddeleni, nastaveni] of Object.entries(patch.hlas_oddeleni ?? {})) {
       const puvodniId = before.hlas_oddeleni[oddeleni]?.voice_id;
       if (nastaveni.voice_id !== puvodniId && !VOICE_ID_VZOR.test(nastaveni.voice_id)) {
-        throw new StorageError(400, 'ID hlasu musí mít 15–40 písmen nebo číslic.', { [`hlas_oddeleni.${oddeleni}.voice_id`]: 'ID hlasu musí mít 15–40 písmen nebo číslic.' });
+        throw new StorageError(400, 'ID hlasu musí mít 15–40 písmen nebo číslic.', { hlas_oddeleni: 'ID hlasu musí mít 15–40 písmen nebo číslic.' });
       }
     }
     const after = { ...before, ...patch };

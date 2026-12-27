@@ -85,6 +85,14 @@ test('nový medvídek vyžaduje oddělení a dvojí potvrzení odešle jedinou �
   await expect(dialog.getByText('Vyberte oddělení.')).toBeVisible();
   expect(pozadavky).toHaveLength(0);
   await oddeleni.selectOption(ODDELENI);
+  const popis = dialog.locator('select + span[aria-hidden]').filter({ hasText: ODDELENI });
+  await expect(popis).toHaveText(ODDELENI);
+  await expect.poll(() => popis.evaluate((p) => p.scrollWidth <= p.clientWidth && p.scrollHeight <= p.clientHeight)).toBe(true);
+  await oddeleni.press('Tab');
+  await expect(dialog.getByLabel('Místnost (nepovinné)')).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(oddeleni).toBeFocused();
+  await expect(popis).toHaveCSS('outline-style', 'solid');
   await expect(dialog.locator('p').getByText(ODDELENI, { exact: true })).toBeVisible();
   await expect.poll(() => dialog.evaluate((d) => d.scrollWidth <= d.clientWidth && d.getBoundingClientRect().right <= innerWidth)).toBe(true);
   await dialog.screenshot({ path: info.outputPath('telefon.png'), animations: 'disabled' });

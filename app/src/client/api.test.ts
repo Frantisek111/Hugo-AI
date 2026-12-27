@@ -12,6 +12,91 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe('nastavení Centra na více stanicích', () => {
+  const pohled = '00000000-0000-4000-8000-000000000001';
+  const nastaveni = Settings.parse(YAML.parse(readFileSync('data/nastaveni.example.yaml', 'utf8')));
+  const verze = { oddeleni: 'a'.repeat(64), hlas_oddeleni: 'b'.repeat(64), vychozi: 'c'.repeat(64) };
+  const zmena = { oddeleni: ['Odběry', 'Echo'] };
+
+  it('ověří pohled i revizi před odesláním a hlavička obsahuje jen upravované skupiny', async () => {
+    const sit = vi.fn().mockResolvedValueOnce(Response.json({ ...nastaveni, ...zmena }));
+    vi.stubGlobal('fetch', sit);
+    await expect(api.ulozitNastaveni(zmena, verze)).rejects.toMatchObject({ status: 401 });
+    nastavitPohled(pohled);
+    await expect(api.ulozitNastaveni(zmena, {})).rejects.toMatchObject({ status: 409 });
+    await expect(api.ulozitNastaveni({ ...zmena, vychozi: nastaveni.vychozi }, { oddeleni: verze.oddeleni })).rejects.toMatchObject({ status: 409 });
+    expect(sit).not.toHaveBeenCalled();
+    await expect(api.ulozitNastaveni(zmena, verze)).resolves.toMatchObject(zmena);
+    const [url, req] = sit.mock.calls[0];
+    expect(url).toBe('/api/nastaveni');
+    expect(req.method).toBe('PUT');
+    expect(req.headers.get('X-Hugo-Pohled')).toBe(pohled);
+    expect(JSON.parse(req.headers.get('X-Hugo-Nastaveni'))).toEqual({ oddeleni: verze.oddeleni });
+    expect(JSON.parse(req.body)).toEqual(zmena);
+  });
+
+  it('hlas mění v samostatné cestě a výsledek kontroluje i pro ostatní oddělení', async () => {
+    nastavitPohled(pohled);
+    const hlas = { voice_id: 'PuvodniHlas000000', rychlost: 1.15 };
+    const pozadavek = { oddeleni: 'Odběry', ...hlas };
+    const hlasy = { hlas_oddeleni: { Echo: hlas, Odběry: hlas } };
+    const sit = vi.fn().mockResolvedValueOnce(Response.json({ ...nastaveni, hlas_oddeleni: { Odběry: hlas } }))
+      .mockResolvedValueOnce(Response.json({ ...nastaveni, ...hlasy }));
+    vi.stubGlobal('fetch', sit);
+    await expect(api.ulozitNastaveni(hlasy, verze, undefined, pozadavek)).rejects.toMatchObject({ status: 0 });
+    await expect(api.ulozitNastaveni(hlasy, verze, undefined, pozadavek)).resolves.toMatchObject(hlasy);
+    const [url, req] = sit.mock.calls[0];
+    expect(url).toBe('/api/nastaveni/hlas-oddeleni');
+    expect(JSON.parse(req.headers.get('X-Hugo-Nastaveni'))).toEqual({ hlas_oddeleni: verze.hlas_oddeleni });
+    expect(JSON.parse(req.body)).toEqual(pozadavek);
+  });
+
+  it('časový limit zahrnuje neúplné tělo, po něm proběhne jen výslovná kontrola', async () => {
+    vi.useFakeTimers();
+    nastavitPohled(pohled);
+    const stav = { nastaveni, revize_pohledu: pohled, revize_nastaveni: verze };
+    const sit = vi.fn().mockResolvedValueOnce({ status: 200, ok: true, json: () => new Promise(() => {}) })
+      .mockResolvedValueOnce(Response.json(stav));
+    vi.stubGlobal('fetch', sit);
+    const vysledek = expect(api.ulozitNastaveni(zmena, verze)).rejects.toMatchObject({ status: 0 });
+    await vi.advanceTimersByTimeAsync(12_000);
+    await vysledek;
+    expect(sit.mock.calls[0][1].signal.aborted).toBe(true);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(sit).toHaveBeenCalledTimes(1);
+    await expect(api.zkontrolovatNastaveni(['oddeleni'])).resolves.toEqual({ nastaveni, verze: { oddeleni: verze.oddeleni } });
+    expect(sit.mock.calls[1][0]).toBe('/api/stav');
+    expect(sit.mock.calls[1][1].method).toBe('GET');
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('neuzná prázdné potvrzení, zachová konflikt a nepřevezme odpověď jiné relace', async () => {
+    nastavitPohled(pohled);
+    const stav = { nastaveni, revize_pohledu: pohled, revize_nastaveni: verze };
+    const sit = vi.fn().mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(Response.json({ chyba: 'Novější změna.' }, { status: 409 }));
+    vi.stubGlobal('fetch', sit);
+    await expect(api.ulozitNastaveni(zmena, verze)).rejects.toMatchObject({ status: 0 });
+    await expect(api.ulozitNastaveni(zmena, verze)).rejects.toMatchObject({ status: 409, message: 'Novější změna.' });
+    for (const rozdil of [{ zamceno: true }, { revize_nastaveni: {} }, { revize_pohledu: 'jiný' }, { nastaveni: {} }]) {
+      sit.mockResolvedValueOnce(Response.json({ ...stav, ...rozdil }));
+      await expect(api.zkontrolovatNastaveni(['oddeleni'])).rejects.toMatchObject({ status: 0 });
+    }
+  });
+
+  it('odmítne dvojí ID hlasu i chybný seznam a zahodí nepovolený odkaz na ukázku', async () => {
+    const hlas = { voice_id: 'PuvodniHlas000000', jmeno: 'Tereza', preview_url: 'https://odkaz.example/test.mp3',
+      pohlavi: null, vek: null, prizvuk: 'czech', popis: null };
+    const sit = vi.fn().mockResolvedValueOnce(Response.json({ klic: true, hlasy: [hlas] }))
+      .mockResolvedValueOnce(Response.json({ klic: true, hlasy: [hlas, hlas] }))
+      .mockResolvedValueOnce(Response.json({ klic: true, hlasy: [{}] }));
+    vi.stubGlobal('fetch', sit);
+    await expect(api.hlasy()).resolves.toEqual({ klic: true, hlasy: [{ ...hlas, preview_url: null }] });
+    await expect(api.hlasy()).rejects.toMatchObject({ status: 0 });
+    await expect(api.hlasy()).rejects.toMatchObject({ status: 0 });
+  });
+});
+
 describe('uložení nastavení medvídka', () => {
   const pred = Device.parse({
     ...Settings.parse(YAML.parse(readFileSync('data/nastaveni.example.yaml', 'utf8'))).vychozi,
