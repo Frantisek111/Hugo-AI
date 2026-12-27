@@ -209,8 +209,10 @@ async function oddeleni(t) {
   };
   await page.route('**/api/**', route => {
     const cesta = new URL(route.request().url()).pathname;
-    if (cesta === '/api/ucet/odemknout') api.zamceno = false;
-    if (cesta === '/api/ucet/stav' || cesta === '/api/ucet/odemknout') return route.fulfill({ json: {
+    const zmenaZamku = route.request().method() === 'POST'
+      && (cesta === '/api/ucet/zamknout' || cesta === '/api/ucet/odemknout');
+    if (zmenaZamku) api.zamceno = cesta === '/api/ucet/zamknout';
+    if (cesta === '/api/ucet/stav' || zmenaZamku) return route.fulfill({ json: {
       prvniSpusteni: false, zamceno: api.zamceno,
       uzivatel: { ...sestra, id: api.uzivatel ?? 'demo', role: api.role, oddeleni: zive.nastaveni.oddeleni },
     } });
@@ -750,6 +752,23 @@ test('Stav připojení, upozornění a nastavení Androidu používají české 
   await odhlaseni;
   await page.waitForFunction(() => window.obnoveno);
   await expect(page.getByRole('button', { name: /Obnovit připojení/ })).toContainText('Zruší přihlášení v telefonu.');
+});
+
+test('Ruční zamčení potvrdí celý stav účtu a skryje oddělení', async t => {
+  const { page, api } = await oddeleni(t);
+  await page.getByRole('link', { name: 'Já' }).click();
+  await page.evaluate(stav => window.poPripojeni(stav), { ...zive, zamceno: true, zarizeni: [], spojeni: {} });
+  const potvrzeni = page.waitForResponse('**/api/ucet/zamknout');
+  await page.getByRole('button', { name: /Zamknout teď/ }).click();
+  const odpoved = await potvrzeni;
+  assert.equal(odpoved.request().method(), 'POST');
+  assert.deepEqual(await odpoved.json(), {
+    prvniSpusteni: false, zamceno: true,
+    uzivatel: { ...sestra, id: 'demo', role: 'sestra', oddeleni: zive.nastaveni.oddeleni },
+  });
+  assert.equal(api.zamceno, true);
+  await expect(page.getByRole('dialog', { name: /zamčená/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Zamknout teď/ })).toHaveCount(0);
 });
 
 test('Po zamčení během prvního přihlášení je možné nejdřív odemknout', async t => {

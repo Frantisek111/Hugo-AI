@@ -7,7 +7,7 @@ import path from 'node:path';
 import bcrypt from 'bcryptjs';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import type { ZaznamCinnosti } from '../../shared/ucty.js';
+import { NovyUzivatel, PrvniSpravce, type ZaznamCinnosti } from '../../shared/ucty.js';
 import { zapsatCinnost } from '../audit.js';
 import { registerFaze2 } from '../events/hooks.js';
 import { davka, START, testovaciFaze2, udalost } from '../events/testovaci-jadro.js';
@@ -308,17 +308,43 @@ describe('obnova účtů', () => {
     } finally { log.mockRestore(); }
   });
 
-  it('ponechá historické osobní číslo, dočasné heslo a deaktivovaný účet', async () => {
+  it.each(['A', 'Archiv/'.padEnd(60, 'X')])('přihlásí obnoveného správce a ponechá dočasné heslo i deaktivovaný účet (%#)', async (cislo) => {
     const { soubor, spust } = priprav();
-    const stary = { ...spravce, osobni_cislo: 'A' };
+    const stary = { ...spravce, osobni_cislo: cislo };
     const puvodni = [stary, { ...sestra, aktivni: false }];
     fs.writeFileSync(soubor, JSON.stringify(puvodni));
-    const sluzba = spust();
+    const app = Fastify();
+    apps.push(app);
+    const sluzba = await spustitUcty(app, spust());
     expect(sluzba.seznam()).toHaveLength(2);
     expect(JSON.parse(fs.readFileSync(soubor, 'utf8'))).toEqual(puvodni);
-    const { stav } = await sluzba.prihlasit('a', SPRAVCE.heslo);
-    expect(stav.uzivatel).toMatchObject({ osobni_cislo: 'A', role: 'spravce', musi_zmenit_heslo: true });
+    const r = await app.inject({
+      method: 'POST', url: '/api/ucet/prihlasit',
+      payload: { osobni_cislo: `  ${cislo.toLowerCase()}  `, heslo: SPRAVCE.heslo },
+    });
+    expect(r.statusCode).toBe(200);
+    expect(r.json().uzivatel).toMatchObject({ osobni_cislo: cislo, role: 'spravce', musi_zmenit_heslo: true });
     expect(spust().seznam()).toHaveLength(2);
+  });
+
+  it('odmítne prázdné a příliš dlouhé číslo bez vypsání hodnoty nebo zápisu', async () => {
+    const { soubor, audit, spust } = priprav();
+    const obsah = JSON.stringify([{ ...spravce, osobni_cislo: 'Archiv/'.padEnd(60, 'X') }]);
+    fs.writeFileSync(soubor, obsah);
+    const app = Fastify();
+    apps.push(app);
+    await spustitUcty(app, spust());
+    for (const osobni_cislo of ['   ', 'Archiv/'.padEnd(61, 'X')]) {
+      const r = await app.inject({
+        method: 'POST', url: '/api/ucet/prihlasit', payload: { osobni_cislo, heslo: SPRAVCE.heslo },
+      });
+      expect(r.statusCode).toBe(400);
+      expect(r.headers['set-cookie']).toBeUndefined();
+      expect(r.json().pole.osobni_cislo).toMatch(/osobní číslo/i);
+      expect(r.body).not.toContain('Archiv/');
+    }
+    expect(fs.readFileSync(soubor, 'utf8')).toBe(obsah);
+    expect(fs.existsSync(audit)).toBe(false);
   });
 
   it('nepřepíše soubor, který se objeví po otevření průvodce', async () => {
@@ -356,6 +382,15 @@ describe('obnova účtů', () => {
 });
 
 describe('přihlášení', () => {
+  it('pro prvního správce i další účty zachová původní formát a délku 2 až 30 znaků', () => {
+    for (const [osobni_cislo, platne] of [
+      ['A', false], ['A1', true], ['A'.repeat(30), true], ['A'.repeat(31), false], ['Archiv/1', false],
+    ] as const) {
+      expect(PrvniSpravce.safeParse({ ...SPRAVCE, osobni_cislo }).success).toBe(platne);
+      expect(NovyUzivatel.safeParse({ ...SESTRA, osobni_cislo }).success).toBe(platne);
+    }
+  });
+
   it('osobní číslo bez ohledu na velikost písmen; špatné heslo i neznámý účet stejná hláška', async () => {
     const s = await server();
     await s.zalozitSpravce();

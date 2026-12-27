@@ -5,7 +5,7 @@
  */
 import { lstatSync, readFileSync } from 'node:fs';
 import { z } from 'zod';
-import { RoleUctu, type UzivatelVerejny } from '../../shared/ucty.js';
+import { PrihlasovaciCislo, RoleUctu, type UzivatelVerejny } from '../../shared/ucty.js';
 import { zapisAtomicky } from '../events/soubory.js';
 
 const Uzivatel = z.object({
@@ -55,7 +55,7 @@ function platnySeznam(ucty: Uzivatel[]): boolean {
     ids.add(u.id);
     loginy.add(login);
     // Starší osobní číslo stačí přijmout při přihlášení. Pravidla pro založení nového účtu jsou přísnější.
-    if (u.aktivni && u.role === 'spravce' && u.osobni_cislo.trim().length <= 60 && u.heslo_hash.trim()) maSpravce = true;
+    if (u.aktivni && u.role === 'spravce' && PrihlasovaciCislo.safeParse(u.osobni_cislo).success && u.heslo_hash.trim()) maSpravce = true;
   }
   return maSpravce;
 }

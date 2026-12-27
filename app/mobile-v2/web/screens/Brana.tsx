@@ -5,7 +5,7 @@
  */
 import { useEffect, useId, useLayoutEffect, useState, type ReactNode } from 'react';
 import { Eye, EyeOff, LockKeyhole, Server } from 'lucide-react';
-import { OsobniCislo } from '@shared/ucty';
+import { PrihlasovaciCislo } from '@shared/ucty';
 import { useLive } from '@client/hooks/useLive';
 import { snapshotRekl, textChyby, ucet, ulozeneCislo, useObnoveniUctu, useUcet } from '@client/ucty/ucet';
 import { nativni } from '../lib/native';
@@ -65,19 +65,23 @@ function PrihlaseniForm({ tlacitko = 'Přihlásit' }: { tlacitko?: string }) {
   const idC = useId();
   const idH = useId();
   const [cislo, setCislo] = useState(ulozeneCislo);
+  const [chybaCisla, setChybaCisla] = useState<string>();
   const [heslo, setHeslo] = useState('');
   const [chyba, setChyba] = useState<string>();
   const [busy, setBusy] = useState(false);
 
   async function odeslat() {
-    if (!OsobniCislo.safeParse(cislo).success || !heslo) {
-      setChyba('Zadejte osobní číslo a heslo.');
+    if (busy) return;
+    const vstup = PrihlasovaciCislo.safeParse(cislo);
+    if (!vstup.success || !heslo) {
+      setChybaCisla(vstup.success ? undefined : vstup.error.issues[0].message);
+      setChyba(vstup.success ? 'Zadejte heslo.' : undefined);
       return;
     }
     setChyba(undefined);
     setBusy(true);
     try {
-      await ucet.prihlasit(cislo, heslo);
+      await ucet.prihlasit(vstup.data, heslo);
     } catch (e) {
       setHeslo('');
       setChyba(textChyby(e, 'Přihlášení se nepodařilo. Zkuste to znovu.'));
@@ -88,8 +92,9 @@ function PrihlaseniForm({ tlacitko = 'Přihlásit' }: { tlacitko?: string }) {
   return (
     <form onSubmit={(e) => { e.preventDefault(); void odeslat(); }}>
       {oznameni ? <p className="pruh prosba" role="status">{oznameni}</p> : null}
-      <Pole nazev="Osobní číslo" htmlFor={idC}>
-        <input id={idC} className="vstup" value={cislo} onChange={(e) => setCislo(e.target.value)} autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={30} autoFocus={!cislo} />
+      <Pole nazev="Osobní číslo" htmlFor={idC} chyba={chybaCisla}>
+        <input id={idC} className="vstup" value={cislo} onChange={(e) => { setCislo(e.target.value); setChybaCisla(undefined); }}
+          aria-invalid={!!chybaCisla} autoComplete="username" autoCapitalize="none" spellCheck={false} autoFocus={!cislo} />
       </Pole>
       <Pole nazev="Heslo" htmlFor={idH} chyba={chyba}>
         <HesloVstup id={idH} hodnota={heslo} onZmena={setHeslo} autoComplete="current-password" autoFocus={Boolean(cislo)} />
