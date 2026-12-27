@@ -5,7 +5,7 @@ import { useLive } from '../hooks/useLive';
 import { usePohledy } from '../hooks/usePohledy';
 import { useUcet } from '../ucty/ucet';
 import {
-  cilParovani, duvodParovani, overitVyber, overitZadost, puvodniZaznam, stejnePripojeni, ziveParovani,
+  cilParovani, duvodParovani, overitVyber, overitZadost, puvodniZaznam, stejnePripojeni, zadostParovani, ziveParovani,
   type CilParovani,
 } from '../lib/parovani';
 import { Banner, Button, Dialog, Field, Select, TextInput, useToast } from '../ui';
@@ -50,7 +50,8 @@ function Zadost({ medvidek, onClose, spravce }: { medvidek: CekajiciMedvidek; on
   const [chyby, setChyby] = useState<Chyby>({});
   const [busy, setBusy] = useState(false);
   const [zastaveno, zastavit] = useState('');
-  const probiha = useRef(false);
+  const probiha = useRef<AbortController | null>(null);
+  useLayoutEffect(() => () => probiha.current?.abort(), []);
   const zameritChybu = useRef(false);
   const formular = useRef<HTMLFormElement>(null);
   const zpet = useRef<HTMLButtonElement>(null);
@@ -107,46 +108,51 @@ function Zadost({ medvidek, onClose, spravce }: { medvidek: CekajiciMedvidek; on
         zameritChybu.current = true;
         return setChyby(chybyPoli);
       }
-      if (cil?.sparovany && krok !== 'kontrola') {
+      if (cil && krok !== 'kontrola') {
         setChyby({});
         setKrok('kontrola');
         return;
       }
     }
-    probiha.current = true;
+    const rizeni = new AbortController();
+    probiha.current = rizeni;
+    const { signal } = rizeni;
     setBusy(true);
     setChyby({});
     try {
       if (krok === 'odmitnout') {
-        await api.odmitnout(zadost.mac, zadost.od);
+        await api.odmitnout(zadost.mac, zadost.od, signal);
+        if (signal.aborted) return;
         toast.show({ tone: 'neutral', text: 'Centrum nebude žádost z této adresy nabízet 10 minut.' });
       } else {
-        const d = await api.sparovat({
-          mac: zadost.mac, ceka_od: zadost.od, puvodni_mac: cil?.sparovany ? cil.mac : '',
-          id: cil?.id, nazev: udaje.nazev.trim(), oddeleni: udaje.oddeleni, umisteni: udaje.umisteni.trim(),
-        });
+        const d = await api.sparovat(zadostParovani(zadost, cil, udaje), cile.map((c) => c.id), signal);
+        if (signal.aborted) return;
         toast.show(cil?.ceka === 'vratit'
           ? { tone: 'warn', text: 'Párování obnoveno. Před vydáním ověřte potvrzení smazání paměti.' }
-          : { tone: 'ok', text: `${d.nazev} je spárovaný. Oddělení ${d.oddeleni}.` });
+          : { tone: 'ok', text: `Párování dokončeno. ${d.nazev} · ${d.oddeleni}.` });
       }
       onClose();
     } catch (e) {
-      if (e instanceof ApiChyba && e.status === 400 && e.data.pole) {
+      if (signal.aborted) return;
+      if (e instanceof ApiChyba && e.status === 400 && e.data.pole && krok !== 'odmitnout'
+        && Object.keys(e.data.pole).every((p) => ['nazev', 'oddeleni', 'umisteni'].includes(p))
+        && Object.values(e.data.pole).every((v) => typeof v === 'string')) {
         zameritChybu.current = true;
         setKrok('udaje');
         setChyby({ ...e.data.pole, server: e.message });
       } else zastavit(e instanceof ApiChyba ? e.message : 'Požadavek se nezdařil. Zkontrolujte seznam medvídků.');
     } finally {
-      probiha.current = false;
-      setBusy(false);
+      probiha.current = null;
+      if (!signal.aborted) setBusy(false);
     }
   }
 
   const kontrola = krok === 'kontrola';
   const odmitani = krok === 'odmitnout';
-  const titulek = odmitani ? 'Odmítnout žádost?' : kontrola ? (obnova ? 'Obnovit párování?' : 'Nahradit párování?') : 'Spárovat medvídka';
-  const akce = odmitani ? 'Odmítnout žádost' : kontrola ? (obnova ? 'Obnovit párování' : 'Nahradit párování')
-    : vymena ? 'Zkontrolovat výměnu' : obnova ? 'Zkontrolovat obnovení' : 'Spárovat';
+  const potvrzeni = obnova ? 'Obnovit párování' : vymena ? 'Nahradit párování' : 'Spárovat medvídka';
+  const titulek = odmitani ? 'Odmítnout žádost?' : kontrola ? potvrzeni + '?' : 'Spárovat medvídka';
+  const akce = odmitani ? 'Odmítnout žádost' : kontrola ? potvrzeni
+    : vymena ? 'Zkontrolovat výměnu' : obnova ? 'Zkontrolovat obnovení' : cil ? 'Zkontrolovat párování' : 'Spárovat';
   return (
     <Dialog
       open onClose={zavrit} title={titulek}
@@ -187,6 +193,7 @@ function Zadost({ medvidek, onClose, spravce }: { medvidek: CekajiciMedvidek; on
               </div>
               <Banner tone={vymena || cil.ceka ? 'warn' : 'info'}>
                 {vymena ? 'Původní medvídek ztratí přístup k Centru. Smazání jeho paměti není potvrzené.'
+                  : !obnova ? 'Zkontrolujte umístění a porovnejte adresu MAC se štítkem na medvídkovi.'
                   : cil.ceka ? 'Centrum znovu pošle pokyn ke smazání paměti. Před dalším vydáním počkejte na potvrzení.'
                   : 'Obnovíte spojení se stejným medvídkem. Původní přístup přestane platit.'}
               </Banner>

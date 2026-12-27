@@ -332,6 +332,13 @@ export interface CekajiciMedvidek {
   od: string;
 }
 
+/** Původní popis ve výběru správce. Neobsahuje údaje dítěte ani nové hodnoty z formuláře. */
+export interface PuvodniZarizeniParovani {
+  nazev: string;
+  umisteni: string;
+  oddeleni: string;
+}
+
 /** POST /api/parovani (technik) */
 export interface ParovaniRequest {
   mac: string;
@@ -341,6 +348,8 @@ export interface ParovaniRequest {
   puvodni_mac: string;
   /** spárovat s existujícím zařízením (např. hugo-01); bez něj vznikne nové */
   id?: string;
+  /** V provozu povinné pro existující ID. Při založení se neposílá. */
+  puvodni?: PuvodniZarizeniParovani;
   nazev: string;
   oddeleni: string;
   umisteni: string;

@@ -5,7 +5,7 @@ import type { Navsteva } from '@shared/vysetreni';
 import { pohledZarizeni } from './zarizeni';
 import {
   cilParovani, duvodOdparovani, duvodParovani, overitVyber, overitZadost, puvodniZaznam,
-  ziveParovani, zmenenyCil,
+  puvodniZarizeniParovani, zadostParovani, ziveParovani, zmenenyCil,
 } from './parovani';
 
 const mac = '02:48:55:47:4F:01';
@@ -18,6 +18,20 @@ const cil = (spojeni: Partial<SpojeniZarizeni> = {}, data: Partial<Device> = {})
 const volny = cilParovani(pohledZarizeni({ ...zaznam, id: 'volny' }, {}));
 
 describe('Párování medvídků v Centru', () => {
+  it('oddělí původní záznam od opraveného názvu a polohy a neposílá údaje dítěte', () => {
+    const pred = { ...zaznam, nazev: ' Běla ', CHILD_NAME: 'Zorka', pamet: ['Údaj'] };
+    const puvodni = { nazev: ' Běla ', oddeleni: 'Dětské', umisteni: 'Pokoj 1' };
+    const po = { ...pred, nazev: ' Ela ', umisteni: ' Pokoj 2 ', oddeleni: 'Odběry' };
+    const nove = { mac: nova, ceka_od: zadost.od, puvodni_mac: '', nazev: 'Ela', oddeleni: 'Odběry', umisteni: 'Pokoj 2' };
+    expect(puvodniZarizeniParovani(pred)).toEqual(puvodni);
+    expect(zadostParovani(zadost, null, po)).toEqual(nove);
+    expect(zadostParovani(zadost, cil({}, pred), po)).toEqual({ ...nove, id: 'm', puvodni_mac: mac, puvodni });
+    expect(zadostParovani(zadost, volny, po)).toEqual({
+      ...nove, id: 'volny', puvodni: { ...puvodni, nazev: 'Běla' },
+    });
+    expect(overitVyber([volny, volny], nova, volny, [zadost])).toContain('změnil');
+  });
+
   it('potřebuje úplný odemčený snímek, připojení a správce', () => {
     const stav = { navstevy: {}, spojeni: {}, cekajiciNaParovani: [zadost] } as Snapshot;
     expect(ziveParovani(stav, true, true)).toBe(true);

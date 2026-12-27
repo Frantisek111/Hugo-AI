@@ -1,5 +1,5 @@
 import type { Snapshot } from '@shared/schema';
-import type { CekajiciMedvidek } from '@shared/udalosti';
+import type { CekajiciMedvidek, ParovaniRequest, PuvodniZarizeniParovani } from '@shared/udalosti';
 import { CEKA_NA_POTVRZENI, type PohledZarizeni } from './zarizeni';
 
 /** Do potvrzení patří jen údaje o zařízení. Z návštěvy stačí vědět, že existuje. */
@@ -15,6 +15,21 @@ export function cilParovani(p: PohledZarizeni) {
   };
 }
 export type CilParovani = ReturnType<typeof cilParovani>;
+
+/** Původní hodnoty porovnává Centrum přesně, včetně mezer. Údaje z návštěvy sem nepatří. */
+export function puvodniZarizeniParovani({ nazev, oddeleni, umisteni }: PuvodniZarizeniParovani): PuvodniZarizeniParovani {
+  return { nazev, oddeleni, umisteni };
+}
+
+export function zadostParovani(
+  zadost: CekajiciMedvidek, cil: CilParovani | null, nove: PuvodniZarizeniParovani,
+): ParovaniRequest {
+  return {
+    mac: zadost.mac, ceka_od: zadost.od, puvodni_mac: cil?.sparovany ? cil.mac : '',
+    ...(cil && { id: cil.id, puvodni: puvodniZarizeniParovani(cil) }),
+    nazev: nove.nazev.trim(), oddeleni: nove.oddeleni, umisteni: nove.umisteni.trim(),
+  };
+}
 
 const platnaMac = (mac: string) => /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test(mac);
 
@@ -79,7 +94,9 @@ export function overitVyber(cile: readonly CilParovani[], mac: string, vyber: Ci
     return 'Adresa MAC už patří jinému záznamu. Zkontrolujte párování a otevřete žádost znovu.';
   }
   if (!vyber) return '';
-  const aktualni = cile.find((c) => c.id === vyber.id);
-  if (zmenenyCil(vyber, aktualni)) return 'Vybraný záznam se mezitím změnil. Zkontrolujte ho a otevřete žádost znovu.';
+  const aktualni = cile.filter((c) => c.id === vyber.id);
+  if (aktualni.length !== 1 || zmenenyCil(vyber, aktualni[0])) {
+    return 'Vybraný záznam se mezitím změnil. Zkontrolujte ho a otevřete žádost znovu.';
+  }
   return duvodParovani(vyber, mac, cekajici);
 }

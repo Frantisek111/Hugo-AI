@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { START } from '../events/testovaci-jadro.js';
+import { YamlStorage } from '../storage/index.js';
 import { Parovani } from './parovani.js';
 import { az, FalesnyMedvidek, MAC, MAC2, testovaciSpojeni, zavritVse, type TestovaciSpojeni } from './testovaci-medvidek.js';
 
@@ -12,6 +13,13 @@ const TS = Math.floor(START / 1000);
 const CONFIG_KLICE = ['hlas', 'hlasitost', 'jas', 'jazyk', 'jmeno', 'model', 'nazev', 'preruseni', 'rychlost_hlasu', 'typ', 'vek', 'vysetreni'];
 const snimek = (t: TestovaciSpojeni) => t.hacky.snapshot();
 const zarizeni = (t: TestovaciSpojeni, id = 'hugo-01') => t.hacky.overlay([...t.zarizeni.values()]).find((d) => d.id === id)!;
+
+async function provozniParovani(rezervovano?: (id: string) => boolean) {
+  const t = await testovaciSpojeni({ rezervovano });
+  vi.stubEnv('NODE_ENV', 'production');
+  t.jadro.upravZarizeni('hugo-01', { CHILD_NAME: '', CHILD_AGE: '' });
+  return t;
+}
 
 describe('hello a párování', () => {
   it('neznámý medvídek dostane sparovani_ceka a čeká v aplikaci', async () => {
@@ -101,7 +109,7 @@ describe('hello a párování', () => {
   });
 
   it('výměna vyžaduje původní adresu, volný záznam a odpojeného medvídka', async () => {
-    const t = await testovaciSpojeni();
+    const t = await provozniParovani();
     const prvni = await t.sparovany('hugo-01', MAC);
     const druhy = await t.pripoj();
     druhy.hello({ mac: MAC2 });
@@ -122,7 +130,7 @@ describe('hello a párování', () => {
   });
 
   it('po ztrátě tokenu připouští pouze původní vazbu a zachová čekající smazání paměti', async () => {
-    const t = await testovaciSpojeni();
+    const t = await provozniParovani();
     const { m, token } = await t.sparovany('hugo-01');
     await m.odpoj();
     await az(() => !t.spravce.pripojeno('hugo-01'));
@@ -159,7 +167,7 @@ describe('hello a párování', () => {
     const odmitnuto = await t.api.inject({ method: 'DELETE', url: '/api/parovani/' + MAC, headers: t.hlavicky, payload: { od } });
     expect(odmitnuto.statusCode).toBe(404);
     expect(snimek(t).cekajiciNaParovani).toEqual([dalsi]);
-    expect((await t.sparovat(udaje)).statusCode).toBe(200);
+    expect((await t.sparovat({ ...udaje, puvodni: undefined })).statusCode).toBe(200);
   });
 
   it('po ruční změně YAML se v nabídce zobrazuje jen MAC z knihy párování', async () => {
@@ -255,6 +263,275 @@ describe('hello a párování', () => {
     await az(() => !t.spravce.pripojeno('hugo-02'));
     expect((await t.api.inject({ ...dotaz, url: '/api/zarizeni/hugo-02/odparovat' })).statusCode).toBe(200);
     expect(t.spravce.overToken(offline.token)).toBeNull();
+  });
+});
+
+describe('původní záznam medvídka při párování v provozu', () => {
+  const id = 'hugo-01';
+  const puvodni = { nazev: 'Medvídek Bruno', umisteni: 'pokoj 12', oddeleni: 'Odběry' };
+  const nove = { mac: MAC, nazev: 'B', umisteni: 'pokoj 8', oddeleni: 'EKG' };
+  const odparovat = (t: TestovaciSpojeni, vyber: object) => t.api.inject({
+    method: 'POST', url: '/api/zarizeni/' + id + '/odparovat', headers: t.hlavicky, payload: { mac: MAC, ...vyber },
+  });
+
+  it('vyžaduje přesný původní popis vedle požadovaných změn, bez údajů dítěte', async () => {
+    const t = await provozniParovani();
+    const m = await t.pripoj();
+    m.hello();
+    await m.cekej('sparovani_ceka');
+    expect((await t.sparovat({ ...nove, puvodni })).statusCode).toBe(400);
+    expect(t.zarizeni.size).toBe(2);
+    const zmena = { ...nove, id };
+    const navic = await t.sparovat({ ...zmena, puvodni: { ...puvodni, CHILD_NAME: 'Zorka' } });
+    expect(navic.statusCode).toBe(400);
+    expect(navic.body).not.toMatch(/CHILD_NAME|Zorka/);
+    const chybne = await t.sparovat({ ...zmena, mac: 12, puvodni_mac: null, puvodni: { nazev: 42, umisteni: [] } });
+    expect(chybne.statusCode).toBe(400);
+    const typ = 'Chybějící hodnota nebo nesprávný typ.';
+    expect(chybne.json().pole).toEqual({
+      mac: typ, puvodni_mac: 'Vyberte jednu z povolených hodnot.',
+      'puvodni.nazev': typ, 'puvodni.umisteni': typ, 'puvodni.oddeleni': typ,
+    });
+    for (const popis of [undefined, { ...puvodni, nazev: 'Medvídek Bruno ' },
+      { ...puvodni, umisteni: '' }, { ...puvodni, oddeleni: 'EKG' }]) {
+      expect((await t.sparovat({ ...zmena, puvodni: popis })).statusCode).toBe(409);
+      expect(t.zarizeni.get(id)).toMatchObject({ ...puvodni, mac: '' });
+      expect(t.spravce.spojeni(id)).toBeUndefined();
+    }
+    const r = await t.sparovat({ ...zmena, puvodni });
+    expect(r.statusCode).toBe(200);
+    expect(r.json()).toMatchObject(zmena);
+    expect(r.json()).not.toHaveProperty('puvodni');
+    expect((await m.cekej('sparovano')).id).toBe(id);
+  });
+
+  it('nepřepíše změnu v YAML mezi výběrem a zápisem ani nezruší původní vazbu', async () => {
+    const t = await provozniParovani();
+    const { m, token } = await t.sparovany();
+    await m.odpoj();
+    await az(() => !t.spravce.pripojeno(id));
+    const jiny = await t.pripoj();
+    jiny.hello({ mac: MAC2 });
+    await jiny.cekej('sparovani_ceka');
+    // První výběr čte původní záznam. Teprve skutečný storage.patch uvidí změnu na disku.
+    const settings = path.join(t.dir, 'nastaveni.yaml');
+    const devices = path.join(t.dir, 'zarizeni.yaml');
+    fs.writeFileSync(settings, JSON.stringify(t.nastaveni));
+    const uloziste = new YamlStorage({ settings, devices }, () => {});
+    const zaznam = (zmena: object) => JSON.stringify({ zarizeni: [{ ...t.zarizeni.get(id), ...zmena }] });
+    fs.writeFileSync(devices, zaznam({}));
+    expect(uloziste.getDevice(id)).toMatchObject(puvodni);
+    expect(uloziste.getSnapshot().chybySouboru).toEqual([]);
+    t.jadro.upravZarizeni = (id, zmena) => uloziste.patch(id, zmena);
+    for (const text of [zaznam({ umisteni: 'pokoj 9' }), zaznam({ CHILD_NAME: 'Zorka' }),
+      zaznam({ pamet: ['soukromý údaj'] }), 'zarizeni: [']) {
+      fs.writeFileSync(devices, text);
+      const priradit = await t.sparovat({ ...nove, id, mac: MAC2, puvodni });
+      const zrusit = await odparovat(t, { puvodni });
+      for (const r of [priradit, zrusit]) {
+        expect(r.statusCode).toBe(409);
+        expect(r.body).not.toMatch(/Zorka|soukromý údaj|pokoj 9/);
+      }
+      expect(fs.readFileSync(devices, 'utf8')).toBe(text);
+      expect(t.spravce.overToken(token)).toBe(id);
+      expect(snimek(t).cekajiciNaParovani[0].mac).toBe(MAC2);
+    }
+    expect(jiny.vse.map((z) => z.typ)).toEqual(['sparovani_ceka']);
+  });
+
+  it.each(['odebrání', 'YAML', 'nová vazba'])('výměna při selhání zápisu – %s', async (krok) => {
+    const t = await provozniParovani();
+    const { m, token } = await t.sparovany();
+    await m.odpoj();
+    await az(() => !t.spravce.pripojeno(id));
+    const nahrada = await t.pripoj();
+    nahrada.hello({ mac: MAC2 });
+    await nahrada.cekej('sparovani_ceka');
+    const zadost = { ...nove, id, mac: MAC2, puvodni_mac: MAC, puvodni };
+    const soubor = path.join(t.dir, 'parovani.json');
+    const otevrit = () => new Parovani(soubor, () => t.hodiny.ted);
+    const snimky: string[] = [];
+    t.jadro.onChange(() => snimky.push(zarizeni(t).mac));
+    const upravit = t.jadro.upravZarizeni;
+    let platnyPredZapisem: boolean | undefined;
+    t.jadro.upravZarizeni = (id, zmena) => upravit(id, (d) => {
+      const uprava = typeof zmena === 'function' ? zmena(d) : zmena;
+      // Po ověření, ale ještě před uložením nového oddělení, znovu otevřeme knihu z disku.
+      platnyPredZapisem = otevrit().overit(MAC, token) || t.spravce.overToken(token) !== null;
+      if (krok === 'YAML') throw new Error('Zápis YAML selhal');
+      return uprava;
+    });
+    const premenovat = fs.renameSync;
+    let zapisy = 0;
+    const zapis = vi.spyOn(fs, 'renameSync').mockImplementation((odkud, kam) => {
+      if (kam === soubor) {
+        zapisy++;
+        if ((krok === 'odebrání' && zapisy === 1) || (krok === 'nová vazba' && zapisy === 2)) {
+          throw new Error('Zápis knihy selhal');
+        }
+      }
+      premenovat(odkud, kam);
+    });
+    const r = await t.sparovat(zadost);
+    zapis.mockRestore();
+    t.jadro.upravZarizeni = upravit;
+    expect(r.statusCode).toBe(503);
+    expect(r.body).not.toContain(token);
+    expect(nahrada.vse.map((z) => z.typ)).toEqual(['sparovani_ceka']);
+    const kniha = otevrit();
+    expect(kniha.podleMac(MAC2)).toBeUndefined();
+    expect(t.zarizeni.get(id)).toMatchObject(krok === 'nová vazba' ? { ...nove, mac: MAC2 } : { ...puvodni, mac: MAC });
+    if (krok === 'odebrání') {
+      expect(platnyPredZapisem).toBeUndefined();
+      expect(kniha.overit(MAC, token)).toBe(true);
+      expect(t.spravce.overToken(token)).toBe(id);
+      expect(zarizeni(t).mac).toBe(MAC);
+      return;
+    }
+    expect(platnyPredZapisem).toBe(false);
+    expect(r.json().chyba).toContain('bez párování');
+    expect(kniha.macPodleId(id)).toBeUndefined();
+    expect(t.spravce.overToken(token)).toBeNull();
+    expect(snimky.at(-1)).toBe('');
+    expect(snimek(t).spojeni[id]).toBeUndefined();
+    expect(zarizeni(t)).toMatchObject({ mac: '', stav: 'offline', posledni_aktivita: '' });
+    expect((await t.sparovat(zadost)).statusCode).toBe(409);
+    const puvodniMedvidek = await t.pripoj();
+    puvodniMedvidek.hello({ id, token });
+    await puvodniMedvidek.cekej('sparovani_ceka');
+    expect(t.spravce.posliConfig(id)).toBe(false);
+    expect(puvodniMedvidek.vse.map((z) => z.typ)).toEqual(['sparovani_ceka']);
+    expect(otevrit().idcka()).toEqual([]);
+  });
+
+  it('při zápisu ještě jednou ověří oddělení, návštěvu, zápůjčku a čekající vrácení', async () => {
+    let doma = false;
+    const t = await provozniParovani(() => doma);
+    const { m, token } = await t.sparovany();
+    await m.odpoj();
+    await az(() => !t.spravce.pripojeno(id));
+    const jiny = await t.pripoj();
+    jiny.hello({ mac: MAC2 });
+    await jiny.cekej('sparovani_ceka');
+    const ulozit = t.jadro.upravZarizeni;
+    for (const zmenit of [
+      () => { t.nastaveni.oddeleni = ['Odběry']; },
+      () => t.f2.navstevy.vydat({
+        zarizeni: id, nazev_zarizeni: puvodni.nazev, oddeleni: puvodni.oddeleni, umisteni: puvodni.umisteni,
+        dite_jmeno: 'Zorka', dite_vek: '8', jazyk: 'cs', vysetreni: 'ekg',
+      }),
+      () => { doma = true; },
+      () => t.spravce.pripravitVraceni(id),
+    ]) {
+      t.jadro.upravZarizeni = (id, zmena) => { zmenit(); return ulozit(id, zmena); };
+      expect((await t.sparovat({ ...nove, mac: MAC2, id, puvodni })).statusCode).toBe(409);
+      expect(t.zarizeni.get(id)).toMatchObject({ ...puvodni, mac: MAC });
+      expect(t.spravce.overToken(token)).toBe(id);
+      t.nastaveni.oddeleni = ['Odběry', 'EKG'];
+      if (t.f2.navstevy.aktivni(id)) t.f2.navstevy.ukoncit(id);
+      doma = false;
+    }
+    expect(t.spravce.spojeni(id)?.nepotvrzeno).toBe('vratit');
+  });
+
+  it('před odesláním trvale odebere přístup a do potvrzení drží ID i MAC', async () => {
+    const t = await testovaciSpojeni({ casy: { ackMs: 3000 } });
+    vi.stubEnv('NODE_ENV', 'production');
+    t.jadro.upravZarizeni(id, { CHILD_NAME: '', CHILD_AGE: '' });
+    const { m, token } = await t.sparovany();
+    const stav = { typ: 'stav', hlasitost: 60, jas: 70, ram_kb: 150, uptime_s: 99, rssi: -61, ts: TS };
+    m.posli({ ...stav, stav: 'klid', v_rozhovoru: false });
+    await az(() => t.spravce.spojeni(id)?.stav === 'klid');
+    const najit = t.spravce.prikaz(id, { prikaz: 'najit' });
+    const puvodniPrikaz = await m.cekej('prikaz');
+    const hotovo = odparovat(t, { puvodni });
+    const prikaz = await m.cekej('prikaz');
+    expect(prikaz.prikaz).toBe('odparovat');
+    expect(t.spravce.overToken(token)).toBeNull();
+    const znovu = new Parovani(path.join(t.dir, 'parovani.json'), () => t.hodiny.ted);
+    expect(znovu.overit(MAC, token)).toBe(false);
+    expect(znovu.macPodleId(id)).toBeUndefined();
+    expect(snimek(t).spojeni[id]?.nepotvrzeno).toBe('odparovat');
+    expect(zarizeni(t).mac).toBe(MAC);
+    expect(t.spravce.overlay([t.zarizeni.get(id)!])[0].mac).toBe('');
+    expect(t.spravce.posliConfig(id)).toBe(false);
+    expect((await t.spravce.prikaz(id, { prikaz: 'najit' })).ok).toBe(false);
+
+    for (const udaje of [{ token }, {}, { mac: MAC2, id }]) {
+      const soubezny = await t.pripoj();
+      soubezny.hello(udaje);
+      expect((await soubezny.cekej('odmitnuto')).duvod).toMatch(/odpárování/);
+    }
+    const nahrada = await t.pripoj();
+    nahrada.hello({ mac: MAC2 });
+    await nahrada.cekej('sparovani_ceka');
+    expect((await t.sparovat({ ...nove, mac: MAC2, id, puvodni, puvodni_mac: '' })).statusCode).toBe(409);
+    expect((await odparovat(t, { puvodni })).statusCode).toBe(409);
+
+    // Starý příkaz, řeč, stav ani upozornění už nesmí mít účinek.
+    m.posli({ typ: 'ack', id: puvodniPrikaz.id, ok: true });
+    m.posli({ ...stav, stav: 'mluví', v_rozhovoru: true });
+    m.posli({ typ: 'replika', kdo: 'dite', text: 'Pozdní zpráva', stt_ms: 400, ts: TS });
+    m.posli({ typ: 'upozorneni', id: '9f3a00aa0001e240', uroven: 'nalehave', popis: 'Pozdě', citace: '', ts: TS });
+    let precteno = false;
+    m.ws.once('pong', () => { precteno = true; });
+    m.ws.ping();
+    await az(() => precteno);
+    expect(snimek(t).spojeni[id]).toMatchObject({ nepotvrzeno: 'odparovat', stav: 'klid', v_rozhovoru: false });
+    expect(t.f2.prepisy.nacti(id)).toEqual([]);
+    expect(t.f2.upozorneni.vse()).toEqual([]);
+    expect(m.vse.some((z) => z.typ === 'upozorneni_ack')).toBe(false);
+
+    m.posli({ typ: 'ack', id: prikaz.id, ok: true });
+    expect((await hotovo).json()).toEqual({ ok: true });
+    expect((await najit).ok).toBe(false);
+    expect(snimek(t).spojeni[id]).toBeUndefined();
+    expect(zarizeni(t).mac).toBe('');
+    expect((await t.sparovat({ ...nove, mac: MAC2, id, puvodni })).statusCode).toBe(200);
+  });
+
+  it('před příkazem ověří záznam a při ztrátě potvrzení přesto zruší přístup', async () => {
+    const t = await provozniParovani();
+    const { m, token } = await t.sparovany();
+    m.posli({ typ: 'stav', hlasitost: 60, jas: 70, ram_kb: 150, uptime_s: 99, rssi: -61, ts: TS, stav: 'klid', v_rozhovoru: false });
+    await az(() => t.spravce.spojeni(id)?.stav === 'klid');
+    expect((await odparovat(t, {})).statusCode).toBe(409);
+    expect((await odparovat(t, { puvodni: { ...puvodni, umisteni: 'pokoj 9' } })).statusCode).toBe(409);
+    const zapis = vi.spyOn(fs, 'renameSync').mockImplementationOnce(() => { throw new Error('Zápis selhal'); });
+    const chyba = await odparovat(t, { puvodni });
+    zapis.mockRestore();
+    expect(chyba.statusCode).toBe(503);
+    expect(chyba.json().chyba).toMatch(/nepodařilo zrušit/);
+    expect(t.spravce.overToken(token)).toBe(id);
+    expect(zarizeni(t).mac).toBe(MAC);
+    expect(m.vse.some((z) => z.typ === 'prikaz')).toBe(false);
+    const zruseni = odparovat(t, { puvodni });
+    expect((await m.cekej('prikaz')).prikaz).toBe('odparovat');
+    t.jadro.upravZarizeni(id, { umisteni: 'pokoj 9' });
+    // Bez ack. Změnu provedenou po příkazu už odpárování nesmí přepsat.
+    expect((await zruseni).json()).toEqual({ ok: true });
+    expect(t.spravce.overToken(token)).toBeNull();
+    expect(t.zarizeni.get(id)).toMatchObject({ mac: '', umisteni: 'pokoj 9' });
+  });
+
+  it('nový záznam nevyžaduje původní popis, odpárovat lze i bez spojení', async () => {
+    const t = await provozniParovani();
+    const m = await t.pripoj();
+    m.hello();
+    await m.cekej('sparovani_ceka');
+    const r = await t.sparovat(nove);
+    expect(r.statusCode).toBe(200);
+    const { id, nazev, oddeleni, umisteni } = r.json();
+    const { token } = await m.cekej('sparovano');
+    await m.odpoj();
+    await az(() => !t.spravce.pripojeno(id));
+    const zruseni = await t.api.inject({
+      method: 'POST', url: '/api/zarizeni/' + id + '/odparovat', headers: t.hlavicky,
+      payload: { mac: MAC, puvodni: { nazev, oddeleni, umisteni } },
+    });
+    expect(zruseni.statusCode).toBe(200);
+    expect(zruseni.json()).toEqual({ ok: true });
+    expect(t.spravce.overToken(token)).toBeNull();
   });
 });
 
