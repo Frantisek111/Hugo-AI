@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import Fastify from 'fastify';
@@ -12,6 +13,7 @@ import { testovaciUcty } from '../ucty/testovaci.js';
 import { vytvoritDomov } from './index.js';
 import { chranitZarizeni } from './pristup.js';
 import type { ZavislostiDomova } from './sluzba.js';
+import { vlozit } from './zpravy.js';
 
 const uklid: (() => unknown)[] = [];
 afterEach(async () => { for (const f of uklid.splice(0).reverse()) await f(); });
@@ -279,6 +281,60 @@ describe('předání a vrácení medvídka', () => {
     expect(sluzba.nastaveni(rodic.id).hlasitost).toBe(20);
   });
 
+  it('rozliší odpojeného medvídka a nepotvrzený zvuk bez opakování příkazu', async () => {
+    const { pujcit, volat, pripojeni, najit } = pripravit();
+    const { token, z } = await pujcit();
+    const hledat = () => volat('POST', 'medvidek/najit', token, { od: z.od });
+    pripojeni.online = false;
+    expect(await hledat()).toEqual({ status: 200, telo: { online: false, ok: false } });
+    expect(najit).not.toHaveBeenCalled();
+    pripojeni.online = true;
+    najit.mockResolvedValueOnce({ ok: false });
+    expect(await hledat()).toEqual({ status: 200, telo: { online: true, ok: false } });
+    expect(najit).toHaveBeenCalledOnce();
+  });
+
+  it.each(['odhlášení', 'konec platnosti', 'vrácení', 'nová zápůjčka', 'jiná rodina', 'jiný začátek', 'jiný medvídek'])(
+    'nepotvrdí hledání po změně během čekání (%s)', async (zmena) => {
+      const { pujcit, volat, rodic, ucty, hodiny, sluzba, najit, jadro } = pripravit();
+      const { token, z } = await pujcit();
+      let odpovedet!: (vysledek: { ok: boolean }) => void;
+      najit.mockImplementationOnce(() => new Promise<{ ok: boolean }>((resolve) => { odpovedet = resolve; }));
+      const odpoved = volat('POST', 'medvidek/najit', token, { od: z.od });
+      expect(najit).toHaveBeenCalledWith(medved);
+      if (zmena === 'odhlášení') ucty.odhlasit(rodic.id);
+      if (zmena === 'konec platnosti') hodiny.ted = Date.parse(z.do);
+      if (zmena === 'vrácení' || zmena === 'nová zápůjčka') {
+        await sluzba.ukoncit(medved, z);
+        if (zmena === 'nová zápůjčka') {
+          // Shodné ID i od. Vrácení a novou zápůjčku odliší revize účtu.
+          const dalsi = await sluzba.pujcit(medved, rodic.id, '2026-11-29');
+          expect(dalsi.od).toBe(z.od);
+        }
+      }
+      if (zmena === 'jiná rodina') {
+        const druha = ucty.vytvorit({ ...domov, jmeno: 'Eva', dite: 'Ema' });
+        ucty.zmen((data) => { data.zapujcky[medved].ucet = druha.id; });
+      }
+      if (zmena === 'jiný začátek') {
+        ucty.zmen((data) => { data.zapujcky[medved].od = new Date(hodiny.ted + 1000).toISOString(); });
+      }
+      if (zmena === 'jiný medvídek') {
+        jadro.upravZarizeni('hugo-02', { oddeleni: domov.oddeleni });
+        ucty.zmen((data) => {
+          data.zapujcky['hugo-02'] = data.zapujcky[medved];
+          delete data.zapujcky[medved];
+        });
+      }
+      odpovedet({ ok: true });
+      expect(await odpoved).toEqual({
+        status: zmena === 'odhlášení' ? 401 : 409,
+        telo: { chyba: expect.stringContaining(zmena === 'odhlášení' ? 'Telefon' : 'Zápůjčka') },
+      });
+      expect(najit).toHaveBeenCalledOnce();
+    },
+  );
+
   it('po termínu už rodič nemá přístup, sestra však musí převzít medvídka zpět', async () => {
     const { sluzba, hodiny, rodic, pujcit, volat, ucty, modul } = pripravit();
     const { token, z } = await pujcit();
@@ -342,7 +398,7 @@ describe('předání a vrácení medvídka', () => {
     expect((await volat('GET', 'upozorneni', token)).telo).toEqual(schranka);
     await volat('POST', 'upozorneni/precteno', token, { id: schranka[0].id });
     expect(sluzba.ja(rodic.id).neprectene).toBe(4);
-    await volat('POST', 'upozorneni/precteno', token);
+    await volat('POST', 'upozorneni/precteno', token, { zpravy: schranka.slice(1).map((p) => p.id) });
     expect(sluzba.ja(rodic.id).neprectene).toBe(0);
     hodiny.ted += 10_000;
     await sluzba.ukoncit(medved, z);
@@ -351,6 +407,84 @@ describe('předání a vrácení medvídka', () => {
     expect(poslat({ typ: 'plan', text: 'Nový plán' }, hodiny.ted + 10_000)).toBe(false);
     expect(data.at(-1)).toEqual({ typ: 'stav', medvidek: null });
     ws?.zavrit();
+  });
+});
+
+describe('potvrzení zpráv ze schránky rodiče', () => {
+  const cesta = 'upozorneni/precteno';
+
+  it('neoznačí novější naléhavou zprávu, vrátí přesné pořadí a dovolí potvrdit vlastní řádek znovu', async () => {
+    const { pujcit, sluzba, rodic, volat, hodiny, nalehave } = pripravit();
+    const { token } = await pujcit();
+    sluzba.zprava(medved, BearZprava.parse({ typ: 'souhrn', text: 'Zkouška' }), hodiny.ted);
+    const zpravy = sluzba.schranka(rodic.id).map((p) => p.id).reverse();
+    expect(zpravy).toHaveLength(2);
+    // Stejný čas jako poslední zobrazená zpráva, ale do výběru rodiče už nepatří.
+    const nova = BearZprava.parse({ typ: 'upozorneni', id: 'nova', uroven: 'nalehave', popis: '', citace: '' });
+    sluzba.zprava(medved, nova, hodiny.ted);
+    const id = sluzba.schranka(rodic.id)[0].id;
+    expect(await volat('POST', cesta, token, { zpravy })).toEqual({ status: 200, telo: { ok: true, zpravy } });
+    expect(sluzba.schranka(rodic.id).filter((p) => !p.precteno)).toEqual([expect.objectContaining({ id, nalehave: true })]);
+    const potvrdit = () => volat('POST', cesta, token, { id });
+    expect(await potvrdit()).toEqual({ status: 200, telo: { ok: true } });
+    expect(await potvrdit()).toEqual({ status: 200, telo: { ok: true } });
+    expect(await volat('POST', cesta, token, { zpravy: [id] })).toEqual({ status: 200, telo: { ok: true, zpravy: [id] } });
+    expect(sluzba.ja(rodic.id).neprectene).toBe(0);
+    expect(nalehave).toHaveBeenCalledOnce();
+  });
+
+  it('prázdný, smíšený, opakovaný ani příliš velký výběr se nezapíše', async () => {
+    const { pujcit, sluzba, rodic, volat, ucty } = pripravit();
+    const { token } = await pujcit();
+    const id = sluzba.schranka(rodic.id)[0].id;
+    const zapis = vi.spyOn(ucty, 'zmen');
+    for (const telo of [
+      undefined, null, {}, { id: '' }, { id: 'cizí' }, { id, zpravy: [id] }, { id, jine: true },
+      { zpravy: [] }, { zpravy: id }, { zpravy: [id, 'chyba'] }, { zpravy: [id, id] },
+      { zpravy: [id], jine: true }, { zpravy: Array.from({ length: 101 }, () => randomUUID()) },
+    ]) {
+      expect((await volat('POST', cesta, token, telo)).status).toBe(400);
+    }
+    expect((await volat('POST', cesta, undefined, { id })).status).toBe(401);
+    expect(zapis).not.toHaveBeenCalled();
+    expect(sluzba.ja(rodic.id).neprectene).toBe(1);
+  });
+
+  it('cizí a neznámou zprávu odmítne stejně a nezmění ani vlastní část výběru', async () => {
+    const { pujcit, rodic, sluzba, ucty, volat } = pripravit();
+    const { token } = await pujcit();
+    const druha = ucty.vytvorit({ oddeleni: 'EKG', jmeno: 'Eva', dite: 'Ema' });
+    const telefon = await ucty.aktivovat(ucty.aktivace(druha.id).kod, pin, 'jina');
+    await sluzba.pujcit('hugo-02', druha.id, '2026-11-29');
+    const vlastni = sluzba.schranka(rodic.id)[0].id;
+    const cizi = sluzba.schranka(druha.id)[0].id;
+    const chyba = { status: 409, telo: { chyba: 'Výběr zpráv už není platný. Obnovte schránku.' } };
+    for (const id of [cizi, randomUUID()]) {
+      expect(await volat('POST', cesta, token, { id })).toEqual(chyba);
+      expect(await volat('POST', cesta, token, { zpravy: [vlastni, id] })).toEqual(chyba);
+    }
+    expect(sluzba.ja(rodic.id).neprectene).toBe(1);
+    expect(sluzba.ja(druha.id).neprectene).toBe(1);
+    expect((await volat('POST', cesta, telefon.token, { id: cizi })).status).toBe(200);
+    expect(sluzba.ja(rodic.id).neprectene).toBe(1);
+    expect(sluzba.ja(druha.id).neprectene).toBe(0);
+  });
+
+  it('po vytlačení nejstarší položky vyžádá nový výběr a přijme přesně sto platných zpráv', async () => {
+    const { pujcit, rodic, sluzba, ucty, volat } = pripravit();
+    const { token, z } = await pujcit();
+    const obsah = { typ: 'souhrn', nadpis: 'Rozhovor', text: 'Zkouška', nalehave: false } as const;
+    ucty.zmen((data) => {
+      for (let i = 0; i < 99; i++) vlozit(data, rodic.id, z.od, obsah);
+    });
+    const vyber = () => sluzba.schranka(rodic.id).map((p) => p.id);
+    const puvodni = vyber();
+    ucty.zmen((data) => { vlozit(data, rodic.id, z.od, obsah); });
+    expect((await volat('POST', cesta, token, { zpravy: puvodni })).status).toBe(409);
+    expect(sluzba.ja(rodic.id).neprectene).toBe(100);
+    const zpravy = vyber();
+    expect(await volat('POST', cesta, token, { zpravy })).toEqual({ status: 200, telo: { ok: true, zpravy } });
+    expect(sluzba.ja(rodic.id).neprectene).toBe(0);
   });
 });
 
