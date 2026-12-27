@@ -8,6 +8,7 @@ import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { FIELDS } from '../../shared/fields.js';
 import { KONTEXT_MAX } from '../../shared/iris.js';
+import { CilPredani, stejnyCil } from '../../shared/predani.js';
 import { JAZYK_POPIS, JAZYKY, KROK_POPIS, krokyPro, type Krok } from '../../shared/protokol.js';
 import { Device, DevicePatch, Procedura } from '../../shared/schema.js';
 import type { AkceCinnosti } from '../../shared/ucty.js';
@@ -97,7 +98,7 @@ function overitPuvodniNastaveni(nyni: Device, klice: string[], pred: z.infer<typ
 const obsazeny = (d: Device) => Boolean(d.CHILD_NAME || d.CHILD_AGE || d.pamet.length || d.pas);
 
 const Vydani = z.object({
-  cil: Cil.optional(),
+  cil: CilPredani.optional(),
   jmeno: z.string().trim().max(40, 'Nejvýše 40 znaků.'),
   vek: Device.shape.CHILD_AGE,
   vysetreni: Procedura,
@@ -297,9 +298,10 @@ export const zarizeniRoutes: FastifyPluginAsync<Partial<ZavislostiZarizeni>> = a
     const { cil, jmeno, vek, vysetreni, umisteni, zacit, jazyk, fhir_patient: zTela, fhir_vyber, kontext, navsteva, pas = false } = validBody(Vydani, request.body);
 
     function pripravit(pred: Device) {
-      const { uzivatel, cil: skutecny } = overitCil(request, pred);
-      if ((produkce() && !cil?.mac) || (cil && (cil.mac !== skutecny.mac || cil.oddeleni !== skutecny.oddeleni))) {
-        throw new StorageError(409, ZMENA_CILE);
+      const { uzivatel, viditelny } = overitCil(request, pred);
+      // V cíli je původní místnost. Sestra může při vydání záměrně zadat jinou.
+      if ((produkce() && !cil?.mac) || (cil && !stejnyCil(cil, viditelny))) {
+        throw new StorageError(409, 'Zkontrolujte název, oddělení a místnost a vyberte medvídka znovu.');
       }
       const cekajici = navsteva ? navstevy.podleId(navsteva) : undefined;
       if (cekajici && !vidiOddeleni(uzivatel, cekajici.oddeleni)) throw new StorageError(403, BEZ_OPRAVNENI);
@@ -359,7 +361,10 @@ export const zarizeniRoutes: FastifyPluginAsync<Partial<ZavislostiZarizeni>> = a
       stejnyMedvidek(request, nyni);
       const aktualni = navstevy.aktivni(id);
       const spoj = link.spojeni(id);
+      // Po uložení musí zařízení i kniha odpovídat výslednému umístění.
       if (!aktualni || aktualni.id !== vydanaNavsteva || (navsteva && aktualni.id !== navsteva) || aktualni.oddeleni !== nyni.oddeleni
+        || nyni.nazev !== udaje.nazev_zarizeni || nyni.umisteni !== udaje.umisteni
+        || aktualni.nazev_zarizeni !== udaje.nazev_zarizeni || aktualni.umisteni !== udaje.umisteni
         || aktualni.dite_jmeno !== jmeno || aktualni.dite_vek !== vek || aktualni.vysetreni !== vysetreni
         || nyni.CHILD_NAME !== jmeno || nyni.CHILD_AGE !== vek || nyni.PROCEDURE !== vysetreni
         || nyni.jazyk !== jazyk || nyni.pas !== pas || spoj?.nepotvrzeno || spoj?.v_rozhovoru

@@ -4,7 +4,8 @@ import Fastify from 'fastify';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BearZprava, deviceToConfig } from '../../shared/protokol.js';
 import type { DomovUdalost, PrihlaseniDomov } from '../../shared/domov.js';
-import { testovaciFaze2 } from '../events/testovaci-jadro.js';
+import { cilPredani } from '../../shared/predani.js';
+import { testovaciFaze2, testovaciZarizeni } from '../events/testovaci-jadro.js';
 import { StorageError } from '../storage/index.js';
 import { COOKIE } from '../ucty/pristup.js';
 import { testovaciUcty } from '../ucty/testovaci.js';
@@ -18,7 +19,7 @@ afterEach(async () => { for (const f of uklid.splice(0).reverse()) await f(); })
 const domov = { jmeno: 'Jana Nová', dite: 'Tonda', oddeleni: 'Odběry' };
 const hlas = 'OAAjJsQDvpg3sVjiLgyl';
 const medved = 'hugo-01';
-const cil = { mac: '02:00:00:00:00:01', oddeleni: domov.oddeleni };
+const cil = cilPredani(testovaciZarizeni(medved, { mac: '02:00:00:00:00:01' }));
 const jinaMac = '02:00:00:00:00:02';
 const pin = '012345';
 
@@ -380,7 +381,12 @@ describe('předání domů z přihlášeného Centra v produkci', () => {
   it('před smazáním odmítne neúplný výběr, jinou adresu či oddělení i chybu souborů', async () => {
     const { post, zadost, vydat, registr, jadro, vycistit, d } = await predani();
     expect((await post(url, zadost)).statusCode).toBe(409);
-    expect((await post(url, { ...zadost, cil: { ...cil, navic: true } })).statusCode).toBe(400);
+    for (const spatny of [
+      { mac: cil.mac, oddeleni: cil.oddeleni }, { ...cil, navic: true }, { ...cil, oddeleni: '' },
+      { ...cil, nazev: undefined }, { ...cil, umisteni: null }, { ...cil, nazev: 'x'.repeat(61) },
+    ]) {
+      expect((await post(url, { ...zadost, cil: spatny })).statusCode).toBe(400);
+    }
     expect((await post(url, { ...zadost, cil, navic: true })).statusCode).toBe(400);
     expect((await post(url, { ...zadost, cil: { ...cil, oddeleni: 'EKG' } })).statusCode).toBe(409);
     // Ani shodná adresa v YAML nenahrazuje chybějící či jiné párování.
@@ -398,6 +404,25 @@ describe('předání domů z přihlášeného Centra v produkci', () => {
     delete d.zarizeniProPredani;
     expect((await vydat()).statusCode).toBe(409);
     expect(vycistit).not.toHaveBeenCalled();
+  });
+
+  it('po změně názvu nebo místnosti vyžaduje nový výběr ještě před smazáním', async () => {
+    const { post, zadost, vydat, jadro, vycistit, sluzba, personal, soubor } = await predani();
+    const pred = readFileSync(soubor, 'utf8');
+    for (const zmena of [{ nazev: 'Bruno II' }, { nazev: cil.nazev, umisteni: '' }]) {
+      jadro.upravZarizeni(medved, zmena);
+      const r = await vydat();
+      expect(r.statusCode).toBe(409);
+      expect(r.json().chyba).toContain('Zkontrolujte');
+      expect(r.body).not.toMatch(/Bruno|pokoj 12|02:00:00/);
+      expect(vycistit).not.toHaveBeenCalled();
+      expect(sluzba.zapujcky()).toEqual({});
+      expect(readFileSync(soubor, 'utf8')).toBe(pred);
+      expect(personal.zaznamy.some((z) => z.akce === 'zapujcka')).toBe(false);
+    }
+    const r = await post(url, { ...zadost, cil: { ...cil, umisteni: '' } });
+    expect(r.statusCode).toBe(200);
+    expect(vycistit).toHaveBeenCalledTimes(1);
   });
 
   it('potvrdí ID zařízení jen při zápůjčce a ID účtu jen mimo aktivační QR', async () => {
@@ -419,12 +444,14 @@ describe('předání domů z přihlášeného Centra v produkci', () => {
     expect(a.json().qr).toEqual({ url: 'https://rodice.example', typ: 'domov', kod: a.json().kod });
   });
 
-  it('při pozdní změně párování, oddělení nebo souborů nezapíše zápůjčku', async () => {
-    const { registr, jadro, sluzba, vycistit, vydat } = await predani();
+  it('při pozdní změně cíle nebo chybě souborů nezapíše zápůjčku', async () => {
+    const { registr, jadro, sluzba, vycistit, vydat, personal } = await predani();
     for (const zmenit of [
       () => { registr.mac = jinaMac; },
       () => { registr.chybaSouboru = true; },
       () => { jadro.upravZarizeni(medved, { oddeleni: 'EKG' }); },
+      () => { jadro.upravZarizeni(medved, { nazev: 'Bruno II' }); },
+      () => { jadro.upravZarizeni(medved, { umisteni: 'Pokoj 7' }); },
     ]) {
       vycistit.mockImplementationOnce(async () => {
         expect(sluzba.rezervovano(medved)).toBe(true);
@@ -436,9 +463,10 @@ describe('předání domů z přihlášeného Centra v produkci', () => {
       expect(sluzba.rezervovano(medved)).toBe(false);
       registr.mac = cil.mac;
       registr.chybaSouboru = false;
-      jadro.upravZarizeni(medved, { oddeleni: domov.oddeleni });
+      jadro.upravZarizeni(medved, { oddeleni: cil.oddeleni, nazev: cil.nazev, umisteni: cil.umisteni });
     }
-    expect(vycistit).toHaveBeenCalledTimes(3);
+    expect(vycistit).toHaveBeenCalledTimes(5);
+    expect(personal.zaznamy.some((z) => z.akce === 'zapujcka')).toBe(false);
   });
 
   it('po změně role ani po zamčení a odemčení během mazání už původní předání neplatí', async () => {
@@ -512,6 +540,20 @@ describe('předání domů z přihlášeného Centra v produkci', () => {
 });
 
 describe('práva oddělení a oboustranná kontrola zápůjčky', () => {
+  it('i bez předaného cíle si před smazáním zapamatuje název a umístění medvídka', async () => {
+    const { aktivovat, rodic, jadro, sluzba, vycistit } = pripravit();
+    await aktivovat();
+    for (const zmena of [{ nazev: 'Bruno II' }, { umisteni: 'Pokoj 7' }]) {
+      vycistit.mockImplementationOnce(async () => {
+        jadro.upravZarizeni(medved, zmena);
+        return true;
+      });
+      await expect(sluzba.pujcit(medved, rodic.id, '2026-11-29')).rejects.toMatchObject({ status: 409 });
+      expect(sluzba.rezervovano(medved)).toBe(false);
+    }
+    expect(vycistit).toHaveBeenCalledTimes(2);
+  });
+
   it('samostatná vývojová zkouška telefonu bez správce párování může předat i vrátit', async () => {
     const { d, pujcit, sluzba } = pripravit();
     delete d.zarizeniProPredani;
@@ -576,6 +618,7 @@ describe('práva oddělení a oboustranná kontrola zápůjčky', () => {
     await aktivovat();
     expect(await kod('POST', url, moje, payload)).toBe(409);
     payload.revize = sluzba.ucty.ucet(rodic.id).revize;
+    expect(await kod('POST', url, moje, { ...payload, cil: { ...cil, umisteni: undefined } })).toBe(400);
     expect(await kod('POST', '/api/zarizeni/hugo-02/domov', obe, payload)).toBe(409);
     expect(await kod('POST', url, moje, payload)).toBe(200);
     const prehled = (await app.inject({ url: '/api/domov', headers: moje })).json();

@@ -7,6 +7,7 @@ import type {
   CilZapujcky, DomovUdalost, JaRodic, NastaveniDomov, PolozkaDomov, StavMedvidkaDomov, Zapujcka, ZmenaNastaveni,
 } from '../../shared/domov.js';
 import { jasNaProcenta, procentaNaJas } from '../../shared/jas.js';
+import { cilPredani, stejnyCil } from '../../shared/predani.js';
 import type { BearZprava } from '../../shared/protokol.js';
 import type { Device } from '../../shared/schema.js';
 import type { SpojeniZarizeni } from '../../shared/udalosti.js';
@@ -106,22 +107,22 @@ export class SluzbaDomova {
     return d && { ...d, mac: '' };
   }
 
-  /** Před smazáním i před zápisem musí jít o tentýž telefon, účet, oddělení a párování. */
+  /** Stejný telefon, účet a vybraný medvídek včetně místnosti před smazáním i před zápisem. */
   private kontrolaPredani(id: string, ucet: string, pristup?: PristupPredani, cil?: CilZapujcky) {
     const revize = pristup?.revize ?? this.ucty.ucet(ucet).revize;
-    let vyber = cil && { ...cil };
+    let vyber = cil && cilPredani(cil);
     return () => {
       const d = this.zarizeniProPredani(id, pristup);
       if (!d || d.id !== id || (produkce() && (!pristup || !d.mac))
-        || (vyber && (d.mac !== vyber.mac || d.oddeleni !== vyber.oddeleni))) {
-        throw new ChybaDomova(409, 'Párování nebo oddělení se změnilo. Zkontrolujte medvídka v Centru.');
+        || (vyber && !stejnyCil(d, vyber))) {
+        throw new ChybaDomova(409, 'Údaje medvídka se změnily. Zkontrolujte párování, oddělení, název a místnost v Centru.');
       }
       pristup?.overit(d.oddeleni);
       const u = this.ucty.ucet(ucet);
       if (!u.oddeleni || d.oddeleni !== u.oddeleni) throw new ChybaDomova(409, 'Vyberte medvídka ze stejného oddělení.');
       if (u.revize !== revize) throw new ChybaDomova(409, 'Přístup nebo zápůjčka se mezitím změnily. Zkontrolujte aktuální údaje.');
       // U vrácení určuje původní zápůjčku účet a čas. Fyzický cíl zachytíme před odesláním.
-      vyber ??= { mac: d.mac, oddeleni: d.oddeleni };
+      vyber ??= cilPredani(d);
       return d;
     };
   }

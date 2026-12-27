@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import YAML from 'yaml';
+import { cilPredani } from '../../shared/predani.js';
 import { UctyDomova } from '../domov/ucty.js';
 import { revizeNastaveni } from '../storage/revizeNastaveni.js';
 import { pouzitUcty } from '../ucty/pristup.js';
@@ -263,8 +264,8 @@ it('do výchozích údajů ani do historie nepřenese údaje dítěte při vydá
   const post = (akce: string, payload?: object) => s.app.inject({
     method: 'POST', url: '/api/zarizeni/hugo-01/' + akce, headers: s.sestra, payload,
   });
-  const { mac, oddeleni } = s.zarizeni();
-  const vydano = await post('vydat', { jmeno: 'SOUKROME', vek: '7', vysetreni: 'uzv', pas: true, zacit: false, cil: { mac, oddeleni } });
+  const cil = cilPredani(s.zarizeni());
+  const vydano = await post('vydat', { jmeno: 'SOUKROME', vek: '7', vysetreni: 'uzv', pas: true, zacit: false, cil });
   expect(vydano.statusCode).toBe(200);
   expect(s.zarizeni()).toMatchObject({ CHILD_NAME: 'SOUKROME', CHILD_AGE: '7', pas: true });
   const navsteva = s.navstevy.aktivni('hugo-01')!.id;
