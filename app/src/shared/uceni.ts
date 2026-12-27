@@ -1,7 +1,8 @@
 /**
  * Centrum odvozuje návrh ze zapnutých lekcí a pevného slovníku. POST /api/uceni/schvalit
  * přijímá přesný { text, revize } ze StavUceni. Přepínač PUT /api/uceni/lekce/:id přijímá
- * pouze { zapnuto }. Prázdný text odvolává platné rady, pouze když je celý výběr vypnutý.
+ * pouze { zapnuto, revize } s UUID ze zobrazeného stavu. Po změně vrátí novou revizi.
+ * Prázdný text odvolává platné rady, pouze když je celý výběr vypnutý.
  * config.lekce je požadavek bez potvrzení medvídka. Prázdný řetězec žádá o odebrání rad.
  */
 import { z } from 'zod';
