@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { ChevronDown, Hash, KeyRound, Lock, LogOut, UserRound } from 'lucide-react';
-import { Pin, ROLE_POPIS } from '@shared/ucty';
+import { CHYBNY_PIN, Pin, ROLE_POPIS } from '@shared/ucty';
 import { Button, Dialog, useToast, cn } from '../ui';
-import { HesloPole } from './prvky';
+import { HesloPole, chybaHesla, useChybnePole } from './prvky';
 import { usePriSkryti } from './heslo';
 import { textChyby, ucet, useUcet } from './ucet';
 import { ZmenaHeslaForm } from './ZmenaHesla';
@@ -32,6 +32,7 @@ function PinDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   usePriSkryti(() => { setPin(''); setHeslo(''); });
   const maPin = uzivatel?.ma_pin ?? false;
+  const { formular, zameritChybu } = useChybnePole();
 
   useEffect(() => {
     if (open) {
@@ -44,13 +45,14 @@ function PinDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   async function ulozit(zrusit: boolean) {
     if (busy) return;
     const e: typeof chyby = {};
-    if (!zrusit) {
-      const v = Pin.safeParse(pin);
-      if (!v.success) e.pin = v.error.issues[0]?.message;
-    }
-    if (!heslo) e.heslo = 'Pro potvrzení zadejte své heslo.';
+    if (!zrusit && !Pin.safeParse(pin).success) e.pin = CHYBNY_PIN;
+    const chybaPotvrzeni = chybaHesla(heslo, 'Pro potvrzení zadejte své heslo.');
+    if (chybaPotvrzeni) e.heslo = chybaPotvrzeni;
     setChyby(e);
-    if (Object.keys(e).length > 0) return;
+    if (Object.keys(e).length > 0) {
+      zameritChybu();
+      return;
+    }
     setBusy(true);
     setPin('');
     setHeslo('');
@@ -81,6 +83,7 @@ function PinDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
       }
     >
       <form
+        ref={formular}
         className="flex flex-col gap-4"
         onSubmit={(e) => {
           e.preventDefault();
@@ -93,12 +96,10 @@ function PinDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
             id="pin-novy"
             type="password"
             inputMode="numeric"
-            pattern="[0-9]*"
             autoComplete="off"
-            maxLength={4}
             disabled={busy}
             value={pin}
-            onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+            onChange={(e) => { setPin(e.target.value); setChyby((c) => ({ ...c, pin: undefined })); }}
             aria-invalid={chyby.pin ? true : undefined}
             aria-describedby={chyby.pin ? 'pin-novy-chyba' : undefined}
             autoFocus
@@ -106,7 +107,7 @@ function PinDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
           />
           {chyby.pin ? <p id="pin-novy-chyba" role="alert" className="text-sm font-medium text-danger-ink">{chyby.pin}</p> : null}
         </div>
-        <HesloPole disabled={busy} label="Vaše heslo" value={heslo} onChange={setHeslo} autoComplete="current-password" error={chyby.heslo} />
+        <HesloPole disabled={busy} label="Vaše heslo" value={heslo} onChange={(v) => { setHeslo(v); setChyby((c) => ({ ...c, heslo: undefined })); }} autoComplete="current-password" error={chyby.heslo} />
         {chyby.server ? <p role="alert" className="font-medium text-danger-ink">{chyby.server}</p> : null}
         <button type="submit" className="hidden" aria-hidden tabIndex={-1} />
       </form>

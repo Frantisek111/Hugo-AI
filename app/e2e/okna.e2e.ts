@@ -1,5 +1,5 @@
 /** Klávesnice na sdíleném počítači. Žádné skutečné přivolání ani restart. */
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { MEDVIDEK, SESTRA, SPRAVCE, pripravit, prihlasitUI } from './pomocnici';
 
 let medvidek: string;
@@ -91,9 +91,9 @@ test('potvrzení se ovládá samostatně, Escape se vrací do panelu a z něj na
   await expect(page.locator('#aplikace')).not.toHaveAttribute('inert');
 });
 
-test('zámek zruší rozepsanou poznámku i fokus vyřízení, trvající přivolání zůstane', async ({ page }) => {
+async function stalePrivolani(page: Page, stav: 'nove' | 'jde') {
   // Přidáme stálé přivolání do skutečného proudu Centra i po novém přihlášení k odběru.
-  await page.addInitScript((zarizeni) => {
+  await page.addInitScript(({ zarizeni, stav }) => {
     window.EventSource = class extends EventSource {
       constructor(url: string | URL, options?: EventSourceInit) {
         super(url, options);
@@ -101,14 +101,85 @@ test('zámek zruší rozepsanou poznámku i fokus vyřízení, trvající přivo
           const obsah = JSON.parse((e as MessageEvent).data);
           obsah.upozorneni = [{
             id: 'zkouska', zarizeni, nazev_zarizeni: 'Bruno', umisteni: 'Odběry', cas: new Date().toISOString(),
-            uroven: 'nalehave', popis: '', citace: '', zdroj: 'medvidek', stav: 'jde', volat: true,
-            jde_kdo: 'Sestra', eskalovano: false, ponechat: false,
+            uroven: 'nalehave', popis: '', citace: '', zdroj: 'medvidek', stav, volat: true,
+            jde_kdo: stav === 'jde' ? 'Sestra' : undefined, eskalovano: false, ponechat: false,
           }];
           Object.defineProperty(e, 'data', { value: JSON.stringify(obsah) });
         });
       }
     };
-  }, medvidek);
+  }, { zarizeni: medvidek, stav });
+}
+
+test('zamčené přivolání přijme až opravený čtyřmístný PIN včetně úvodní nuly', async ({ page }, info) => {
+  await page.setViewportSize({ width: 320, height: 680 });
+  const { osobni_cislo, heslo } = SESTRA;
+  expect((await page.request.post('/api/ucet/prihlasit', { data: { osobni_cislo, heslo } })).status()).toBe(200);
+  expect((await page.request.post('/api/ucet/zamknout')).status()).toBe(200);
+  await stalePrivolani(page, 'nove');
+
+  // PIN existuje jen v této kartě. Nastavení společného zkušebního účtu zůstane stejné.
+  const zapisy: string[] = [];
+  await page.route('**/api/ucet/stav', async (r) => {
+    const odpoved = await r.fetch();
+    const stav = await odpoved.json();
+    return r.fulfill({ response: odpoved, json: { ...stav, uzivatel: { ...stav.uzivatel, ma_pin: true } } });
+  });
+  await page.route('**/api/ucet/odemknout', (r) => {
+    zapisy.push('odemknout');
+    if (r.request().postDataJSON().pin !== '0123') return r.fulfill({ status: 400, json: { chyba: 'Chybný PIN.' } });
+    return r.continue({ postData: JSON.stringify({ heslo }) });
+  });
+  await page.route('**/api/upozorneni/zkouska/jdu', (r) => {
+    zapisy.push('jdu');
+    return r.fulfill({ status: 409, json: { chyba: 'Upozornění už bylo převzato.' } });
+  });
+
+  await page.goto('/');
+  const volani = page.getByRole('alertdialog');
+  const zamek = page.getByRole('dialog', { name: 'Obrazovka je zamčená' });
+  await expect(volani).toContainText('Podrobnosti uvidíte po odemknutí.');
+  await page.waitForTimeout(850); // ochrana proti nechtěnému převzetí při psaní
+  await volani.getByRole('button', { name: 'Jdu tam' }).click();
+  const pin = volani.getByLabel(/^PIN:/);
+  const potvrdit = volani.getByRole('button', { name: 'Potvrdit a jít' });
+  for (const vstup of ['01234', '01x23', '012']) {
+    await pin.fill(vstup);
+    await potvrdit.click();
+    await expect(volani.getByRole('alert')).toHaveText('Zadejte čtyřmístný PIN.');
+    await expect(pin).toHaveAttribute('aria-invalid', 'true');
+    await expect(pin).toHaveAttribute('type', 'password');
+    await expect(pin).toBeFocused();
+    await expect(pin).toHaveValue(vstup);
+    await expect(zamek).toBeVisible();
+    expect(zapisy).toEqual([]);
+  }
+  await volani.getByRole('button', { name: 'Použít heslo' }).click();
+  const pole = volani.getByLabel(/^Heslo:/);
+  await expect(pole).toHaveValue('');
+  await pole.fill('ř'.repeat(37));
+  await pole.press('Enter');
+  await expect(volani.getByRole('alert')).toHaveText('Heslo je příliš dlouhé. Limit je 72 bajtů. Písmeno „ř“ zabere dva.');
+  await expect(pole).toHaveAttribute('aria-invalid', 'true');
+  await expect(pole).toHaveAttribute('type', 'password');
+  await expect(pole).toBeInViewport();
+  await expect(volani.getByRole('alert')).toBeInViewport();
+  await expect(pole).toBeFocused();
+  expect(await volani.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  await page.screenshot({ path: info.outputPath('privolani-oprava.png') });
+  await volani.getByRole('button', { name: 'Použít PIN' }).click();
+  await expect(pin).toHaveValue('');
+  await pin.fill('0123');
+  await expect(volani.getByRole('alert')).toHaveCount(0);
+  expect(zapisy).toEqual([]);
+  await pin.press('Enter');
+  await expect(zamek).toHaveCount(0);
+  await expect(volani.getByRole('alert')).toHaveText('Upozornění už bylo převzato.');
+  expect(zapisy).toEqual(['odemknout', 'jdu']);
+});
+
+test('zámek zruší rozepsanou poznámku i fokus vyřízení, trvající přivolání zůstane', async ({ page }) => {
+  await stalePrivolani(page, 'jde');
   await prihlasitUI(page, SESTRA);
   const pruh = page.locator('[data-prubeh-privolani]');
   const vyresit = pruh.getByRole('button', { name: 'Vyřešeno' });

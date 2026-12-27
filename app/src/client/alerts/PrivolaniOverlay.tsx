@@ -5,6 +5,7 @@ import { UROVEN_POPIS, type Upozorneni } from '@shared/udalosti';
 import { BEZ_SPOJENI, useLive, vypadek } from '../hooks/useLive';
 import { jenCas } from '../lib/format';
 import { usePriSkryti } from '../ucty/heslo';
+import { chybaOdemknuti, useChybnePole } from '../ucty/prvky';
 import { textChyby, ucet, useUcet } from '../ucty/ucet';
 import { Badge, Button, Dialog, Field, TextInput, cn } from '../ui';
 import { blokovatAplikaci } from '../ui/overlay';
@@ -47,7 +48,8 @@ function KartaPrivolani({ u, prvni }: { u: Upozorneni; prvni: boolean }) {
   const zarizeni = zamceno || mimoNavstevu(u) ? null : snapshot?.zarizeni.find((d) => d.id === u.zarizeni);
   const naleh = u.uroven === 'nalehave' || u.eskalovano;
   const [heslem, setHeslem] = useState(false);
-  const jePin = uzivatel?.ma_pin && !heslem;
+  const jePin = !!uzivatel?.ma_pin && !heslem;
+  const { formular, zameritChybu } = useChybnePole();
   // FÁZE 11: velkým krátký text („Chce deku, je mu zima“), plný popis menším pod ním (nic se neztratí)
   const Potvrdit = mimoNavstevu(u) ? Hand : DoorOpen;
   const text = textUpozorneni(u);
@@ -67,8 +69,10 @@ function KartaPrivolani({ u, prvni }: { u: Upozorneni; prvni: boolean }) {
   async function overitAJit(e: FormEvent) {
     e.preventDefault();
     if (busy) return;
-    if (jePin ? !/^\d{4}$/.test(kod) : !kod) {
-      setChyba(jePin ? 'Zadejte čtyřmístný PIN.' : 'Zadejte heslo.');
+    const chybaVstupu = chybaOdemknuti(kod, jePin);
+    if (chybaVstupu) {
+      setChyba(chybaVstupu);
+      zameritChybu();
       return;
     }
     setOverujiUcet(true);
@@ -126,17 +130,16 @@ function KartaPrivolani({ u, prvni }: { u: Upozorneni; prvni: boolean }) {
       <div className="mt-5">
         {reakce?.ceka === false && <p role="alert" className="mb-3 font-medium text-danger-ink">{reakce.chyba}</p>}
         {overuji ? (
-          <form onSubmit={(e) => void overitAJit(e)} className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
+          <form ref={formular} onSubmit={(e) => void overitAJit(e)} className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
             <Field label={jePin ? `PIN: ${uzivatel?.jmeno ?? ''}` : `Heslo: ${uzivatel?.jmeno ?? ''}`} error={chyba} className="min-w-0 flex-1 sm:min-w-[12rem]">
               <TextInput
                 type="password"
                 key={jePin ? 'pin' : 'heslo'}
                 inputMode={jePin ? 'numeric' : undefined}
                 autoComplete={jePin ? 'one-time-code' : 'current-password'}
-                maxLength={jePin ? 4 : 200}
                 disabled={busy}
                 value={kod}
-                onChange={(e) => setKod(e.target.value)}
+                onChange={(e) => { setKod(e.target.value); setChyba(undefined); }}
                 autoFocus
               />
             </Field>

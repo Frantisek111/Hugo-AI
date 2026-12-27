@@ -5,7 +5,7 @@ import { BEZ_SPOJENI, useLive, vypadek } from '../hooks/useLive';
 import { Banner, Button, Field, TextInput } from '../ui';
 import { blokovatAplikaci } from '../ui/overlay';
 import { usePriSkryti } from './heslo';
-import { HesloPole, Stranka } from './prvky';
+import { HesloPole, Stranka, chybaHesla, chybaOdemknuti, useChybnePole } from './prvky';
 import { textChyby, ucet, useUcet } from './ucet';
 
 /**
@@ -54,13 +54,20 @@ function Odemknout({ onPrepnout }: { onPrepnout: () => void }) {
   const maPin = uzivatel?.ma_pin ?? false;
   const [heslem, setHeslem] = useState(!maPin);
   const [kod, setKod] = useState('');
+  const { formular, zameritChybu } = useChybnePole();
   const [chyba, setChyba] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
 
   usePriSkryti(() => setKod(''));
 
   async function odeslat(hodnota: string) {
-    if (!hodnota || busy) return;
+    if (busy) return;
+    const chybaVstupu = chybaOdemknuti(hodnota, !heslem);
+    if (chybaVstupu) {
+      setChyba(chybaVstupu);
+      zameritChybu();
+      return;
+    }
     setBusy(true);
     setChyba(undefined);
     setKod('');
@@ -73,17 +80,15 @@ function Odemknout({ onPrepnout }: { onPrepnout: () => void }) {
   }
 
   function zmenaKodu(v: string) {
-    if (heslem) {
-      setKod(v);
-      return;
-    }
-    const cisla = v.replace(/\D/g, '').slice(0, 4);
-    setKod(cisla);
-    if (cisla.length === 4) void odeslat(cisla);
+    setKod(v);
+    setChyba(undefined);
+    // Při psaní počkáme na čtvrtou číslici. Vložený text vždy ověříme celý.
+    if (!heslem && !/^[0-9]{0,3}$/.test(v)) void odeslat(v);
   }
 
   return (
     <form
+      ref={formular}
       className="flex flex-col gap-4"
       onSubmit={(e: FormEvent) => {
         e.preventDefault();
@@ -105,9 +110,7 @@ function Odemknout({ onPrepnout }: { onPrepnout: () => void }) {
             disabled={busy}
             type="password"
             inputMode="numeric"
-            pattern="[0-9]*"
             autoComplete="one-time-code"
-            maxLength={4}
             value={kod}
             onChange={(e) => zmenaKodu(e.target.value)}
             className="text-center text-xl tracking-[0.5em] coarse:min-h-14"
@@ -138,19 +141,24 @@ function Odemknout({ onPrepnout }: { onPrepnout: () => void }) {
 }
 
 function Prepnout({ onZpet }: { onZpet: () => void }) {
+  const { formular, zameritChybu } = useChybnePole();
   const [cislo, setCislo] = useState('');
   usePriSkryti(() => setCislo(''));
   const [chybaCisla, setChybaCisla] = useState<string>();
   const [heslo, setHeslo] = useState('');
+  const [chybaPoleHesla, setChybaPoleHesla] = useState<string>();
   const [chyba, setChyba] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
 
   async function odeslat() {
     if (busy) return;
     const vstup = PrihlasovaciCislo.safeParse(cislo);
-    if (!vstup.success || !heslo) {
+    const chybaVstupu = chybaHesla(heslo);
+    if (!vstup.success || chybaVstupu) {
       setChybaCisla(vstup.success ? undefined : vstup.error.issues[0].message);
-      setChyba(vstup.success ? 'Zadejte heslo.' : undefined);
+      setChybaPoleHesla(vstup.success || heslo ? chybaVstupu : undefined);
+      setChyba(undefined);
+      zameritChybu();
       return;
     }
     setBusy(true);
@@ -167,6 +175,7 @@ function Prepnout({ onZpet }: { onZpet: () => void }) {
 
   return (
     <form
+      ref={formular}
       className="flex flex-col gap-4"
       onSubmit={(e) => {
         e.preventDefault();
@@ -177,7 +186,8 @@ function Prepnout({ onZpet }: { onZpet: () => void }) {
         <TextInput disabled={busy} value={cislo} onChange={(e) => { setCislo(e.target.value); setChybaCisla(undefined); }}
           autoComplete="username" autoCapitalize="none" spellCheck={false} autoFocus />
       </Field>
-      <HesloPole disabled={busy} label="Heslo" value={heslo} onChange={setHeslo} autoComplete="current-password" />
+      <HesloPole disabled={busy} label="Heslo" value={heslo} error={chybaPoleHesla}
+        onChange={(v) => { setHeslo(v); setChybaPoleHesla(undefined); }} autoComplete="current-password" />
       {chyba ? <p role="alert" className="font-medium text-danger-ink">{chyba}</p> : null}
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" variant="primary" size="lg" loading={busy} icon={<LockKeyhole className="h-4 w-4" />}>Přihlásit</Button>
