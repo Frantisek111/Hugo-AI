@@ -4,6 +4,7 @@
  */
 import { JAZYKY, type Jazyk } from '@shared/protokol';
 import { datumNarozeni, jednotkaVeku } from '../../iris/pacient';
+import { popisTerminu } from '../../lib/termin';
 import { KONTEXT_MAX, type PacientFhir } from '@shared/iris';
 import { PROCEDURA_POPIS, PROCEDURY, type Procedura } from '@shared/schema';
 import type { VydatRequest } from '@shared/udalosti';
@@ -224,14 +225,12 @@ const JAZYK_MALE: Record<string, string> = { uk: 'ukrajinština', en: 'angličti
 
 const ODDELOVAC = ' – ';
 
-/** Plánovaný čas návštěvy: dnes jen „10:30“, jiný den „30. 11. 10:30“; neplatný nebo žádný = ''. */
+/** Dnes stačí čas. Rok doplníme jen pro jiný rok a pásmo jen při opakování hodiny. */
 export function casNavstevy(iso: string | null | undefined, ted: Date = new Date()): string {
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  const cas = d.toLocaleTimeString('cs-CZ', { hour: '2-digit', minute: '2-digit' });
-  const dnes = d.getFullYear() === ted.getFullYear() && d.getMonth() === ted.getMonth() && d.getDate() === ted.getDate();
-  return dnes ? cas : `${d.getDate()}. ${d.getMonth() + 1}. ${cas}`;
+  const popis = popisTerminu(iso, ted.getTime());
+  if (!popis) return '';
+  const { kratkeDatum, cas, pasmo } = popis;
+  return [kratkeDatum, cas, pasmo && `(${pasmo})`].filter(Boolean).join(' ');
 }
 
 /** Seznam dětí ke kroku 1: nejdřív čekající návštěvy (mají plán a přípravu), pak děti z nemocnice. */
