@@ -8,6 +8,8 @@ Při spuštění `npm start` vede spojení z telefonu na veřejnou adresu HTTPS 
 
 Přesné dvojice metod a cest uvádí [seznam pro tunel](../relay/cesty.json). Následující cesty začínají za názvem serveru. Tělo HTTP požadavku je JSON. Token patří do hlavičky `Authorization: Bearer <token>`. Neukládejte tokeny, QR kódy, přístupové adresy WebSocketu ani těla požadavků do protokolů, diagnostických výpisů nebo snímků obrazovky. Nastavení přístupových protokolů ověřte i před službou pro rodiče.
 
+Kód pozvánky i aktivační kód pro domácí účet mají šest znaků. Při ručním zadání lze použít malá písmena, mezery a spojovník mezi skupinami. Celý vstup včetně oddělovačů smí mít nejvýše 20 znaků. Po odebrání mezer a spojovníků přijímá aplikace pouze písmena A až Z a číslice 0 až 9. Před potvrzením porovnejte všech šest znaků i adresu s údaji na obrazovce personálu. Pokud se liší, vraťte se k zadání a požádejte personál o kontrolu.
+
 ## Návštěva na oddělení
 
 Termín není povinný. V okně **Nová návštěva** otevřete **Přidat termín**. Datum vyberte v kalendáři nebo zadejte číselně, například `06052027` pro 6. května 2027. Čas zadejte podle hodin na oddělení v Česku. Před uložením zkontrolujte i den v týdnu. Při jarní změně času nelze zadat hodinu, která se přeskočí. Na podzim u opakované hodiny určete, zda jde o první výskyt v letním čase, nebo o druhý v zimním čase.

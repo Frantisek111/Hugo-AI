@@ -47,6 +47,24 @@ beforeEach(() => {
 });
 afterEach(async () => { await smazatTelefon(); });
 
+test('neúplný aktivační kód neodešle PIN ani nepřepne účet rodiny', async () => {
+  await prihlasit();
+  await krok();
+  const pocet = dotazy.length;
+  const spojeni = posledni();
+  const pred = ziskat().hugoDoma;
+  const ulozeno = klicenka.get('hugo_domov_token');
+  assert.ok(pred && ulozeno);
+  for (const kod of ['ABC234'.padEnd(21), 'Aß234', 'ABC23', 'ABC2345']) {
+    await assert.rejects(aktivovat(server, kod, '123456'), /Zadejte šest znaků/);
+  }
+  assert.equal(dotazy.length, pocet);
+  assert.equal(stavDomova().odemceno, true);
+  assert.equal(ziskat().hugoDoma, pred);
+  assert.equal(klicenka.get('hugo_domov_token'), ulozeno);
+  assert.equal(posledni(), spojeni);
+});
+
 test('den vrácení určuje oddělení i přes půlnoc a na přestupný rok', () => {
   const z = medvidek.zapujcka;
   assert.equal(denVraceni(z), '15. 1. 2026');

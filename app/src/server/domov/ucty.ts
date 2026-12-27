@@ -7,7 +7,7 @@ import {
   AKTIVACE_PLATNOST_H, PIN_DELKA, PIN_POKUSU, PIN_ZAMEK_MIN,
   type AktivaceRodice, type NovyUcetRodice, type PrihlaseniDomov, type UcetRodiceSestra,
 } from '../../shared/domov.js';
-import { ABECEDA_KODU, KOD_DELKA } from '../../shared/rodic.js';
+import { ABECEDA_KODU, KOD_DELKA, kodRodice } from '../../shared/rodic.js';
 import { Device } from '../../shared/schema.js';
 import { stejneTajemstvi, zapisAtomicky } from '../events/soubory.js';
 import { COST, hashovat, sedi } from '../ucty/hesla.js';
@@ -179,9 +179,10 @@ export class UctyDomova {
 
   async aktivovat(kod: string, pin: string, ip: string): Promise<PrihlaseniDomov> {
     this.omezitIp(ip);
-    const otisk = hash(kod.toUpperCase().replace(/[\s-]/g, ''));
+    const zadany = kodRodice(kod);
+    const otisk = zadany && hash(zadany);
     const platny = () => {
-      const u = this.stav.ucty.find((x) => x.kodHash && stejneTajemstvi(x.kodHash, otisk));
+      const u = this.stav.ucty.find((x) => otisk && x.kodHash && stejneTajemstvi(x.kodHash, otisk));
       if (!u?.kodVyprsi || Date.parse(u.kodVyprsi) <= this.now) throw new ChybaDomova(404, 'Kód neplatí. Požádejte sestru o nový.');
       return u;
     };

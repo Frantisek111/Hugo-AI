@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { ABECEDA_KODU, type RodicUdalost } from '../../shared/rodic.js';
+import { ABECEDA_KODU, kodRodice, type RodicUdalost } from '../../shared/rodic.js';
 import type { SpojeniZarizeni, Upozorneni } from '../../shared/udalosti.js';
 import { KnihaNavstev, type ZarizeniNavstevy } from '../vysetreni/kniha.js';
 import { NovaNav, vytvoritRodice } from './index.js';
@@ -26,6 +26,14 @@ function sestava() {
 }
 
 describe('FÁZE 9: rodič', () => {
+  it('přijme obě skupiny kódu jen jako celek a nepřepisuje cizí znaky na písmena kódu', () => {
+    expect(kodRodice(' abc-234 ')).toBe('ABC234');
+    expect(kodRodice('ABC234'.padEnd(20))).toBe('ABC234');
+    for (const vstup of ['ABC234'.padEnd(21), 'ABC234'.padEnd(16) + 'X', 'Aß234', 'AſC234', 'ABC23', 'ABC2345']) {
+      expect(kodRodice(vstup)).toBeNull();
+    }
+  });
+
   it('nová návštěva s dítětem z IRIS: fhir_patient se uloží (rodič ho nevidí), vydání k návštěvě ho převezme; neplatné id 400', () => {
     expect(NovaNav.safeParse({ jmeno: 'Ema', vysetreni: 'odber', oddeleni: 'Odběry', fhir_patient: '2665' }).success).toBe(true);
     for (const spatne of ['', '../Patient', 'a b', 'x'.repeat(65)]) {

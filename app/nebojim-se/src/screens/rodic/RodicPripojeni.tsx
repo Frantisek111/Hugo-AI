@@ -6,7 +6,7 @@ import { Karta, Nadpis, Telo, Tlacitko } from '../../components/prvky';
 import { cs } from '../../i18n/cs';
 import { nazevNavstevy } from '../../store/obnova';
 import { useStav, zmenit } from '../../store/store';
-import { ApiChyba, keKontrole, precistQr, upravitKod } from '../../net/api';
+import { ApiChyba, keKontrole, LIMIT_ZAPISU_KODU, precistQr, upravitKod } from '../../net/api';
 import { odpojit, pripojitKodem, useZive, zapnoutDemo, zrusitParovani } from '../../net/zive';
 import { maCeskyHlas, otevritNastaveniHlasu, umlcet } from '../../audio/zvuk';
 import { barvy, pismo } from '../../theme';
@@ -134,12 +134,14 @@ export function PripojovaciKod({ druh, adresa, kod, chyba, busy, onZmena, onPokr
         editable={!busy}
         onChangeText={(t) => {
           const dalsi = upravitKod(t);
+          if (dalsi === null) return onZmena(platny ? '' : adresa, '', c.chybaKod);
           onZmena(platny && dalsi !== kod ? '' : adresa, dalsi);
         }}
         onSubmitEditing={() => adresaRef.current?.focus()}
         autoCapitalize="characters"
         autoCorrect={false}
-        maxLength={16}
+        // Znak navíc pro rozpoznání příliš dlouhého vloženého textu i po ořezu klávesnicí.
+        maxLength={LIMIT_ZAPISU_KODU + 1}
         returnKeyType="next"
         placeholder="6 znaků"
         placeholderTextColor={barvy.fg2}
