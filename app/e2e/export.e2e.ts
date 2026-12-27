@@ -10,7 +10,7 @@ const cilovaCesta = 'C:/Test/Arduino/' + 'synteticky-projekt-'.repeat(4) + 'Hugo
 const maska = '#define WIFI_PASS "•••••"';
 const chyba = 'Náhled už neplatí. Načtěte ho znovu a zkontrolujte nastavení.';
 
-async function otevrit(page: Page) {
+async function otevrit(page: Page, sluzby = { sluzbyPovoleny: true, chybejiciTajne: [] as string[] }) {
   const zaklad = '/api/zarizeni/' + id + '/';
   const revize: string[] = [];
   const zapisy: unknown[] = [];
@@ -37,7 +37,7 @@ async function otevrit(page: Page) {
       const rev = randomUUID();
       revize.push(rev);
       return route.fulfill({ json: {
-        revize_exportu: rev, nahled: maska + '\n// Náhled ' + revize.length, chybejiciTajne: [], prepsanaPole: [],
+        revize_exportu: rev, nahled: maska + '\n// Náhled ' + revize.length, ...sluzby, prepsanaPole: [],
         cilovaCesta, cilExistuje: true,
       } });
     }
@@ -105,6 +105,38 @@ for (const width of [320, 1280]) {
   });
 }
 
+test('odliší vypnuté služby od chybějících klíčů i při změně povolení', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 820 });
+  const klice = ['ANTHROPIC_API_KEY', 'SONIOX_API_KEY', 'ELEVENLABS_API_KEY'];
+  const sluzby = { sluzbyPovoleny: false, chybejiciTajne: [...klice] };
+  const s = await otevrit(page, sluzby);
+  const panel = page.getByRole('region', { name: 'Export config.h' });
+  const duvod = panel.getByText(/Cloudové služby jsou vypnuté/);
+  const nadpis = panel.getByRole('heading', { name: 'Chybějící tajné hodnoty' });
+  const obnovit = async () => {
+    const pred = s.revize.length;
+    await panel.getByRole('button', { name: 'Obnovit náhled' }).click();
+    await s.novyNahled(pred);
+  };
+  await expect(duvod).toContainText('Anthropic, Soniox a ElevenLabs');
+  await expect(nadpis).toHaveCount(0);
+  await expect(panel.getByRole('listitem')).toHaveCount(0);
+  sluzby.chybejiciTajne.push('WIFI_PASS_TEST');
+  await obnovit();
+  await expect(duvod).toBeVisible();
+  await expect(nadpis).toBeVisible();
+  await expect(panel.getByRole('listitem')).toHaveText(['WIFI_PASS_TEST']);
+  if (process.env.E2E_SHOTS) {
+    await page.screenshot({ path: join(process.env.E2E_SHOTS, 'export-sluzby-320.png') });
+  }
+  sluzby.sluzbyPovoleny = true;
+  await obnovit();
+  await expect(duvod).toHaveCount(0);
+  await expect(panel.getByRole('listitem')).toHaveText([...klice, 'WIFI_PASS_TEST']);
+  expect(s.primeCteni).toEqual([]);
+  expect(s.zapisy).toEqual([]);
+});
+
 test('po pomalé obnově nezpřístupní starý náhled ani pozdní odpověď', async ({ page }) => {
   await page.clock.install();
   const s = await otevrit(page);
@@ -116,7 +148,7 @@ test('po pomalé obnově nezpřístupní starý náhled ani pozdní odpověď', 
     ceka = true;
     await cekani;
     await route.fulfill({ json: {
-      nahled: 'Opožděný náhled', revize_exportu: randomUUID(), chybejiciTajne: [], prepsanaPole: [], cilovaCesta, cilExistuje: true,
+      nahled: 'Opožděný náhled', revize_exportu: randomUUID(), sluzbyPovoleny: true, chybejiciTajne: [], prepsanaPole: [], cilovaCesta, cilExistuje: true,
     } });
   }, { times: 1 });
   await page.getByRole('button', { name: 'Obnovit náhled' }).click();
@@ -246,6 +278,9 @@ test('zápis použije revizi jednou a úspěch vyžaduje potvrzení správné ce
   await expect(page.getByText(/Soubor byl zapsán/)).toHaveCount(0);
   s.odpoved.json = { ok: true, cesta: cilovaCesta, zaloha: null };
   await zapis();
-  await expect(page.getByText(/Soubor byl zapsán/)).toBeVisible();
+  const potvrzeni = page.getByRole('status').filter({ hasText: 'Soubor byl zapsán.' });
+  await expect(potvrzeni).toContainText('Firmware v medvídkovi se nezměnil.');
+  await expect(potvrzeni).toContainText('Před nahráním do desky zkontrolujte sestavení a zapojení.');
+  await expect(potvrzeni).not.toContainText('Upload');
   expect(s.primeCteni).toEqual([]);
 });

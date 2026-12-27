@@ -95,7 +95,9 @@ export interface ExportNahled {
   revize_exportu: string;
   /** config.h, tajemství nahrazená maskou ("sk-ant-…gAA" / "•••••") */
   nahled: string;
-  /** tajemství, která v .env chybí – zapsaný soubor by je měl prázdné */
+  /** V produkci se klíče pro cloudové služby smějí vložit jen po výslovném povolení. */
+  sluzbyPovoleny: boolean;
+  /** Prázdné položky ve výsledku včetně záměrně vynechaných klíčů služeb. */
   chybejiciTajne: string[];
   /** pole, která se liší od výchozích hodnot sketche a jsou v sekci přepsání */
   prepsanaPole: FirmwareKey[];

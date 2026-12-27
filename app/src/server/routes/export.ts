@@ -1,4 +1,7 @@
-import { lstatSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import {
+  closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, readSync, realpathSync, statSync, writeFileSync,
+  type BigIntStats,
+} from 'node:fs';
 import path from 'node:path';
 import type { FastifyPluginAsync } from 'fastify';
 import type { ExportNahled, ZapisVysledek } from '../../shared/api.js';
@@ -12,6 +15,9 @@ import { writeAtomic } from '../storage/atomic.js';
 import { storage, StorageError, type YamlStorage } from '../storage/index.js';
 import { requireSpravce, zaznamenatCinnost, zaznamenatPovinne } from '../ucty/pristup.js';
 import { requireLocalRequest, sendApiError } from './stav.js';
+
+const MAX_CONFIG_BYTES = 1024 * 1024;
+const FILE_CHANGED = 'Soubor config.h se mezitím změnil. Obnovte náhled a zkontrolujte nastavení.';
 
 function configContext(store: YamlStorage, id: string) {
   const device = store.requireDevice(id);
@@ -31,6 +37,9 @@ function pripravitExport(store: YamlStorage, id: string) {
   const context = configContext(store, id);
   const { device, settings, secrets, target, folderExists, previous, template } = context;
   const obsah = generateConfigH(device, settings, secrets, { mask: false, template });
+  if (produkce() && Buffer.byteLength(obsah) > MAX_CONFIG_BYTES) {
+    throw new StorageError(409, 'Výsledný soubor config.h přesahuje 1 MiB. Zkontrolujte nastavení firmwaru.');
+  }
   const tajne = firmwareSecrets(device, settings, secrets);
   const vstupy = otisk(JSON.stringify([
     device, settings.wifi_profily, settings.brana, settings.firmware_slozka, produkce(),
@@ -41,16 +50,47 @@ function pripravitExport(store: YamlStorage, id: string) {
   return { ...context, obsah, tajne, vstupy };
 }
 
+function sameFile(original: BigIntStats, current: BigIntStats | undefined) {
+  return current?.isFile() && current.nlink === 1n && current.dev === original.dev && current.ino === original.ino
+    && current.size === original.size && current.ctimeNs === original.ctimeNs && current.mtimeNs === original.mtimeNs;
+}
+
 function readExisting(file: string): Buffer | null {
-  if (produkce()) {
-    const info = lstatSync(file, { throwIfNoEntry: false });
-    if (!info) return null;
-    if (!info.isFile()) throw new StorageError(409, 'Cíl config.h musí být běžný soubor bez symbolického odkazu.');
+  if (!produkce()) {
+    try { return readFileSync(file); } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+      throw error;
+    }
   }
-  try { return readFileSync(file); } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
-    throw error;
+
+  const original = lstatSync(file, { bigint: true, throwIfNoEntry: false });
+  if (!original) return null;
+  if (!original.isFile()) throw new StorageError(409, 'Cíl config.h musí být běžný soubor bez symbolického odkazu.');
+  if (original.nlink !== 1n) {
+    throw new StorageError(409, 'Soubor config.h má více pevných odkazů. Použijte samostatný soubor v chráněné složce.');
   }
+  if (original.size > BigInt(MAX_CONFIG_BYTES)) {
+    throw new StorageError(409, 'Soubor config.h přesahuje 1 MiB. Zkontrolujte soubor a cestu ke složce firmwaru.');
+  }
+
+  // I při změně cesty nebo růstu souboru čteme jen ověřený počet bajtů ze stejného souboru.
+  const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = constants;
+  const fd = openSync(file, O_RDONLY | (O_NOFOLLOW ?? 0) | (O_NONBLOCK ?? 0));
+  try {
+    if (!sameFile(original, fstatSync(fd, { bigint: true }))) throw new StorageError(409, FILE_CHANGED);
+    const data = Buffer.alloc(Number(original.size));
+    let offset = 0;
+    while (offset < data.length) {
+      const count = readSync(fd, data, offset, data.length - offset, offset);
+      if (!count) throw new StorageError(409, FILE_CHANGED);
+      offset += count;
+    }
+    if (!sameFile(original, fstatSync(fd, { bigint: true }))
+      || !sameFile(original, lstatSync(file, { bigint: true, throwIfNoEntry: false }))) {
+      throw new StorageError(409, FILE_CHANGED);
+    }
+    return data;
+  } finally { closeSync(fd); }
 }
 
 function saveFirmware(target: string, text: string, previous: Buffer | null): ZapisVysledek {
@@ -70,7 +110,7 @@ function saveFirmware(target: string, text: string, previous: Buffer | null): Za
   writeAtomic(target, text, () => {
     const current = readExisting(target);
     if (previous ? !current?.equals(previous) : current !== null) {
-      throw new StorageError(409, 'Soubor config.h se mezitím změnil. Zkuste zápis znovu.');
+      throw new StorageError(409, FILE_CHANGED);
     }
   });
   return { ok: true, cesta: target, zaloha: backup };
@@ -100,6 +140,7 @@ export const exportRoutes: FastifyPluginAsync<{ store?: YamlStorage }> = async (
     return {
       nahled: generateConfigH(device, settings, secrets, { mask: true, template }),
       revize_exportu: nahledy.vydat(request, request.params.id, vstupy),
+      sluzbyPovoleny: !produkce() || secrets.HUGO_AI_ALLOWED === '1',
       chybejiciTajne: tajne.missing,
       prepsanaPole: sketchOverrides(device),
       cilovaCesta: target,

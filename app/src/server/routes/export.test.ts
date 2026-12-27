@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, linkSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import Fastify from 'fastify';
@@ -239,11 +239,12 @@ describe('produkční export firmwaru', () => {
     expect(config.json()).toMatchObject({ CHILD_NAME: '', CHILD_AGE: '', DEFAULT_VOLUME: 42 });
     expect(config.json()).not.toHaveProperty('nazev');
     expect(Object.keys(preview.json()).sort()).toEqual([
-      'chybejiciTajne', 'cilExistuje', 'cilovaCesta', 'nahled', 'prepsanaPole', 'revize_exportu',
+      'chybejiciTajne', 'cilExistuje', 'cilovaCesta', 'nahled', 'prepsanaPole', 'revize_exportu', 'sluzbyPovoleny',
     ]);
     expect(preview.body).not.toContain(env.DEVICE_TOKEN);
     expect(preview.json().nahled).toBe(inline.body);
-    expect(preview.json().chybejiciTajne).toContain('SONIOX_API_KEY');
+    expect(preview.json().sluzbyPovoleny).toBe(false);
+    expect(preview.json().chybejiciTajne).toEqual(['ANTHROPIC_API_KEY', 'SONIOX_API_KEY', 'ELEVENLABS_API_KEY']);
     expect(inline.headers['content-disposition']).toBeUndefined();
     expect(inline.body).not.toMatch(/synthetic-|wifi/);
     expect(download.headers['content-disposition']).toBe('attachment; filename="config.h"');
@@ -259,6 +260,7 @@ describe('produkční export firmwaru', () => {
   it('pouze po povolení vloží klíče služeb, zapisuje bez dítěte a zálohuje přesně', async () => {
     env.HUGO_AI_ALLOWED = '1';
     const preview = (await s.call('export')).json();
+    expect(preview.sluzbyPovoleny).toBe(true);
     expect(preview.chybejiciTajne).toEqual([]);
     const download = (await s.download(preview.revize_exportu)).body;
     for (const secret of cloud) {
@@ -281,6 +283,60 @@ describe('produkční export firmwaru', () => {
       for (const file of [s.target, next.json().zaloha]) expect(statSync(file).mode & 0o777).toBe(0o600);
     }
     expect(JSON.stringify([s.accounts.zaznamy, vi.mocked(appendHistory).mock.calls])).not.toMatch(/TEST-DITE|synthetic-/);
+  });
+
+  it('mimo produkci dovolí klíče služeb i bez produkčního přepínače', async () => {
+    vi.stubEnv('NODE_ENV', 'development');
+    const preview = await s.call('export');
+    expect(preview.json()).toMatchObject({ sluzbyPovoleny: true, chybejiciTajne: [] });
+    for (const secret of cloud) expect(preview.body).not.toContain(secret);
+  });
+
+  async function refusedFile(reason: string, downloadRev: string, writeRev: string) {
+    for (const route of ['export', 'config.h']) {
+      const result = await s.call(route);
+      expect(result.statusCode).toBe(409);
+      expect(result.json().chyba).toContain(reason);
+      expect(result.headers['content-disposition']).toBeUndefined();
+      expect(result.body).not.toContain(env.DEVICE_TOKEN);
+    }
+    rejected(await s.download(downloadRev));
+    rejected(await s.write(writeRev));
+    noExport();
+  }
+
+  it('přijme přesně 1 MiB a odmítne větší soubor i po předchozím náhledu', async () => {
+    const limit = 1024 * 1024;
+    writeFileSync(s.target, Buffer.alloc(limit, 65));
+    const download = await s.revision();
+    const write = await s.revision();
+    appendFileSync(s.target, 'B');
+    await refusedFile('přesahuje 1 MiB', download, write);
+    expect(statSync(s.target).size).toBe(limit + 1);
+  });
+
+  it('odmítne i příliš velký výsledný config.h před vydáním náhledu', async () => {
+    const token = env.DEVICE_TOKEN;
+    try {
+      env.DEVICE_TOKEN = 'x'.repeat(1024 * 1024);
+      const preview = await s.call('export');
+      expect(preview.statusCode).toBe(409);
+      expect(preview.json().chyba).toContain('Výsledný soubor config.h přesahuje 1 MiB');
+    } finally { env.DEVICE_TOKEN = token; }
+    expect(readdirSync(s.folder)).not.toContain('config.h');
+    noExport();
+  });
+
+  it('odmítne soubor s dalším pevným odkazem i při totožném obsahu', async () => {
+    const other = path.join(s.folder, 'druhy.h');
+    writeFileSync(s.target, old);
+    const download = await s.revision();
+    const write = await s.revision();
+    linkSync(s.target, other);
+    await refusedFile('více pevných odkazů', download, write);
+    expect(readFileSync(s.target, 'utf8')).toBe(old);
+    expect(readFileSync(other, 'utf8')).toBe(old);
+    expect(statSync(s.target).nlink).toBe(2);
   });
 
   it('nevyrobí zálohu neověřené předlohy ani ji nepřepíše', async () => {

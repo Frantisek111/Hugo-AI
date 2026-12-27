@@ -7,7 +7,7 @@ import { useLive } from '../../hooks/useLive';
 import { Button, ConfirmDialog } from '../../ui';
 
 const CHYBI = '—';
-const arduinoHint = 'V Arduino IDE otevřete projekt znovu a zvolte Upload.';
+const serviceKeys = new Set(['ANTHROPIC_API_KEY', 'SONIOX_API_KEY', 'ELEVENLABS_API_KEY']);
 
 function errorMessage(error: unknown, fallback: string) {
   return error instanceof ApiChyba ? error.message : fallback;
@@ -148,10 +148,11 @@ async function readPreview(id: string, signal: AbortSignal) {
   const expiresAt = Date.now() + PLATNOST_EXPORTU_MS;
   const data = await api.exportNahled(id, signal);
   if (!data || typeof data.revize_exportu !== 'string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(data.revize_exportu)
-    || typeof data.nahled !== 'string' || !data.nahled || !Array.isArray(data.chybejiciTajne)
-    || !data.chybejiciTajne.every((name) => typeof name === 'string') || typeof data.cilExistuje !== 'boolean'
-    || typeof data.cilovaCesta !== 'string' || !data.cilovaCesta) throw new Error();
-  return { ...data, expiresAt };
+    || typeof data.nahled !== 'string' || !data.nahled || typeof data.sluzbyPovoleny !== 'boolean'
+    || !Array.isArray(data.chybejiciTajne) || !data.chybejiciTajne.every((name) => typeof name === 'string')
+    || typeof data.cilExistuje !== 'boolean' || typeof data.cilovaCesta !== 'string' || !data.cilovaCesta) throw new Error();
+  const missing = data.chybejiciTajne.filter((key) => data.sluzbyPovoleny || !serviceKeys.has(key));
+  return { ...data, expiresAt, missing };
 }
 
 function downloadFile(id: string, revision: string) {
@@ -256,7 +257,7 @@ function SavedExport({ id, name, dirty }: { id: string; name: string; dirty: boo
           throw new Error();
         }
         const backup = result.zaloha ? ` Záloha je v ${result.zaloha}.` : '';
-        setMessage(`Soubor byl zapsán.${backup} ${arduinoHint}`);
+        setMessage(`Soubor byl zapsán. Firmware v medvídkovi se nezměnil.${backup} Před nahráním do desky zkontrolujte sestavení a zapojení.`);
       }
     } catch (cause) {
       setActionError(errorMessage(cause, download
@@ -277,12 +278,13 @@ function SavedExport({ id, name, dirty }: { id: string; name: string; dirty: boo
       {message && <p role="status">{message}</p>}
       {actionError && <p role="alert" className="text-danger-ink">{actionError}</p>}
       {!data ? <LoadStatus error={error} retry={retry} /> : <>
-        <p className="text-sm text-text-muted">Náhled a kopie do schránky skrývají hesla a klíče. Stažený i zapsaný soubor obsahuje skutečné hodnoty.</p>
+        <p className="text-sm text-text-muted">Náhled a kopie do schránky skrývají hesla a klíče. Stažený i zapsaný soubor může obsahovat skutečné hodnoty.</p>
         {stale && <p role="status">Platnost náhledu vypršela. Obnovte náhled a zkontrolujte nastavení.</p>}
         {dirty && <p role="status">Náhled ukazuje uložené nastavení. Před stažením nebo zápisem změny uložte nebo zahoďte.</p>}
-        {data.chybejiciTajne.length > 0 && <div>
+        {!data.sluzbyPovoleny && <p className="text-sm">Cloudové služby jsou vypnuté. Pole pro klíče Anthropic, Soniox a ElevenLabs proto zůstanou prázdná.</p>}
+        {data.missing.length > 0 && <div>
           <h3 className="text-sm font-semibold">Chybějící tajné hodnoty</h3>
-          <ul className="list-disc break-all ps-5 font-mono text-sm">{data.chybejiciTajne.map((key) => <li key={key}>{key}</li>)}</ul>
+          <ul className="list-disc break-all ps-5 font-mono text-sm">{data.missing.map((key) => <li key={key}>{key}</li>)}</ul>
         </div>}
         <pre tabIndex={0} aria-label="Maskovaný náhled config.h" className="max-h-96 overflow-auto rounded border border-border bg-surface-2 p-4 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">{data.nahled}</pre>
         <div className="flex flex-wrap gap-2">
@@ -295,7 +297,7 @@ function SavedExport({ id, name, dirty }: { id: string; name: string; dirty: boo
         <ConfirmDialog
           open={confirmation?.revision === data.revize_exportu}
           title={download ? 'Stáhnout config.h?' : 'Zapsat config.h do firmwaru?'}
-          text={`Soubor pro zařízení ${name} (${id}) obsahuje skutečné klíče a hesla. ${download
+          text={`Soubor pro zařízení ${name} (${id}) může obsahovat skutečné klíče a hesla. ${download
             ? 'Uložte ho do soukromé složky.'
             : 'Zkontrolujte cílovou cestu ' + data.cilovaCesta + '.'}`}
           confirmLabel={download ? 'Stáhnout config.h' : 'Zapsat do firmware'}
