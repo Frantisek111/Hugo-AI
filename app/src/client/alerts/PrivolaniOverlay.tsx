@@ -8,6 +8,7 @@ import { textChyby, ucet, useUcet } from '../ucty/ucet';
 import { Badge, Button, Dialog, Field, TextInput, cn } from '../ui';
 import { blokovatAplikaci } from '../ui/overlay';
 import { useAlerts } from './AlertsProvider';
+import { BEZ_ZVUKU } from './zvuk';
 import { jakDlouho, mimoNavstevu, popisMedvidka } from './privolani';
 import { ikonaKomponenta, textUpozorneni } from './text';
 
@@ -229,10 +230,10 @@ export function PrivolaniOverlay() {
         {privolani.map((u, i) => (
           <KartaPrivolani key={`${u.id}:${mimoNavstevu(u)}`} u={u} prvni={i === 0} />
         ))}
-        {zvuk === 'zablokovano' ? (
+        {zvuk !== 'pripraven' ? (
           <p role="status" className={cn('flex items-center gap-2 font-medium', naleh && 'text-danger-fg')}>
             <VolumeX className="h-5 w-5 shrink-0" aria-hidden />
-            Prohlížeč zvuk zatím blokuje. Klepněte kamkoli na obrazovku a zvuk se zapne.
+            {zvuk === 'nepodporovano' ? BEZ_ZVUKU : 'Zvuk je pozastavený. Klepnutím na obrazovku ho zkuste zapnout.'}
           </p>
         ) : null}
       </div>

@@ -155,7 +155,11 @@ export function Plocha({ pohled, celaObrazovka, onCelaObrazovka, onZmenit, onUko
           Hlasitost {hlasitost} %
         </span>
         {server === 'odpojeno' ? <span role="alert" className="font-semibold text-danger-ink">Spojení se serverem vypadlo</span> : null}
-        {zvuk === 'zablokovano' ? <span role="status" className="font-semibold text-warn-ink">Klepnutím zapnete zvuk</span> : null}
+        {zvuk !== 'pripraven' ? (
+          <span role="status" className="font-semibold text-warn-ink">
+            {zvuk === 'nepodporovano' ? 'Zvuk přivolání není dostupný' : 'Zvuk je pozastavený. Zkuste klepnout na obrazovku.'}
+          </span>
+        ) : null}
         <div className="ml-auto flex flex-wrap items-center gap-[0.8rem]">
           {!celaObrazovka ? (
             <Button variant="ghost" icon={<Maximize className="h-[1.4rem] w-[1.4rem]" />} className="min-h-[3rem] px-[1rem]" onClick={pustit(onCelaObrazovka)}>

@@ -9,6 +9,7 @@ import { UROVEN_POPIS, type Upozorneni } from '@shared/udalosti';
 import type { Device } from '@shared/schema';
 import { ikonaKomponenta, textUpozorneni } from '@client/alerts/text';
 import { jakDlouho, mimoNavstevu, popisMedvidka } from '@client/alerts/privolani';
+import { BEZ_ZVUKU, zapnoutZvuk } from '@client/alerts/zvuk';
 import { useLive } from '@client/hooks/useLive';
 import { textChyby, ucet, useUcet } from '@client/ucty/ucet';
 import { nativni } from '../lib/native';
@@ -147,9 +148,10 @@ export function Volani() {
           </>
         )}
         {u.eskalovano ? <p style={{ fontWeight: 800 }}>{mimoNavstevu(u) ? 'Upozornění zatím nikdo nepřevzal. Vidí ho i správce a ostatní oddělení.' : 'Nikdo zatím nejde. Přivolání teď vidí i správce a ostatní oddělení.'}</p> : null}
-        {zvuk === 'zablokovano' ? (
+        {zvuk !== 'pripraven' ? (
           <p style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', fontWeight: 600 }}>
-            <VolumeX aria-hidden size={20} /> Klepnutím kamkoli zapnete zvuk.
+            <VolumeX aria-hidden size={20} />
+            {zvuk === 'nepodporovano' ? BEZ_ZVUKU : 'Zvuk je pozastavený. Klepnutím na obrazovku ho zkuste zapnout.'}
           </p>
         ) : null}
       </div>
@@ -317,7 +319,7 @@ export function Pruhy() {
     : null;
   useEffect(() => { if (!vyresit) setVyresit(null); }, [vyresit]);
   const zarizeni = (id: string) => (zamceno ? undefined : snapshot?.zarizeni.find((d) => d.id === id));
-  const nic = probihajici.length === 0 && prosby.length === 0 && spojeni === 'pripojeno' && zvuk !== 'zablokovano';
+  const nic = probihajici.length === 0 && prosby.length === 0 && spojeni === 'pripojeno' && zvuk === 'pripraven';
   if (nic) return <VyreseniList u={vyresit} onZavrit={() => setVyresit(null)} />;
 
   return (
@@ -327,11 +329,11 @@ export function Pruhy() {
           <span>Centrum je nedostupné. Přivolání teď nepřijdou, dokud se spojení neobnoví.</span>
         </div>
       ) : null}
-      {zvuk === 'zablokovano' && privolani.length === 0 ? (
-        <div className="pruh zvuk">
+      {zvuk !== 'pripraven' && privolani.length === 0 ? (
+        <div className="pruh zvuk" role="status">
           <VolumeX aria-hidden />
-          <p>Zvuk přivolání je vypnutý</p>
-          <Tlacitko male onClick={() => undefined}>Zapnout</Tlacitko>
+          <p>{zvuk === 'nepodporovano' ? BEZ_ZVUKU : 'Zvuk přivolání je vypnutý'}</p>
+          {zvuk === 'zablokovano' ? <Tlacitko male onClick={zapnoutZvuk}>Zapnout</Tlacitko> : null}
         </div>
       ) : null}
       {prosby.map((u) => <ProsbaPruh key={u.id} u={u} zarizeni={mimoNavstevu(u) ? undefined : zarizeni(u.zarizeni)} onVyresit={() => setVyresit(u.id)} />)}

@@ -7,6 +7,7 @@ import { StrictMode, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { HashRouter, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { Bell, LayoutList, UserRound } from 'lucide-react';
+import { HraniceChyb, Obnova } from '@client/components/Obnova';
 import { Brana } from './screens/Brana';
 import { Volani } from './screens/Volani';
 import OddeleniScreen from './screens/Oddeleni';
@@ -80,10 +81,14 @@ pouzitTema();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <HashRouter>
-      <Brana nadZamkem={<Volani />}>
-        <Aplikace />
-      </Brana>
-    </HashRouter>
+    <HraniceChyb nahrada={<Obnova celeCentrum mobil />}>
+      <HashRouter>
+        <Brana nadZamkem={<Volani />}>
+          <HraniceChyb nahrada={<Obnova mobil seZamkem />}>
+            <Aplikace />
+          </HraniceChyb>
+        </Brana>
+      </HashRouter>
+    </HraniceChyb>
   </StrictMode>,
 );

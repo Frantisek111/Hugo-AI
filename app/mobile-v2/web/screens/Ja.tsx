@@ -2,7 +2,7 @@
 import { useEffect, useId, useState } from 'react';
 import { Bell, ChevronRight, KeyRound, Lock, LogOut, Monitor, Moon, Server, Sun, Volume2 } from 'lucide-react';
 import { ROLE_POPIS } from '@shared/ucty';
-import { pipnout, stavZvuku } from '@client/alerts/zvuk';
+import { BEZ_ZVUKU, pipnout, stavZvuku, zapnoutZvuk } from '@client/alerts/zvuk';
 import { textChyby, ucet, useUcet } from '@client/ucty/ucet';
 import { nativni, type StavOznameni } from '../lib/native';
 import { nastavitTema, useTema, type VolbaTematu } from '../lib/stav';
@@ -133,10 +133,15 @@ export default function JaScreen() {
               className="radek-nastaveni"
               style={android ? { borderTop: '1px solid var(--rule)' } : undefined}
               onClick={() => {
-                // klepnutí zvuk odemkne; krátké pípnutí ukáže, že funguje
+                void zapnoutZvuk();
                 window.setTimeout(() => {
                   pipnout();
-                  oznam({ ton: stavZvuku() === 'pripraven' ? 'ok' : 'danger', text: stavZvuku() === 'pripraven' ? 'Pokud jste neslyšeli tón, zkontrolujte hlasitost médií.' : 'Zvuk se nepodařilo zapnout. Zkontrolujte hlasitost médií.' });
+                  const stav = stavZvuku();
+                  oznam({
+                    ton: stav === 'pripraven' ? 'ok' : 'danger',
+                    text: stav === 'pripraven' ? 'Pokud jste neslyšeli tón, zkontrolujte hlasitost médií.'
+                      : stav === 'nepodporovano' ? BEZ_ZVUKU : 'Zvuk se nepodařilo zapnout. Zkuste to znovu.',
+                  });
                 }, 150);
               }}
             >

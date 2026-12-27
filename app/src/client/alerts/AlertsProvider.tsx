@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useSyncExternalStore, type ReactNode } from 'react';
 import { UROVEN_PORADI, type Upozorneni } from '@shared/udalosti';
 import { api, ApiChyba } from '../api';
 import { useLive, useSseEvent } from '../hooks/useLive';
@@ -9,7 +9,7 @@ import {
   aktivniProsby, cekajiciNaPrevzeti, cekajiciPrivolani, hladinaZvuku, jePrivolani, maNotifikovat, mimoNavstevu, popisMedvidka, probihajiciPrivolani, tichePoznamky,
 } from './privolani';
 import { textUpozorneni } from './text';
-import { odemknoutZvukPriInterakci, pipnout, spustitAlarm, stavZvuku, zastavitAlarm, type StavZvuku } from './zvuk';
+import { sledovatZvuk, pipnout, spustitAlarm, stavZvuku, zastavitAlarm, type StavZvuku } from './zvuk';
 
 interface AlertsCtx {
   /** všechna upozornění ze snapshotu (u zamčené obrazovky jen přivolání), od nejzávažnějších */
@@ -58,16 +58,10 @@ export function seraditUpozorneni(l: Upozorneni[]): Upozorneni[] {
 }
 
 export function AlertsProvider({ children }: { children: ReactNode }) {
-  const { snapshot } = useLive();
+  const { snapshot, spojeni } = useLive();
   const { zamceno } = useUcet();
   const toast = useToast();
-  const [zvuk, setZvuk] = useState<StavZvuku>(stavZvuku());
-
-  useEffect(() => {
-    odemknoutZvukPriInterakci();
-    const t = window.setInterval(() => setZvuk(stavZvuku()), 3000);
-    return () => window.clearInterval(t);
-  }, []);
+  const zvuk = useSyncExternalStore(sledovatZvuk, stavZvuku);
 
   const zdroj = snapshot?.upozorneni;
   const vsechna = useMemo(() => seraditUpozorneni(zdroj ?? []), [zdroj]);
@@ -148,5 +142,12 @@ export function AlertsProvider({ children }: { children: ReactNode }) {
     [vsechna, nova, privolani, nalehave, probihajici, poznamky, prosby, zvuk, jduTam, vyresit],
   );
 
-  return <Ctx.Provider value={hodnota}>{children}</Ctx.Provider>;
+  // Android ponechá vlastní upozornění zapnutá, dokud stránka nemá živá data i funkční zvuk.
+  const pripraveno = spojeni === 'pripojeno' && Array.isArray(zdroj) && zvuk === 'pripraven';
+  return (
+    <Ctx.Provider value={hodnota}>
+      {pripraveno && <span hidden data-hugo-volani="" />}
+      {children}
+    </Ctx.Provider>
+  );
 }

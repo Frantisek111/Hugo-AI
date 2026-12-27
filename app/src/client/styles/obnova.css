@@ -1,0 +1,68 @@
+/* Stejné rozložení se zobrazí i při chybě načítání skriptů, ještě před startem Reactu. */
+.hugo-obnova {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 32rem;
+  margin-inline: auto;
+  padding: calc(3rem + env(safe-area-inset-top, 0px)) 1.25rem calc(2rem + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1rem;
+  font: 400 1rem/1.5 var(--font, var(--font-body, system-ui, sans-serif));
+  overflow-wrap: anywhere;
+}
+
+.hugo-obnova h1 {
+  margin: 0;
+  font: 600 1.5rem/1.25 var(--font, var(--font-body, system-ui, sans-serif));
+  text-wrap: balance;
+}
+
+.hugo-obnova p {
+  margin: 0.75rem 0 0;
+}
+
+.hugo-obnova a,
+.hugo-obnova button {
+  display: inline-flex;
+  box-sizing: border-box;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  max-width: 100%;
+  padding: 0.75rem 1rem;
+  border: 1px solid currentColor;
+  border-radius: 0.5rem;
+  background: transparent;
+  color: var(--brand-ink, rgb(var(--accent-ink)));
+  font: inherit;
+  font-weight: 600;
+  text-align: center;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
+.hugo-obnova button {
+  border-color: transparent;
+  padding-inline: 0;
+}
+
+.hugo-obnova :is(a, button):hover { text-decoration: underline; }
+.hugo-obnova :is(a, button):focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 3px;
+}
+
+/* Při běžném startu neukazujeme varování ani odkaz na další načtení. */
+.hugo-obnova__pomoc {
+  display: grid;
+  justify-items: start;
+  gap: 1rem;
+  animation: hugo-napoveda 1ms 2s backwards;
+}
+
+@keyframes hugo-napoveda {
+  from { visibility: hidden; }
+  to { visibility: visible; }
+}
