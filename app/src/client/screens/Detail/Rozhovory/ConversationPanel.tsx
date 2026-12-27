@@ -4,6 +4,7 @@ import { HandHelping } from 'lucide-react';
 import { UROVEN_POPIS, type UlozenaUdalost, type Uroven } from '@shared/udalosti';
 import { ikonaKomponenta, textUpozorneni } from '../../../alerts/text';
 import { usePrepisNavstevy } from '../../../hooks/usePrepisNavstevy';
+import { datumCas, jenCas } from '../../../lib/format';
 import { prekladyDitete } from './preklad';
 import { Badge, Banner, Button, PinGate, Switch, TONE_SOFT, type Tone } from '../../../ui';
 
@@ -18,14 +19,12 @@ const doOsy = (e: UlozenaUdalost): e is TimelineEntry =>
 const titles = { dite: 'Dítě', hugo: 'Hugo', system: 'Systém', sestra: 'Sestra' } as const;
 const alignment = { dite: 'self-start', hugo: 'self-end bg-surface-2', system: 'self-center text-center text-text-muted', sestra: 'self-end border-l-4 border-accent bg-surface-2' } as const;
 const tones = { info: 'info', dulezite: 'warn', nalehave: 'danger' } satisfies Record<Uroven, Tone>;
-const clock = new Intl.DateTimeFormat('cs-CZ', { hour: 'numeric', minute: '2-digit', second: '2-digit' });
-const fullTime = new Intl.DateTimeFormat('cs-CZ', { dateStyle: 'medium', timeStyle: 'medium' });
 const number = new Intl.NumberFormat('cs-CZ');
 
 function EventTime({ time }: { time: string }) {
-  const date = new Date(time);
-  if (Number.isNaN(date.getTime())) return <span>Neznámý čas</span>;
-  return <time dateTime={time} title={fullTime.format(date)} className="tabular-nums">{clock.format(date)}</time>;
+  const cas = jenCas(time);
+  if (!cas) return <span>{datumCas(time)}</span>;
+  return <time dateTime={time} title={datumCas(time)} className="tabular-nums">{cas}</time>;
 }
 
 /** FÁZE 6: odpověď = Claude + první zvuk (tts_ms z firmwaru 28.11. 15:00 = zvuk po první větě). Zelená < 2 s, oranžová < 4 s, jinak červená. */

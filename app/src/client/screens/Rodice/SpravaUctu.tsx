@@ -3,14 +3,12 @@ import { QrCode } from 'lucide-react';
 import type { AktivaceRodice, UcetRodiceSestra } from '@shared/domov';
 import { kodProCteni } from '@shared/rodic';
 import { api, ApiChyba } from '../../api';
+import { datumCasKratce as vyprsi } from '../../lib/format';
 import { Button, Dialog, Field, Select, TextInput, useToast } from '../../ui';
 import { usePredaniKodu } from '../../ui/predaniKodu';
 import { Kontrola } from './Kontrola';
 import { popisUctu, pristupRodicu, stejnaRodina } from './model';
 import { useZapis, type OknoDomova } from './useDomov';
-
-const datum = new Intl.DateTimeFormat('cs-CZ', { dateStyle: 'medium', timeStyle: 'short' });
-const vyprsi = (doKdy: string) => datum.format(new Date(doKdy));
 
 export function NovyUcet({ oddeleni, vytvoreno, stav, overeno, obnovit, zavrit, kontrola }: OknoDomova & {
   oddeleni: string[];

@@ -135,11 +135,7 @@ export function cestaSloupce(x: number, y: number, sirka: number, vyska: number,
   return `M${x} ${y + vyska}V${y + r}Q${x} ${y} ${x + r} ${y}H${x + sirka - r}Q${x + sirka} ${y} ${x + sirka} ${y + r}V${y + vyska}Z`;
 }
 
-const datumCasKratce = new Intl.DateTimeFormat('cs-CZ', { day: 'numeric', month: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-export function kdy(iso: string): string {
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '—' : datumCasKratce.format(d);
-}
+export { datumCasKratce as kdy } from '../../lib/format';
 
 /** Změní se, když se u aktivní návštěvy pohne strach, souhrn nebo začne a skončí: pak se výsledky načtou znovu. */
 export function podpisNavstev(navstevy: Snapshot['navstevy']): string {

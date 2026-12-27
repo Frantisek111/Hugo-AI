@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DnesKarta, SouhrnDne, Upozorneni } from '@shared/udalosti';
-import { casKlic, cestaDoPrepisu, kratkyCas, odezva, popisDeti, popisDitete, seradKarty, slozMomenty, textMomentu, trvani } from './model';
+import { casKlic, cestaDoPrepisu, kratkyCas, nadpisDne, odezva, popisDeti, popisDitete, seradKarty, slozMomenty, textMomentu, trvani } from './model';
 
 const upozorneni = (zmena: Partial<Upozorneni>): Upozorneni => ({
   id: 'a1', zarizeni: 'hugo-01', nazev_zarizeni: 'Bruno', umisteni: 'Pokoj 1', cas: '10:00', uroven: 'info',
@@ -126,5 +126,14 @@ describe('formátování', () => {
     expect(kratkyCas('2026-01-01T08:05:09')).toBe('08:05');
     expect(cestaDoPrepisu('hugo-01', '12-3')).toEqual({ pathname: '/zarizeni/hugo-01/rozhovory', hash: '#replika-12-3' });
     expect(cestaDoPrepisu('hugo-01').hash).toBe('');
+  });
+  it('použije hodiny oddělení i pro události s posunem a odmítne neplatný čas', () => {
+    expect(casKlic('2026-07-14T22:04:09Z')).toBe('00:04:09');
+    expect(kratkyCas('2026-01-01T22:15:00Z')).toBe('23:15');
+    expect(casKlic('24:00')).toBe('');
+    expect(kratkyCas('08:61')).toBe('—');
+    expect(kratkyCas('neplatný údaj')).toBe('—');
+    expect(nadpisDne('2026-07-15')).toMatch(/^Středa\s+15\.\s+července\s+2026$/);
+    expect(nadpisDne('2026-02-31')).toBe('Neznámé datum');
   });
 });

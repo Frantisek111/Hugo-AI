@@ -182,6 +182,20 @@ export function okamzikNavstevy(iso: string | null | undefined): number | null {
   return Number.isFinite(ms) ? ms : null;
 }
 
+/** Pouze pro zobrazení. Pole UTC nesou kalendář a hodiny oddělení, nikoli čas pro výpočet trvání. */
+export function datumUdalosti(iso: string): Date | null {
+  if (typeof iso !== 'string' || !iso) return null;
+  if (iso.length === 10) return denZIso(iso);
+  const ms = okamzikNavstevy(iso);
+  if (ms !== null) {
+    const d = vPraze(ms);
+    return d && d.getUTCFullYear() <= 9999 ? d : null;
+  }
+  // Starší záznam bez pásma už obsahuje místní hodiny. Přípona Z jen zachová čísla v polích UTC.
+  const mistni = okamzikNavstevy(iso + 'Z');
+  return mistni === null ? null : new Date(mistni);
+}
+
 // Dělíme kalendářní souřadnici, nikoli délku uplynulého dne v Praze.
 const cisloDne = (d: Date) => Math.floor(d.getTime() / DEN_MS);
 
