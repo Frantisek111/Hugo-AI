@@ -21,7 +21,9 @@ const cteniTajnych = vi.hoisted(() => vi.fn());
 vi.mock('../secrets.js', async (original) => ({
   ...await original<typeof import('../secrets.js')>(), readSecrets: () => { cteniTajnych(); return env; },
 }));
-vi.mock('../history.js', () => ({ appendHistory: vi.fn() }));
+vi.mock('../history.js', async (original) => ({
+  ...await original<typeof import('../history.js')>(), appendHistory: vi.fn(),
+}));
 const base = '/api/zarizeni/hugo-01/';
 const cloud = [env.ANTHROPIC_API_KEY, env.ELEVENLABS_API_KEY, env.SONIOX_API_KEY];
 const profile = { CHILD_NAME: 'TEST-DITE', CHILD_AGE: '13' };
@@ -105,6 +107,7 @@ describe('produkční export firmwaru', () => {
 
   it('bez vybrané sítě povolí správci náhled, stažení a zápis s prázdnými údaji Wi-Fi', async () => {
     s.store.patch('hugo-01', { wifi_profil: '' });
+    vi.mocked(appendHistory).mockClear();
     const nahled = await s.call('export');
     expect(nahled.statusCode).toBe(200);
     const { cil, chybejiciTajne, revize_exportu } = nahled.json();
@@ -113,6 +116,7 @@ describe('produkční export firmwaru', () => {
     const soubor = await s.download(revize_exportu);
     expect(soubor.statusCode).toBe(200);
     expect((await s.write(await s.revision())).statusCode).toBe(200);
+    expect(appendHistory).toHaveBeenCalledTimes(1);
     for (const text of [nahled.json().nahled, (await s.call('config.h')).body, soubor.body, readFileSync(s.target, 'utf8')]) {
       expect(text).toMatch(/^#define WIFI_SSID\s+""$/m);
       expect(text).toMatch(/^#define WIFI_PASS\s+""$/m);
