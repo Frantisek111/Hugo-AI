@@ -1,3 +1,5 @@
+import { useLayoutEffect } from 'react';
+import { useLocation } from 'react-router-dom';
 import { FolderOpen } from 'lucide-react';
 import { wifiPassEnvKey, type Hlas, type Snapshot, type WifiProfil } from '@shared/schema';
 import { api, ApiChyba } from '../../api';
@@ -38,6 +40,7 @@ function duvodyOddeleni(snapshot: Snapshot) {
 /** Část pro správce: vlastní komponenta, aby hooky běžely, až když je přihlášený správce. */
 function NastaveniSpravce() {
   const { snapshot } = useLive();
+  const { hash } = useLocation();
   const toast = useToast();
   const n = snapshot?.nastaveni;
 
@@ -46,6 +49,14 @@ function NastaveniSpravce() {
     'Seznam oddělení se mezitím změnil. Před použitím tlačítka „Zahodit změny“ si poznamenejte své úpravy. Potom je zadejte do aktuálního seznamu.');
   const hlasy = useDraft<Hlas[]>(n?.hlasy ?? [], ['hlasy']);
   const firmware = useDraft(n?.firmware_slozka ?? '', ['firmware_slozka']);
+
+  // Při přímém odkazu mohou modul i první snímek dorazit až po obnově posunu routerem.
+  const pripraveno = !!snapshot && !!n;
+  useLayoutEffect(() => {
+    if (pripraveno && /^#s-[a-z-]+$/.test(hash)) {
+      document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start' });
+    }
+  }, [pripraveno, hash]);
 
   if (!snapshot || !n) return <SkeletonRows rows={4} columns={3} />;
 
@@ -72,7 +83,7 @@ function NastaveniSpravce() {
   const chybaHlasu = hlasy.draft.some((h) => !h.nazev.trim() || !h.id.trim()) ? 'U každého hlasu vyplňte název a ID.' : null;
 
   return (
-    <div className="flex max-w-4xl flex-col gap-6 [overflow-wrap:anywhere]">
+    <div className="flex max-w-4xl flex-col gap-6 [overflow-wrap:anywhere] [&_h2]:scroll-mt-24">
       <ParovaniSekce />
       <FirmwareSekce />
 

@@ -2,6 +2,7 @@ import { createBrowserRouter, Outlet, ScrollRestoration, type RouteObject } from
 import { AppShell } from './components/AppShell';
 import { Obnova } from './components/Obnova';
 import { PredaniProvider } from './components/PredaniProvider';
+import { priOtevreni } from './components/NacitaniStranky';
 import { FileErrorBanner } from './components/FileErrorBanner';
 import { ToastProvider } from './ui';
 import { AlertsProvider } from './alerts/AlertsProvider';
@@ -13,22 +14,12 @@ import { CekarnaProvider } from './hooks/useCekajiciNavstevy';
 import PrehledScreen from './screens/Prehled/PrehledScreen';
 import MedvidciScreen from './screens/Medvidci/MedvidciScreen';
 import ZarizeniScreen from './screens/Zarizeni/ZarizeniScreen';
-import Historie from './pages/Historie';
 import NastaveniLayout from './screens/Nastaveni/NastaveniLayout';
-import NastaveniObecne from './screens/Nastaveni/NastaveniScreen';
-import UzivateleScreen from './screens/Nastaveni/UzivateleScreen';
-import ZaznamScreen from './screens/Nastaveni/ZaznamScreen';
-import IntegraceScreen from './screens/Nastaveni/IntegraceScreen';
-import UceniScreen from './screens/Nastaveni/UceniScreen';
-import HlasScreen from './screens/Nastaveni/HlasScreen';
 import UpozorneniScreen from './screens/Upozorneni/UpozorneniScreen';
 import NenalezenaStranka from './pages/NenalezenaStranka';
-import DnesScreen from './screens/Dnes/DnesScreen';
 import PrezentaceScreen from './screens/Prezentace/PrezentaceScreen';
-import VysledkyScreen from './screens/Vysledky/VysledkyScreen';
 import { PresmerovatDetail } from './screens/Zarizeni/PresmerovatDetail';
 import NavstevyScreen from './screens/Navstevy/NavstevyScreen';
-import RodiceScreen from './screens/Rodice/RodiceScreen';
 
 /** Zámek zruší i formuláře, dialogy v portálech a oznámení ze staré relace. */
 function useRozsahPristupu() {
@@ -121,23 +112,23 @@ const stranky: RouteObject[] = [
   { path: '/prehled', element: <PrehledScreen /> },
   { path: '/zarizeni', element: <ZarizeniScreen /> },
   { path: '/navstevy', element: <NavstevyScreen /> },
-  { path: '/rodice', element: <RodiceScreen /> },
+  { path: '/rodice', element: priOtevreni('Načítám zápůjčky domů…', () => import('./screens/Rodice/RodiceScreen')) },
   { path: '/zarizeni/:id/:tab?', element: <PresmerovatDetail /> },
-  { path: '/historie', element: <Historie /> },
-  { path: '/vysledky', element: <VysledkyScreen /> },
+  { path: '/historie', element: priOtevreni('Načítám historii změn…', () => import('./pages/Historie')) },
+  { path: '/vysledky', element: priOtevreni('Načítám výsledky…', () => import('./screens/Vysledky/VysledkyScreen')) },
   {
     path: '/nastaveni',
     element: <NastaveniLayout />,
     children: [
-      { index: true, element: <NastaveniObecne /> },
-      { path: 'uzivatele', element: <UzivateleScreen /> },
-      { path: 'zaznam', element: <ZaznamScreen /> },
-      { path: 'integrace', element: <IntegraceScreen /> },
-      { path: 'uceni', element: <UceniScreen /> },
-      { path: 'hlas', element: <HlasScreen /> },
+      { index: true, element: priOtevreni('Načítám obecné nastavení…', () => import('./screens/Nastaveni/NastaveniScreen')) },
+      { path: 'uzivatele', element: priOtevreni('Načítám uživatele…', () => import('./screens/Nastaveni/UzivateleScreen')) },
+      { path: 'zaznam', element: priOtevreni('Načítám záznam činností…', () => import('./screens/Nastaveni/ZaznamScreen')) },
+      { path: 'integrace', element: priOtevreni('Načítám nastavení integrací…', () => import('./screens/Nastaveni/IntegraceScreen')) },
+      { path: 'uceni', element: priOtevreni('Načítám naučené postupy…', () => import('./screens/Nastaveni/UceniScreen')) },
+      { path: 'hlas', element: priOtevreni('Načítám nastavení hlasu…', () => import('./screens/Nastaveni/HlasScreen')) },
     ],
   },
-  { path: '/dnes', element: <DnesScreen /> },
+  { path: '/dnes', element: priOtevreni('Načítám denní přehled…', () => import('./screens/Dnes/DnesScreen')) },
   { path: '/upozorneni', element: <UpozorneniScreen /> },
   { path: '*', element: <NenalezenaStranka /> },
 ];

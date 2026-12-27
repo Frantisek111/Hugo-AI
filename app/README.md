@@ -105,8 +105,10 @@ npx --no-install tsc -p mobile-v2/web/tsconfig.json --noEmit
 npm test
 node --test e2e/porty.test.mjs
 npm run e2e
-node --test --test-concurrency=1 e2e/provoz.mjs e2e/ukazka.mjs e2e/iris.mjs e2e/firmware.mjs
+node --test --test-concurrency=1 e2e/provoz.mjs e2e/nacitani.mjs e2e/ukazka.mjs e2e/iris.mjs e2e/firmware.mjs
 ```
+
+Zkouška `e2e/nacitani.mjs` otevře sestavené Centrum v prohlížeči. Na dočasném účtu správce ověří přímé odkazy do nastavení, přechod na výsledky a možnost zamknutí při výpadku načítání. Pro již nainstalovaný prohlížeč Chromium nebo Chrome můžete v tomto okně nastavit `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` na cestu k jeho spustitelnému souboru.
 
 Každý soubor testů Vitest dostane vlastní dočasný adresář. Playwright standardně používá místní porty 5193 pro web, 8797 pro API a 3021 pro simulátor. Pokud jsou obsazené, ponechte spuštěné služby beze změny. V samostatném okně PowerShellu můžete pro jedinou zkoušku zvolit tři volné porty za sebou. Následující příklad použije 52000, 52001 a 52002. Po zkoušce okno zavřete.
 

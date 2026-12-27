@@ -11,6 +11,7 @@ const varovani = 'Použijte náhradní postup oddělení.';
 const osobni = 'CHYBA_S_OSOBNIM_UDAJEM';
 const varianty = [
   { nazev: 'počítač', url: '/', modul: '**/src/client/screens/Medvidci/MedvidciScreen.tsx*' },
+  { nazev: 'výsledky', url: '/vysledky', modul: '**/src/client/screens/Vysledky/VysledkyScreen.tsx*' },
   { nazev: 'telefon', url: telefon, modul: '**/mobile-v2/web/screens/Oddeleni.tsx*' },
   { nazev: 'prezentace', url: '/prezentace', modul: '**/src/client/screens/Prezentace/PrezentaceScreen.tsx*' },
 ];
