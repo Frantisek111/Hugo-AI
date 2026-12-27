@@ -37,8 +37,8 @@ test('potvrzení klávesnicí stáhne jen vybrané období a uživatele s aktuá
   });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(cesta);
-  await page.getByLabel('Od data').fill('2020-01-01');
-  await page.getByLabel('Do data').fill('2099-12-31');
+  await page.getByLabel('Od data').fill('1. 1. 2020');
+  await page.getByLabel('Do data').fill('31122099');
   await page.getByLabel('Uživatel', { exact: true }).selectOption(uzivatel.id);
   await expect(page.getByRole('table')).toContainText(SPRAVCE.jmeno);
   await page.screenshot({ path: info.outputPath('zaznam-desktop.png') });
@@ -87,17 +87,26 @@ test('změna výběru zahodí opožděné řádky a obrácené období nenačte 
   await page.goto(cesta);
   await expect(page.getByRole('table')).toContainText(radek.popis);
   const dotaz = page.waitForRequest(/zaznam-cinnosti\?od=2026-03-01/);
-  await page.getByLabel('Od data').fill('2026-03-01');
+  await page.getByLabel('Od data').fill('1. 3. 2026');
   await dotaz;
   await expect(page.getByText('Načítám záznam činností…')).toBeVisible();
   await expect(page.locator('body')).not.toContainText(radek.uzivatel.jmeno);
   await expect(stahnout(page)).toHaveCount(0);
-  await page.getByLabel('Do data').fill('2026-02-28');
+  // Rozpracované datum a neplatný den nesmějí znovu načíst libovolné období.
+  const od = page.getByLabel('Od data');
+  for (const datum of ['1. 3. 20', '31022026', ' ']) {
+    await od.fill(datum);
+    await expect(od).toHaveAccessibleDescription('Doplňte platné datum.');
+    await expect(page.getByRole('table')).toHaveCount(0);
+    await expect(stahnout(page)).toHaveCount(0);
+  }
+  await od.fill('01032026');
+  await page.getByLabel('Do data').fill('28. 2. 2026');
   await expect(page.getByText('Konec období nesmí být před začátkem.')).toBeVisible();
   const pocet = dotazy.length;
   uvolnit();
   await expect(stahnout(page)).toHaveCount(0);
-  await page.getByLabel('Od data').fill('2026-02-01');
+  await page.getByLabel('Od data').fill('01022026');
   await expect(page.getByText('Žádné záznamy')).toBeVisible();
   // StrictMode může první požadavek při připojení nové tabulky zrušit a zopakovat.
   expect([...new Set(dotazy)]).toEqual(['', '?od=2026-03-01', '?od=2026-02-01&do=2026-02-28']);

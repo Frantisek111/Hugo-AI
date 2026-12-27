@@ -2,6 +2,7 @@ import { useId, useRef } from 'react';
 import { CalendarPlus } from 'lucide-react';
 import { datumOddeleni, type moznostiTerminu } from '../../lib/termin';
 import { Button, Field, TextInput } from '../../ui';
+import { Datum } from '../../ui/Datum';
 
 export type ZadaniTerminu = {
   datum: string;
@@ -53,10 +54,10 @@ export function TerminNavstevy({ zadani, moznosti, iso, chyba, disabled, onChang
       </div>
       <div id={id} hidden={!zadani}>
         {zadani && <div className="mt-3 grid gap-3">
-          <div className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,8.6rem),1fr))] items-start gap-3">
+          <div className="grid min-w-0 grid-cols-1 items-start gap-3 sm:grid-cols-[minmax(0,1fr)_8rem]">
             <Field label="Datum" error={chybaPole === 'datum' ? chyba : undefined} className="min-w-0">
-              <TextInput autoFocus inputMode="numeric" autoComplete="off" placeholder="DD. MM. RRRR" className="num" disabled={disabled}
-                value={zadani.datum} onChange={(e) => onChange({ datum: e.target.value, cas: zadani.cas })} />
+              <Datum autoFocus kalendar="Kalendář návštěvy" disabled={disabled}
+                value={zadani.datum} onChange={(datum) => onChange({ datum, cas: zadani.cas })} />
             </Field>
             <Field label="Čas v Česku" error={chybaPole === 'cas' ? chyba : undefined} className="min-w-0">
               <TextInput ref={cas} inputMode="numeric" autoComplete="off" placeholder="09:30" className="num" disabled={disabled}

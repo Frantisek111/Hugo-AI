@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { Navsteva } from '../src/shared/vysetreni';
-import { MEDVIDEK, SESTRA, pripravit, prihlasitUI, ukliditCekajici } from './pomocnici';
+import { MEDVIDEK, ODDELENI, SESTRA, pripravit, prihlasitUI, ukliditCekajici } from './pomocnici';
 
 // V prohlížeči je při obou českých změnách času ještě předchozí den.
 test.use({ locale: 'en-US', timezoneId: 'America/New_York' });
@@ -13,6 +13,11 @@ async function zadani(page: Page) {
   await page.goto('/navstevy');
   await page.getByRole('button', { name: 'Nová návštěva' }).click();
   const okno = page.getByRole('dialog', { name: 'Nová návštěva' });
+  const oddeleni = okno.getByRole('combobox', { name: 'Oddělení' });
+  await expect(oddeleni).toHaveValue(ODDELENI);
+  const popis = okno.locator('select + span[aria-hidden]').filter({ hasText: ODDELENI });
+  await expect(popis).toHaveText(ODDELENI);
+  await expect.poll(() => popis.evaluate((p) => p.scrollWidth <= p.clientWidth && p.scrollHeight <= p.clientHeight)).toBe(true);
   await okno.getByLabel('Křestní jméno dítěte').fill('Lucie');
   const pridat = okno.getByRole('button', { name: 'Přidat termín' });
   await pridat.click();
@@ -64,6 +69,38 @@ test('neplatný den i přeskočená hodina brání zápisu, termín lze odebrat'
     expect(zapisy[0]).not.toHaveProperty('cas');
     await expect(okno).toHaveCount(0);
   } finally { await ukliditCekajici(page, n.id); }
+});
+
+test('kalendář se ovládá klávesnicí, Escape zruší jen volbu data a nepřepíše čas', async ({ page }, info) => {
+  const { okno, datum, cas, zapisy } = await zadani(page);
+  await datum.fill('28. 2. 2028');
+  await cas.fill('10:05');
+  const otevrit = okno.getByRole('button', { name: 'Kalendář návštěvy' });
+  await otevrit.press('Enter');
+  const volba = page.getByRole('dialog', { name: 'Vyberte datum' });
+  await expect(volba).toBeVisible();
+  const den = (datum: RegExp) => volba.getByRole('button', { name: datum });
+  await expect(den(/28\. února 2028/)).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(den(/29\. února 2028/)).toBeFocused();
+  await page.keyboard.press('PageDown');
+  await expect(den(/29\. března 2028/)).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(volba).toHaveCount(0);
+  await expect(otevrit).toBeFocused();
+  await expect(datum).toHaveValue('28. 2. 2028');
+  await otevrit.click();
+  await page.keyboard.press('ArrowRight');
+  await expect(den(/29\. února 2028/)).toBeFocused();
+  expect(await volba.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+  await page.screenshot({ path: info.outputPath('kalendar-320.png'), animations: 'disabled' });
+  await page.keyboard.press('Enter');
+  await expect(volba).toHaveCount(0);
+  await expect(otevrit).toBeFocused();
+  await expect(datum).toHaveValue('29. 2. 2028');
+  await expect(cas).toHaveValue('10:05');
+  await expect(okno.locator('time')).toHaveAttribute('datetime', '2028-02-29T09:05:00.000Z');
+  expect(zapisy).toEqual([]);
 });
 
 for (const [poradi, pasmo, iso] of [

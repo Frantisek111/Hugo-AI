@@ -93,13 +93,13 @@ test('Relay obnoví návštěvu i domácí účet a oddělí obě rodiny při p�
   const { hodiny, rodice, kniha, zapujcky: { sluzba } } = tym;
   const { prerusit, konce } = await propojit(t, tym);
   const { ucty } = sluzba;
-  const rodina = (jmeno) => {
-    const v = kniha.naplanovat({ jmeno, vek: '6', vysetreni: 'odber', oddeleni: 'Odběry' });
+  const rodina = (jmeno, cas) => {
+    const v = kniha.naplanovat({ jmeno, vek: '6', vysetreni: 'odber', oddeleni: 'Odběry', cas });
     const u = ucty.vytvorit({ jmeno: 'Test', dite: jmeno, oddeleni: 'Odběry' });
     return { v, u, pozvanka: rodice.sluzba.pozvat(v.id).qr, aktivace: ucty.aktivace(u.id).qr };
   };
-  const a = rodina('Ema');
-  const b = rodina('Vojta');
+  const a = rodina('Ema', '2026-10-25T00:30:00.000Z');
+  const b = rodina('Vojta', '2026-10-25T01:30:00.000Z');
   const pin = '123024';
   const stav = doma.stavDomova;
   const zive = navsteva.stavNavstevy;
@@ -134,6 +134,10 @@ test('Relay obnoví návštěvu i domácí účet a oddělí obě rodiny při p�
   sluzba.zprava('hugo-01', { typ: 'upozorneni', id: 'a', uroven: 'nalehave', prosba: true }, hodiny.ted);
   await overit(() => zive().spojeni === 'ano' && stav().spojeni === 'ano' && !postup.ziskat().fronta
     && stav().schranka.some((p) => p.nalehave), 'Opětovné připojení a obnova dat');
+  assert.equal(postup.ziskat().navsteva.cas, a.v.planovano);
+  assert.equal((await pozadavek(navstevaB, 'navsteva')).cas, b.v.planovano);
+  assert.equal(stav().medvidek.zapujcka.den, pujceno.den);
+  assert.equal((await pozadavek(domaA, 'medvidek')).zapujcka.den, pujceno.den);
   assert.deepEqual(kniha.podleId(a.v.id).priprava.map((p) => p.krok), ['priprava']);
   assert.deepEqual(kniha.podleId(b.v.id).priprava, []);
   const druha = sledovat(navstevaB);

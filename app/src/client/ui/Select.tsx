@@ -5,6 +5,8 @@ import { cn } from './cn';
 export interface SelectOption {
   value: string;
   label: string;
+  /** Pokud část volby už ukazujeme vedle pole (např. živý stav), neopakujeme ji v něm. */
+  selectedLabel?: string;
   disabled?: boolean;
 }
 
@@ -18,16 +20,15 @@ export interface SelectProps {
   disabled?: boolean;
   id?: string;
   ariaLabel?: string;
-  /** Dlouhý název na více řádcích, výběr pořád obsluhuje systém. */
-  zalomit?: boolean;
   className?: string;
 }
 
-/** Nativní výběr (na tabletu otevře systémový výběr), jen vzhledově sladěný. */
-export function Select({ value, onChange, options, placeholder, invalid, disabled, id, ariaLabel, zalomit, className }: SelectProps) {
+/** Název zalomíme i na úzkém displeji. Fokus, klávesy i nabídku obsluhuje nativní select. */
+export function Select({ value, onChange, options, placeholder, invalid, disabled, id, ariaLabel, className }: SelectProps) {
   const f = useFieldCtx();
   const bad = invalid ?? f?.invalid ?? false;
-  const vybrane = zalomit ? options.find((o) => o.value === value)?.label ?? placeholder : null;
+  const volba = options.find((o) => o.value === value);
+  const vybrane = volba?.selectedLabel ?? volba?.label ?? placeholder;
   return (
     <div className={cn('relative min-w-0', className)}>
       <select
@@ -49,6 +50,7 @@ export function Select({ value, onChange, options, placeholder, invalid, disable
       {vybrane != null && (
         <span aria-hidden className={cn(CONTROL_BASE, controlBorder(bad),
           'pointer-events-none flex items-center py-1.5 pr-10 [overflow-wrap:anywhere] peer-disabled:bg-surface-2 peer-disabled:opacity-60',
+          !bad && !disabled && 'peer-hover:border-text-muted',
           'peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring')}>
           {vybrane}
         </span>

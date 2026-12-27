@@ -82,7 +82,7 @@ function Control({ meta: field, value, settings, onChange, onBlur, customVoice, 
       if (field.typ === 'hlas') options.push({ value: 'custom', label: 'Vlastní ID hlasu' });
       return (
         <>
-          <Select options={options} zalomit={field.typ === 'wifi' || field.typ === 'oddeleni'} value={showCustom ? 'custom' : String(selected)} onChange={(selection) => {
+          <Select options={options} value={showCustom ? 'custom' : String(selected)} onChange={(selection) => {
             setCustomVoice(selection === 'custom');
             const choice = choices[Number(selection)];
             if (choice) onChange(choice.hodnota);

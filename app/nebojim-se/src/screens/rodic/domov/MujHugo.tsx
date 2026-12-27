@@ -8,6 +8,7 @@ import { najit, obnovit, popisChyby, ulozitNastaveni, useDomov } from '../../../
 import type { NastaveniDomov, StavMedvidkaDomov, ZmenaNastaveni } from '../../../net/domovTypy';
 import { barvy, pismo } from '../../../theme';
 import { hmat } from '../../../audio/zvuk';
+import { denVraceni } from './denVraceni';
 import { HlavickaDomova, Kostra, Posuvnik } from './prvky';
 
 const den = (iso: string) => { const d = new Date(iso); return `${d.getDate()}. ${d.getMonth() + 1}.`; };
@@ -120,6 +121,7 @@ function Prehled({ m, skoncila }: { m: StavMedvidkaDomov | null | undefined; sko
   const chyba = useDomov((d) => d.chyba);
   const spojeno = useDomov((d) => d.spojeni === 'ano');
   const online = spojeno && m?.online;
+  const vraceni = m && denVraceni(m.zapujcka);
   const [nastaveni, setNastaveni] = useState(false);
 
   if (nastaveni && m && n) return <Nastaveni n={n} onZpet={() => setNastaveni(false)} />;
@@ -148,8 +150,11 @@ function Prehled({ m, skoncila }: { m: StavMedvidkaDomov | null | undefined; sko
               <View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: online ? barvy.mint : barvy.greyLip }} />
               <Telo tucne velikost={16}>{!spojeno ? cs.domov.neznamyStav : m.online ? (m.mluvi ? cs.domov.mluvi : cs.domov.online) : cs.domov.offline}</Telo>
             </View>
+            {!vraceni ? (
+              <Telo center velikost={15} barva={barvy.fg2} style={{ alignSelf: 'stretch' }}>{cs.domov.overitVraceni}</Telo>
+            ) : null}
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center' }}>
-              <Stitek text={cs.domov.doma(den(m.zapujcka.do))} />
+              {vraceni ? <Stitek text={cs.domov.doma(vraceni)} /> : null}
               <Stitek text={m.posledni_rozhovor ? cs.domov.posledni(kdy(m.posledni_rozhovor)) : cs.domov.nikdy} />
               {m.baterie !== null ? <Stitek text={cs.domov.baterie(m.baterie)} /> : null}
             </View>
@@ -187,7 +192,7 @@ function Hledani({ spojeno }: { spojeno: boolean }) {
 
 function Stitek({ text }: { text: string }) {
   return (
-    <View style={{ backgroundColor: barvy.white, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 5, borderWidth: 2, borderColor: barvy.line }}>
+    <View style={{ maxWidth: '100%', backgroundColor: barvy.white, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 5, borderWidth: 2, borderColor: barvy.line }}>
       <Text style={{ fontFamily: pismo.teloTucne, fontSize: 13, color: barvy.ink }}>{text}</Text>
     </View>
   );

@@ -2,7 +2,9 @@ import { useLayoutEffect, useState } from 'react';
 import type { CilZapujcky, UcetRodiceSestra, Zapujcka } from '@shared/domov';
 import { api } from '../../api';
 import { usePohledy } from '../../hooks/usePohledy';
-import { Button, Dialog, Field, Select, TextInput, useToast } from '../../ui';
+import { isoDatum } from '../../lib/termin';
+import { Button, Dialog, Field, Select, useToast } from '../../ui';
+import { Datum } from '../../ui/Datum';
 import { Kontrola } from './Kontrola';
 import { ceskyDen, popisUctu, pristupRodicu, proRodinu, stejnaRodina } from './model';
 import { type OknoDomova, useZapis } from './useDomov';
@@ -16,7 +18,8 @@ export function Predani({ ucet, zapujcka, stav, overeno, obnovit, zavrit, kontro
   const volni = proRodinu(pohledy, ucet.oddeleni, stav);
   const [cil, setCil] = useState<CilZapujcky & { id: string; nazev: string; umisteni: string }>();
   const id = cil?.id ?? '';
-  const [den, setDen] = useState(stav.vychoziDo);
+  const [datum, setDatum] = useState(() => ceskyDen(stav.vychoziDo));
+  const den = isoDatum(datum);
   const [prevzato, setPrevzato] = useState(false);
   const toast = useToast();
   const { provest, chyba, nejiste, ukladam } = useZapis(obnovit);
@@ -48,7 +51,7 @@ export function Predani({ ucet, zapujcka, stav, overeno, obnovit, zavrit, kontro
     : ucetTed.zamceno_do ? 'Telefon je dočasně zamčený. Počkejte, až se rodič znovu přihlásí.'
     : !volni.length ? 'Na tomto oddělení není žádný volný medvídek v klidu.'
     : id && !vybrany ? 'Vybraný medvídek už není dostupný. Vyberte jiného.' : '';
-  const chybaDne = !den || den < stav.dnes || den.length !== 10 ? 'Zadejte dnešní nebo pozdější datum.' : '';
+  const chybaDne = !den ? 'Doplňte platné datum vrácení.' : den < stav.dnes ? 'Zadejte dnešní nebo pozdější datum.' : '';
   const povoleno = !duvod && (zapujcka ? prevzato : vybrany && !chybaDne);
 
   const nazvy = new Set<string>();
@@ -70,7 +73,7 @@ export function Predani({ ucet, zapujcka, stav, overeno, obnovit, zavrit, kontro
     if (zapujcka && ucet.zarizeni) {
       const zarizeni = ucet.zarizeni;
       void provest((signal) => api.domov.vratit(zarizeni, zapujcka, signal), hotovo);
-    } else if (cil && vybrany && !ucet.zarizeni) {
+    } else if (cil && vybrany && !ucet.zarizeni && den) {
       void provest((signal) => api.domov.pujcit(cil, ucet, den, signal), hotovo);
     }
   }
@@ -112,10 +115,10 @@ export function Predani({ ucet, zapujcka, stav, overeno, obnovit, zavrit, kontro
               }} />
           </Field>
           <Field label="Vrátit do" error={chybaDne}>
-            <TextInput className="min-w-0" type="date" lang="cs" min={stav.dnes} value={den} disabled={ukladam} onChange={(e) => setDen(e.target.value)} />
+            <Datum kalendar="Kalendář vrácení" dnes={stav.dnes} min={stav.dnes} value={datum} disabled={ukladam} onChange={setDatum} />
           </Field>
           {vybrany && <p className="font-medium [overflow-wrap:anywhere]" aria-live="polite">
-            {vybrany.device.nazev} · {id}{!chybaDne && <> · vrátit do <time dateTime={den}>{ceskyDen(den)}</time></>}
+            {vybrany.device.nazev} · {id}{den && !chybaDne && <> · vrátit do <time dateTime={den}>{ceskyDen(den)}</time></>}
           </p>}
           <p className="text-sm text-text-muted">Počkejte na potvrzení zápůjčky. I po uplynutí termínu bude potřeba medvídka vrátit na oddělení.</p>
         </>

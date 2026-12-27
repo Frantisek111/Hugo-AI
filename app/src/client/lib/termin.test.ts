@@ -1,5 +1,76 @@
 import { describe, expect, it, vi } from 'vitest';
-import { datumOddeleni, moznostiTerminu, okamzikNavstevy, popisTerminu } from './termin';
+import {
+  datumOddeleni, datumText, isoDatum, moznostiTerminu, okamzikNavstevy, popisTerminu, posunDne, tydnyMesice, vyberData,
+} from './termin';
+
+describe('Český kalendář', () => {
+  const ted = Date.parse('2026-03-28T23:30:00Z');
+  const den = (datum: string) => vyberData(datum, undefined, undefined, ted).vybrany!;
+
+  it.each([
+    [' 3. 4. 2026 ', '2026-04-03'], ['29022028', '2028-02-29'], ['1.1.0099', '0099-01-01'],
+    ['25.\u00a010.\u00a02026', '2026-10-25'], ['31129999', '9999-12-31'],
+  ])('zachová %s po výběru i opětovném načtení', (text, iso) => {
+    expect(isoDatum(text)).toBe(iso);
+    expect(isoDatum(datumText(den(text), true))).toBe(iso);
+  });
+
+  it('nepřijme část data ani přebytečnou číslici a odliší chybný formát od neplatného dne', () => {
+    for (const text of ['', ' ', '1. 2.', '1. 2. 26', '1.2.20266', '0101202', '010120260', '2026-01-01', '29022100', '31042026', '01010000']) {
+      expect(isoDatum(text)).toBeNull();
+    }
+    expect(moznostiTerminu('1.2.', '930')).toMatchObject({ pole: 'datum', zprava: expect.stringContaining('čtyřmístný rok') });
+    expect(moznostiTerminu('31.4.2026', '930')).toMatchObject({ pole: 'datum', zprava: expect.stringContaining('neexistuje') });
+  });
+
+  it('otevře výběr na platném dni, jinak na dodaném nebo pražském dnešku', () => {
+    expect(vyberData('29022028', '2026-03-28', undefined, ted).zacatek).toEqual(den('29022028'));
+    expect(vyberData('29. 2.', '2026-03-28', undefined, ted).zacatek).toEqual(den('28032026'));
+    expect(vyberData('', '2026-02-29', '2026-04-31', ted).zacatek).toEqual(den('29032026'));
+    expect(vyberData('', undefined, undefined, NaN).zacatek).toBeNull();
+  });
+
+  it('nepřekročí minimum při otevření, posunu po dnech ani návratu na začátek týdne', () => {
+    const { zacatek, minimum } = vyberData('01012026', '2026-03-28', '2026-04-01', ted);
+    expect(zacatek).toEqual(den('01042026'));
+    for (const klavesa of ['ArrowLeft', 'ArrowUp', 'Home', 'PageUp']) {
+      expect(posunDne(zacatek!, klavesa, false, minimum)).toEqual(zacatek);
+    }
+    expect(posunDne(den('03042026'), 'Home', false, minimum)).toEqual(zacatek);
+  });
+
+  it('řadí týdny od pondělí a nechává prázdné místo mimo měsíc', () => {
+    const unor = tydnyMesice(den('29022028'));
+    expect(unor).toHaveLength(5);
+    expect(unor[0][0]).toBeNull();
+    expect(unor[0][1]).toEqual(den('01022028'));
+    expect(unor[4][1]).toEqual(den('29022028'));
+    expect(unor[4][2]).toBeNull();
+    expect(tydnyMesice(den('01022021'))).toHaveLength(4);
+    expect(tydnyMesice(den('31032026'))).toHaveLength(6);
+  });
+
+  it.each([
+    ['28022028', 'ArrowRight', '29022028'], ['01012027', 'ArrowLeft', '31122026'],
+    ['29032026', 'ArrowDown', '05042026'], ['25102026', 'ArrowUp', '18102026'],
+    ['25102026', 'Home', '19102026'], ['19102026', 'End', '25102026'],
+    ['31012028', 'PageDown', '29022028'], ['31032026', 'PageUp', '28022026'],
+    ['01010001', 'ArrowLeft', '01010001'], ['31129999', 'PageDown', '31129999'],
+  ])('%s a %s přesunou jen fokus na %s', (od, klavesa, doDne) => {
+    const puvodni = den(od);
+    expect(posunDne(puvodni, klavesa, false, null)).toEqual(den(doDne));
+    expect(puvodni).toEqual(den(od));
+  });
+
+  it('Shift mění rok a potvrzení, Tab i Escape nechává tlačítku a dialogu', () => {
+    const datum = den('29022028');
+    expect(posunDne(datum, 'PageDown', true, null)).toEqual(den('28022029'));
+    expect(posunDne(datum, 'PageUp', true, null)).toEqual(den('28022027'));
+    for (const klavesa of ['Enter', ' ', 'Escape', 'Tab']) {
+      expect(posunDne(datum, klavesa, false, null)).toBeNull();
+    }
+  });
+});
 
 describe('Termín na hodinách českého oddělení', () => {
   it('ponechá obě pole prázdná, ale při zadání jednoho označí druhé', () => {

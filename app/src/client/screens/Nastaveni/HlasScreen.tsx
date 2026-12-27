@@ -170,10 +170,10 @@ export default function HlasScreen() {
         ) : (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-[minmax(0,0.7fr)_minmax(0,1.3fr)] sm:items-end">
             <Field label="Oddělení" help={zmeneno ? 'Před výběrem jiného oddělení změny uložte nebo zrušte.' : 'Hlas oddělení platí pro medvídky bez vlastního nastavení.'}>
-              <Select zalomit disabled={ukladam || zmeneno} value={oddeleni} options={wardOptions} onChange={vybratOddeleni} />
+              <Select disabled={ukladam || zmeneno} value={oddeleni} options={wardOptions} onChange={vybratOddeleni} />
             </Field>
             <Field label="Hlas oddělení">
-              <Select zalomit
+              <Select
                 value={hlasId}
                 options={hasVoice || !hlasId ? hlasOptions : [{ value: hlasId, label: fallbackName || `Aktuální hlas (${hlasId})` }, ...hlasOptions]}
                 onChange={(value) => hlas.setDraft({ ...hlas.draft, hlasId: value })}
