@@ -57,8 +57,11 @@ async function otevrit(page: Page, sluzby = { sluzbyPovoleny: true, chybejiciTaj
   const zapsat = page.getByRole('button', { name: 'Zapsat do firmware', exact: true });
   const dialog = page.getByRole('dialog', { name: /^(Stáhnout|Zapsat) config\.h/ });
   const novyNahled = async (pred: number) => {
-    await expect.poll(() => revize.length).toBeGreaterThan(pred);
-    await expect(nahled).toContainText('// Náhled ' + revize.length);
+    // Po návratu na kartu se porovnává právě zobrazený náhled s posledním požadavkem.
+    await expect.poll(async () => {
+      const [text] = await nahled.allTextContents();
+      return revize.length > pred && text === maska + '\n// Náhled ' + revize.length;
+    }).toBe(true);
   };
   return { zaklad, revize, zapisy, primeCteni, odpoved, nahled, stahnout, zapsat, dialog, novyNahled };
 }
@@ -79,7 +82,7 @@ for (const width of [320, 1280]) {
     await expect(odkazy).toHaveCount(0);
     expect(await s.dialog.evaluate((el) => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth)).toBe(true);
     if (process.env.E2E_SHOTS) {
-      await page.screenshot({ path: join(process.env.E2E_SHOTS, 'export-' + width + '.png') });
+      await page.screenshot({ animations: 'disabled', path: join(process.env.E2E_SHOTS, 'export-' + width + '.png') });
     }
     await page.keyboard.press('Enter');
     await expect(s.dialog).toHaveCount(0);
@@ -127,7 +130,7 @@ test('odliší vypnuté služby od chybějících klíčů i při změně povole
   await expect(nadpis).toBeVisible();
   await expect(panel.getByRole('listitem')).toHaveText(['WIFI_PASS_TEST']);
   if (process.env.E2E_SHOTS) {
-    await page.screenshot({ path: join(process.env.E2E_SHOTS, 'export-sluzby-320.png') });
+    await page.screenshot({ animations: 'disabled', path: join(process.env.E2E_SHOTS, 'export-sluzby-320.png') });
   }
   sluzby.sluzbyPovoleny = true;
   await obnovit();
@@ -197,6 +200,7 @@ test('skrytí zavře potvrzení, rozpracované úpravy zabrání stažení i zá
   await expect(s.nahled).toHaveCount(0);
   await viditelnost(false);
   await s.novyNahled(pred);
+  expect(s.revize).toHaveLength(pred + 1);
   await page.getByRole('tab', { name: 'Údaje', exact: true }).click();
   await page.getByRole('textbox', { name: /Místnost/ }).fill('Testovací místnost');
   await page.getByRole('tab', { name: 'Export', exact: true }).click();
@@ -238,7 +242,7 @@ test('při pomalém zápisu se fokus vrátí do panelu a zápis nelze zopakovat'
     await expect(panel.getByRole('button', { name: 'Zkopírovat' })).toBeDisabled();
     await page.keyboard.press('Enter');
     if (process.env.E2E_SHOTS) {
-      await page.screenshot({ path: join(process.env.E2E_SHOTS, 'export-zapis-320.png') });
+      await page.screenshot({ animations: 'disabled', path: join(process.env.E2E_SHOTS, 'export-zapis-320.png') });
     }
     await page.clock.fastForward(16_000);
     await expect(panel.getByRole('alert')).toContainText('Centrum nepotvrdilo zápis');

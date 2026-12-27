@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { UlozenaUdalost, Upozorneni } from '@shared/udalosti';
-import { kartaUpozorneni, NEDAVNE_MS, novaPrivolani, stavMedvidka, vetyPrepisu } from './model';
+import { kartaUpozorneni, NEDAVNE_MS, stavMedvidka, vetyPrepisu } from './model';
 
 const TED = Date.parse('2026-11-28T11:00:00Z');
 const cas = (minutPred: number) => new Date(TED - minutPred * 60_000).toISOString();
@@ -64,43 +64,48 @@ describe('vetyPrepisu', () => {
   });
 });
 
-describe('novaPrivolani', () => {
-  it('při prvním pohledu nebliká, potom jen u nového čekajícího přivolání', () => {
-    const prvni = novaPrivolani([upoz('a')], null);
-    expect(prvni.nova).toEqual([]);
-    const druhy = novaPrivolani([upoz('a'), upoz('b'), upoz('ticha', { volat: false })], prvni.videne);
-    expect(druhy.nova.map((u) => u.id)).toEqual(['b']);
-    expect(novaPrivolani([upoz('b')], druhy.videne).nova).toEqual([]);
-  });
-});
-
 describe('kartaUpozorneni', () => {
-  it.each([{ domov: true }, { predchozi: true }])('starší hlášení ukáže samostatně a nepatří do historie další návštěvy (%#)', (puvod) => {
-    const doma = upoz('d', { ...puvod, uroven: 'nalehave' });
-    const aktualni = upoz('a', { uroven: 'nalehave' });
-    expect(kartaUpozorneni([doma, aktualni], [doma, aktualni], 'hugo-01', null)).toMatchObject({ typ: 'vola', u: aktualni });
-    expect(kartaUpozorneni([], [], 'hugo-01', null, [{ ...doma, prosba: true }])).toEqual({ typ: 'nic' });
-    const jine = upoz('j', { zarizeni: 'hugo-02', uroven: 'nalehave' });
-    expect(kartaUpozorneni([jine, doma], [jine, doma], 'hugo-01', null)).toMatchObject({ typ: 'vola', u: jine });
-    expect(kartaUpozorneni([doma], [doma], 'hugo-01', cas(0))).toMatchObject({ typ: 'vola', u: doma });
-    expect(kartaUpozorneni([{ ...doma, stav: 'jde' }], [], 'hugo-01', null)).toEqual({ typ: 'nic' });
-    expect(kartaUpozorneni([{ ...doma, stav: 'vyreseno' }], [], 'hugo-01', null)).toEqual({ typ: 'nic' });
+  it('čekající přivolání včetně naléhavých a eskalovaných proseb nechá společnému oknu', () => {
+    const volaji = [
+      upoz('moje'), upoz('cizi', { zarizeni: 'hugo-02' }),
+      upoz('nalehave', { prosba: true, uroven: 'nalehave' }), upoz('eskalace', { prosba: true, eskalovano: true }),
+    ];
+    expect(kartaUpozorneni(volaji, 'hugo-01', null, volaji)).toEqual({ typ: 'nic' });
+    expect(kartaUpozorneni(volaji, null, null, [])).toEqual({ typ: 'nic' });
   });
 
-  it('čekající přivolání vybraného medvídka má přednost, cizí nezapadne', () => {
-    const cizi = upoz('c', { zarizeni: 'hugo-02' });
-    const moje = upoz('m');
-    expect(kartaUpozorneni([cizi, moje], [cizi, moje], 'hugo-01', null)).toEqual({ typ: 'vola', u: moje, dalsich: 1 });
-    expect(kartaUpozorneni([cizi], [cizi], 'hugo-01', null)).toMatchObject({ typ: 'vola', u: { id: 'c' }, dalsich: 0 });
+  it('výběr ukáže běžnou prosbu, na plátně má přednost prosba vybraného medvídka', () => {
+    const prvni = upoz('piti', { zarizeni: 'hugo-02', prosba: true, vzkaz: 'Prosí o pití.' });
+    const moje = upoz('deka', { prosba: true, vzkaz: 'Prosí o deku.' });
+    const prosby = [prvni, moje, upoz('resena', { prosba: true, stav: 'jde' })];
+    expect(kartaUpozorneni(prosby, null, null, prosby)).toEqual({ typ: 'prosba', u: prvni, dalsich: 1 });
+    expect(kartaUpozorneni(prosby, 'hugo-01', cas(5), prosby)).toEqual({ typ: 'prosba', u: moje, dalsich: 1 });
+    expect(kartaUpozorneni([prvni], 'hugo-01', null, [prvni])).toEqual({ typ: 'prosba', u: prvni, dalsich: 0 });
   });
 
-  it('ukáže, že někdo jde, jinak poslední upozornění od začátku návštěvy, jinak nic', () => {
+  it.each([{ domov: true }, { predchozi: true }])('oddělí i převzaté hlášení a prosbu od další návštěvy (%#)', (puvod) => {
+    const stare = upoz('stare', { ...puvod, prosba: true });
+    const zpravy = [stare, upoz('jde', { ...puvod, stav: 'jde' }), upoz('vyreseno', { ...puvod, stav: 'vyreseno' })];
+    expect(kartaUpozorneni(zpravy, 'hugo-01', null, [stare])).toEqual({ typ: 'nic' });
+    expect(kartaUpozorneni(zpravy, null, null, [stare])).toEqual({ typ: 'nic' });
+  });
+
+  it('po převzetí ukáže řešitele, po vyřešení poslední zprávu jen z vybrané návštěvy', () => {
     const jde = upoz('j', { stav: 'jde', jde_kdo: 'Novotná' });
     const pozn = upoz('p', { volat: false, cas: cas(0.5) });
-    expect(kartaUpozorneni([jde, pozn], [], 'hugo-01', null).typ).toBe('jde');
-    expect(kartaUpozorneni([pozn], [], 'hugo-01', null)).toMatchObject({ typ: 'posledni', u: { id: 'p' } });
-    expect(kartaUpozorneni([upoz('stare', { stav: 'vyreseno', cas: cas(60) })], [], 'hugo-01', cas(10))).toEqual({ typ: 'nic' });
-    expect(kartaUpozorneni([upoz('x', { zarizeni: 'hugo-02', stav: 'jde' })], [], 'hugo-01', null)).toEqual({ typ: 'nic' });
+    const vyreseno = upoz('v', { stav: 'vyreseno', cas: cas(0.2) });
+    expect(kartaUpozorneni([jde, pozn], 'hugo-01', null, [])).toEqual({ typ: 'jde', u: jde });
+    expect(kartaUpozorneni([jde, pozn], null, null, [])).toEqual({ typ: 'nic' });
+    expect(kartaUpozorneni([pozn, vyreseno], 'hugo-01', cas(10), [])).toEqual({ typ: 'posledni', u: vyreseno });
+    const drive = upoz('stare', { cas: cas(60), prosba: true });
+    const jine = upoz('jine', { zarizeni: 'hugo-02', stav: 'jde' });
+    expect(kartaUpozorneni([drive, jine], 'hugo-01', cas(10), [drive])).toEqual({ typ: 'nic' });
+  });
+
+  it('převzatá prosba už nenabídne druhé převzetí a zůstane u svého medvídka', () => {
+    const resena = upoz('piti', { prosba: true, stav: 'prevzato', prevzal: 'Novotná' });
+    expect(kartaUpozorneni([resena], 'hugo-01', null, [resena])).toEqual({ typ: 'jde', u: resena });
+    expect(kartaUpozorneni([resena], 'hugo-02', null, [resena])).toEqual({ typ: 'nic' });
   });
 });
 
