@@ -16,6 +16,87 @@ function kalendar(rok: number, mesic: number, den: number): Date | null {
   return rok > 0 && d.getUTCFullYear() === rok && d.getUTCMonth() === mesic - 1 && d.getUTCDate() === den ? d : null;
 }
 
+function prectiDatum(text: string): { datum: Date } | { zprava: string } {
+  const den = text.trim();
+  const d = /^(\d{1,2})\s*\.\s*(\d{1,2})\s*\.\s*(\d{4})$/.exec(den) ?? /^(\d{2})(\d{2})(\d{4})$/.exec(den);
+  if (!d) return { zprava: 'Zadejte den, měsíc a čtyřmístný rok, například 3. 4. 2026.' };
+  const datum = kalendar(Number(d[3]), Number(d[2]), Number(d[1]));
+  return datum ? { datum } : { zprava: 'Toto datum neexistuje. Zkontrolujte den, měsíc a rok.' };
+}
+
+/** Rozpracované datum nechá volající v poli. Jen platný den smí použít jako hranici období. */
+export function isoDatum(text: string): string | null {
+  const d = prectiDatum(text);
+  return 'datum' in d ? d.datum.toISOString().slice(0, 10) : null;
+}
+
+function denZIso(iso?: string): Date | null {
+  const d = iso && /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  return d ? kalendar(Number(d[1]), Number(d[2]), Number(d[3])) : null;
+}
+
+export function vyberData(text: string, dnes: string | undefined, min: string | undefined, ted: number) {
+  const d = prectiDatum(text);
+  const vybrany = 'datum' in d ? d.datum : null;
+  const minimum = denZIso(min);
+  const dnesni = denZIso(dnes) ?? vPraze(ted);
+  dnesni?.setUTCHours(0, 0, 0, 0);
+  const den = vybrany ?? dnesni;
+  const zacatek = minimum && (!den || den < minimum) ? minimum : den;
+  return { vybrany, dnesni, minimum, zacatek };
+}
+
+function delkaMesice(d: Date) {
+  const konec = new Date(d);
+  konec.setUTCMonth(d.getUTCMonth() + 1, 0);
+  return konec.getUTCDate();
+}
+
+const odPondeli = (d: Date) => (d.getUTCDay() + 6) % 7;
+
+/** Mimo daný měsíc zůstanou v prvním a posledním týdnu prázdná políčka. */
+export function tydnyMesice(den: Date) {
+  const prvni = new Date(den);
+  prvni.setUTCDate(1);
+  const zacatek = odPondeli(prvni);
+  const pocet = delkaMesice(den);
+  return Array.from({ length: Math.ceil((zacatek + pocet) / 7) }, (_, tyden) =>
+    Array.from({ length: 7 }, (_, sloupec) => {
+      const cislo = tyden * 7 + sloupec - zacatek + 1;
+      if (cislo < 1 || cislo > pocet) return null;
+      const d = new Date(prvni);
+      d.setUTCDate(cislo);
+      return d;
+    }),
+  );
+}
+
+/** Mění pouze fokus. Při změně měsíce nesmí 31. ledna přeskočit celý únor. */
+export function posunDne(den: Date, klavesa: string, shift: boolean, minimum: Date | null): Date | null {
+  const cil = new Date(den);
+  const posun = (dny: number) => cil.setUTCDate(den.getUTCDate() + dny);
+  switch (klavesa) {
+    case 'ArrowLeft': posun(-1); break;
+    case 'ArrowRight': posun(1); break;
+    case 'ArrowUp': posun(-7); break;
+    case 'ArrowDown': posun(7); break;
+    case 'Home': posun(-odPondeli(den)); break;
+    case 'End': posun(6 - odPondeli(den)); break;
+    case 'PageUp':
+    case 'PageDown': {
+      const krok = (klavesa === 'PageUp' ? -1 : 1) * (shift ? 12 : 1);
+      cil.setUTCMonth(den.getUTCMonth() + krok, 1);
+      cil.setUTCDate(Math.min(den.getUTCDate(), delkaMesice(cil)));
+      break;
+    }
+    default: return null;
+  }
+  if (minimum && cil < minimum) return minimum;
+  if (cil.getUTCFullYear() < 1) return kalendar(1, 1, 1);
+  if (cil.getUTCFullYear() > 9999) return kalendar(9999, 12, 31);
+  return cil;
+}
+
 function vPraze(ms: number): Date | null {
   if (!Number.isFinite(ms)) return null;
   try {
@@ -62,10 +143,9 @@ export function moznostiTerminu(datum: string, cas: string): MoznostiTerminu {
   const den = datum.trim(), hodina = cas.trim();
   if (!den && !hodina) return { typ: 'bez' };
   if (!den) return { typ: 'chyba', pole: 'datum', zprava: 'Doplňte datum návštěvy.' };
-  const d = /^(\d{1,2})\s*\.\s*(\d{1,2})\s*\.\s*(\d{4})$/.exec(den) ?? /^(\d{2})(\d{2})(\d{4})$/.exec(den);
-  if (!d) return { typ: 'chyba', pole: 'datum', zprava: 'Zadejte den, měsíc a čtyřmístný rok, například 3. 4. 2026.' };
-  const mistni = kalendar(Number(d[3]), Number(d[2]), Number(d[1]));
-  if (!mistni) return { typ: 'chyba', pole: 'datum', zprava: 'Toto datum neexistuje. Zkontrolujte den, měsíc a rok.' };
+  const d = prectiDatum(den);
+  if ('zprava' in d) return { typ: 'chyba', pole: 'datum', zprava: d.zprava };
+  const mistni = d.datum;
   if (!hodina) return { typ: 'chyba', pole: 'cas', zprava: 'Doplňte čas návštěvy.' };
   const t = /^(\d{1,2}):?(\d{2})$/.exec(hodina);
   if (!t || Number(t[1]) > 23 || Number(t[2]) > 59) {
@@ -81,7 +161,7 @@ export function moznostiTerminu(datum: string, cas: string): MoznostiTerminu {
   return shody.length === 1 ? { typ: 'jeden', iso: prvni } : { typ: 'dva', prvni, druhy: new Date(shody[1]).toISOString() };
 }
 
-function datumText(d: Date, rok: boolean) {
+export function datumText(d: Date, rok: boolean) {
   const kratce = `${d.getUTCDate()}. ${d.getUTCMonth() + 1}.`;
   return rok ? `${kratce} ${String(d.getUTCFullYear()).padStart(4, '0')}` : kratce;
 }
