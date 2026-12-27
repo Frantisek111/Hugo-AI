@@ -17,7 +17,7 @@ import { MEDVIDEK_ODPOJEN, link as spojka, type Link, type PrikazBezId } from '.
 import { produkce } from '../podminky.js';
 import { storage, StorageError, validBody, type YamlStorage } from '../storage/index.js';
 import { revizePameti } from '../ucty/pamet.js';
-import { BEZ_OPRAVNENI, requireSpravce, requireUzivatel, uzivatelZRelace, vidiOddeleni, zaznamenatCinnost } from '../ucty/pristup.js';
+import { BEZ_OPRAVNENI, prihlasenyZPozadavku, requireSpravce, requireUzivatel, vidiOddeleni, zaznamenatCinnost } from '../ucty/pristup.js';
 import { overitNavstevu, pouzeNavsteva, vazba } from '../vysetreni/prikazy.js';
 import { navstevy as spojkaNavstev, type Navstevy } from '../vysetreni/hooks.js';
 import type { VyberPacienta } from '../iris/vyber.js';
@@ -44,9 +44,11 @@ function doNavstevy(d: Device, zmenena: string[]): UpravaNavstevy {
   };
 }
 
-const PredZmenou = z.object({
+const Cil = z.object({
   mac: z.string().max(17),
   oddeleni: Device.shape.oddeleni,
+}).strict();
+const PredZmenou = Cil.extend({
   // Původní hodnoty musí odpovídat uloženým přesně, bez náhradních hodnot ze schématu (např. VOICE_ID).
   hodnoty: z.record(z.unknown()),
 }).strict();
@@ -55,13 +57,16 @@ const ZMENA_NASTAVENI = 'Nastavení medvídka se mezitím změnilo. Zkontrolujte
 // Chybějící údaje odmítneme až po ověření návštěvy, aby zůstalo zřejmé případné předání.
 const SmazaniPameti = z.object({ ...vazba, revize_pameti: z.string().optional() }).strict();
 const ZMENA_PAMETI = 'Paměť se mezitím změnila. Zkontrolujte aktuální seznam.';
+const ZMENA_CILE = 'Zkontrolujte oddělení a vyberte medvídka znovu.';
+const nejistePredani = () => new StorageError(503, 'Předání se nepodařilo ověřit. Zkontrolujte aktuální návštěvu a stav medvídka.');
 
 function uzivatelProZapis(request: FastifyRequest, d: Device) {
-  const uzivatel = uzivatelZRelace(request);
-  if (!uzivatel || uzivatel.id !== request.uzivatel!.id || !vidiOddeleni(uzivatel, d.oddeleni)) {
+  const p = prihlasenyZPozadavku(request);
+  if (!p || p.relace.id !== request.relaceId || p.relace.zamceno || p.uzivatel.musi_zmenit_heslo
+    || p.uzivatel.id !== request.uzivatel?.id || p.uzivatel.role !== request.uzivatel?.role || !vidiOddeleni(p.uzivatel, d.oddeleni)) {
     throw new StorageError(403, BEZ_OPRAVNENI);
   }
-  return uzivatel;
+  return { role: p.uzivatel.role, oddeleni: p.uzivatel.oddeleni };
 }
 
 /** Adresa patří spárovanému medvídkovi. Medvídek rezervovaný pro domov v přehledu chybí. */
@@ -84,6 +89,7 @@ function overitPuvodniNastaveni(nyni: Device, klice: string[], pred: z.infer<typ
 const obsazeny = (d: Device) => Boolean(d.CHILD_NAME || d.CHILD_AGE || d.pamet.length || d.pas);
 
 const Vydani = z.object({
+  cil: Cil.optional(),
   jmeno: z.string().trim().max(40, 'Nejvýše 40 znaků.'),
   vek: Device.shape.CHILD_AGE,
   vysetreni: Procedura,
@@ -131,6 +137,7 @@ export const zarizeniRoutes: FastifyPluginAsync<Partial<ZavislostiZarizeni>> = a
   const faze2 = volby.faze2 ?? hackyFaze2;
   const navstevy = volby.navstevy ?? spojkaNavstev;
   const predavani = new Set<string>();
+  const priPrijeti = new WeakMap<FastifyRequest, z.infer<typeof Cil> & { navsteva: string | null }>();
 
   function overitPrikaz(id: string, navsteva: string | null | undefined, vraceni = false) {
     overitNavstevu(navstevy.aktivni(id)?.id, navsteva);
@@ -151,8 +158,45 @@ export const zarizeniRoutes: FastifyPluginAsync<Partial<ZavislostiZarizeni>> = a
     const zarizeni = store.getDevice(id);
     if (!zarizeni) return reply.code(404).send({ chyba: 'Zařízení nebylo nalezeno.' });
     if (!vidiOddeleni(request.uzivatel!, zarizeni.oddeleni)) return reply.code(403).send({ chyba: BEZ_OPRAVNENI });
+    if (request.method === 'POST') {
+      const { mac, oddeleni } = vPrehledu(zarizeni, ZMENA_CILE);
+      priPrijeti.set(request, { mac, oddeleni, navsteva: navstevy.aktivni(id)?.id ?? null });
+    }
     return undefined;
   });
+
+  /** Tělo může dorazit až po přesunu, novém párování nebo předání medvídka. */
+  function stejnyMedvidek(request: FastifyRequest, d: Device) {
+    const pred = priPrijeti.get(request);
+    if (!pred || pred.oddeleni !== d.oddeleni || pred.mac !== vPrehledu(d, ZMENA_CILE).mac) {
+      throw new StorageError(409, ZMENA_CILE);
+    }
+    return pred;
+  }
+
+  function overitCil(request: FastifyRequest, d: Device) {
+    const uzivatel = uzivatelProZapis(request, d);
+    const cil = stejnyMedvidek(request, d);
+    const aktivni = navstevy.aktivni(d.id);
+    if (aktivni && !vidiOddeleni(uzivatel, aktivni.oddeleni)) throw new StorageError(403, BEZ_OPRAVNENI);
+    overitNavstevu(aktivni?.id, cil.navsteva);
+    return { uzivatel, cil };
+  }
+
+  /** Při chybě YAML úložiště dál nabízí poslední čitelné údaje. Pro odeslání nestačí. */
+  function nacistProOdeslani(id: string) {
+    store.reload();
+    if (store.getSnapshot().chybySouboru.length) throw new StorageError(409, 'Před odesláním opravte chyby v nastavení Centra.');
+    return store.requireDevice(id);
+  }
+
+  /** Příkazy bez zápisu do YAML nemají vlastní načtení v úložišti. */
+  function predPrikazem(request: FastifyRequest, id: string, navsteva: string | null | undefined) {
+    const d = nacistProOdeslani(id);
+    overitCil(request, d);
+    overitPrikaz(id, navsteva);
+    return d;
+  }
 
   /** Offline nebo bez potvrzení: změna je uložená a link příkaz pošle později, proto ok + odlozeno. */
   function odlozene(id: string, v: PrikazVysledek): PrikazVysledek {
@@ -164,14 +208,18 @@ export const zarizeniRoutes: FastifyPluginAsync<Partial<ZavislostiZarizeni>> = a
     return { ok: true, odlozeno: true, zprava };
   }
 
-  /** Při vracení je důležité smazat paměť medvídka i po chybě zápisu do knihy. */
-  async function vratit(id: string): Promise<PrikazVysledek> {
-    const chyby: unknown[] = [];
-    try { navstevy.ukoncit(id); } catch (e) { chyby.push(e); }
-    try { await faze2.noveDite(id); } catch (e) { chyby.push(e); }
-    const vysledek = await link.prikaz(id, { prikaz: 'vratit' });
-    if (chyby.length) throw chyby[0];
-    return odlozene(id, vysledek);
+  /** Po úklidu posíláme smazání i při výpadku relace či knihy, vždy jen původnímu medvídkovi. */
+  function overitVraceni(request: FastifyRequest, id: string) {
+    try {
+      const nyni = nacistProOdeslani(id);
+      const pred = stejnyMedvidek(request, nyni);
+      const aktivni = navstevy.aktivni(id);
+      const ceka = link.spojeni(id)?.nepotvrzeno;
+      if (obsazeny(nyni) || (aktivni && aktivni.id !== pred.navsteva)
+        || (ceka && ceka !== 'vratit' && ceka !== 'vydat')) throw nejistePredani();
+    } catch {
+      throw nejistePredani();
+    }
   }
 
   app.post('/api/zarizeni', { onRequest: requireSpravce }, async (request, reply) => {
@@ -236,50 +284,83 @@ export const zarizeniRoutes: FastifyPluginAsync<Partial<ZavislostiZarizeni>> = a
 
   app.post<{ Params: { id: string } }>('/api/zarizeni/:id/vydat', async (request) => {
     const { id } = request.params;
-    const { jmeno, vek, vysetreni, umisteni, zacit, jazyk, fhir_patient: zTela, fhir_vyber, kontext, navsteva, pas = false } = validBody(Vydani, request.body);
-    const cekajici = navsteva ? navstevy.podleId(navsteva) : undefined;
-    if (cekajici && !vidiOddeleni(request.uzivatel!, cekajici.oddeleni)) throw new StorageError(403, BEZ_OPRAVNENI);
-    const pred = store.requireDevice(id);
-    const udaje = {
-      zarizeni: id, nazev_zarizeni: pred.nazev, oddeleni: pred.oddeleni, umisteni: umisteni ?? pred.umisteni,
-      vysetreni, jazyk, dite_jmeno: jmeno, dite_vek: vek, ...(zTela ? { fhir_patient: zTela } : {}),
-    };
-    const chyba = navsteva ? chybaPrirazeni(cekajici, udaje) : undefined;
-    if (chyba) throw new StorageError(409, chyba);
-    if (fhir_vyber && (!zTela || navsteva)) throw new StorageError(409, 'Vyberte dítě znovu v nemocničním systému.');
-    let vazbaPacienta: string | undefined;
-    if (!navsteva && zTela) {
-      if (!volby.vyberPacienta) throw new StorageError(409, 'Nemocniční systém není připojen.');
-      vazbaPacienta = volby.vyberPacienta.vybrat(request.relaceId, zTela, fhir_vyber, jmeno, vek, pred.oddeleni);
+    const { cil, jmeno, vek, vysetreni, umisteni, zacit, jazyk, fhir_patient: zTela, fhir_vyber, kontext, navsteva, pas = false } = validBody(Vydani, request.body);
+
+    function pripravit(pred: Device) {
+      const { uzivatel, cil: skutecny } = overitCil(request, pred);
+      if ((produkce() && !cil?.mac) || (cil && (cil.mac !== skutecny.mac || cil.oddeleni !== skutecny.oddeleni))) {
+        throw new StorageError(409, ZMENA_CILE);
+      }
+      const cekajici = navsteva ? navstevy.podleId(navsteva) : undefined;
+      if (cekajici && !vidiOddeleni(uzivatel, cekajici.oddeleni)) throw new StorageError(403, BEZ_OPRAVNENI);
+      const udaje = {
+        zarizeni: id, nazev_zarizeni: pred.nazev, oddeleni: pred.oddeleni, umisteni: umisteni ?? pred.umisteni,
+        vysetreni, jazyk, dite_jmeno: jmeno, dite_vek: vek, ...(zTela ? { fhir_patient: zTela } : {}),
+      };
+      const chyba = navsteva ? chybaPrirazeni(cekajici, udaje) : undefined;
+      if (chyba) throw new StorageError(409, chyba);
+      if (fhir_vyber && (!zTela || navsteva)) throw new StorageError(409, 'Vyberte dítě znovu v nemocničním systému.');
+      let vazbaPacienta: string | undefined;
+      if (!navsteva && zTela) {
+        if (!volby.vyberPacienta) throw new StorageError(409, 'Nemocniční systém není připojen.');
+        vazbaPacienta = volby.vyberPacienta.vybrat(request.relaceId, zTela, fhir_vyber, jmeno, vek, pred.oddeleni);
+      }
+      if (obsazeny(pred) || navstevy.aktivni(id)) {
+        throw new StorageError(409, 'Medvídek už není volný. Zkontrolujte návštěvu a před dalším vydáním ho vraťte.');
+      }
+      // Ověříme až při předání. Spojení se mohlo změnit od otevření průvodce.
+      const spoj = link.spojeni(id);
+      if (predavani.has(id) || spoj?.nepotvrzeno) {
+        throw new StorageError(409, 'Medvídek ještě nepotvrdil předchozí příkaz. Do té doby ho nepředávejte dalšímu dítěti.');
+      }
+      if (spoj?.v_rozhovoru || (spoj?.pripojeno && spoj.stav !== 'klid')) {
+        throw new StorageError(409, 'Medvídek zatím není připravený. Počkejte, až bude v klidu.');
+      }
+      if (produkce() && !spoj?.pripojeno) {
+        throw new StorageError(409, 'Před vydáním připojte medvídka k Centru a počkejte, až bude v klidu.');
+      }
+      return { pred, udaje, cekajici, vazbaPacienta };
     }
-    if (obsazeny(pred) || navstevy.aktivni(id)) {
-      throw new StorageError(409, 'Medvídek už není volný. Zkontrolujte návštěvu a před dalším vydáním ho vraťte.');
-    }
-    // Ověříme až při předání. Spojení se mohlo změnit od otevření průvodce.
-    const spoj = link.spojeni(id);
-    if (predavani.has(id) || spoj?.nepotvrzeno) {
-      throw new StorageError(409, 'Medvídek ještě nepotvrdil předchozí příkaz. Do té doby ho nepředávejte dalšímu dítěti.');
-    }
-    if (spoj?.v_rozhovoru || (spoj?.pripojeno && spoj.stav !== 'klid')) {
-      throw new StorageError(409, 'Medvídek zatím není připravený. Počkejte, až bude v klidu.');
-    }
-    if (produkce() && !spoj?.pripojeno) {
-      throw new StorageError(409, 'Před vydáním připojte medvídka k Centru a počkejte, až bude v klidu.');
-    }
-    const priprava = cekajici?.priprava?.map((p) => p.krok).join(',');
-    // nejdřív yaml: když ho nejde zapsat, nic se nemaže
-    const vydane = store.patch(id, { CHILD_NAME: jmeno, CHILD_AGE: vek, PROCEDURE: vysetreni, jazyk, pas, pamet: [], ...(umisteni === undefined ? {} : { umisteni }) });
-    // Zápisy jsou synchronní. Při chybě knihy obnovíme původní YAML dřív, než odejde příkaz nebo změna.
+
+    // Podklady pro knihu i návrat po chybě patří přesně k načtení, nad kterým zapisujeme.
+    let podklady!: ReturnType<typeof pripravit>;
+    const vydane = store.patch(id, (nyni) => {
+      podklady = pripravit(nyni);
+      return { CHILD_NAME: jmeno, CHILD_AGE: vek, PROCEDURE: vysetreni, jazyk, pas, pamet: [], ...(umisteni === undefined ? {} : { umisteni }) };
+    });
+    const { pred, udaje, cekajici, vazbaPacienta } = podklady;
     try {
       navstevy.vydat(udaje, navsteva, vazbaPacienta);
     } catch (e) {
-      store.patch(id, { ...BEZ_DITETE, PROCEDURE: pred.PROCEDURE, jazyk: pred.jazyk, umisteni: pred.umisteni });
+      store.patch(id, (nyni) => {
+        if (!isDeepStrictEqual(nyni, vydane)) throw nejistePredani();
+        return { ...BEZ_DITETE, PROCEDURE: pred.PROCEDURE, jazyk: pred.jazyk, umisteni: pred.umisteni };
+      });
       throw e;
     }
     if (!navsteva && zTela) volby.vyberPacienta!.zapomenout(request.relaceId, zTela);
-    zaznamenatCinnost(request, { akce: 'vydat', popis: `Medvídek ${vydane.nazev} vydán dítěti`, zarizeni: id });
+    const vydanaNavsteva = navstevy.aktivni(id)?.id;
     predavani.add(id);
-    try { await faze2.noveDite(id); } finally { predavani.delete(id); }
+    try {
+      await faze2.noveDite(id);
+      // Po uložení už nelze hlásit pouhé zamítnutí. Při změně neposílat údaje jinému medvídkovi.
+      const nyni = nacistProOdeslani(id);
+      uzivatelProZapis(request, nyni);
+      stejnyMedvidek(request, nyni);
+      const aktualni = navstevy.aktivni(id);
+      const spoj = link.spojeni(id);
+      if (!aktualni || aktualni.id !== vydanaNavsteva || (navsteva && aktualni.id !== navsteva) || aktualni.oddeleni !== nyni.oddeleni
+        || aktualni.dite_jmeno !== jmeno || aktualni.dite_vek !== vek || aktualni.vysetreni !== vysetreni
+        || nyni.CHILD_NAME !== jmeno || nyni.CHILD_AGE !== vek || nyni.PROCEDURE !== vysetreni
+        || nyni.jazyk !== jazyk || nyni.pas !== pas || spoj?.nepotvrzeno || spoj?.v_rozhovoru
+        || (spoj?.pripojeno && spoj.stav !== 'klid')) throw nejistePredani();
+    } catch {
+      throw nejistePredani();
+    } finally {
+      predavani.delete(id);
+    }
+    zaznamenatCinnost(request, { akce: 'vydat', popis: `Medvídek ${vydane.nazev} vydán dítěti`, zarizeni: id });
+    const priprava = cekajici?.priprava?.map((p) => p.krok).join(',');
     // profil schválila sestra v aplikaci; do záznamu jen to, že odešel, nikdy jeho text
     if (kontext) zaznamenatCinnost(request, { akce: 'profil_odeslan', popis: `${vydane.nazev}: Profil pro HUGO odeslán s vydáním`, zarizeni: id });
     return odlozene(id, await link.prikaz(id, {
@@ -290,55 +371,63 @@ export const zarizeniRoutes: FastifyPluginAsync<Partial<ZavislostiZarizeni>> = a
     }));
   });
 
-  /** V záznamu zůstává pracovník, čas a medvídek. Údaje dítěte mají vlastní dobu uchování v knize. */
   function odebratDite(request: FastifyRequest, id: string): Device {
-    overitPrikaz(id, pouzeNavsteva(request.body), true);
-    const pred = store.requireDevice(id);
-    uceniHook.zachytit(id);
-    link.pripravitVraceni(id);
-    // Typ vyšetření patřil předchozímu dítěti. Při dalším vydání nabídnout jen nastavenou výchozí volbu.
-    const po = store.patch(id, { ...BEZ_DITETE, PROCEDURE: store.getSettings().vychozi.PROCEDURE });
-    zaznamenatCinnost(request, { akce: 'vratit', popis: `Medvídek ${pred.nazev} vrácen`, zarizeni: id });
-    return po;
+    const navsteva = pouzeNavsteva(request.body);
+    let pripraveno = false;
+    try {
+      return store.patch(id, (nyni) => {
+        overitCil(request, nyni);
+        overitPrikaz(id, navsteva, true);
+        uceniHook.zachytit(id);
+        // Trvalý požadavek na smazání musí předcházet uvolnění v YAML.
+        link.pripravitVraceni(id);
+        pripraveno = true;
+        return { ...BEZ_DITETE, PROCEDURE: store.getSettings().vychozi.PROCEDURE };
+      });
+    } catch (e) {
+      if (pripraveno) throw nejistePredani();
+      throw e;
+    }
   }
 
-  app.post<{ Params: { id: string } }>('/api/zarizeni/:id/vratit', async (request) => {
-    const { id } = request.params;
-    odebratDite(request, id);
+  async function vratit(request: FastifyRequest, id: string, cekat: boolean) {
+    const po = odebratDite(request, id);
     predavani.add(id);
-    try { return await vratit(id); } finally { predavani.delete(id); }
-  });
-
-  /** starší tlačítko „Nové dítě": totéž co vrácení, ale na potvrzení medvídka se nečeká */
-  app.post<{ Params: { id: string } }>('/api/zarizeni/:id/nove-dite', async (request) => {
-    const { params } = request;
-    const zarizeni = odebratDite(request, params.id);
-    predavani.add(params.id);
     try {
-      try {
-        navstevy.ukoncit(params.id);
-      } finally {
-        await faze2.noveDite(params.id);
-      }
+      const chyby: unknown[] = [];
+      try { navstevy.ukoncit(id); } catch (e) { chyby.push(e); }
+      try { await faze2.noveDite(id); } catch (e) { chyby.push(e); }
+      overitVraceni(request, id);
+      const prikaz = link.prikaz(id, { prikaz: 'vratit' });
+      // Starší tlačítko „Nové dítě“ na potvrzení medvídka nečeká.
+      if (!cekat) void prikaz.catch(() => console.error(`Medvídek ${id}: smazání paměti se nepodařilo poslat.`));
+      const vysledek = cekat ? await prikaz : undefined;
+      if (chyby.length) throw chyby[0];
+      try { uzivatelProZapis(request, po); } catch { throw nejistePredani(); }
+      zaznamenatCinnost(request, { akce: 'vratit', popis: `Medvídek ${po.nazev} vrácen`, zarizeni: id });
+      return vysledek ? odlozene(id, vysledek) : po;
     } finally {
-      void link.prikaz(params.id, { prikaz: 'vratit' }).catch(() => console.error(`Medvídek ${params.id}: smazání paměti se nepodařilo poslat.`));
-      predavani.delete(params.id);
+      predavani.delete(id);
     }
-    return zarizeni;
-  });
+  }
+
+  app.post<{ Params: { id: string } }>('/api/zarizeni/:id/vratit', async (request) =>
+    vratit(request, request.params.id, true));
+
+  app.post<{ Params: { id: string } }>('/api/zarizeni/:id/nove-dite', async (request) =>
+    vratit(request, request.params.id, false));
 
   app.post<{ Params: { id: string } }>('/api/zarizeni/:id/prikaz', async (request, reply) => {
     const { id } = request.params;
-    store.requireDevice(id);
     const { navsteva, ...prikaz } = validBody(Prikaz, request.body);
     if (prikaz.prikaz === 'restart' && request.uzivatel!.role !== 'spravce') return reply.code(403).send({ chyba: BEZ_OPRAVNENI });
-    overitPrikaz(id, navsteva);
+    const { nazev } = predPrikazem(request, id, navsteva);
     if (!link.pripojeno(id)) throw new StorageError(409, MEDVIDEK_ODPOJEN);
     const { ok, zprava } = await link.prikaz(id, prikaz as PrikazBezId);
     if (!ok && zprava === MEDVIDEK_ODPOJEN) throw new StorageError(409, MEDVIDEK_ODPOJEN);
     // změny nastavení do záznamu činností (najít / začít / ukončit jsou jen úkony)
     const zmena = prikaz.prikaz === 'restart' ? 'restart' : prikaz.prikaz === 'hlasitost' ? `hlasitost ${prikaz.hodnota} %` : null;
-    if (ok && zmena) zaznamenatCinnost(request, { akce: 'nastaveni_zmeneno', zarizeni: id, popis: `${store.requireDevice(id).nazev}: ${zmena}` });
+    if (ok && zmena) zaznamenatCinnost(request, { akce: 'nastaveni_zmeneno', zarizeni: id, popis: `${nazev}: ${zmena}` });
     return { ok, zprava };
   });
 
@@ -359,8 +448,8 @@ export const zarizeniRoutes: FastifyPluginAsync<Partial<ZavislostiZarizeni>> = a
   app.post<{ Params: { id: string } }>('/api/zarizeni/:id/faze', async (request) => {
     const { id } = request.params;
     const { faze, navsteva } = validBody(Faze, request.body);
-    overitPrikaz(id, navsteva);
-    const kroky: readonly string[] = krokyPro(navstevy.aktivni(id)?.vysetreni ?? store.requireDevice(id).PROCEDURE);
+    const medvidek = predPrikazem(request, id, navsteva);
+    const kroky: readonly string[] = krokyPro(navstevy.aktivni(id)?.vysetreni ?? medvidek.PROCEDURE);
     if (!kroky.includes(faze)) {
       throw new StorageError(400, 'Zkontrolujte zadané hodnoty.', { faze: 'Tento krok do vyšetření dítěte nepatří.' });
     }
@@ -369,13 +458,13 @@ export const zarizeniRoutes: FastifyPluginAsync<Partial<ZavislostiZarizeni>> = a
   });
 
   app.post<{ Params: { id: string } }>('/api/zarizeni/:id/souhrn', async (request) => {
-    overitPrikaz(request.params.id, pouzeNavsteva(request.body));
+    predPrikazem(request, request.params.id, pouzeNavsteva(request.body));
     return poslat(request, request.params.id, { prikaz: 'souhrn' }, 'souhrn_vyzadan', 'vyžádáno předání pro sestru');
   });
 
   app.post<{ Params: { id: string } }>('/api/zarizeni/:id/rict', async (request) => {
     const { text, hlas, navsteva } = validBody(Rict, request.body);
-    overitPrikaz(request.params.id, navsteva);
+    predPrikazem(request, request.params.id, navsteva);
     // do záznamu nikdy text zprávy: je to řeč o dítěti
     return poslat(request, request.params.id, { prikaz: 'rict', text, hlas }, 'zprava_diteti',
       `zpráva dítěti (${hlas === 'sestra' ? 'hlas sestry' : 'Hugův hlas'})`);
@@ -385,8 +474,7 @@ export const zarizeniRoutes: FastifyPluginAsync<Partial<ZavislostiZarizeni>> = a
   app.post<{ Params: { id: string } }>('/api/zarizeni/:id/kontext', async (request) => {
     const { id } = request.params;
     const { text, navsteva } = validBody(Kontext, request.body);
-    overitPrikaz(id, navsteva);
-    const { nazev } = store.requireDevice(id);
+    const { nazev } = predPrikazem(request, id, navsteva);
     if (!link.posliConfig(id, { kontext: text })) throw new StorageError(409, MEDVIDEK_ODPOJEN);
     zaznamenatCinnost(request, { akce: 'profil_odeslan', popis: `${nazev}: Profil pro HUGO ${text ? 'odeslán' : 'smazán'}`, zarizeni: id });
     return { ok: true, zprava: '' } satisfies PrikazVysledek;
@@ -395,8 +483,11 @@ export const zarizeniRoutes: FastifyPluginAsync<Partial<ZavislostiZarizeni>> = a
   app.post<{ Params: { id: string } }>('/api/zarizeni/:id/jazyk', async (request) => {
     const { id } = request.params;
     const { jazyk, navsteva } = validBody(ZmenaJazyka, request.body);
-    overitPrikaz(id, navsteva);
-    const ulozene = store.patch(id, { jazyk });
+    const ulozene = store.patch(id, (nyni) => {
+      overitCil(request, nyni);
+      overitPrikaz(id, navsteva);
+      return { jazyk };
+    });
     link.posliConfig(id, { jazyk }); // offline: dostane ho v celé konfiguraci po připojení
     zaznamenatCinnost(request, { akce: 'jazyk', popis: `${ulozene.nazev}: jazyk dítěte ${JAZYK_POPIS[jazyk]}`, zarizeni: id });
     navstevy.upravit(id, { jazyk });
