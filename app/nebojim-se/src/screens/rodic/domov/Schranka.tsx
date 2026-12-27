@@ -9,14 +9,9 @@ import { cs } from '../../../i18n/cs';
 import { obnovit, precteno, useDomov } from '../../../net/domov';
 import type { PolozkaDomov } from '../../../net/domovTypy';
 import { barvy, pismo } from '../../../theme';
-import { HlavickaDomova, Kostra } from './prvky';
+import { casDomova, HlavickaDomova, Kostra } from './prvky';
 
 const ikona: Record<PolozkaDomov['typ'], SpriteId> = { prosba: 'ruka', upozorneni: 'srdce', souhrn: 'kniha', strach: 'pest', zapujcka: 'medvidek' };
-const cas = (iso: string) => {
-  const d = new Date(iso);
-  const hm = `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
-  return d.toDateString() === new Date().toDateString() ? hm : `${d.getDate()}. ${d.getMonth() + 1}. ${hm}`;
-};
 
 function Prsty({ h, barva }: { h: number | null; barva: string }) {
   return (
@@ -37,8 +32,9 @@ function Polozka({ p, oznacuje }: { p: PolozkaDomov; oznacuje: boolean }) {
   // Centrum posílá skóre také jako větu pro starší telefony. Další text zprávy zachováme.
   const veta = mereni.map(({ hodnota }, i) => hodnota === null ? '' : (i ? 'Teď ' : 'Před ') + hodnota + ' z 5.').filter(Boolean).join(' ');
   const text = p.text === veta ? '' : p.text;
+  const cas = cs.domov.casZpravy(casDomova(p.cas));
   const popis = [p.nadpis, text, ...mereni.map((m) => m.kdy + ' ' + cs.domov.skoreStrachu(m.hodnota)),
-    cas(p.cas), p.precteno ? '' : cs.domov.oznacit].filter(Boolean).join('. ');
+    cas, p.precteno ? '' : cs.domov.oznacit].filter(Boolean).join('. ');
   return (
     <Pressable disabled={p.precteno || oznacuje} onPress={() => void precteno(p.id)}
       accessibilityRole={p.precteno ? 'text' : 'button'} accessibilityLabel={popis}
@@ -52,7 +48,7 @@ function Polozka({ p, oznacuje }: { p: PolozkaDomov; oznacuje: boolean }) {
             {!p.precteno ? <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: barvy.pinkDark }} /> : null}
             <Text style={{ flex: 1, fontFamily: pismo.nadpis, fontSize: 16, color: barvy.ink }}>{p.nadpis}</Text>
           </View>
-          <Mono>{cas(p.cas)}</Mono>
+          <Mono style={{ maxWidth: '100%' }}>{cas}</Mono>
           {text ? <Telo velikost={15}>{text}</Telo> : null}
           {mereni.map((m) => (
             <View key={m.kdy} style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 4 }}>

@@ -41,7 +41,10 @@ export function useDomov<T>(vyber: (d: Domov) => T): T {
   );
 }
 export const neprectene = (d: Domov) => d.odemceno ? d.schranka.filter((p) => !p.precteno).length : 0;
-export const zavritNalehave = () => nastavit({ nalehave: null });
+export function zavritNalehave(zobrazena: PolozkaDomov) {
+  // Mezi dotykem a jeho uvolněním může přijít další naléhavá zpráva.
+  if (stav.odemceno && stav.nalehave === zobrazena) nastavit({ nalehave: null });
+}
 
 export function popisChyby(e: unknown) {
   const kod = e instanceof ApiChyba ? e.status : null;
@@ -53,6 +56,7 @@ export function popisChyby(e: unknown) {
   if (kod === -1) return 'Zkontrolujte adresu centra. Použijte HTTPS.';
   if (kod === -2) return 'Odpověď centra se nepodařilo ověřit. Obnovte údaje.';
   if (kod === -3) return 'Telefon nemá přístup k uloženému přihlášení. Zkuste to znovu nebo telefon znovu aktivujte.';
+  if (kod === -4) return 'Čekáme na odpověď centra.';
   return 'Nepodařilo se spojit s centrem. Zkuste to znovu.';
 }
 
@@ -63,6 +67,7 @@ interface Relace {
   ws: WebSocket | null;
   pokus: number;
   nacteni: number;
+  prikazy: Set<string>;
   dalsi?: ReturnType<typeof setTimeout>;
   kontrola?: ReturnType<typeof setTimeout>;
 }
@@ -141,7 +146,7 @@ async function prihlasit(adresa: string, pin: string, udaje: { kod: string } | {
     if (pokus.signal.aborted) return;
     prihlaseni = null;
     zmenit(() => ({ hugoDoma: { ucet: data.ucet.id, server } }));
-    const r: Relace = { server, token: data.token, ctrl: pokus, ws: null, pokus: 0, nacteni: 0 };
+    const r: Relace = { server, token: data.token, ctrl: pokus, ws: null, pokus: 0, nacteni: 0, prikazy: new Set() };
     relace = r;
     nastavit({ odemceno: true, spojeni: 'pripojuji' });
     void obnovit();
@@ -177,16 +182,22 @@ async function pozadavek<T>(r: Relace, cesta: string, method = 'GET', telo?: unk
   }
 }
 
-/** Odpověď na příkaz patří pouze zápůjčce, pro kterou byl vydán. */
-async function proMedvidka<T>(r: Relace, cesta: string, method: 'GET' | 'PUT' | 'POST', zmeny?: Partial<ZmenaNastaveni>) {
-  const od = stav.medvidek?.zapujcka.od;
+/** Příkaz i odpověď patří zápůjčce na obrazovce, ze které rodič příkaz odeslal. */
+async function proMedvidka(r: Relace, od: string | undefined, cesta: 'nastaveni' | 'najit',
+  method: 'GET' | 'PUT' | 'POST', zmeny?: Partial<ZmenaNastaveni>) {
   const spojeni = r.ws;
-  if (!od) throw new ApiChyba(409, 'Bez zápůjčky.');
+  if (!od || stav.medvidek?.zapujcka.od !== od) throw new ApiChyba(409, 'Zápůjčka se změnila.');
   if (method !== 'GET' && stav.spojeni !== 'ano') throw new ApiChyba(0, 'Bez spojení.');
+  if (method === 'PUT' && (!stav.nastaveni || !jeNastaveni({ ...stav.nastaveni, ...zmeny }))) {
+    throw new ApiChyba(-2, 'Neplatné nastavení.');
+  }
+  const prikaz = method === 'GET' ? null : od + '/' + cesta;
+  if (prikaz && r.prikazy.has(prikaz)) throw new ApiChyba(-4, 'Příkaz už byl odeslán.');
+  if (prikaz) r.prikazy.add(prikaz);
   try {
     // Stejný účet může později dostat další zápůjčku. Centrum ověří začátek i při zpoždění příkazu.
     const telo = method === 'GET' ? undefined : { ...zmeny, od };
-    const data = await pozadavek<T>(r, '/medvidek/' + cesta, method, telo);
+    const data = await pozadavek<unknown>(r, '/medvidek/' + cesta, method, telo);
     if (stav.medvidek?.zapujcka.od !== od) throw new ApiChyba(409, 'Zápůjčka se změnila.');
     if (method !== 'GET' && (r.ws !== spojeni || stav.spojeni !== 'ano')) throw new ApiChyba(0, 'Bez spojení.');
     return data;
@@ -197,6 +208,8 @@ async function proMedvidka<T>(r: Relace, cesta: string, method: 'GET' | 'PUT' | 
       if (method !== 'GET') void obnovit();
     }
     throw e;
+  } finally {
+    if (prikaz) r.prikazy.delete(prikaz);
   }
 }
 
@@ -292,7 +305,7 @@ export async function obnovit() {
     if (!r.ws) otevrit(r);
     if (medvidek) {
       const predNastaveni = stav.nastaveni;
-      const n = await proMedvidka<unknown>(r, 'nastaveni', 'GET');
+      const n = await proMedvidka(r, medvidek.zapujcka.od, 'nastaveni', 'GET');
       if (relace !== r || poradi !== r.nacteni || !stav.medvidek || predNastaveni !== stav.nastaveni) return;
       if (!jeNastaveni(n)) {
         nastavit({ nastaveni: null });
@@ -310,12 +323,11 @@ export async function obnovit() {
   }
 }
 
-export async function ulozitNastaveni(z: Partial<ZmenaNastaveni>) {
+export async function ulozitNastaveni(z: Partial<ZmenaNastaveni>, od = stav.medvidek?.zapujcka.od) {
   const r = odemcenaRelace();
   const zmeny = { ...z };
-  if (!stav.nastaveni || !jeNastaveni({ ...stav.nastaveni, ...zmeny })) throw new ApiChyba(-2, 'Neplatné nastavení.');
-  const n = await proMedvidka<unknown>(r, 'nastaveni', 'PUT', zmeny);
-  if (relace !== r || !stav.medvidek) throw new ApiChyba(409, 'Přístup skončil.');
+  const n = await proMedvidka(r, od, 'nastaveni', 'PUT', zmeny);
+  if (relace !== r || stav.medvidek?.zapujcka.od !== od) throw new ApiChyba(409, 'Přístup skončil.');
   if (!jeNastaveni(n) || (Object.keys(zmeny) as (keyof ZmenaNastaveni)[]).some((k) => n[k] !== zmeny[k])) {
     nastavit({ nastaveni: null, chyba: 'Uložení nastavení se nepodařilo ověřit. Obnovte údaje.' });
     throw new ApiChyba(-2, 'Neplatné nastavení.');
@@ -324,8 +336,10 @@ export async function ulozitNastaveni(z: Partial<ZmenaNastaveni>) {
   return n;
 }
 
-export async function najit() {
-  const data = await proMedvidka<unknown>(odemcenaRelace(), 'najit', 'POST');
+export async function najit(od = stav.medvidek?.zapujcka.od) {
+  const r = odemcenaRelace();
+  const data = await proMedvidka(r, od, 'najit', 'POST');
+  if (relace !== r || stav.medvidek?.zapujcka.od !== od) throw new ApiChyba(409, 'Přístup skončil.');
   if (!jeObjekt(data) || typeof data.ok !== 'boolean' || typeof data.online !== 'boolean' || (data.ok && !data.online)) {
     throw new ApiChyba(-2, 'Hledání nelze ověřit.');
   }

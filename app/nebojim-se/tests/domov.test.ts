@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
 import { appState, disk, dotazy, klic, klicenka, krok, oznameni, pozadi, pristupKOznameni, secureStore, sit, TestSocket, uloziste, zpozdeni } from './nativni';
-import { aktivovat, najit, neprectene, obnovit, odemknout, popisChyby, precteno, stavDomova, ulozitNastaveni, zamknout } from '../src/net/domov';
+import { aktivovat, najit, neprectene, obnovit, odemknout, popisChyby, precteno, stavDomova, ulozitNastaveni, zamknout, zavritNalehave } from '../src/net/domov';
 import { smazatTelefon } from '../src/net/soukromi';
 import { pripojitKodem, sdiletPripravu, stavNavstevy, zrusitParovani } from '../src/net/zive';
 import { dokoncitKrok, nacist, ziskat } from '../src/store/store';
 import { denVraceni } from '../src/screens/rodic/domov/denVraceni';
+import { terminNavstevy } from '../src/screens/rodic/termin';
 import { cs } from '../src/i18n/cs';
 
 const server = 'https://centrum.test';
@@ -169,6 +170,50 @@ test('hledání i společná změna hlasitosti a jasu patří k zobrazené záp�
   assert.deepEqual(JSON.parse(String(dotazy.at(-1)?.init.body)), { hlasitost: 35, jas: 40, od: medvidek.zapujcka.od });
   assert.equal(stavDomova().nastaveni?.hlasitost, 35);
   assert.equal(stavDomova().nastaveni?.jas, 40);
+});
+
+test('opožděné klepnutí z původní obrazovky neodešle příkaz novému medvídkovi', async () => {
+  const dalsi = { ...medvidek, zapujcka: { od: '2026-03-01T08:30:00.000Z', do: '2026-03-15' } };
+  let aktualni = medvidek;
+  sit((url) => url.endsWith('/medvidek') ? Response.json(aktualni) : odpoved(url));
+  await prihlasit();
+  const od = stavDomova().medvidek!.zapujcka.od;
+  aktualni = dalsi;
+  posledni().prijmout({ typ: 'stav', medvidek: dalsi });
+  await krok();
+  const pocet = dotazy.length;
+  await assert.rejects(ulozitNastaveni({ jas: 30 }, od), { status: 409 });
+  await assert.rejects(najit(od), { status: 409 });
+  assert.equal(dotazy.length, pocet);
+  assert.equal(stavDomova().medvidek?.zapujcka.od, dalsi.zapujcka.od);
+  assert.equal(stavDomova().nastaveni?.jas, n.jas);
+  await najit(dalsi.zapujcka.od);
+  assert.deepEqual(JSON.parse(String(dotazy.at(-1)?.init.body)), { od: dalsi.zapujcka.od });
+});
+
+test('dvojí stisk odešle každý příkaz jednou a potvrzení patří původním úpravám', async () => {
+  const ulozeni = zpozdeni();
+  const hledani = zpozdeni();
+  sit((url, init) => {
+    if (init.method === 'PUT') return ulozeni.ceka;
+    if (url.endsWith('/najit')) return hledani.ceka;
+    return odpoved(url);
+  });
+  await prihlasit();
+  const od = stavDomova().medvidek!.zapujcka.od;
+  const upravy = { jas: 40 };
+  const ulozit = ulozitNastaveni(upravy, od);
+  const najdi = najit(od);
+  upravy.jas = 85;
+  await assert.rejects(ulozitNastaveni(upravy, od), { status: -4 });
+  await assert.rejects(najit(od), { status: -4 });
+  assert.equal(dotazy.filter((d) => d.init.method === 'PUT').length, 1);
+  assert.equal(dotazy.filter((d) => d.url.endsWith('/najit')).length, 1);
+  ulozeni.vyresit(Response.json({ ...n, jas: 40 }));
+  hledani.vyresit(Response.json({ ok: true, online: true }));
+  assert.equal((await ulozit).jas, 40);
+  assert.equal(upravy.jas, 85);
+  assert.equal((await najdi).ok, true);
 });
 
 test('odmítnutý příkaz obnoví novou zápůjčku stejné rodiny bez opakování změn', async () => {
@@ -502,6 +547,30 @@ test('Hugo domů nežádá oznámení, systémový dialog návštěvy neobnoví 
   assert.equal(ziskat().navsteva?.jmeno, 'Ema');
   assert.equal(ziskat().hugoDoma?.ucet, '1');
   assert.equal(pozadi.size, 1);
+});
+
+test('uvolnění tlačítka na starší kartě ani návrat zpět nezavře nové naléhavé upozornění', async () => {
+  await prihlasit();
+  posledni().prijmout({ typ: 'upozorneni', polozka });
+  const zobrazena = stavDomova().nalehave!;
+  posledni().prijmout({ typ: 'upozorneni', polozka: pozdejsi });
+  const nova = stavDomova().nalehave!;
+  assert.equal(nova.id, pozdejsi.id);
+  zavritNalehave(zobrazena);
+  assert.equal(stavDomova().nalehave, nova);
+  await precteno(nova.id);
+  assert.equal(stavDomova().nalehave, nova);
+  zavritNalehave(nova);
+  assert.equal(stavDomova().nalehave, null);
+  assert.equal(neprectene(stavDomova()), 1);
+});
+
+test('zpráva i poslední rozhovor používají datum na oddělení a náhradní text bez času', () => {
+  const cas = terminNavstevy('2026-12-31T23:15:00Z');
+  assert.equal(cs.domov.casZpravy(cas), '1. 1. 2027 v 00:15 (čas v Česku)');
+  assert.equal(cs.domov.posledni(cas), 'Poslední rozhovor 1. 1. 2027 v 00:15 (čas v Česku)');
+  assert.match(cs.domov.casZpravy(null), /nelze zobrazit/);
+  assert.match(cs.domov.posledni(null), /nelze zobrazit/);
 });
 
 test('nová zpráva má přednost před starší schránkou a přečtení se potvrdí až po úspěchu', async () => {

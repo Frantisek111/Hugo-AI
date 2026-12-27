@@ -9,15 +9,7 @@ import type { NastaveniDomov, StavMedvidkaDomov, ZmenaNastaveni } from '../../..
 import { barvy, pismo } from '../../../theme';
 import { hmat } from '../../../audio/zvuk';
 import { denVraceni } from './denVraceni';
-import { HlavickaDomova, Kostra, Posuvnik } from './prvky';
-
-const den = (iso: string) => { const d = new Date(iso); return `${d.getDate()}. ${d.getMonth() + 1}.`; };
-const kdy = (iso: string) => {
-  const d = new Date(iso);
-  const dnes = new Date();
-  const hm = `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
-  return d.toDateString() === dnes.toDateString() ? `dnes v ${hm}` : `${den(iso)} v ${hm}`;
-};
+import { casDomova, HlavickaDomova, Kostra, Posuvnik } from './prvky';
 
 function Volby<T extends string>({ moznosti, hodnota, onVyber }: { moznosti: { id: T; text: string }[]; hodnota: T; onVyber: (v: T) => void }) {
   return (
@@ -30,28 +22,39 @@ function Volby<T extends string>({ moznosti, hodnota, onVyber }: { moznosti: { i
   );
 }
 
-function Nastaveni({ n, onZpet }: { n: NastaveniDomov; onZpet: () => void }) {
+function Nastaveni({ n, od, onZpet }: { n: NastaveniDomov; od: string; onZpet: () => void }) {
   const spojeno = useDomov((d) => d.spojeni === 'ano');
   const [zmeny, setZmeny] = useState<Partial<ZmenaNastaveni>>({});
   const [stav, setStav] = useState<{ text: string; ok: boolean } | null>(null);
   const [ukladam, setUkladam] = useState(false);
+  const zapis = useRef<{ upraveno: boolean } | null>(null);
+  useEffect(() => () => { zapis.current = null; }, []);
   const hodnoty = { ...n, ...zmeny };
   const zmenit = (zmena: Partial<ZmenaNastaveni>) => {
+    if (zapis.current) zapis.current.upraveno = true;
     setStav(null);
     setZmeny((pred) => ({ ...pred, ...zmena }));
   };
   const ulozit = async () => {
+    if (zapis.current || !spojeno || !Object.keys(zmeny).length) return;
+    const pokus = { upraveno: false };
+    zapis.current = pokus;
     setUkladam(true);
     setStav(null);
     try {
-      const r = await ulozitNastaveni(zmeny);
+      const r = await ulozitNastaveni(zmeny, od);
+      // Novou volbu během ukládání nesmíme smazat ani potvrdit vibrací nebo hláškou.
+      if (zapis.current !== pokus || pokus.upraveno) return;
       setZmeny((pred) => pred === zmeny ? {} : pred);
       setStav({ text: r.online ? cs.domov.ulozeno : cs.domov.offlineUlozi, ok: true });
       void hmat.uspech();
     } catch (e) {
-      setStav({ text: popisChyby(e), ok: false });
+      if (zapis.current === pokus && !pokus.upraveno) setStav({ text: popisChyby(e), ok: false });
     } finally {
-      setUkladam(false);
+      if (zapis.current === pokus) {
+        zapis.current = null;
+        setUkladam(false);
+      }
     }
   };
 
@@ -125,7 +128,7 @@ function Prehled({ m, skoncila }: { m: StavMedvidkaDomov | null | undefined; sko
   const vraceni = m && denVraceni(m.zapujcka);
   const [nastaveni, setNastaveni] = useState(false);
 
-  if (nastaveni && m && n) return <Nastaveni n={n} onZpet={() => setNastaveni(false)} />;
+  if (nastaveni && m && n) return <Nastaveni n={n} od={m.zapujcka.od} onZpet={() => setNastaveni(false)} />;
 
   return (
     <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 40 }} refreshControl={<RefreshControl refreshing={nacita} onRefresh={() => void obnovit()} />}>
@@ -156,11 +159,11 @@ function Prehled({ m, skoncila }: { m: StavMedvidkaDomov | null | undefined; sko
             ) : null}
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center' }}>
               {vraceni ? <Stitek text={cs.domov.doma(vraceni)} /> : null}
-              <Stitek text={m.posledni_rozhovor ? cs.domov.posledni(kdy(m.posledni_rozhovor)) : cs.domov.nikdy} />
+              <Stitek text={m.posledni_rozhovor ? cs.domov.posledni(casDomova(m.posledni_rozhovor)) : cs.domov.nikdy} />
               {m.baterie !== null ? <Stitek text={cs.domov.baterie(m.baterie)} /> : null}
             </View>
           </Karta>
-          <Hledani key={String(spojeno)} spojeno={spojeno} />
+          <Hledani key={String(spojeno)} spojeno={spojeno} od={m.zapujcka.od} />
           <Tlacitko text={cs.domov.nastaveni} varianta="bila" vyska={56} disabled={!spojeno || !n} onPress={() => setNastaveni(true)} />
         </>
       )}
@@ -168,18 +171,22 @@ function Prehled({ m, skoncila }: { m: StavMedvidkaDomov | null | undefined; sko
   );
 }
 
-function Hledani({ spojeno }: { spojeno: boolean }) {
+function Hledani({ spojeno, od }: { spojeno: boolean; od: string }) {
   const [hlaska, setHlaska] = useState<string | null>(null);
   const [hleda, setHleda] = useState(false);
+  const probiha = useRef(false);
   const hledat = async () => {
+    if (probiha.current || !spojeno) return;
+    probiha.current = true;
     setHleda(true);
     setHlaska(null);
     try {
-      const r = await najit();
+      const r = await najit(od);
       setHlaska(!r.online ? cs.domov.najitOffline : r.ok ? cs.domov.najitOk : cs.domov.najitBezOdpovedi);
     } catch (e) {
       setHlaska(popisChyby(e));
     } finally {
+      probiha.current = false;
       setHleda(false);
     }
   };
@@ -197,8 +204,8 @@ function Hledani({ spojeno }: { spojeno: boolean }) {
 
 function Stitek({ text }: { text: string }) {
   return (
-    <View style={{ maxWidth: '100%', backgroundColor: barvy.white, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 5, borderWidth: 2, borderColor: barvy.line }}>
-      <Text style={{ fontFamily: pismo.teloTucne, fontSize: 13, color: barvy.ink }}>{text}</Text>
+    <View style={{ maxWidth: '100%', flexShrink: 1, backgroundColor: barvy.white, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 5, borderWidth: 2, borderColor: barvy.line }}>
+      <Text style={{ fontFamily: pismo.teloTucne, fontSize: 13, textAlign: 'center', color: barvy.ink }}>{text}</Text>
     </View>
   );
 }
