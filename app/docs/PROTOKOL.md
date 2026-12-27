@@ -35,6 +35,8 @@ V provozu pošlete u existujícího záznamu při párování i odpárování p�
 
 Dokud Centrum čeká na potvrzení odpárování, v přehledu zůstává stav `nepotvrzeno: "odparovat"`. ID ani adresu MAC zatím nelze znovu přiřadit. Ze stávajícího spojení Centrum přijme jen potvrzení tohoto příkazu. Původní token zůstane neplatný i po výpadku spojení nebo restartu Centra.
 
+Při výměně za jinou MAC Centrum po ověření aktuálních údajů nejdřív zruší původní přístup, potom uloží název, umístění a oddělení a nakonec povolí nového medvídka. Když se původní přístup nepodaří zrušit, zůstane původní vazba i umístění beze změny. Při pozdějším selhání zůstane záznam bez párování a může už mít nové umístění. Po opravě úložiště obnovte seznam, porovnejte štítek s čekající žádostí a před dalším schválením ověřte záznam včetně pokoje a oddělení. Samotná adresa v YAML přístup neobnoví.
+
 Při úspěchu vrátí Centrum stav 200 a po spárování záznam zařízení, po odmítnutí nebo odpárování `{"ok":true}`. Jestliže se před zápisem změnil třeba pokoj, Centrum vrátí 409. Obnovte seznam a ověřte znovu medvídka i jeho umístění. Pokud odpověď nedorazila, zkontrolujte nejdřív aktuální vazbu v Centru. Požadavek automaticky neopakujte.
 
 Již vydaného medvídka nejdřív vraťte. U zápůjčky ho vraťte na stránce **Rodiče**. Pokud Centrum čeká na potvrzení smazání paměti, nepředávejte ho dalšímu dítěti. Při ztrátě tokenu lze obnovit vazbu na stejné ID se stejnou adresou MAC. Po opětovném připojení Centrum zopakuje čekající vrácení. Náhrada jiným přístrojem toto potvrzení nenahradí.

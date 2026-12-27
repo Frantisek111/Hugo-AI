@@ -339,6 +339,71 @@ describe('původní záznam medvídka při párování v provozu', () => {
     expect(jiny.vse.map((z) => z.typ)).toEqual(['sparovani_ceka']);
   });
 
+  it.each(['odebrání', 'YAML', 'nová vazba'])('výměna při selhání zápisu – %s', async (krok) => {
+    const t = await provozniParovani();
+    const { m, token } = await t.sparovany();
+    await m.odpoj();
+    await az(() => !t.spravce.pripojeno(id));
+    const nahrada = await t.pripoj();
+    nahrada.hello({ mac: MAC2 });
+    await nahrada.cekej('sparovani_ceka');
+    const zadost = { ...nove, id, mac: MAC2, puvodni_mac: MAC, puvodni };
+    const soubor = path.join(t.dir, 'parovani.json');
+    const otevrit = () => new Parovani(soubor, () => t.hodiny.ted);
+    const snimky: string[] = [];
+    t.jadro.onChange(() => snimky.push(zarizeni(t).mac));
+    const upravit = t.jadro.upravZarizeni;
+    let platnyPredZapisem: boolean | undefined;
+    t.jadro.upravZarizeni = (id, zmena) => upravit(id, (d) => {
+      const uprava = typeof zmena === 'function' ? zmena(d) : zmena;
+      // Po ověření, ale ještě před uložením nového oddělení, znovu otevřeme knihu z disku.
+      platnyPredZapisem = otevrit().overit(MAC, token) || t.spravce.overToken(token) !== null;
+      if (krok === 'YAML') throw new Error('Zápis YAML selhal');
+      return uprava;
+    });
+    const premenovat = fs.renameSync;
+    let zapisy = 0;
+    const zapis = vi.spyOn(fs, 'renameSync').mockImplementation((odkud, kam) => {
+      if (kam === soubor) {
+        zapisy++;
+        if ((krok === 'odebrání' && zapisy === 1) || (krok === 'nová vazba' && zapisy === 2)) {
+          throw new Error('Zápis knihy selhal');
+        }
+      }
+      premenovat(odkud, kam);
+    });
+    const r = await t.sparovat(zadost);
+    zapis.mockRestore();
+    t.jadro.upravZarizeni = upravit;
+    expect(r.statusCode).toBe(503);
+    expect(r.body).not.toContain(token);
+    expect(nahrada.vse.map((z) => z.typ)).toEqual(['sparovani_ceka']);
+    const kniha = otevrit();
+    expect(kniha.podleMac(MAC2)).toBeUndefined();
+    expect(t.zarizeni.get(id)).toMatchObject(krok === 'nová vazba' ? { ...nove, mac: MAC2 } : { ...puvodni, mac: MAC });
+    if (krok === 'odebrání') {
+      expect(platnyPredZapisem).toBeUndefined();
+      expect(kniha.overit(MAC, token)).toBe(true);
+      expect(t.spravce.overToken(token)).toBe(id);
+      expect(zarizeni(t).mac).toBe(MAC);
+      return;
+    }
+    expect(platnyPredZapisem).toBe(false);
+    expect(r.json().chyba).toContain('bez párování');
+    expect(kniha.macPodleId(id)).toBeUndefined();
+    expect(t.spravce.overToken(token)).toBeNull();
+    expect(snimky.at(-1)).toBe('');
+    expect(snimek(t).spojeni[id]).toBeUndefined();
+    expect(zarizeni(t)).toMatchObject({ mac: '', stav: 'offline', posledni_aktivita: '' });
+    expect((await t.sparovat(zadost)).statusCode).toBe(409);
+    const puvodniMedvidek = await t.pripoj();
+    puvodniMedvidek.hello({ id, token });
+    await puvodniMedvidek.cekej('sparovani_ceka');
+    expect(t.spravce.posliConfig(id)).toBe(false);
+    expect(puvodniMedvidek.vse.map((z) => z.typ)).toEqual(['sparovani_ceka']);
+    expect(otevrit().idcka()).toEqual([]);
+  });
+
   it('při zápisu ještě jednou ověří oddělení, návštěvu, zápůjčku a čekající vrácení', async () => {
     let doma = false;
     const t = await provozniParovani(() => doma);
