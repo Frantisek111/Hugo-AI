@@ -85,7 +85,7 @@ function Spusteni() {
   const chyba = useStav((s) => s.chybaUlozeni);
   const mazani = useMazani();
   const [bezPisem, setBezPisem] = useState(false);
-  const pripraveno = !mazani && nacteno && chyba !== 'cteni';
+  const pripraveno = !mazani && nacteno && chyba !== 'cteni' && chyba !== 'mazani';
 
   useEffect(() => {
     if (pisma || chybaPisma) return;
@@ -95,7 +95,8 @@ function Spusteni() {
   }, [pisma, chybaPisma]);
 
   useEffect(() => {
-    if (!mazani && !ziskat().nacteno) void nacist();
+    const s = ziskat();
+    if (!mazani && !s.nacteno && s.chybaUlozeni !== 'mazani') void nacist();
   }, [mazani]);
 
   // Při opakovaném připojení komponenty uklidíme první časovač ještě před přístupem k síti.
@@ -103,7 +104,7 @@ function Spusteni() {
     if (!pripraveno) return;
     const start = setTimeout(() => {
       const s = ziskat();
-      if (!s.nacteno || s.chybaUlozeni === 'cteni') return;
+      if (!s.nacteno || s.chybaUlozeni === 'cteni' || s.chybaUlozeni === 'mazani') return;
       void pripravitZvuk();
       if (s.navsteva) spustit();
     }, 0);
@@ -115,7 +116,7 @@ function Spusteni() {
 
   const c = cs.obecne;
   if (mazani === 'mazani') return <Obnova nadpis={c.mazu} />;
-  if (mazani === 'selhalo') {
+  if (mazani === 'selhalo' || chyba === 'mazani') {
     return <Obnova nadpis={c.smazaniSelhalo} popis={c.chybaSmazani} akce={{ text: c.smazatZnovu, onPress: () => void smazatTelefon() }} />;
   }
   if (chyba === 'cteni') {
