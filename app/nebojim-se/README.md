@@ -18,14 +18,14 @@ Na společném telefonu zvolte **Dítě s rodičem** a vyberte vyšetření. K p
 
 V záložce **Příprava** najdete postup vyšetření, tipy pro rodiče, seznam před návštěvou i dosavadní pokrok dítěte.
 
-1. V **Návštěvě** naskenujte pozvánku od sestřičky nebo zadejte šest znaků ručně. Pomlčku můžete ponechat. Zkontrolujte adresu centra a klepněte na **Připojit**. Kamera je volitelná.
+1. V záložce **Návštěva** načtěte QR kód od sestřičky. Bez kamery zadejte šest znaků a celou adresu z pozvánky, potom zvolte **Zkontrolovat údaje**. Pomlčku v kódu můžete ponechat. Porovnejte adresu i kód s údaji od personálu. Pokud souhlasí, klepněte na **Připojit**.
 2. Průběh můžete sledovat bez sdílení. Chcete-li poslat přípravu, zvolte **Sdílet přípravu**. Před potvrzením zkontrolujte jméno, vyšetření, dokončené kroky a uložený plán. Souhlas platí i pro další dokončené kroky tohoto vyšetření a uložené změny plánu pro tuto návštěvu. Rozpracované volby v telefonu zůstanou.
 3. Při výpadku aplikace označí poslední známé údaje a neodeslané změny ponechá ve frontě. Po obnovení spojení přenos zopakuje. Můžete také zvolit **Zkusit znovu** nebo **Zkusit odeslat znovu**.
 4. **Zastavit sdílení** zruší čekající změny. Už přijaté údaje v nemocnici zůstanou. Po dokončení vyšetření se sdílení zastaví, výsledek si můžete přečíst až do uzavření návštěvy. V **Nastavení** lze návštěvu odpojit. Další návštěva vyžaduje nový souhlas.
 
 ## Můj Hugo a Zprávy
 
-Pokud nemocnice nabízí zápůjčku domů, vyžádejte si samostatný aktivační kód. V **Můj Hugo** naskenujte aktivační QR kód nebo jej zadejte ručně. Ověřte adresu centra a dvakrát zadejte šestimístný PIN. Pro další odemčení potřebujete PIN i spojení s centrem. Při ztrátě přístupu vyžádejte nový kód a zvolte **Aktivovat znovu**.
+Pokud nemocnice nabízí zápůjčku domů, vyžádejte si samostatný aktivační kód. V záložce **Můj Hugo** načtěte aktivační QR kód nebo zadejte kód a adresu ručně. Porovnejte obojí s údaji od personálu. Teprve poté zvolte **Pokračovat k PINu** a dvakrát zadejte šestimístný PIN. Pro další odemčení potřebujete PIN i spojení s centrem. Při ztrátě přístupu vyžádejte nový kód a zvolte **Aktivovat znovu**.
 
 - Po zapůjčení uvidíte termín vrácení a stav medvídka. Připojeného Huga můžete vyhledat tlačítkem **Najít medvídka**. Změny hlasitosti, jasu srdíčka, hlasu a jazyka potvrďte společně tlačítkem **Uložit nastavení**.
 - Když se telefon nemůže spojit s centrem, ukáže čas poslední aktualizace. Hledání a ukládání se zpřístupní po obnovení spojení. Pokud se odpojí jen medvídek, můžete nastavení dál uložit v centru.
@@ -71,7 +71,7 @@ npm run mock
 ```
 
 1. Na počítači otevřete [místní pozvánku](http://127.0.0.1:8790/qr). Server naslouchá jen na `127.0.0.1`. Obrázek QR vytváří místně.
-2. V aplikaci zvolte **Návštěva → Naskenovat QR kód**. Bez kamery použijte **Změnit adresu centra**, vyplňte `http://127.0.0.1:8790` a zadejte `DEMO42`. Zkontrolujte adresu a klepněte na **Připojit**.
+2. V aplikaci zvolte **Návštěva → Naskenovat QR kód**. Bez kamery zadejte `DEMO42` a `http://127.0.0.1:8790` a zvolte **Zkontrolovat údaje**. Zkontrolujte adresu a klepněte na **Připojit**.
 3. Uvidíte ukázkovou návštěvu Emy. Pro ověření přenosu potvrďte **Sdílet přípravu** pouze se smyšleným plánem. Každé připojení má vlastní plán a kroky. Přístup platí 15 minut, poté zadejte kód znovu.
 4. Odpojte zkušební návštěvu v aplikaci, ukončete server pomocí `Ctrl+C` a zrušte přesměrování příkazem `adb reverse --remove tcp:8790`. Ukončení serveru odstraní údaje z jeho paměti. Postup dítěte zůstane v telefonu.
 
@@ -116,7 +116,7 @@ Před vydáním ověřte na fyzickém telefonu přechod ze starší verze, ukon�
 
 ### Spojení s HUGO Centrem
 
-Vydané sestavení vyžaduje HTTPS a WSS. Výchozí adresa je `https://centrum.hugo-ai.cz`. Místní HTTP je vyhrazené vývoji. Při skenování zkontrolujte adresu podle pozvánky. Produkční rozhraní popisují [návštěva](../src/shared/rodic.ts) a [Hugo domů](src/net/domovTypy.ts).
+Vydané sestavení vyžaduje HTTPS a WSS. Novému připojení vždy přiřaďte adresu od pracoviště. Aplikace ji z předchozí návštěvy nedoplňuje. Při obnově dřívější návštěvy s platným přístupem se použije pouze uložená adresa. Chybí-li, požádejte o novou pozvánku. Místní HTTP je vyhrazené vývoji. Produkční rozhraní popisují [návštěva](../src/shared/rodic.ts) a [Hugo domů](src/net/domovTypy.ts).
 
 | Požadavek | Výsledek |
 |---|---|

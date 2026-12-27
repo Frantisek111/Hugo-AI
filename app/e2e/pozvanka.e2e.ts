@@ -25,6 +25,7 @@ test('první kód vidí sestra jednou, nahrazení i ukončení přístupu vyžad
     await otevrit.click();
     await expect(okno).toContainText('Tereza, 9 let');
     const puvodni = await kod.innerText();
+    await expect(okno.getByText(new URL(rodic).origin, { exact: true })).toBeVisible();
     await expect(okno.getByRole('img', { name: /QR kód/ })).toBeVisible();
     expect(await okno.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
     const { token } = await (await page.request.post(rodic + '/pripojit', { data: { kod: puvodni } })).json();
@@ -34,6 +35,7 @@ test('první kód vidí sestra jednou, nahrazení i ukončení přístupu vyžad
     expect(await page.evaluate(() => JSON.stringify([location.href, localStorage, sessionStorage]))).not.toContain(puvodni.replace('-', ''));
     await otevrit.click();
     await expect(kod).toHaveCount(0);
+    await expect(okno.getByText(new URL(rodic).origin, { exact: true })).toHaveCount(0);
     await okno.getByRole('button', { name: 'Nový kód' }).click();
     await expect(okno.getByRole('button', { name: 'Ponechat přístup' })).toBeFocused();
     await page.keyboard.press('Enter');

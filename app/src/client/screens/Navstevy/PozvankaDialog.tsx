@@ -192,7 +192,11 @@ function Pozvanka({ navsteva, onZmena, variant, className, ukazatPlatnost }: Poz
               <p className="num text-3xl font-semibold tracking-wider sm:text-4xl" aria-label={'Kód ' + pozvanka.kod.split('').join(' ')}>
                 {kodProCteni(pozvanka.kod)}
               </p>
-              <p className="text-sm">Kód ukažte pouze rodiči tohoto dítěte. V aplikaci uvidí průběh návštěvy bez přepisu rozhovoru.</p>
+              <div className="w-full text-center">
+                <p className="text-sm text-text-muted">Adresa centra</p>
+                <p className="font-medium [overflow-wrap:anywhere]" dir="ltr">{pozvanka.qr.url}</p>
+              </div>
+              <p className="text-sm">Kód ukažte jen rodiči tohoto dítěte. Před připojením porovnejte adresu s telefonem. Rodič uvidí průběh návštěvy bez přepisu rozhovoru.</p>
             </div> : platnost && <p>{navsteva.rodic?.pripojen
               ? 'Rodič už má přístup k návštěvě.' : 'Pozvánka už byla vytvořena.'} Původní kód nelze znovu zobrazit.</p>}
             {platnost && <p className="text-sm text-text-muted">Kód platí nejdéle do <time dateTime={platnost}>{formatVyprsi.format(new Date(platnost))}</time>.</p>}

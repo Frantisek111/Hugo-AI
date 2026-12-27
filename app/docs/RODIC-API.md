@@ -10,7 +10,7 @@ Přesné dvojice metod a cest uvádí [seznam pro tunel](../relay/cesty.json). N
 
 ## Návštěva na oddělení
 
-1. Personál v Centru založí návštěvu a zvolí **Pozvat rodiče**. Před předáním kódu zkontroluje dítě a vyšetření.
+1. Personál v Centru založí návštěvu a zvolí **Pozvat rodiče**. Před předáním kódu zkontroluje dítě a vyšetření. Ukáže rodiči také celou adresu z pole `qr.url`. Stejně postupuje u samostatného aktivačního kódu pro zápůjčku. Rodič před připojením nebo volbou PINu porovná adresu i kód s údaji na obrazovce Centra.
 2. První `POST /api/navstevy/:id/rodic` v interním API přijímá `{"revize":null}`. Odpověď obsahuje `kod`, `vyprsi`, `revize` a `qr`. Do QR kódu patří pouze adresa a kód. Při nahrazení i při `DELETE` na stejné cestě musí personál odeslat aktuální hodnotu `revize`. Odpověď 409 znamená, že je nutné načíst pozvánku znovu.
 3. Rodič načte QR kód nebo zadá šest znaků. `POST /api/rodic/pripojit` s tělem `{"kod":"ABC-234"}` vrátí `token` a údaje návštěvy. Pomlčka, mezery a velikost písmen nehrají roli. Kód lze během platnosti použít opakovaně. Server uchovává otisky nejvýše deseti posledních tokenů. Z jedné IP adresy připouští pět pokusů za minutu, po dvaceti chybných pokusech následuje patnáctiminutová přestávka.
 4. Nová pozvánka odvolá starý kód i všechna jeho spojení. Platnost končí nejpozději za sedm dní, při uzavření návštěvy nebo 24 hodin po dokončení vyšetření, podle toho, co přijde dřív. Probíhající návštěvu s medvídkem personál ukončuje jeho vrácením. Čekající návštěvu bez medvídka může přímo uzavřít.

@@ -20,7 +20,9 @@ Na `/ws/rodic` obdrží rodič návštěvy nejprve snímek `snapshot`. Rodič s 
 
 ## Nasazení na VPS
 
-1. Nasměrujte DNS `centrum.hugo-ai.cz` na VPS s Caddy a Node.js 22 nebo novějším. Pro Caddy zpřístupněte porty 80 a 443. Službu relay ponechte na `127.0.0.1:3010`. Změnu `RELAY_PORT` promítněte i do `Caddyfile`.
+Vzor používá ukázkovou adresu `rodice.nemocnice.example`. V [konfiguraci Caddy](Caddyfile) i v Centru ji nahraďte skutečným jménem schváleným a spravovaným pracovištěm. Před předáním kódu rodině zkontrolujte adresu v Centru i v aplikaci Nebojím se.
+
+1. Nasměrujte schválené jméno v DNS na VPS s Caddy a Node.js 22 nebo novějším. Pro Caddy zpřístupněte porty 80 a 443. Službu relay ponechte na `127.0.0.1:3010`. Změnu `RELAY_PORT` promítněte i do `Caddyfile`.
 2. Přeneste celou složku `app/relay/` včetně `cesty.json`, `package.json` a `package-lock.json`. Vynechte místní `node_modules/`. Ve složce spusťte `npm ci --omit=dev` a `npm test`. Na obou stranách nasazujte stejnou verzi seznamu cest.
 3. Vygenerujte pro tuto dvojici služeb náhodný klíč, například příkazem `openssl rand -hex 32`. Uložte ho do prostředí služby jako `RELAY_TOKEN` a stejnou hodnotu nastavte v Centru. Spouštějte `npm start` pod samostatným účtem s automatickým restartem služby. Nové ověřené spojení na `/tunel` nahradí předchozí Centrum.
 4. Před načtením přiloženého souboru ověřte konfiguraci pomocí `caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile`. Caddy má přepsat `X-Forwarded-For` jedinou IP adresou přímého klienta. Při další proxy ověřte zdroj adres podle skutečného zapojení, aby se rodičům neslučovaly limity pokusů.
@@ -31,8 +33,8 @@ Na `/ws/rodic` obdrží rodič návštěvy nejprve snímek `snapshot`. Rodič s 
 V `app/.env` nastavte veřejnou adresu pro pozvánky, adresu tunelu a klíč služby. Příklad používá zástupnou hodnotu klíče.
 
 ```dotenv
-RODIC_URL=https://centrum.hugo-ai.cz
-RELAY_URL=wss://centrum.hugo-ai.cz/tunel
+RODIC_URL=https://rodice.nemocnice.example
+RELAY_URL=wss://rodice.nemocnice.example/tunel
 RELAY_TOKEN=<stejný náhodný klíč jako na VPS>
 ```
 

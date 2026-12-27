@@ -5,8 +5,8 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import { Karta, Nadpis, Telo, Tlacitko } from '../../components/prvky';
 import { cs } from '../../i18n/cs';
 import { nazevNavstevy } from '../../store/obnova';
-import { useStav, zmenit, VYCHOZI_SERVER } from '../../store/store';
-import { adresaCentra, ApiChyba, precistQr, upravitKod } from '../../net/api';
+import { useStav, zmenit } from '../../store/store';
+import { ApiChyba, keKontrole, precistQr, upravitKod } from '../../net/api';
 import { odpojit, pripojitKodem, useZive, zapnoutDemo, zrusitParovani } from '../../net/zive';
 import { maCeskyHlas, otevritNastaveniHlasu, umlcet } from '../../audio/zvuk';
 import { barvy, pismo } from '../../theme';
@@ -68,16 +68,40 @@ interface Vstup {
 /** Po skenu zůstane adresa viditelná. Kód odešleme až po kontrole rodičem. */
 export function PripojovaciKod({ druh, adresa, kod, chyba, busy, onZmena, onPokracovat }: Vstup) {
   const [sken, setSken] = useState(false);
-  const [upravit, setUpravit] = useState(false);
+  const [kontrola, setKontrola] = useState<ReturnType<typeof keKontrole>>(null);
+  const adresaRef = useRef<TextInput>(null);
   const doma = druh === 'domov';
   const platny = /^[A-Z0-9]{6}$/.test(kod);
-  const odeslat = () => {
+  const overit = () => {
     if (busy) return;
     if (!platny) return onZmena(adresa, kod, c.chybaKod);
-    const cil = adresaCentra(adresa);
-    if (!cil) return onZmena(adresa, kod, 'Zkontrolujte adresu centra. Použijte HTTPS.');
-    onPokracovat(cil);
+    const navrh = keKontrole(adresa, kod);
+    if (!navrh) {
+      adresaRef.current?.focus();
+      return onZmena(adresa, kod, adresa.trim() ? c.chybaAdresy : c.bezAdresy);
+    }
+    onZmena(navrh.url, navrh.kod);
+    setKontrola(navrh);
   };
+  if (kontrola && kontrola.url === adresa && kontrola.kod === kod) {
+    return (
+      <View style={{ gap: 12 }}>
+        <Karta style={{ gap: 8 }}>
+          <Telo velikost={15} barva={barvy.fg2}>{c.server}</Telo>
+          <Telo velikost={17} tucne style={{ fontFamily: pismo.mono }}>{kontrola.url}</Telo>
+          <Telo velikost={22} style={{ fontFamily: pismo.mono, letterSpacing: 2 }}>
+            {kod.slice(0, 3)}-{kod.slice(3)}
+          </Telo>
+          <Telo velikost={16}>{c.porovnat}</Telo>
+        </Karta>
+        {chyba ? <View accessibilityLiveRegion="polite"><Telo velikost={15} barva={barvy.chyba}>{chyba}</Telo></View> : null}
+        <Tlacitko text={busy ? 'Připojuji…' : doma ? cs.domov.dalsi : c.pripojit}
+          disabled={busy} onPress={() => { if (!busy) onPokracovat(kontrola.url); }} />
+        <Tlacitko text={c.upravit} varianta="bila" disabled={busy}
+          onPress={() => { setKontrola(null); onZmena(adresa, kod); }} />
+      </View>
+    );
+  }
   return (
     <View style={{ gap: 12 }}>
       <Tlacitko text={doma ? cs.domov.skenovat : c.skenovat} varianta={platny ? 'bila' : 'lav'} disabled={busy} onPress={() => setSken(true)} />
@@ -85,47 +109,46 @@ export function PripojovaciKod({ druh, adresa, kod, chyba, busy, onZmena, onPokr
       <TextInput
         value={kod}
         editable={!busy}
-        onChangeText={(t) => onZmena(adresa, upravitKod(t))}
-        onSubmitEditing={odeslat}
+        onChangeText={(t) => {
+          const dalsi = upravitKod(t);
+          onZmena(platny && dalsi !== kod ? '' : adresa, dalsi);
+        }}
+        onSubmitEditing={() => adresaRef.current?.focus()}
         autoCapitalize="characters"
         autoCorrect={false}
         maxLength={16}
-        returnKeyType="go"
+        returnKeyType="next"
         placeholder="6 znaků"
         placeholderTextColor={barvy.fg2}
         style={{ minHeight: 58, borderRadius: 14, backgroundColor: barvy.white, borderWidth: 2, borderColor: barvy.line, paddingHorizontal: 16, fontFamily: pismo.mono, fontSize: 22, letterSpacing: kod ? 4 : 0, color: barvy.ink }}
         accessibilityLabel={c.kod}
       />
-      {upravit ? (
-        <View style={{ gap: 6 }}>
-          <Telo velikost={15} tucne>{c.server}</Telo>
-          <TextInput
-            value={adresa}
-            editable={!busy}
-            onChangeText={(t) => onZmena(t, kod)}
-            autoCapitalize="none"
-            autoCorrect={false}
-            keyboardType="url"
-            accessibilityLabel={c.server}
-            style={{ minHeight: 52, borderRadius: 14, backgroundColor: barvy.white, borderWidth: 2, borderColor: barvy.line, paddingHorizontal: 14, fontFamily: pismo.mono, fontSize: 15, color: barvy.ink }}
-          />
-        </View>
-      ) : (
-        <Pressable accessibilityRole="button" disabled={busy} onPress={() => setUpravit(true)} style={{ minHeight: 48, justifyContent: 'center' }}>
-          <Telo velikost={14} barva={barvy.fg2}>{adresa}</Telo>
-          <Telo velikost={15} barva={barvy.lavText} tucne>Změnit adresu centra</Telo>
-        </Pressable>
-      )}
+      <View style={{ gap: 8 }}>
+        <Telo velikost={16} tucne>{c.server}</Telo>
+        <TextInput
+          ref={adresaRef}
+          value={adresa}
+          editable={!busy}
+          onChangeText={(t) => onZmena(t, kod)}
+          onSubmitEditing={overit}
+          autoCapitalize="none"
+          autoCorrect={false}
+          autoComplete="off"
+          keyboardType="url"
+          returnKeyType="done"
+          placeholder="https://"
+          placeholderTextColor={barvy.fg2}
+          accessibilityLabel={c.server}
+          style={{ minHeight: 52, borderRadius: 14, backgroundColor: barvy.white, borderWidth: 2, borderColor: barvy.line, paddingHorizontal: 14, fontFamily: pismo.mono, fontSize: 15, color: barvy.ink }}
+        />
+        {!adresa.trim() && chyba !== c.bezAdresy ? <Telo velikost={15} barva={barvy.fg2}>{c.bezAdresy}</Telo> : null}
+      </View>
       {chyba || (kod && !/^[A-Z0-9]{1,6}$/.test(kod)) ? (
         <View accessibilityLiveRegion="polite">
           <Telo velikost={15} barva={barvy.chyba}>{chyba || c.chybaKod}</Telo>
         </View>
       ) : null}
-      <Tlacitko
-        text={busy ? 'Připojuji…' : doma ? cs.domov.dalsi : c.pripojit}
-        disabled={busy || !platny}
-        onPress={odeslat}
-      />
+      <Tlacitko text={c.kontrola} disabled={busy || !platny} onPress={overit} />
       {sken ? (
         <Skener
           onZavrit={() => setSken(false)}
@@ -133,10 +156,13 @@ export function PripojovaciKod({ druh, adresa, kod, chyba, busy, onZmena, onPokr
             setSken(false);
             const q = precistQr(data, druh);
             if (!q) {
-              onZmena(adresa, '', doma ? 'Použijte aktivační QR kód pro Huga domů.' : 'Použijte QR kód z pozvánky k návštěvě.');
+              setKontrola(null);
+              onZmena('', '', doma ? 'Použijte aktivační QR kód pro Huga domů.' : 'Použijte QR kód z pozvánky k návštěvě.');
               return;
             }
-            onZmena(q.url ?? adresa, q.kod);
+            // Holý kód nesmí zdědit cíl dřívější pozvánky.
+            onZmena(q.url ?? '', q.kod);
+            setKontrola(keKontrole(q.url ?? '', q.kod));
           }}
         />
       ) : null}
@@ -158,7 +184,7 @@ export function RodicPripojeni({ pripojeno }: { pripojeno: () => void }) {
   const ztlumeno = useStav((s) => s.ztlumeno);
   const problem = useZive((z) => z.chyba);
   const [kod, setKod] = useState('');
-  const [adresa, setAdresa] = useState(server || VYCHOZI_SERVER);
+  const [adresa, setAdresa] = useState('');
   const [chyba, setChyba] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [cesky, setCesky] = useState<boolean | null>(null);
@@ -171,7 +197,11 @@ export function RodicPripojeni({ pripojeno }: { pripojeno: () => void }) {
     setChyba(null);
     setBusy(true);
     try {
-      if (await pripojitKodem(cil, kod)) pripojeno();
+      if (await pripojitKodem(cil, kod)) {
+        setAdresa('');
+        setKod('');
+        pripojeno();
+      }
     } catch (e) {
       setChyba(zprava(e));
     } finally {

@@ -43,6 +43,7 @@ test('zápůjčka přes aktivovaný telefon končí až potvrzeným vrácením m
     await expect(okno).toContainText('„Hugo domů“');
     const kod = await okno.getByText(/^[A-Z0-9]{3}-[A-Z0-9]{3}$/).innerText();
     await expect(okno.getByRole('img', { name: /Aktivační QR kód/ })).toBeVisible();
+    await expect(okno.getByText(new URL(rodic).origin, { exact: true })).toBeVisible();
     expect(await okno.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
     expect(await page.evaluate(() => JSON.stringify([location.href, localStorage, sessionStorage]))).not.toContain(kod.replace('-', ''));
     expect((await request.get('/api/domov')).status()).toBe(401);

@@ -117,7 +117,7 @@ export function zrusitParovani() {
 }
 
 const bezNavstevy = {
-  vazba: null, sdileni: false, fronta: null, navsteva: null, demo: false,
+  server: '', vazba: null, sdileni: false, fronta: null, navsteva: null, demo: false,
 };
 
 export async function odpojit(vyprselo = false): Promise<boolean> {
@@ -310,6 +310,8 @@ export function obnovitSpojeni() {
 export function spustit() {
   const s = ziskat();
   if (relace || !s.navsteva || s.demo) return;
+  // Starší záznam bez adresy nikdy nespojujeme s jiným centrem, ani při obnově tokenu.
+  if (!api.adresaCentra(s.server)) return void odpojit(true);
   const r: Relace = {
     server: s.server, vysetreni: s.navsteva.vysetreni, token: null, ctrl: new AbortController(),
     ws: null, pokus: 0, revize: 0, otviram: false, overeno: false,

@@ -76,12 +76,13 @@ function KodTelefonu({ data }: { data: AktivaceRodice }) {
 
   return (
     <div className="flex flex-col gap-3">
-      <p>V aplikaci Nebojím se rodič otevře záložku „Můj Hugo“, vybere „Hugo domů“, načte kód a zvolí si šestimístný PIN.</p>
+      <p>V aplikaci Nebojím se rodič otevře „Můj Hugo“. V části „Hugo domů“ načte aktivační kód. Před volbou šestimístného PINu porovnejte adresu s telefonem.</p>
       {qr && <img className="mx-auto w-48 max-w-full" alt="Aktivační QR kód pro telefon rodiče" src={qr} />}
       {qr === '' && <p role="alert">QR kód se nepodařilo zobrazit. Kód lze zadat ručně.</p>}
       <div className="text-center">
         <p className="num text-2xl font-semibold tracking-wider" aria-label="Aktivační kód">{kodProCteni(data.kod)}</p>
-        <p className="mt-1 text-sm text-text-muted [overflow-wrap:anywhere]">{data.qr.url}</p>
+        <p className="mt-2 text-sm text-text-muted">Adresa centra</p>
+        <p className="font-medium [overflow-wrap:anywhere]" dir="ltr">{data.qr.url}</p>
       </div>
       <p className="text-sm text-text-muted">Platí jednou do {vyprsi(data.vyprsi)}. Po zavření okna už tento kód neuvidíte.</p>
     </div>
