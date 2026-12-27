@@ -1,7 +1,7 @@
 /** Typovaný klient API. Kontrakt viz src/shared/api.ts. */
 import type { FhirOperace, HledaniPacientu, IrisStav, IrisTest, NabidkaPacientu, NavstevaFhir, ProfilHugo, ProfilRequest, UcinekHuga } from '@shared/iris';
 import type { ApiError, Diagnostika, ExportNahled, NewDeviceRequest, ZapisVysledek } from '@shared/api';
-import type { Dnes, FirmwareSoubor, ParovaniRequest, PrikazRequest, PrikazVysledek, SouhrnDne, UlozenaUdalost, Upozorneni, VydatRequest } from '@shared/udalosti';
+import { Upozorneni, type Dnes, type FirmwareSoubor, type ParovaniRequest, type PrikazRequest, type PrikazVysledek, type SouhrnDne, type UlozenaUdalost, type VydatRequest } from '@shared/udalosti';
 import type { Jazyk, Krok } from '@shared/protokol';
 import { UcetStav, type NovyUzivatel, type PrvniSpravce, type UpravaUzivatele, type UzivatelVerejny, type ZaznamCinnosti } from '@shared/ucty';
 import type { NovaNavsteva, PozvankaRodice, StavNavstevy } from '@shared/rodic';
@@ -102,6 +102,51 @@ async function zmenitUcet(cesta: 'prvni-spravce' | 'prihlasit' | 'odemknout' | '
 
 const e = encodeURIComponent;
 
+type Reakce =
+  | { akce: 'jdu'; telo?: undefined }
+  | { akce: 'vyreseno'; telo: { poznamka?: string } }
+  | { akce: 'ponechat'; telo: { ponechat: boolean } };
+
+const NEPOTVRZENO = {
+  jdu: 'Centrum nepotvrdilo převzetí. Ověřte s ostatními na oddělení, kdo přivolání přebírá.',
+  vyreseno: 'Centrum nepotvrdilo změnu. Zkontrolujte stav v seznamu upozornění.',
+  ponechat: 'Centrum nepotvrdilo změnu. Zkontrolujte volbu „Ponechat pro hlášení“.',
+};
+
+function odpovidaZmena(u: Upozorneni, r: Reakce) {
+  if (r.akce === 'ponechat') return u.ponechat === r.telo.ponechat;
+  if (r.akce === 'jdu') return u.stav === 'jde' && !!u.jde_kdo?.trim() && Number.isFinite(Date.parse(u.jde_cas ?? ''));
+  return u.stav === 'vyreseno' && !!u.vyreseno_kdo?.trim() && Number.isFinite(Date.parse(u.vyreseno_cas ?? ''))
+    && (!r.telo.poznamka || u.poznamka === r.telo.poznamka);
+}
+
+/** I po ztrátě odpovědi mohl být zápis úspěšný. Další krok určí obsluha podle živého seznamu. */
+async function potvrditUpozorneni(id: string, r: Reakce): Promise<Upozorneni> {
+  const nejiste = (status: number) => new ApiChyba(status, { chyba: NEPOTVRZENO[r.akce] });
+  let data: unknown;
+  try {
+    data = await sLhutou(
+      (signal) => call<unknown>('POST', `/api/upozorneni/${e(id)}/${r.akce}`, r.telo, signal),
+      10_000, () => nejiste(408),
+    );
+  } catch (e) {
+    const status = e instanceof ApiChyba ? e.status : 0;
+    if (status === 409 && e instanceof ApiChyba && [
+      'Upozornění už bylo převzato.', 'Upozornění už bylo vyřešeno.',
+      'Tohle upozornění nikoho nepřivolává. Označte ho jako vyřešené.',
+    ].includes(e.message)) throw new ApiChyba(409, { chyba: e.message });
+    const duvod: Record<number, string> = {
+      400: 'Zkontrolujte zadané údaje.', 401: 'Přihlaste se znovu.', 403: 'Na tuto akci nemáte oprávnění.',
+      404: 'Upozornění nebylo nalezeno.', 423: 'Obrazovka je zamčená.', 429: 'Příliš mnoho pokusů. Zkuste to za chvíli.',
+    };
+    if (duvod[status]) throw new ApiChyba(status, { chyba: duvod[status] });
+    throw nejiste(status);
+  }
+  const odpoved = Upozorneni.safeParse(data);
+  if (!odpoved.success || odpoved.data.id !== id || !odpovidaZmena(odpoved.data, r)) throw nejiste(200);
+  return odpoved.data;
+}
+
 export const api = {
   stav: () => call<Snapshot>('GET', '/api/stav'),
   pridat: (req: NewDeviceRequest) => call<Device>('POST', '/api/zarizeni', req),
@@ -124,9 +169,9 @@ export const api = {
   /* FÁZE 2 – upozornění a rozhovory (vyžadují přihlášení) */
   upozorneni: (signal?: AbortSignal) => call<Upozorneni[]>('GET', '/api/upozorneni', undefined, signal),
   /** FÁZE 4: „Jdu tam“ a „Vyřešeno“ podepisuje server přihlášeným uživatelem */
-  jduTam: (id: string) => call<Upozorneni>('POST', `/api/upozorneni/${e(id)}/jdu`),
-  vyreseno: (id: string, poznamka?: string) => call<Upozorneni>('POST', `/api/upozorneni/${e(id)}/vyreseno`, poznamka?.trim() ? { poznamka: poznamka.trim() } : {}),
-  ponechat: (id: string, ponechat: boolean) => call<Upozorneni>('POST', `/api/upozorneni/${e(id)}/ponechat`, { ponechat }),
+  jduTam: (id: string) => potvrditUpozorneni(id, { akce: 'jdu' }),
+  vyreseno: (id: string, poznamka?: string) => potvrditUpozorneni(id, { akce: 'vyreseno', telo: poznamka?.trim() ? { poznamka: poznamka.trim() } : {} }),
+  ponechat: (id: string, ponechat: boolean) => potvrditUpozorneni(id, { akce: 'ponechat', telo: { ponechat } }),
   rozhovory: (id: string, navsteva: string | null, jenDulezite = false, signal?: AbortSignal) =>
     call<UlozenaUdalost[]>('GET', `/api/zarizeni/${e(id)}/rozhovory?navsteva=${e(navsteva ?? '')}${jenDulezite ? '&jen_dulezite=1' : ''}`, undefined, signal),
   dnes: (signal?: AbortSignal) => call<Dnes>('GET', '/api/dnes', undefined, signal),

@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useSyncExternalStore, type ReactNode } from 'react';
 import { UROVEN_PORADI, type Upozorneni } from '@shared/udalosti';
-import { api, ApiChyba } from '../api';
+import { ApiChyba } from '../api';
+import { odpovedet } from './reakce';
 import { useLive, useSseEvent } from '../hooks/useLive';
 import { useToast } from '../ui';
 import { ukazOznameni } from './oznameni';
@@ -59,7 +60,7 @@ export function seraditUpozorneni(l: Upozorneni[]): Upozorneni[] {
 
 export function AlertsProvider({ children }: { children: ReactNode }) {
   const { snapshot, spojeni } = useLive();
-  const { zamceno } = useUcet();
+  const { zamceno, revizePohledu } = useUcet();
   const toast = useToast();
   const zvuk = useSyncExternalStore(sledovatZvuk, stavZvuku);
 
@@ -113,28 +114,26 @@ export function AlertsProvider({ children }: { children: ReactNode }) {
   const jduTam = useCallback(
     async (u: Upozorneni): Promise<boolean> => {
       try {
-        await api.jduTam(u.id);
-        return true;
+        return await odpovedet(revizePohledu, u.id, 'jdu');
       } catch (e) {
         // 409: někdo byl rychlejší. Snapshot ho za chvíli ukáže, tady jen vysvětlíme, proč tlačítko nezabralo.
         toast.show({ tone: 'danger', text: e instanceof ApiChyba ? e.message : 'Převzetí se nepodařilo potvrdit. Zkuste to znovu.', durationMs: 10000 });
         return false;
       }
     },
-    [toast],
+    [toast, revizePohledu],
   );
 
   const vyresit = useCallback(
     async (u: Upozorneni, poznamka?: string): Promise<boolean> => {
       try {
-        await api.vyreseno(u.id, poznamka);
-        return true;
+        return await odpovedet(revizePohledu, u.id, 'vyreseno', poznamka);
       } catch (e) {
         toast.show({ tone: 'danger', text: e instanceof ApiChyba ? e.message : 'Nepodařilo se uložit „Vyřešeno“. Zkuste to znovu.', durationMs: 10000 });
         return false;
       }
     },
-    [toast],
+    [toast, revizePohledu],
   );
 
   const hodnota = useMemo<AlertsCtx>(

@@ -4,7 +4,8 @@
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useSyncExternalStore, type ReactNode } from 'react';
 import { UROVEN_PORADI, type Upozorneni } from '@shared/udalosti';
-import { api, ApiChyba } from '@client/api';
+import { ApiChyba } from '@client/api';
+import { odpovedet } from '@client/alerts/reakce';
 import { useLive } from '@client/hooks/useLive';
 import { useUcet } from '@client/ucty/ucet';
 import { aktivniProsby, cekaNaPrevzeti, cekajiciPrivolani, hladinaZvuku, jePrivolani, probihajiciPrivolani, tichePoznamky } from '@client/alerts/privolani';
@@ -45,7 +46,7 @@ export const popisNebo = (u: Pick<Upozorneni, 'popis'>) => (u.popis?.trim() ? u.
 
 export function UpozorneniProvider({ children }: { children: ReactNode }) {
   const { snapshot, spojeni } = useLive();
-  const { zamceno } = useUcet();
+  const { zamceno, revizePohledu } = useUcet();
   const oznam = useOznam();
   const zvuk = useSyncExternalStore(sledovatZvuk, stavZvuku);
 
@@ -74,7 +75,7 @@ export function UpozorneniProvider({ children }: { children: ReactNode }) {
   const jduTam = useCallback(
     async (u: Upozorneni) => {
       try {
-        await api.jduTam(u.id);
+        if (!await odpovedet(revizePohledu, u.id, 'jdu')) return false;
         nativni.hmat('potvrzeni');
         return true;
       } catch (e) {
@@ -82,13 +83,13 @@ export function UpozorneniProvider({ children }: { children: ReactNode }) {
         return false;
       }
     },
-    [oznam],
+    [oznam, revizePohledu],
   );
 
   const vyresit = useCallback(
     async (u: Upozorneni, poznamka?: string) => {
       try {
-        await api.vyreseno(u.id, poznamka);
+        if (!await odpovedet(revizePohledu, u.id, 'vyreseno', poznamka)) return false;
         nativni.hmat('potvrzeni');
         return true;
       } catch (e) {
@@ -96,7 +97,7 @@ export function UpozorneniProvider({ children }: { children: ReactNode }) {
         return false;
       }
     },
-    [oznam],
+    [oznam, revizePohledu],
   );
 
   const hodnota = useMemo<Ctx>(

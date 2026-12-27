@@ -8,6 +8,7 @@ import { BellRing, Check, DoorOpen, Hand, HandHelping, VolumeX } from 'lucide-re
 import { UROVEN_POPIS, type Upozorneni } from '@shared/udalosti';
 import type { Device } from '@shared/schema';
 import { ikonaKomponenta, textUpozorneni } from '@client/alerts/text';
+import { useReakce } from '@client/alerts/reakce';
 import { jakDlouho, mimoNavstevu, popisMedvidka } from '@client/alerts/privolani';
 import { BEZ_ZVUKU, zapnoutZvuk } from '@client/alerts/zvuk';
 import { BEZ_SPOJENI, useLive, vypadek } from '@client/hooks/useLive';
@@ -38,10 +39,12 @@ export function Volani() {
   const [overuji, setOveruji] = useState(false);
   const [heslem, setHeslem] = useState(false);
   const [chyba, setChyba] = useState<string>();
-  const [busy, setBusy] = useState(false);
+  const [overujiUcet, setOverujiUcet] = useState(false);
   const zobrazeno = useRef(0);
 
   const u = privolani.find((p) => p.id === vybrane) ?? privolani[0];
+  const reakce = useReakce(u?.id, 'jdu');
+  const busy = overujiUcet || !!reakce?.ceka;
   const otevreno = Boolean(u);
 
   // pojistka se nabíjí znovu pro každé nově zobrazené přivolání
@@ -84,25 +87,23 @@ export function Volani() {
       setOveruji(true);
       return;
     }
-    setBusy(true);
     await jduTam(u);
-    setBusy(false);
   }
 
   async function overitAJit(kod: string) {
     if (!u || busy) return;
-    setBusy(true);
+    setOverujiUcet(true);
     setChyba(undefined);
     try {
       await ucet.odemknout(jePin ? { pin: kod } : { heslo: kod });
     } catch (e) {
       setChyba(textChyby(e, 'Přivolání se nepodařilo potvrdit. Zkuste to znovu.'));
-      setBusy(false);
+      setOverujiUcet(false);
       return;
     }
     setOveruji(false);
+    setOverujiUcet(false);
     await jduTam(u);
-    setBusy(false);
   }
 
   return (
@@ -171,6 +172,7 @@ export function Volani() {
       ) : null}
 
       <div className="volani-akce">
+        {reakce?.ceka === false && <p role="alert" style={{ fontWeight: 600 }}>{reakce.chyba}</p>}
         {overuji ? (
           jePin ? (
             <>
@@ -206,34 +208,32 @@ function HesloPotvrzeni({ prevzeti, jmeno, chyba, busy, onPotvrdit }: { prevzeti
 
 /* ------------------------------------------------------------------ pruhy nahoře */
 
-function VyreseniList({ u, onZavrit }: { u: Upozorneni | null; onZavrit: () => void }) {
+export function VyreseniList({ u, onZavrit }: { u: Upozorneni | null; onZavrit: (potvrzeno: boolean) => void }) {
   const { vyresit } = useUpozorneni();
   const [poznamka, setPoznamka] = useState('');
-  const [busy, setBusy] = useState(false);
+  const reakce = useReakce(u?.id, 'vyreseno');
+  const busy = !!reakce?.ceka;
   useEffect(() => setPoznamka(''), [u?.id]);
   async function potvrdit() {
-    if (!u) return;
-    setBusy(true);
-    const ok = await vyresit(u, poznamka);
-    setBusy(false);
-    if (ok) onZavrit();
+    if (u && !busy && await vyresit(u, poznamka)) onZavrit(true);
   }
   return (
     <List
       otevreno={u != null}
-      onZavrit={onZavrit}
+      onZavrit={() => onZavrit(false)}
       nadpis={u?.domov ? 'Vyřešit upozornění z domova' : 'Vyřešeno'}
       popis={u ? `${popisMedvidka(u)}. Nepovinná poznámka se uloží k upozornění.` : undefined}
       pata={
         <>
-          <Tlacitko onClick={onZavrit}>Zrušit</Tlacitko>
+          <Tlacitko onClick={() => onZavrit(false)}>Zrušit</Tlacitko>
           <Tlacitko varianta="primarni" nacita={busy} ikona={<Check aria-hidden />} onClick={() => void potvrdit()}>Vyřešeno</Tlacitko>
         </>
       }
     >
+      {reakce?.ceka === false && <p className="pruh spojeni" role="alert">{reakce.chyba}</p>}
       <div className="pole">
         <label htmlFor="poznamka-vyreseni">Poznámka</label>
-        <textarea id="poznamka-vyreseni" className="vstup" rows={3} maxLength={300} value={poznamka} onChange={(e) => setPoznamka(e.target.value)} />
+        <textarea id="poznamka-vyreseni" className="vstup" rows={3} maxLength={300} readOnly={busy} value={poznamka} onChange={(e) => setPoznamka(e.target.value)} />
       </div>
     </List>
   );
@@ -322,7 +322,7 @@ export function Pruhy() {
   useEffect(() => { if (!vyresit) setVyresit(null); }, [vyresit]);
   const zarizeni = (id: string) => (zamceno ? undefined : snapshot?.zarizeni.find((d) => d.id === id));
   const nic = probihajici.length === 0 && prosby.length === 0 && zvuk === 'pripraven';
-  if (nic) return <VyreseniList u={vyresit} onZavrit={() => setVyresit(null)} />;
+  if (nic) return null;
 
   return (
     <div className="pruhy">
@@ -350,7 +350,7 @@ export function Pruhy() {
           </section>
         );
       })}
-      <VyreseniList u={vyresit} onZavrit={() => setVyresit(null)} />
+      <VyreseniList key={vyresit?.id} u={vyresit} onZavrit={() => setVyresit(null)} />
     </div>
   );
 }

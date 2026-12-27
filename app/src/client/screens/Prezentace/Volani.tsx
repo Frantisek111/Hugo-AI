@@ -9,6 +9,7 @@ import { UPOZORNENI_Z_DOMOVA, UROVEN_POPIS, type Upozorneni } from '@shared/udal
 import type { Device } from '@shared/schema';
 import { popisNeboNahrada, useAlerts } from '../../alerts/AlertsProvider';
 import { VyreseniDialog } from '../../alerts/PrivolaniOverlay';
+import { useReakce } from '../../alerts/reakce';
 import { jakDlouho, jePrivolani, mimoNavstevu, popisMedvidka } from '../../alerts/privolani';
 import { jenCas } from '../../lib/format';
 import { Button, TONE_SOFT, cn } from '../../ui';
@@ -61,16 +62,15 @@ function useTed(ms = 1000): number {
 function Vola({ u, dite, dalsich }: { u: Upozorneni; dite: Device | undefined; dalsich: number }) {
   const { jduTam } = useAlerts();
   const ted = useTed();
-  const [busy, setBusy] = useState(false);
+  const reakce = useReakce(u.id, 'jdu');
+  const busy = !!reakce?.ceka;
   const zobrazeno = useRef(Date.now());
   const cervena = u.uroven === 'nalehave' || u.eskalovano;
   const Ikona = mimoNavstevu(u) ? Hand : DoorOpen;
 
   async function jit() {
     if (busy || Date.now() - zobrazeno.current < OCHRANA_MS) return;
-    setBusy(true);
     await jduTam(u);
-    setBusy(false);
   }
 
   return (
@@ -88,6 +88,7 @@ function Vola({ u, dite, dalsich }: { u: Upozorneni; dite: Device | undefined; d
       </p>
       <p className="line-clamp-2 text-[1.5rem] leading-snug">{u.domov ? popisMedvidka(u) : popisNeboNahrada(u)}</p>
       {u.eskalovano ? <p className="text-[1.4rem] font-semibold leading-snug">{mimoNavstevu(u) ? 'Upozornění zatím nikdo nepřevzal.' : 'Nikdo zatím nejde.'} Vidí to i správce a všechna oddělení.</p> : null}
+      {reakce?.ceka === false && <p role="alert" className="text-[1.4rem] font-semibold">{reakce.chyba}</p>}
       <div className="mt-[0.2rem] flex flex-wrap items-center gap-x-[1.2rem] gap-y-[0.5rem]">
         {/* vlastní tlačítko: na červené kartě musí být bílé; fokus se na něj sám nikdy nepřesune */}
         <button
@@ -150,7 +151,9 @@ function ProsbaVelka({ u, dite, dalsich }: { u: Upozorneni; dite: Device | undef
 
 /** Vpravo dole: čekající přivolání, nebo kdo jde, nebo poslední upozornění vybraného medvídka. */
 export function KartaDole({ karta, zarizeni }: { karta: KartaUpozorneni; zarizeni: Device[] }) {
-  const [vyresit, setVyresit] = useState<Upozorneni | null>(null);
+  const [vyresitId, setVyresit] = useState<string | null>(null);
+  const vyresit = karta.typ === 'jde' && karta.u.id === vyresitId ? karta.u : null;
+  useEffect(() => { if (!vyresit) setVyresit(null); }, [vyresit]);
   const diteU = (u: Upozorneni) => mimoNavstevu(u) ? undefined : zarizeni.find((d) => d.id === u.zarizeni);
 
   let obsah;
@@ -168,7 +171,7 @@ export function KartaDole({ karta, zarizeni }: { karta: KartaUpozorneni; zarizen
         </p>
         <p className="line-clamp-2 text-[1.5rem] leading-snug">{u.domov ? `Upozornění z domova – ${popisMedvidka(u)}` : u.predchozi ? popisMedvidka(u) : popisNeboNahrada(u)}</p>
         <div>
-          <Button size="lg" icon={<Check className="h-[1.5rem] w-[1.5rem]" />} className={velkeTlacitko} onClick={() => setVyresit(u)}>
+          <Button size="lg" icon={<Check className="h-[1.5rem] w-[1.5rem]" />} className={velkeTlacitko} onClick={() => setVyresit(u.id)}>
             Vyřešeno
           </Button>
         </div>
@@ -206,7 +209,7 @@ export function KartaDole({ karta, zarizeni }: { karta: KartaUpozorneni; zarizen
   return (
     <>
       {obsah}
-      <VyreseniDialog u={vyresit} onClose={() => setVyresit(null)} />
+      <VyreseniDialog key={vyresit?.id} u={vyresit} onClose={() => setVyresit(null)} />
     </>
   );
 }

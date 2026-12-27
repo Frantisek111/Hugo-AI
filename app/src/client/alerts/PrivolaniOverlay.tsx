@@ -8,6 +8,7 @@ import { textChyby, ucet, useUcet } from '../ucty/ucet';
 import { Badge, Button, Dialog, Field, TextInput, cn } from '../ui';
 import { blokovatAplikaci } from '../ui/overlay';
 import { useAlerts } from './AlertsProvider';
+import { useReakce } from './reakce';
 import { BEZ_ZVUKU } from './zvuk';
 import { jakDlouho, mimoNavstevu, popisMedvidka } from './privolani';
 import { ikonaKomponenta, textUpozorneni } from './text';
@@ -31,7 +32,9 @@ function KartaPrivolani({ u, prvni }: { u: Upozorneni; prvni: boolean }) {
   const { zamceno, uzivatel } = useUcet();
   const { jduTam } = useAlerts();
   const ted = useTed();
-  const [busy, setBusy] = useState(false);
+  const [overujiUcet, setOverujiUcet] = useState(false);
+  const reakce = useReakce(u.id, 'jdu');
+  const busy = overujiUcet || !!reakce?.ceka;
   const [overuji, setOveruji] = useState(false);
   const [kod, setKod] = useState('');
   const [chyba, setChyba] = useState<string | undefined>();
@@ -55,9 +58,7 @@ function KartaPrivolani({ u, prvni }: { u: Upozorneni; prvni: boolean }) {
 
   async function jit() {
     if (busy || prilisBrzy()) return;
-    setBusy(true);
     await jduTam(u);
-    setBusy(false);
   }
 
   async function overitAJit(e: FormEvent) {
@@ -67,21 +68,21 @@ function KartaPrivolani({ u, prvni }: { u: Upozorneni; prvni: boolean }) {
       setChyba(jePin ? 'Zadejte čtyřmístný PIN.' : 'Zadejte heslo.');
       return;
     }
-    setBusy(true);
+    setOverujiUcet(true);
     setChyba(undefined);
     try {
       await ucet.odemknout(jePin ? { pin: kod } : { heslo: kod });
     } catch (err) {
       setKod('');
       setChyba(textChyby(err, 'Odemknutí se nezdařilo. Přivolání zatím není převzaté.'));
-      setBusy(false);
+      setOverujiUcet(false);
       return;
     }
     setKod('');
     setOveruji(false);
     // po odemčení se nahraje plný snapshot; „Jdu tam“ se podepíše přihlášeným uživatelem
+    setOverujiUcet(false);
     await jduTam(u);
-    setBusy(false);
   }
 
   return (
@@ -121,6 +122,7 @@ function KartaPrivolani({ u, prvni }: { u: Upozorneni; prvni: boolean }) {
       {u.eskalovano ? <p className="mt-3 font-medium text-danger-ink">{mimoNavstevu(u) ? 'Upozornění zatím nikdo nepřevzal. Vidí ho i správce a všechna oddělení.' : 'Nikdo zatím nejde. Přivolání vidí i správce a všechna oddělení.'}</p> : null}
 
       <div className="mt-5">
+        {reakce?.ceka === false && <p role="alert" className="mb-3 font-medium text-danger-ink">{reakce.chyba}</p>}
         {overuji ? (
           <form onSubmit={(e) => void overitAJit(e)} className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
             <Field label={jePin ? `PIN: ${uzivatel?.jmeno ?? ''}` : `Heslo: ${uzivatel?.jmeno ?? ''}`} error={chyba} className="min-w-0 flex-1 sm:min-w-[12rem]">
@@ -248,23 +250,13 @@ export function PrivolaniOverlay() {
 export function VyreseniDialog({ u, onClose }: { u: Upozorneni | null; onClose: () => void }) {
   const { vyresit } = useAlerts();
   const [poznamka, setPoznamka] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [chyba, setChyba] = useState<string | undefined>();
+  const reakce = useReakce(u?.id, 'vyreseno');
+  const busy = !!reakce?.ceka;
 
-  useEffect(() => {
-    if (u) {
-      setPoznamka('');
-      setChyba(undefined);
-    }
-  }, [u?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => setPoznamka(''), [u?.id]);
 
   async function potvrdit() {
-    if (!u) return;
-    setBusy(true);
-    const ok = await vyresit(u, poznamka);
-    setBusy(false);
-    if (ok) onClose();
-    else setChyba('Nepodařilo se uložit. Zkuste to znovu.');
+    if (u && !busy && await vyresit(u, poznamka)) onClose();
   }
 
   return (
@@ -282,8 +274,9 @@ export function VyreseniDialog({ u, onClose }: { u: Upozorneni | null; onClose: 
       }
     >
       <form onSubmit={(e) => { e.preventDefault(); void potvrdit(); }}>
-        <Field label="Poznámka" error={chyba}>
-          <TextInput value={poznamka} onChange={(e) => setPoznamka(e.target.value)} maxLength={300} autoFocus autoComplete="off" />
+        {reakce?.ceka === false && <p role="alert" className="mb-3 font-medium text-danger-ink">{reakce.chyba}</p>}
+        <Field label="Poznámka">
+          <TextInput readOnly={busy} value={poznamka} onChange={(e) => setPoznamka(e.target.value)} maxLength={300} autoFocus autoComplete="off" />
         </Field>
       </form>
     </Dialog>
