@@ -1,9 +1,8 @@
 import { createHash } from 'node:crypto';
-import { readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { FastifyPluginAsync } from 'fastify';
-import { APP_DIR } from '../paths.js';
 import { requireLocalRequest, sendApiError } from '../routes/stav.js';
+import type { OverenyWeb } from './vydani.js';
 
 const TYPY = new Map([
   ['.html', 'text/html; charset=utf-8'], ['.js', 'text/javascript; charset=utf-8'],
@@ -33,8 +32,10 @@ function politika(html?: string): string {
   ].join('; ');
 }
 
-export const webCentra: FastifyPluginAsync = async (app) => {
-  const dist = path.join(await realpath(APP_DIR), 'dist');
+export const webCentra: FastifyPluginAsync<{ web: OverenyWeb }> = async (app, { web }) => {
+  // Každá instance má jedno ověřené vydání. Oba vstupy mohou mít odlišný skript pro volbu tématu.
+  const politikyStranek = new Map<string, string>();
+  const politikaZdroju = politika();
   app.setErrorHandler((error, _request, reply) => sendApiError(error, reply));
   app.addHook('onRequest', async (request, reply) => {
     reply.header('Cache-Control', 'no-store')
@@ -51,19 +52,20 @@ export const webCentra: FastifyPluginAsync = async (app) => {
     // Seznam povolených cest pracuje s původním zápisem před dekódováním routerem.
     const jmeno = souborPro(request.url.split('?')[0]);
     if (!jmeno) return nenalezeno();
-    const soubor = path.join(dist, jmeno);
     const html = jmeno.endsWith('.html');
-    let obsah: Buffer;
-    try {
-      // Nepovolujeme ani odkazy z dist ven, a to včetně odkazu místo celé složky.
-      if (await realpath(soubor) !== soubor || !(await stat(soubor)).isFile()) return nenalezeno();
-      obsah = await readFile(soubor);
-    } catch (chyba) {
-      if (!html && ['ENOENT', 'ENOTDIR'].includes((chyba as NodeJS.ErrnoException).code ?? '')) return nenalezeno();
+    const obsah = web.soubor(jmeno);
+    if (!obsah?.length) {
+      if (!html) return nenalezeno();
       return reply.code(503).type('text/plain; charset=utf-8').send('Web HUGO Centra není připravený. Ve složce app spusťte npm run build.');
     }
-    reply.header('Content-Security-Policy', politika(html ? obsah.toString('utf8') : undefined));
-    if (!html) reply.header('Cache-Control', 'private, max-age=3600');
+    let csp = politikaZdroju;
+    if (html) {
+      csp = politikyStranek.get(jmeno) ?? politika(obsah.toString('utf8'));
+      politikyStranek.set(jmeno, csp);
+    } else {
+      reply.header('Cache-Control', 'private, max-age=3600');
+    }
+    reply.header('Content-Security-Policy', csp);
     return reply.type(TYPY.get(path.extname(jmeno))!).send(obsah);
   });
 };
