@@ -31,10 +31,10 @@ import RodiceScreen from './screens/Rodice/RodiceScreen';
 
 /** Zámek zruší i formuláře, dialogy v portálech a oznámení ze staré relace. */
 function useRozsahPristupu() {
-  const { uzivatel: u, zamceno, nedostupny } = useUcet();
+  const { uzivatel: u, revizePohledu, zamceno, nedostupny } = useUcet();
   return {
     zamceno,
-    pristup: JSON.stringify([u?.id, u?.role, u?.oddeleni, u?.musi_zmenit_heslo, zamceno, nedostupny]),
+    pristup: JSON.stringify([revizePohledu, u?.id, u?.role, u?.oddeleni, u?.musi_zmenit_heslo, zamceno, nedostupny]),
   };
 }
 

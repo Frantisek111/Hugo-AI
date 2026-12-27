@@ -228,6 +228,9 @@ async function oddeleni(t) {
       zapnuto: api.pacienti.length > 0, pacienti: api.pacienti, dalsi: false, nejednoznacne: false,
     } });
     if (cesta === '/api/upozorneni') return route.fulfill({ json: [] });
+    if (cesta === '/api/upozorneni/a/jdu') return route.fulfill({ json: {
+      ...zkusebniVolani('a'), stav: 'jde', jde_kdo: sestra.jmeno, jde_cas: new Date().toISOString(),
+    } });
     if (cesta.endsWith('/rozhovory')) {
       api.cteni++;
       return route.fulfill({ json: api.prepis });
@@ -727,7 +730,9 @@ test('Zámek odstraní i staré oznámení a pozdní odpověď, přivolání jde
   await page.evaluate(s => window.poPripojeni(s), zive);
   const potvrzeni = page.waitForRequest('**/api/upozorneni/a/jdu');
   for (const cislo of '9356') await tlacitko(vyzva, cislo).click();
-  assert.equal((await potvrzeni).method(), 'POST');
+  const prevzeti = await potvrzeni;
+  assert.equal(prevzeti.method(), 'POST');
+  assert.equal(prevzeti.headers()['x-hugo-pohled'], zive.revize_pohledu);
   await expect(page.getByText('Medvídek je volný')).toBeVisible();
   await expect(page.locator('body')).not.toContainText(/Tobiáš|držet|Soukrom/);
 });
@@ -785,4 +790,30 @@ test('Po zamčení během prvního přihlášení je možné nejdřív odemknout
   await page.reload();
   await expect(tlacitko(page, 'Odemknout')).toBeVisible();
   await expect(page.getByLabel('Nové heslo')).toHaveCount(0);
+});
+
+test('Po PINu zůstane nepotvrzené převzetí u správného přivolání', async t => {
+  const { page, api, snapshot } = await oddeleni(t);
+  const a = zkusebniVolani('a');
+  const vyzva = page.getByRole('alertdialog');
+  const chyba = vyzva.getByText(/^Centrum nepotvrdilo převzetí/);
+  let odeslano = 0;
+  await page.route('**/api/upozorneni/a/jdu', route => {
+    odeslano++;
+    return route.fulfill({ status: 204 });
+  });
+  api.zamceno = true;
+  await snapshot({ ...zive, zarizeni: [], zamceno: true, upozorneni: [a] });
+  await expect(vyzva.getByText('Podrobnosti se zobrazí po odemknutí.')).toBeVisible();
+  await page.waitForTimeout(850);
+  await tlacitko(vyzva, 'Jdu tam').click();
+  await page.evaluate(s => window.poPripojeni(s), { ...zive, upozorneni: [a] });
+  for (const cislo of '9356') await tlacitko(vyzva, cislo).click();
+  await expect(chyba).toBeVisible();
+  await expect(tlacitko(vyzva, 'Jdu tam')).toBeEnabled();
+  await obrazovka(page, 'nepotvrzene-prevzeti');
+  await snapshot({ ...zive, upozorneni: [zkusebniVolani('b')] });
+  await expect(vyzva).toBeVisible();
+  await expect(chyba).toHaveCount(0);
+  assert.equal(odeslano, 1);
 });

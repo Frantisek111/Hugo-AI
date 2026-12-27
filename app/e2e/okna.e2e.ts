@@ -131,6 +131,13 @@ test('zámek zruší rozepsanou poznámku i fokus vyřízení, trvající přivo
   await expect(okno).toHaveCount(0);
   await vyresit.click();
   await expect(okno.getByLabel('Poznámka')).toHaveValue('');
+  await page.route('**/api/upozorneni/zkouska/vyreseno', (r) => r.fulfill({
+    status: 409, json: { chyba: 'Upozornění už bylo vyřešeno.' },
+  }));
+  await okno.getByLabel('Poznámka').fill('Další zpráva');
+  await okno.getByRole('button', { name: 'Vyřešeno' }).click();
+  await expect(okno.getByRole('alert')).toHaveText('Upozornění už bylo vyřešeno.');
+  await expect(okno.getByLabel('Poznámka')).toHaveValue('Další zpráva');
 });
 
 for (const mobil of [false, true]) {
@@ -196,8 +203,28 @@ for (const mobil of [false, true]) {
     await expect(volani.getByRole('button', { name: 'Přebírám' })).toBeVisible();
     expect(await volani.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
 
+    // Chybějící potvrzení nesmí schovat volání. Opakování vyvolá až další stisk.
+    let pokusy = 0;
+    await page.route('**/api/upozorneni/zkouska-stare/jdu', (r) => {
+      pokusy++;
+      return pokusy === 1 ? r.fulfill({ status: 204 }) : r.fulfill({
+        status: 409, json: { chyba: 'Upozornění už bylo převzato.' },
+      });
+    });
+    await page.waitForTimeout(850); // ochrana proti nechtěnému převzetí při psaní
+    const prevzit = volani.getByRole('button', { name: 'Přebírám' });
+    await prevzit.click();
+    await expect(volani.getByRole('alert')).toContainText('Centrum nepotvrdilo převzetí.');
+    await expect(prevzit).toBeEnabled();
+    expect(pokusy).toBe(1);
+    expect(await volani.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await page.screenshot({ path: test.info().outputPath('potvrzeni.png') });
+    await prevzit.click();
+    await expect(volani.getByRole('alert')).toHaveText('Upozornění už bylo převzato.');
+    expect(pokusy).toBe(2);
     await page.evaluate(() => window.dispatchEvent(new Event('zkusebni-predani')));
     await expect(volani).toContainText('Návštěva neověřena');
+    await expect(volani).not.toContainText('Upozornění už bylo převzato.');
     await expect(volani).toContainText('Ověřte, odkud upozornění přišlo.');
     await expect(volani).not.toContainText(/Anežka|Anička|Bruno|Dřívější návštěva|pokoj 8|pokoj 9/);
     await expect(volani.getByRole('button', { name: 'Přebírám' })).toBeVisible();

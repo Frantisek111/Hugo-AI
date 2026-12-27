@@ -153,3 +153,69 @@ describe('česká odezva pro Centrum a mobil', () => {
     } finally { odhlasit(); }
   });
 });
+
+describe('potvrzení upozornění', () => {
+  const cas = '2026-03-03T08:30:00Z';
+  const u = {
+    id: 'a', zarizeni: 'bruno', nazev_zarizeni: 'Bruno', umisteni: 'Pokoj 1', cas,
+    uroven: 'nalehave', popis: '', citace: '', zdroj: 'medvidek', volat: true, eskalovano: false, ponechat: false,
+  };
+  const prijato = { ...u, stav: 'jde', jde_kdo: 'Eva', jde_cas: cas };
+  const vyreseno = { ...prijato, stav: 'vyreseno', vyreseno_kdo: 'Eva', vyreseno_cas: cas, poznamka: 'Hotovo' };
+
+  it('přijme odpovídající změnu se jménem a časem ze serveru', async () => {
+    const sit = vi.fn().mockResolvedValueOnce(Response.json(prijato))
+      .mockResolvedValueOnce(Response.json(vyreseno))
+      .mockResolvedValueOnce(Response.json({ ...vyreseno, ponechat: true }));
+    vi.stubGlobal('fetch', sit);
+    await expect(api.jduTam('a')).resolves.toEqual(prijato);
+    await expect(api.vyreseno('a', '  Hotovo  ')).resolves.toEqual(vyreseno);
+    await expect(api.ponechat('a', true)).resolves.toEqual({ ...vyreseno, ponechat: true });
+    expect(sit.mock.calls.map(([url, o]) => [url, o.method, o.body])).toEqual([
+      ['/api/upozorneni/a/jdu', 'POST', undefined],
+      ['/api/upozorneni/a/vyreseno', 'POST', '{"poznamka":"Hotovo"}'],
+      ['/api/upozorneni/a/ponechat', 'POST', '{"ponechat":true}'],
+    ]);
+  });
+
+  it('bez stejného ID, podpisu, času a výsledku nehlásí úspěch', async () => {
+    for (const data of [null, {}, { ...prijato, id: 'b' }, vyreseno, { ...prijato, jde_kdo: ' ' }, { ...prijato, jde_cas: 'x' }]) {
+      vi.stubGlobal('fetch', async () => Response.json(data));
+      await expect(api.jduTam('a')).rejects.toThrow(/^Centrum nepotvrdilo převzetí/);
+    }
+    for (const data of [prijato, { ...vyreseno, vyreseno_kdo: undefined }, { ...vyreseno, poznamka: 'Jiná' }]) {
+      vi.stubGlobal('fetch', async () => Response.json(data));
+      await expect(api.vyreseno('a', 'Hotovo')).rejects.toThrow(/^Centrum nepotvrdilo změnu/);
+    }
+    vi.stubGlobal('fetch', async () => Response.json(vyreseno));
+    await expect(api.ponechat('a', true)).rejects.toThrow(/Ponechat pro hlášení/);
+    vi.stubGlobal('fetch', async () => new Response(null, { status: 204 }));
+    await expect(api.jduTam('a')).rejects.toThrow(/^Centrum nepotvrdilo převzetí/);
+  });
+
+  it.each(['hlavičky', 'tělo'])('neopakujeme zápis po neúplné odpovědi (%s)', async (kde) => {
+    vi.useFakeTimers();
+    const ceka = new Promise<never>(() => {});
+    const sit = vi.fn().mockResolvedValue(kde === 'hlavičky' ? ceka : { status: 200, ok: true, json: () => ceka });
+    vi.stubGlobal('fetch', sit);
+    const vysledek = expect(api.jduTam('a')).rejects.toMatchObject({
+      status: 408, message: expect.stringContaining('Ověřte s ostatními na oddělení'),
+    });
+    await vi.advanceTimersByTimeAsync(10_000);
+    await vysledek;
+    expect(sit.mock.calls[0][1].signal.aborted).toBe(true);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(sit).toHaveBeenCalledOnce();
+  });
+
+  it('vysvětlí souběžné potvrzení a nezobrazí cizí údaje z chybové odpovědi', async () => {
+    for (const chyba of ['Upozornění už bylo převzato.', 'Upozornění už bylo vyřešeno.']) {
+      vi.stubGlobal('fetch', async () => Response.json({ chyba, poznamka: 'soukromá' }, { status: 409 }));
+      await expect(api.jduTam('a')).rejects.toMatchObject({ status: 409, message: chyba });
+    }
+    for (const status of [409, 502]) {
+      vi.stubGlobal('fetch', async () => Response.json({ chyba: 'soukromá' }, { status }));
+      await expect(api.jduTam('a')).rejects.toThrow(/^Centrum nepotvrdilo převzetí/);
+    }
+  });
+});

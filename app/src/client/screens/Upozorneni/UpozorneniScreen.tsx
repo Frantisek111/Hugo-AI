@@ -175,6 +175,7 @@ function Seznam() {
       {sekce('u-info', 'Informace bez převzetí', informace)}
       {sekce('u-hotova', 'Vyřešená a přečtená', hotova)}
       <VyreseniDialog
+        key={vybrane?.id}
         u={vybrane}
         onClose={() => {
           setVyresit(null);

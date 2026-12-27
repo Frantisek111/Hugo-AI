@@ -1,5 +1,5 @@
 /** Upozornění: co čeká na reakci, kam už někdo jde a co je vyřešené. Plný text načítá server jen přihlášeným. */
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Check, DoorOpen, Hand, MessageSquareText } from 'lucide-react';
 import { UROVEN_POPIS, type Upozorneni } from '@shared/udalosti';
@@ -10,8 +10,8 @@ import { ikonaKomponenta, textUpozorneni } from '@client/alerts/text';
 import { relativniCas } from '@client/lib/format';
 import { hhmm } from '../lib/stav';
 import { jePrivolani, seradit, useUpozorneni } from '../lib/upozorneni';
-import { List, Prepinac, Tlacitko, useOznam } from '../ui/prvky';
-import { Pruhy } from './Volani';
+import { Prepinac, Tlacitko, useOznam } from '../ui/prvky';
+import { Pruhy, VyreseniList } from './Volani';
 
 const ZDROJ = { medvidek: 'Zachytil medvídek', klasifikator: 'Zachytila kontrola v centru', oba: 'Zachytil medvídek i kontrola v centru' } as const;
 
@@ -100,32 +100,6 @@ function Polozka({ u, onZmena, onVyresit }: { u: Upozorneni; onZmena: () => void
   );
 }
 
-function VyresitList({ u, onZavrit }: { u: Upozorneni | null; onZavrit: (zmena: boolean) => void }) {
-  const { vyresit } = useUpozorneni();
-  const [poznamka, setPoznamka] = useState('');
-  const [busy, setBusy] = useState(false);
-  useEffect(() => setPoznamka(''), [u?.id]);
-  return (
-    <List
-      otevreno={u != null}
-      onZavrit={() => onZavrit(false)}
-      nadpis={u?.domov ? 'Vyřešit upozornění z domova' : 'Vyřešeno'}
-      popis={u ? `${popisMedvidka(u)}. Nepovinná poznámka se uloží k upozornění.` : undefined}
-      pata={
-        <>
-          <Tlacitko onClick={() => onZavrit(false)}>Zrušit</Tlacitko>
-          <Tlacitko varianta="primarni" nacita={busy} onClick={async () => { if (!u) return; setBusy(true); const ok = await vyresit(u, poznamka); setBusy(false); if (ok) onZavrit(true); }}>Vyřešeno</Tlacitko>
-        </>
-      }
-    >
-      <div className="pole">
-        <label htmlFor="poznamka-upozorneni">Poznámka</label>
-        <textarea id="poznamka-upozorneni" className="vstup" rows={3} maxLength={300} value={poznamka} onChange={(e) => setPoznamka(e.target.value)} />
-      </div>
-    </List>
-  );
-}
-
 export default function UpozorneniScreen() {
   const { vsechna } = useUpozorneni();
   const { seznam, chyba, nacist } = useSeznamUpozorneni(vsechna, seradit);
@@ -166,7 +140,7 @@ export default function UpozorneniScreen() {
         {sekce('u-informace', 'Informace a tiché záznamy', informace)}
         {sekce('u-hotova', 'Vyřešené a přečtené', hotova)}
       </main>
-      <VyresitList u={vybrane} onZavrit={(zmena) => { setVyresit(null); if (zmena) void nacist(); }} />
+      <VyreseniList key={vybrane?.id} u={vybrane} onZavrit={(zmena) => { setVyresit(null); if (zmena) void nacist(); }} />
     </>
   );
 }
