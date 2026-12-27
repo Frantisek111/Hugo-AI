@@ -63,9 +63,9 @@ export function aktivaceRodice(raw: unknown, puvodni: UcetRodiceSestra): Aktivac
 const Predani = Pujceny.extend({ zarizeni: Device.shape.id }).refine(platiZapujcka);
 
 /** Datum posuzuje Centrum podle svého kalendáře. Pásmo tabletu ani telefonu ho nemění. */
-export function potvrzenaZapujcka(raw: unknown, id: string, ucet: UcetRodiceSestra, den: string): Zapujcka | null {
+export function potvrzenaZapujcka(raw: unknown, cil: Pick<Device, 'id' | 'nazev'>, ucet: UcetRodiceSestra, den: string): Zapujcka | null {
   const r = Predani.safeParse(raw);
   if (!r.success) return null;
   const { zarizeni, ...z } = r.data;
-  return id === zarizeni && patri(z, ucet) && z.den === den && !z.vyprsela ? z : null;
+  return cil.id === zarizeni && z.nazev === cil.nazev && patri(z, ucet) && z.den === den && !z.vyprsela ? z : null;
 }

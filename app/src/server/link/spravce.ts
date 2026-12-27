@@ -451,8 +451,9 @@ export class SpravceSpojeni implements Link {
 
   private shodnaNavsteva(d: Device) {
     const n = this.d.f2.navstevy.aktivni(d.id);
-    return n && n.zarizeni === d.id && n.oddeleni === d.oddeleni && n.dite_jmeno === d.CHILD_NAME
-      && n.dite_vek === d.CHILD_AGE && n.vysetreni === d.PROCEDURE ? n : undefined;
+    return n && n.zarizeni === d.id && n.oddeleni === d.oddeleni
+      && n.nazev_zarizeni === d.nazev && n.umisteni === d.umisteni
+      && n.dite_jmeno === d.CHILD_NAME && n.dite_vek === d.CHILD_AGE && n.vysetreni === d.PROCEDURE ? n : undefined;
   }
 
   private konfigurace(spoj: Spoj, d: Device, dosud?: ConfigZprava): ConfigZprava {

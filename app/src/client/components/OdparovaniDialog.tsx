@@ -43,7 +43,7 @@ export function OdparovaniDialog({ cil, zavrit, poOdparovani }: {
   useLayoutEffect(() => {
     if (blokace && !busy) {
       setChyba(blokace);
-      zrusit.current?.focus();
+      if (!document.querySelector('[role="alertdialog"]')) zrusit.current?.focus();
     }
   }, [blokace, busy]);
 

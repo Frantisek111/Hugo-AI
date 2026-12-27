@@ -10,6 +10,7 @@ import { Device, type HistoryEntry, type Settings, type SettingsPatch, type Snap
 import { z } from 'zod';
 import type { StavUceni, VerzeLekci } from '@shared/uceni';
 import { VOICE_ID_VZOR, type HlasOddeleni, type SeznamHlasu } from '@shared/hlas';
+import { cilPredani, type CilPredani } from '@shared/predani';
 import type { CilZapujcky, NovyUcetRodice, UcetRodiceSestra, Zapujcka } from '@shared/domov';
 import { hlavickyPohledu, jinyPohled, revizePohledu } from './ucty/pohled';
 import { potvrzenaUprava } from './lib/upravaZarizeni';
@@ -518,8 +519,8 @@ export const api = {
     potvrzenyZapis('POST', `/api/zarizeni/${e(id)}/odparovat`, { mac, puvodni }, 12_000,
       'Centrum nepotvrdilo odpárování. Než medvídka předáte, zkontrolujte jeho přístup v seznamu medvídků.', jenPotvrzeni, signal),
   /** FÁZE 5: jazyk dítěte jde ve „vydat“ (výchozí cs) */
-  vydat: (id: string, req: VydatRequest, { mac, oddeleni }: Pick<Device, 'mac' | 'oddeleni'>) =>
-    prikazMedvidkovi(id, 'vydat', { ...req, cil: { mac, oddeleni } }),
+  vydat: (id: string, req: VydatRequest, vybrany: CilPredani) =>
+    prikazMedvidkovi(id, 'vydat', { ...req, cil: cilPredani(vybrany) }),
   /** Oba údaje patří k okamžiku otevření potvrzení, i když ještě nebyla přiřazena návštěva. */
   vratit: (id: string, navsteva: string | null, revize_vraceni: string) =>
     prikazMedvidkovi(id, 'vratit', { navsteva, revize_vraceni }),
@@ -584,13 +585,15 @@ export const api = {
     smazat: ({ id, revize }: UcetRodiceSestra, signal: AbortSignal) =>
       potvrzenyZapis('DELETE', `/api/domov/ucty/${e(id)}`, { revize }, 20_000,
         'Centrum nepotvrdilo smazání účtu. Zkontrolujte seznam účtů rodičů.', jenPotvrzeni, signal),
-    pujcit: async ({ id, mac, oddeleni }: CilZapujcky & { id: string }, ucet: UcetRodiceSestra, den: string, signal: AbortSignal) => {
-      if (!mac || !oddeleni || oddeleni !== ucet.oddeleni || ucet.zarizeni || !ucet.pripojen || ucet.zamceno_do) {
+    pujcit: async (vybrany: CilZapujcky & { id: string }, ucet: UcetRodiceSestra, den: string, signal: AbortSignal) => {
+      const { id } = vybrany;
+      const cil = cilPredani(vybrany);
+      if (!cil.mac || !cil.oddeleni || cil.oddeleni !== ucet.oddeleni || ucet.zarizeni || !ucet.pripojen || ucet.zamceno_do) {
         throw new ApiChyba(409, { chyba: 'Před předáním zkontrolujte účet a vyberte spárovaného medvídka ze stejného oddělení.' });
       }
-      return potvrzenyZapis('POST', `/api/zarizeni/${e(id)}/domov`, { ucet: ucet.id, revize: ucet.revize, do: den, cil: { mac, oddeleni } }, 20_000,
+      return potvrzenyZapis('POST', `/api/zarizeni/${e(id)}/domov`, { ucet: ucet.id, revize: ucet.revize, do: den, cil }, 20_000,
         'Centrum nepotvrdilo zápůjčku. Medvídka zatím nepředávejte. Zkontrolujte přehled zápůjček.',
-        (raw) => potvrzenaZapujcka(raw, id, ucet, den), signal);
+        (raw) => potvrzenaZapujcka(raw, { id, nazev: cil.nazev }, ucet, den), signal);
     },
     vratit: (id: string, { ucet, od }: Zapujcka, signal: AbortSignal) =>
       potvrzenyZapis('POST', `/api/zarizeni/${e(id)}/domov/konec`, { ucet, od }, 20_000,

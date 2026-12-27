@@ -79,9 +79,9 @@ export function TerminNavstevy({ zadani, moznosti, iso, chyba, disabled, onChang
               {chyba && chybaPole === 'poradi' && <p id={id + '-chyba'} role="alert" className="text-sm font-medium text-danger-ink">{chyba}</p>}
             </fieldset>
           )}
-          <p role="status" className="text-sm text-text-muted">
+          <p role="status" className="text-sm text-text-muted empty:hidden">
             {iso ? <time dateTime={iso}>{popis(iso)}{zadani.poradi === 'prvni' ? ' · letní čas' : zadani.poradi === 'druhy' ? ' · zimní čas' : ''}</time>
-              : 'Můžete psát i bez oddělovačů, například 06052027 a 0930.'}
+              : !chyba && !opakovani ? 'Můžete psát i bez oddělovačů, například 06052027 a 0930.' : null}
           </p>
         </div>}
       </div>

@@ -1,5 +1,6 @@
 import { useLayoutEffect, useState } from 'react';
 import type { CilZapujcky, UcetRodiceSestra, Zapujcka } from '@shared/domov';
+import { cilPredani } from '@shared/predani';
 import { api } from '../../api';
 import { usePohledy } from '../../hooks/usePohledy';
 import { isoDatum } from '../../lib/termin';
@@ -16,7 +17,7 @@ export function Predani({ ucet, zapujcka, stav, overeno, obnovit, zavrit, kontro
 }) {
   const { pohledy } = usePohledy();
   const volni = proRodinu(pohledy, ucet.oddeleni, stav);
-  const [cil, setCil] = useState<CilZapujcky & { id: string; nazev: string; umisteni: string }>();
+  const [cil, setCil] = useState<CilZapujcky & { id: string }>();
   const id = cil?.id ?? '';
   const [datum, setDatum] = useState(() => ceskyDen(stav.vychoziDo));
   const den = isoDatum(datum);
@@ -111,7 +112,7 @@ export function Predani({ ucet, zapujcka, stav, overeno, obnovit, zavrit, kontro
               }))}
               placeholder="Vyberte medvídka" onChange={(volba) => {
                 const d = volni.find((p) => p.device.id === volba)?.device;
-                setCil(d && { id: d.id, mac: d.mac, oddeleni: d.oddeleni, nazev: d.nazev, umisteni: d.umisteni });
+                setCil(d && { id: d.id, ...cilPredani(d) });
               }} />
           </Field>
           <Field label="Vrátit do" error={chybaDne}>

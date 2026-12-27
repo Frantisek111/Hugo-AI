@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { jednotkaVeku, popisPacienta } from '../../iris/pacient';
 import { usePacienti } from '../../iris/usePacienti';
 import { VyhledatDite } from '../../iris/VyhledatDite';
@@ -42,10 +42,14 @@ export function NovaNavstevaDialog({ oddeleni, vychoziOddeleni, onClose, onHotov
   const [chyby, setChyby] = useState<Partial<Record<keyof NovaNavsteva, string>>>({});
 
   const zameritChybu = useRef(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!zameritChybu.current) return;
     zameritChybu.current = false;
-    document.getElementById(formId)?.querySelector<HTMLElement>('[aria-invalid="true"]:not(:disabled)')?.focus();
+    const pole = document.getElementById(formId)?.querySelector<HTMLElement>('[aria-invalid="true"]:not(:disabled)');
+    if (!pole || pole.closest('[inert]') || document.querySelector('[role="alertdialog"]')) return;
+    // Po otevření klávesnice nechat prostor také pro vysvětlení pod chybným polem.
+    pole.focus({ preventScroll: true });
+    pole.scrollIntoView({ block: 'center', inline: 'nearest' });
   }, [chyby, formId]);
 
   const dostupne = spojeni === 'pripojeno';

@@ -1,5 +1,6 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Play } from 'lucide-react';
+import { cilPredani, stejnyCil } from '@shared/predani';
 import type { Device } from '@shared/schema';
 import type { Navsteva } from '@shared/vysetreni';
 import { ApiChyba } from '../api';
@@ -57,6 +58,7 @@ function Vydani({ onClose, zarizeni: predvolba, volni, navsteva, onHotovo }: Vyd
   });
   const [chyby, setChyby] = useState<Chyby>({});
   const [busy, setBusy] = useState(false);
+  const [zastaveno, zastavit] = useState('');
   const [hledat, setHledat] = useState('');
 
   const nadpisy = useRef<Record<Krok, HTMLHeadingElement | null>>({ 1: null, 2: null, 3: null });
@@ -71,10 +73,10 @@ function Vydani({ onClose, zarizeni: predvolba, volni, navsteva, onHotovo }: Vyd
   const vybrana = seznam?.find((n) => n.id === idNavstevy);
   const nabidka = vybrana ? dostupni.filter((p) => p.device.oddeleni === vybrana.oddeleni) : dostupni;
   const puvodni = snapshot?.zarizeni.find((d) => d.id === cil?.id);
-  const jinyCil = Boolean(cil && snapshot && (!puvodni || puvodni.mac !== cil.mac || puvodni.oddeleni !== cil.oddeleni
+  const jinyCil = Boolean(cil && snapshot && (!puvodni || !stejnyCil(puvodni, cil)
     || pohledZarizeni(puvodni, snapshot).vydan));
-  const vybrany = cil && nabidka.find((p) => p.device.id === f.medvidek
-    && cil.mac === p.device.mac && cil.oddeleni === p.device.oddeleni)?.device;
+  const vybrany = cil && !zastaveno && nabidka.find((p) => p.device.id === f.medvidek
+    && cil.id === p.device.id && stejnyCil(p.device, cil))?.device;
   const cekajici = (seznam ?? []).filter((n) => n.oddeleni === vybrany?.oddeleni);
   const nemocnice = usePacienti(!vychozi && spojeno ? vybrany?.oddeleni : undefined);
   const detiOddeleni = nemocnice.pacienti;
@@ -88,7 +90,14 @@ function Vydani({ onClose, zarizeni: predvolba, volni, navsteva, onHotovo }: Vyd
     || (vybrana.dite_jmeno ?? '') !== f.jmeno || (vybrana.dite_vek ?? '') !== f.vek
     || vybrana.vysetreni !== f.vysetreni || (cil && vybrana.oddeleni !== cil.oddeleni)
     || (vybrana.fhir_patient || undefined) !== zdroj.fhir));
-  const nepristupne = !spojeno || jinyCil || hledaSe || zmena || jineOddeleni || Boolean(idNavstevy && (!seznam || chyba)) || Boolean(f.medvidek && !vybrany);
+  const zmenaVyberu = jinyCil ? 'Vybraný medvídek se mezitím změnil nebo už není volný. Zkontrolujte přehled a zvolte medvídka znovu.'
+    : zmena ? 'Návštěva se mezitím změnila nebo už nečeká na vydání. Zkontrolujte seznam návštěv.' : '';
+  // Návrat dřívějšího snímku nesmí obnovit osobní údaje. Vlastní vydání může změnit místo dříve než dorazí odpověď.
+  useLayoutEffect(() => {
+    if (!busy && zmenaVyberu && !zastaveno) zastavit(zmenaVyberu);
+  }, [busy, zmenaVyberu, zastaveno]);
+
+  const nepristupne = !spojeno || Boolean(zastaveno || zmenaVyberu) || hledaSe || jineOddeleni || Boolean(idNavstevy && (!seznam || chyba)) || Boolean(f.medvidek && !vybrany);
 
   useEffect(obnovit, [obnovit]);
 
@@ -151,7 +160,7 @@ function Vydani({ onClose, zarizeni: predvolba, volni, navsteva, onHotovo }: Vyd
 
   async function odeslat() {
     const spatne = prvniNeplatnyKrok(f, kontext);
-    if (spatne !== null || !vybrany) {
+    if (spatne !== null || !vybrany || !cil) {
       const k = spatne ?? 1;
       if (k !== krok) naKrok(k);
       setChyby(chybyKroku(k, f, kontext));
@@ -161,14 +170,15 @@ function Vydani({ onClose, zarizeni: predvolba, volni, navsteva, onHotovo }: Vyd
     setBusy(true);
     setChyby({});
     try {
-      await predani.predat(vybrany, { vydat: teloVydani(f) });
+      const vydat = teloVydani(f);
+      await predani.predat(cil, { vydat });
       if (!formular.current) return;
       if (idNavstevy) vyradit(idNavstevy);
       onClose();
       const ted = aktualniZiveUdaje().snapshot;
       const d = ted?.zarizeni.find((d) => d.id === vybrany.id);
       const n = ted?.navstevy?.[vybrany.id];
-      if (d && d.mac === vybrany.mac && d.oddeleni === vybrany.oddeleni
+      if (d && stejnyCil(d, { ...cilPredani(cil), umisteni: vydat.umisteni ?? cil.umisteni })
         && (!n || ((!idNavstevy || n.id === idNavstevy) && d.CHILD_NAME === f.jmeno.trim() && d.CHILD_AGE === f.vek.trim()))) {
         onHotovo?.(vybrany.id);
       }
@@ -187,23 +197,22 @@ function Vydani({ onClose, zarizeni: predvolba, volni, navsteva, onHotovo }: Vyd
     }
   }
 
-  if (!busy && (jinyCil || zmena)) {
+  if (!busy && (zastaveno || zmenaVyberu)) {
     return (
       <Dialog open onClose={onClose} title="Zkontrolujte výběr" size="sm" footer={<Button key="zmena-vyberu" onClick={onClose} autoFocus>Zavřít</Button>}>
-        <p role="alert">{jinyCil ? 'Vybraný medvídek se mezitím změnil nebo už není volný. Zkontrolujte přehled a zvolte medvídka znovu.'
-          : 'Návštěva se mezitím změnila nebo už nečeká na vydání. Zkontrolujte seznam návštěv.'}</p>
+        <p role="alert">{zastaveno || zmenaVyberu}</p>
       </Dialog>
     );
   }
-
-  const medvidekText = vybrany ? `${vybrany.nazev}${vybrany.umisteni ? `, ${vybrany.umisteni}` : ''}` : '';
 
   return (
     <Dialog
       open
       onClose={() => { if (!busy) onClose(); }}
       title={zarizeni ? `Vydat: ${zarizeni.nazev}` : 'Vydat medvídka'}
-      description={vychozi ? vychozi.oddeleni : 'Zkontrolujte dítě, medvídka a vyšetření před předáním.'}
+      description={krok === 3 ? undefined : zarizeni
+        ? [zarizeni.id, zarizeni.oddeleni, zarizeni.umisteni].filter(Boolean).join(' · ')
+        : vychozi?.oddeleni ?? 'Zkontrolujte dítě, medvídka a vyšetření před předáním.'}
       size="lg"
       footer={
         <>
@@ -292,8 +301,7 @@ function Vydani({ onClose, zarizeni: predvolba, volni, navsteva, onHotovo }: Vyd
               <KrokProfil
                 f={f}
                 chyby={chyby}
-                medvidek={zarizeni ? '' : medvidekText}
-                zarizeniId={f.medvidek || undefined}
+                medvidek={cil}
                 onProfil={(profil) => setF((p) => p.zdroj === f.zdroj && p.medvidek === f.medvidek && p.vysetreni === f.vysetreni
                   ? { ...p, profil, profilSchvalen: false } : p)}
                 onSchvaleni={(profilSchvalen) => setF((p) => p === f ? { ...p, profilSchvalen } : p)}

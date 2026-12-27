@@ -11,7 +11,7 @@ const ucet = {
   ...novy, id, revize, vytvoreno: '2031-02-01T10:00:00Z', pripojen: false, aktivace_do: null, zarizeni: null,
 };
 const aktivni = { ...ucet, pripojen: true };
-const cil = { id: 'hugo-01', mac: '02:00:00:00:00:01', oddeleni: novy.oddeleni };
+const cil = { id: 'hugo-01', mac: '02:00:00:00:00:01', oddeleni: novy.oddeleni, nazev: 'Bruno', umisteni: 'Pokoj 12' };
 const zapujcka = {
   ...novy, ucet: id, nazev: 'Bruno', online: true, pripraven: true, vyprsela: false,
   od: '2031-02-02T10:00:00.000Z', do: '2031-02-16T22:59:59.999Z', den: '2031-02-16',
@@ -100,17 +100,20 @@ describe('potvrzení zápisu pro konkrétní rodinu', () => {
     }
   });
 
-  it('při předání posílá pouze původní adresu, oddělení, účet, revizi a sjednaný den', async () => {
+  it('při předání posílá původní výběr bez soukromých poznámek a ověří medvídka, účet i sjednaný den', async () => {
     const sit = jednou(Response.json(predani));
-    const vybrany = { ...cil, nazev: 'Bruno', poznamka: 'Soukromá poznámka' };
+    const vybrany = { ...cil, poznamka: 'Soukromá poznámka' };
     await expect(api.domov.pujcit(vybrany, aktivni, predani.den, signal())).resolves.toEqual(zapujcka);
     const [url, volby] = sit.mock.calls[0];
     expect(url).toBe('/api/zarizeni/hugo-01/domov');
     expect(volby.headers.get('X-Hugo-Pohled')).toBe(pohled);
     expect(volby.redirect).toBe('error');
-    expect(JSON.parse(volby.body)).toEqual({ ucet: id, revize, do: predani.den, cil: { mac: cil.mac, oddeleni: cil.oddeleni } });
+    expect(JSON.parse(volby.body)).toEqual({
+      ucet: id, revize, do: predani.den,
+      cil: { mac: cil.mac, oddeleni: cil.oddeleni, nazev: cil.nazev, umisteni: cil.umisteni },
+    });
     for (const zmena of [{ ucet: jina }, { oddeleni: 'EKG' }, { jmeno: 'Jana' }, { dite: 'Jana' }, { den: prehled.dnes },
-      { zarizeni: 'hugo-02' }, { zarizeni: undefined }, { od: predani.do }, { vyprsela: true }, { online: 'ano' }]) {
+      { zarizeni: 'hugo-02' }, { nazev: 'Eda' }, { zarizeni: undefined }, { od: predani.do }, { vyprsela: true }, { online: 'ano' }]) {
       jednou(Response.json({ ...predani, ...zmena }));
       await expect(api.domov.pujcit(cil, aktivni, predani.den, signal()))
         .rejects.toMatchObject({ status: 0, message: expect.stringContaining('Medvídka zatím nepředávejte') });

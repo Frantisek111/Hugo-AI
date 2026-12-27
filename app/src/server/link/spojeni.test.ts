@@ -888,7 +888,11 @@ describe('automatický config v produkci', () => {
     expect(await m.cekej('config')).toEqual({ typ: 'config', hlasitost: 37 });
   });
 
-  it('po připojení čeká config i odložené vydání na shodu s návštěvou', async () => {
+  it.each([
+    { rozdil: 'vyšetření', zmena: { vysetreni: 'uzv' as const } },
+    { rozdil: 'místnost', zmena: { umisteni: 'pokoj 15' } },
+    { rozdil: 'označení medvídka', zmena: { nazev_zarizeni: 'Medvídek Eda' } },
+  ])('po připojení čeká config i odložené vydání na shodu s návštěvou – $rozdil', async ({ zmena }) => {
     const { t, m, token } = await pripojit();
     await m.odpoj();
     await az(() => !t.spravce.pripojeno(id));
@@ -900,7 +904,7 @@ describe('automatický config v produkci', () => {
     await az(() => !t.spravce.pripojeno(id));
     t.f2.navstevy.vydat(navsteva);
     await t.spravce.prikaz(id, vydani);
-    t.f2.navstevy.upravit(id, { vysetreni: 'uzv' });
+    t.f2.navstevy.upravit(id, zmena);
     const druhy = await t.pripoj();
     druhy.hello({ token });
     bezDitete(await druhy.cekej('config'));
@@ -908,7 +912,9 @@ describe('automatický config v produkci', () => {
     expect(await druhy.cekej('config')).toEqual({ typ: 'config', hlasitost: 38 });
     expect(druhy.vse.some((z) => z.typ === 'prikaz')).toBe(false);
     expect(t.spravce.spojeni(id)?.nepotvrzeno).toBe('vydat');
-    t.f2.navstevy.upravit(id, { vysetreni: 'ekg' });
+    t.f2.navstevy.upravit(id, {
+      vysetreni: navsteva.vysetreni, nazev_zarizeni: navsteva.nazev_zarizeni, umisteni: navsteva.umisteni,
+    });
     expect(await druhy.cekej('config')).toEqual({ typ: 'config', ...udaje });
     const treti = await t.pripoj();
     treti.hello({ token });

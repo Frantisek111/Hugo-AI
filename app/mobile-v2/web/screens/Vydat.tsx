@@ -1,6 +1,7 @@
 /** Vydání volného medvídka k návštěvě, z nemocničního systému nebo ručně. */
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { ChevronRight, RefreshCw, Search, UserPlus } from 'lucide-react';
+import { cilPredani, stejnyCil, type CilPredani } from '@shared/predani';
 import { JAZYKY, JAZYK_POPIS } from '@shared/protokol';
 import { PROCEDURA_POPIS, PROCEDURY } from '@shared/schema';
 import { datumNarozeni } from '@client/iris/pacient';
@@ -117,20 +118,22 @@ function Vydani({ zarizeniId, oddeleni, predani, onZavrit }: Omit<Props, 'otevre
     .filter((p) => (!oddeleni || p.device.oddeleni === oddeleni) && !predani.blokovane.has(p.device.id) && volny(p))
     .map((p) => p.device).sort(porovnatMisto), [povoleni, oddeleni, predani.blokovane]);
   const prvni = zarizeniId ? volni.find((d) => d.id === zarizeniId) : volni[0];
-  const [f, setF] = useState(() => novyFormular(prvni?.id ?? '', prvni?.PROCEDURE, prvni?.umisteni ?? ''));
-  const [oddeleniMedvidka, setOddeleniMedvidka] = useState(prvni?.oddeleni);
-  const [mac, setMac] = useState(prvni?.mac);
+  // medvidek a cil patří k jednomu výběru. Místnost po vydání může sestra upravit samostatně.
+  const [f, setF] = useState<Formular & { cil?: CilPredani }>(() => ({
+    ...novyFormular(prvni?.id ?? '', prvni?.PROCEDURE, prvni?.umisteni ?? ''),
+    cil: prvni && cilPredani(prvni),
+  }));
   const [konflikt, setKonflikt] = useState(false);
   const [hledat, setHledat] = useState('');
   const [chyby, setChyby] = useState<Chyby>({});
   const [busy, setBusy] = useState(false);
-  const vybrany = volni.find((d) => d.id === f.medvidek && d.oddeleni === oddeleniMedvidka && d.mac === mac);
+  const vybrany = volni.find((d) => d.id === f.medvidek && f.cil && stejnyCil(f.cil, d));
   const cekajici = (navstevy ?? []).filter((n) =>
     n.stav === 'ceka' && !n.konec && !n.zarizeni && !n.anonymizovano && !vydane.has(n.id) && n.oddeleni === vybrany?.oddeleni,
   );
   const { zdroj } = f;
   const propojena = zdroj.typ === 'navsteva';
-  const medvidci = propojena ? volni.filter((d) => d.oddeleni === oddeleniMedvidka) : volni;
+  const medvidci = propojena ? volni.filter((d) => d.oddeleni === f.cil?.oddeleni) : volni;
   const navsteva = propojena && !konflikt ? cekajici.find((n) => stejnaNavsteva(f, n)) : undefined;
   const nutnyVyber = konflikt || (propojena && navstevy != null && !navsteva);
   const nemocnice = usePacienti(pripojeno ? vybrany?.oddeleni : undefined);
@@ -148,11 +151,11 @@ function Vydani({ zarizeniId, oddeleni, predani, onZavrit }: Omit<Props, 'otevre
     : propojena && !navsteva ? (navstevy === undefined ? 'Ověřuji návštěvu…' : 'Návštěvu se nepodařilo ověřit. Zvolte „Obnovit“.')
     : '';
 
-  // Během výpadku ponechat rozepsané údaje. Ztráta nebo přesun medvídka ruší celý list.
+  // Výpadek sám výběr neruší. Při změně v živém přehledu zahodit list ještě před dalším snímkem.
   const ztracen = pripojeno && !vybrany && !!(f.medvidek || zarizeniId || !volni.length);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (ztracen) {
-      if (!busy) oznam({ ton: 'info', text: 'Medvídek už není dostupný nebo volný. Vyberte jiného na oddělení.' });
+      if (!busy) oznam({ ton: 'info', text: 'Údaje nebo dostupnost medvídka se změnily. Vyberte ho znovu na oddělení.' });
       onZavrit();
     }
   }, [ztracen, busy, onZavrit, oznam]);
@@ -163,7 +166,7 @@ function Vydani({ zarizeniId, oddeleni, predani, onZavrit }: Omit<Props, 'otevre
     formular.current?.querySelector<HTMLElement>('[data-vybrano]')?.focus();
   }, [nutnyVyber, busy]);
 
-  function zmenit(data: Partial<Formular>) {
+  function zmenit(data: Partial<typeof f>) {
     setChyby({});
     setF({ ...f, ...data });
   }
@@ -172,13 +175,11 @@ function Vydani({ zarizeniId, oddeleni, predani, onZavrit }: Omit<Props, 'otevre
     if (vybrany?.id === id) return;
     const d = medvidci.find((m) => m.id === id);
     if (!d) return;
-    const zmenaOddeleni = d.oddeleni !== oddeleniMedvidka;
+    const zmenaOddeleni = d.oddeleni !== f.cil?.oddeleni;
     if (zmenaOddeleni) setHledat('');
-    setOddeleniMedvidka(d.oddeleni);
-    setMac(d.mac);
     zmenit({
       ...(zmenaOddeleni ? zNoveho(f, d.PROCEDURE) : {}),
-      medvidek: id, umisteni: d.umisteni,
+      medvidek: id, cil: cilPredani(d), umisteni: d.umisteni,
     });
   }
 
@@ -224,7 +225,7 @@ function Vydani({ zarizeniId, oddeleni, predani, onZavrit }: Omit<Props, 'otevre
       if (!formular.current) return;
       if (err instanceof ApiChyba && err.status === 409) {
         if (zdroj.typ !== 'nove') setKonflikt(true);
-        else setF(zNoveho(f, vybrany.PROCEDURE));
+        else zmenit(zNoveho(f, vybrany.PROCEDURE));
         obnovit();
         setChyby({ server: err.message });
       } else {
@@ -236,18 +237,25 @@ function Vydani({ zarizeniId, oddeleni, predani, onZavrit }: Omit<Props, 'otevre
   }
 
   if (ztracen) return null;
+  const mistnost = f.umisteni.trim();
   return (
     <List
       otevreno
       onZavrit={() => { if (!busy) onZavrit(); }}
-      nadpis={vybrany ? `Vydat dítěti: ${vybrany.nazev}` : 'Vydat dítěti'}
-      popis={vybrany?.oddeleni}
+      nadpis={vybrany ? `Vydat medvídka „${vybrany.nazev}“` : 'Vydat medvídka'}
+      popis={vybrany && <span id={id + '-cil'}>
+        <strong>ID {vybrany.id}</strong> · {vybrany.oddeleni || 'Bez oddělení'}<br />
+        {vybrany.umisteni.trim() ? <>Současná místnost · <strong>{vybrany.umisteni}</strong></> : 'Místnost není uvedena'}
+        {mistnost && mistnost !== vybrany.umisteni
+          ? <span className="sr"> Místnost po vydání · {mistnost}</span> : null}
+      </span>}
       pata={
         <div className="vydani-pata">
           {duvod && !busy ? <p className="pruh spojeni" role="status">{duvod}</p> : null}
           <div>
             <Tlacitko onClick={onZavrit} disabled={busy}>Zrušit</Tlacitko>
-            <Tlacitko varianta="primarni" nacita={busy} disabled={!!duvod || hledaSe} ikona={<UserPlus aria-hidden />} onClick={() => void odeslat()}>Vydat</Tlacitko>
+            <Tlacitko varianta="primarni" nacita={busy} disabled={!!duvod || hledaSe} aria-describedby={vybrany ? id + '-cil' : undefined}
+              ikona={<UserPlus aria-hidden />} onClick={() => void odeslat()}>Vydat</Tlacitko>
           </div>
         </div>
       }
@@ -256,7 +264,7 @@ function Vydani({ zarizeniId, oddeleni, predani, onZavrit }: Omit<Props, 'otevre
         <fieldset className="vydani" disabled={busy}>
           {pripojeno && !zarizeniId && (medvidci.length > 1 || (!vybrany && medvidci.length > 0)) ? (
             <Volby nazev="Medvídek" hodnota={vybrany?.id ?? ''} moznosti={medvidci.map((d) => ({
-              value: d.id, label: [d.nazev, d.umisteni, !oddeleni && d.oddeleni].filter(Boolean).join(', '),
+              value: d.id, label: [d.nazev, 'ID ' + d.id, d.umisteni.trim() || 'Místnost neuvedena', !oddeleni && d.oddeleni].filter(Boolean).join(' · '),
             }))} onZmena={vybratMedvidka} />
           ) : null}
 
@@ -342,7 +350,8 @@ function Vydani({ zarizeniId, oddeleni, predani, onZavrit }: Omit<Props, 'otevre
               ) : null}
               {!hledaSe && !konflikt && (!propojena || navsteva) ? (
                 <>
-                  <Pole nazev="Místnost" htmlFor={id + '-m'}>
+                  <Pole nazev="Místnost po vydání" htmlFor={id + '-m'}
+                    napoveda={!mistnost && vybrany.umisteni.trim() ? 'Bez vyplnění zůstane současná místnost.' : undefined}>
                     <input id={id + '-m'} className="vstup" value={f.umisteni} onChange={(e) => zmenit({ umisteni: e.target.value })} maxLength={80} autoComplete="off" />
                   </Pole>
                   <Prepinac zapnuto={f.zacit} onZmena={(zacit) => zmenit({ zacit })} popis="Medvídek dítě hned pozdraví.">Začít hned</Prepinac>
