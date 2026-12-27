@@ -632,6 +632,14 @@ export class SpravceSpojeni implements Link {
     return (id !== undefined && this.odparovani.has(id)) || [...this.odparovani.values()].some((r) => r.mac === mac);
   }
 
+  private zrusitPristup(mac: string): void {
+    try {
+      this.parovani.odebrat(mac);
+    } catch {
+      throw new ChybaParovani(503, 'Přístup medvídka se nepodařilo zrušit. Zkontrolujte úložiště Centra a párování.');
+    }
+  }
+
   private overitVolneZarizeni(d: Device, puvodni: PuvodniZarizeniParovani | undefined, obnova = false): void {
     const { id } = d;
     const odpovida = puvodni
@@ -690,13 +698,29 @@ export class SpravceSpojeni implements Link {
       }
     };
     overit(cil);
-    // Úložiště načítá YAML znovu. Rozhodující je záznam přímo v zapisované verzi.
-    const ulozene = this.d.jadro.upravZarizeni(id, (d) => {
-      overit(d);
-      return { mac, nazev, oddeleni, umisteni };
-    });
-    const { token } = this.parovani.sparovat(mac, id);
-    if (puvodniMac !== mac) this.stavy.delete(id);
+    let odebrano = false;
+    let ulozene: Device;
+    let token: string;
+    try {
+      ulozene = this.d.jadro.upravZarizeni(id, (d) => {
+        overit(d);
+        // Po kontrole čerstvého YAML, ale před změnou oddělení, musí být stará vazba pryč i na disku.
+        // Při obnově stejné MAC naopak zachováme čekající vrácení až do vydání nového tokenu.
+        if (puvodniMac && puvodniMac !== mac) {
+          this.zrusitPristup(puvodniMac);
+          odebrano = true;
+          this.stavy.delete(id);
+        }
+        return { mac, nazev, oddeleni, umisteni };
+      });
+      token = this.parovani.sparovat(mac, id).token;
+    } catch (e) {
+      if (!odebrano) throw e;
+      // YAML už může obsahovat nové oddělení. Starý přístup proto nikdy neobnovujeme.
+      this.d.jadro.notifyChange();
+      throw new ChybaParovani(503, 'Původní přístup byl zrušen. Záznam zůstal bez párování. Obnovte seznam a ověřte medvídka i jeho umístění.');
+    }
+    if (!puvodniMac) this.stavy.delete(id);
     this.odmitnute.delete(mac);
     this.pripojit(spoj, id, { typ: 'sparovano', token, id }, spoj.cekajici);
     return this.overlay([ulozene])[0];
@@ -730,11 +754,7 @@ export class SpravceSpojeni implements Link {
     });
     const spoj = this.aktivni(id);
     // Po restartu už starý token nesmí platit ani při ztrátě potvrzení.
-    try {
-      this.parovani.odebrat(mac);
-    } catch {
-      throw new ChybaParovani(503, 'Přístup medvídka se nepodařilo zrušit. Zkontrolujte úložiště Centra a párování.');
-    }
+    this.zrusitPristup(mac);
     this.odparovani.set(id, { mac });
     try {
       this.d.jadro.notifyChange();
