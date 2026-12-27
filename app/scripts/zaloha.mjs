@@ -3,6 +3,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
+import { CHYBA_REZERVACE, rezervovatData } from '../src/server/provoz/rezervaceDat.mjs';
 
 const POUZITI = [
   'Záloha a obnova dat HUGO Centra',
@@ -17,6 +18,7 @@ const ZMENA = 'Zdroj se během operace změnil. Zastavte všechny zápisy a zač
 const POSKOZENO = 'Obsah zálohy, seznam souborů nebo otisk nesouhlasí. Obnovu nelze potvrdit.';
 const ODKAZ = 'Odkazy a zvláštní soubory nejsou povoleny.';
 const CESTA = 'Zkontrolujte úplné cesty. Použijte samostatné složky bez odkazů a bez překryvu.';
+const EXISTUJE = 'Cíl už existuje. Zvolte novou složku.';
 
 class Chyba extends Error {}
 function vyzaduj(plati, zprava) {
@@ -58,7 +60,7 @@ function novaSlozka(cil) {
   try {
     fs.mkdirSync(cil, { mode: 0o700 });
   } catch (e) {
-    if (e.code === 'EEXIST') throw new Chyba('Cíl už existuje. Zvolte novou složku.');
+    if (e.code === 'EEXIST') throw new Chyba(EXISTUJE);
     throw e;
   }
 }
@@ -149,16 +151,25 @@ function zpracuj(koren, polozky, cil) {
 
 const otisk = (text) => createHash('sha256').update(text).digest('hex');
 
-function overZalohu(zaloha, potvrzeni) {
+function overKorenZalohy(zaloha, potvrzeni) {
   vyzaduj(/^[0-9a-f]{64}$/.test(potvrzeni), POSKOZENO);
   overSlozku(zaloha);
+}
+
+function stavManifestu(soubor) {
+  const s = fs.lstatSync(soubor, { bigint: true, throwIfNoEntry: false });
+  vyzaduj(s, POSKOZENO);
+  vyzaduj(s.isFile() && s.nlink === 1n, ODKAZ);
+  return znamka(s);
+}
+
+function overZalohu(zaloha, potvrzeni) {
+  overKorenZalohy(zaloha, potvrzeni);
   const soubor = path.join(zaloha, 'manifest.json');
   const data = path.join(zaloha, 'data');
   const obal = () => {
     vyzaduj(isDeepStrictEqual(fs.readdirSync(zaloha).sort(), ['data', 'manifest.json']), POSKOZENO);
-    const s = fs.lstatSync(soubor, { bigint: true });
-    vyzaduj(s.isFile() && s.nlink === 1n, ODKAZ);
-    return znamka(s);
+    return stavManifestu(soubor);
   };
   const stav = obal();
   vyzaduj(otiskSouboru(soubor, stav) === potvrzeni, POSKOZENO);
@@ -168,7 +179,15 @@ function overZalohu(zaloha, potvrzeni) {
   return polozky;
 }
 
-export function proved(argv) {
+async function rezervuj(cesta) {
+  try {
+    return await rezervovatData(cesta);
+  } catch {
+    throw new Chyba(CHYBA_REZERVACE);
+  }
+}
+
+export async function proved(argv) {
   const [akce, ...args] = argv;
   if (akce === 'over' && args.length === 2) {
     overZalohu(uplna(args[0]), args[1]);
@@ -180,12 +199,38 @@ export function proved(argv) {
   const cil = uplna(args[2]);
   vyzaduj(!uvnitr(zdroj, cil) && !uvnitr(cil, zdroj), CESTA);
   overSlozku(path.dirname(cil));
+  vyzaduj(!fs.lstatSync(cil, { throwIfNoEntry: false }), EXISTUJE);
   const data = vytvor ? zdroj : path.join(zdroj, 'data');
-  const polozky = vytvor ? seznam(data, true) : overZalohu(zdroj, args[3]);
+  const vystup = vytvor ? path.join(cil, 'data') : cil;
+  const potvrzeni = args[3];
+  // Před rezervací ověříme cesty bez procházení dat a čtení obsahu souborů.
+  if (!vytvor) {
+    overKorenZalohy(zdroj, potvrzeni);
+    stavManifestu(path.join(zdroj, 'manifest.json'));
+    vyzaduj(fs.lstatSync(data, { throwIfNoEntry: false }), POSKOZENO);
+  }
+  overSlozku(data);
+
+  const uvolnitZdroj = await rezervuj(data);
+  try {
+    const uvolnitCil = await rezervuj(vystup);
+    try {
+      return kopiruj({ vytvor, zdroj, cil, data, vystup, potvrzeni });
+    } finally {
+      await uvolnitCil();
+    }
+  } finally {
+    await uvolnitZdroj();
+  }
+}
+
+function kopiruj({ vytvor, zdroj, cil, data, vystup, potvrzeni }) {
+  // Během čekání na rezervace se mohly cesty změnit. Znovu je prověříme pod rezervací.
+  overSlozku(path.dirname(cil));
+  const polozky = vytvor ? seznam(data, true) : overZalohu(zdroj, potvrzeni);
   // Také případ, kdy rodič cíle přes jinou cestu označuje složku ze zdroje.
   const rodic = znamka(fs.statSync(path.dirname(cil), { bigint: true }));
   vyzaduj(!polozky.some((p) => p.slozka && p.stav === rodic), CESTA);
-  const vystup = vytvor ? path.join(cil, 'data') : cil;
   novaSlozka(cil);
   if (vytvor) novaSlozka(vystup);
   const manifest = zpracuj(data, polozky, vystup);
@@ -196,8 +241,8 @@ export function proved(argv) {
     fs.writeFileSync(path.join(cil, 'manifest.json'), manifest, { flag: 'wx', mode: 0o600, flush: true });
     return 'Záloha vytvořena. Odděleně uložte otisk SHA-256\n' + otisk(manifest);
   }
-  vyzaduj(otisk(manifest) === args[3], POSKOZENO);
-  overZalohu(zdroj, args[3]);
+  vyzaduj(otisk(manifest) === potvrzeni, POSKOZENO);
+  overZalohu(zdroj, potvrzeni);
   return 'Obnova ověřena. Před připojením k síti zkontrolujte účty, oprávnění, zápůjčky a párování.';
 }
 
@@ -207,7 +252,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (args.length === 1 && ['--help', '-h'].includes(args[0])) console.log(POUZITI);
   else {
     try {
-      console.log(proved(args));
+      console.log(await proved(args));
     } catch (e) {
       // Systémové chyby mohou obsahovat cesty, jména a další citlivé údaje.
       console.error(e instanceof Chyba ? e.message : 'Operace se nezdařila. Zkontrolujte cesty, oprávnění a volné místo.');
