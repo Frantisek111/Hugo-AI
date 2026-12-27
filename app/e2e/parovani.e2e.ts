@@ -261,7 +261,7 @@ test('na Přehledu nelze odmítnout novou žádost místo původní', async ({ p
   expect(pozadavky[0]).toMatchObject({ metoda: 'DELETE', cesta: '/api/parovani/02:48:55:47:4F:09', data: { od: zadost.od } });
 });
 
-test('obě cesty z panelu zobrazují adresu a nepřevezmou nově spárovaného medvídka', async ({ page }) => {
+test('obě cesty z panelu zobrazují adresu a nepřevezmou nově spárovaného medvídka', async ({ page }, info) => {
   const { id, stav, puvodni, poslat, pokracovat, pozadavky } = await nastaveni(page);
   pokracovat();
   for (const tab of ['nastaveni', 'diagnostika']) {
@@ -274,9 +274,21 @@ test('obě cesty z panelu zobrazují adresu a nepřevezmou nově spárovaného m
     await expect(dialog.getByRole('button', { name: 'Zrušit' })).toBeFocused();
     await poslat({ zarizeni: stav.zarizeni.map((d) => d.id === id ? { ...d, mac: '02:48:55:47:4F:06' } : d) });
     await expect(dialog).toContainText('Záznam se mezitím změnil');
+    await expect(dialog).toContainText(MEDVIDEK.mac);
+    await expect(dialog).not.toContainText('02:48:55:47:4F:06');
+    const zavrit = dialog.getByRole('button', { name: 'Zavřít', exact: true });
+    await expect(zavrit).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(zavrit).toBeFocused();
     await poslat({});
+    await expect(dialog).toContainText('Záznam se mezitím změnil');
     await expect(dialog.getByRole('button', { name: 'Odpárovat', exact: true })).toHaveCount(0);
-    await dialog.getByRole('button', { name: 'Zavřít' }).click();
+    await expect(zavrit).toBeFocused();
+    if (tab === 'nastaveni') {
+      await dialog.screenshot({ path: info.outputPath('odparovani-zmena.png'), animations: 'disabled' });
+      await page.keyboard.press('Escape');
+    } else await zavrit.click();
+    await expect(dialog).toBeHidden();
     await expect(akce).toBeFocused();
     expect(pozadavky).toHaveLength(0);
   }
@@ -286,4 +298,26 @@ test('obě cesty z panelu zobrazují adresu a nepřevezmou nově spárovaného m
   await expect(page.getByRole('dialog', { name: MEDVIDEK.nazev })).toBeHidden();
   await expect(page.getByRole('status').filter({ hasText: 'Smazání paměti není potvrzené.' })).toBeInViewport();
   expect(pozadavky).toEqual([{ metoda: 'POST', cesta: '/api/zarizeni/' + id + '/odparovat', data: { mac: MEDVIDEK.mac, puvodni } }]);
+});
+
+test('panel počká na odpověď i po příchodu snímku bez původní adresy', async ({ page }) => {
+  const { id, stav, poslat, pokracovat, pozadavky } = await nastaveni(page);
+  await page.goto('/zarizeni?zarizeni=' + id + '&tab=diagnostika');
+  await page.getByRole('button', { name: 'Odpárovat', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Odpárovat medvídka?' });
+  const potvrdit = dialog.getByRole('button', { name: 'Odpárovat', exact: true });
+  try {
+    await potvrdit.click();
+    await expect.poll(() => pozadavky.length).toBe(1);
+    await poslat({ spojeni: {}, zarizeni: stav.zarizeni.map((d) => d.id === id ? { ...d, mac: '' } : d) });
+    await expect(potvrdit).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toContainText(MEDVIDEK.mac);
+  } finally {
+    pokracovat();
+  }
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole('dialog', { name: MEDVIDEK.nazev })).toBeHidden();
+  await expect(page.getByRole('status').filter({ hasText: 'Smazání paměti není potvrzené.' })).toBeInViewport();
+  expect(pozadavky).toHaveLength(1);
 });

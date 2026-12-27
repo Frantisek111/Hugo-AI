@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { useBeforeUnload, useBlocker, useSearchParams, type Location } from 'react-router-dom';
 import { Unlink } from 'lucide-react';
 import { FIELDS, ZALOZKY, type Zalozka } from '@shared/fields';
@@ -19,6 +19,7 @@ import { NastaveniMedvidka } from '../screens/Zarizeni/panel/NastaveniMedvidka';
 import { StavZalozka } from '../screens/Zarizeni/panel/StavZalozka';
 import { RadkoveAkce } from '../screens/Zarizeni/RadkoveAkce';
 import { VratitDialog } from '../screens/Zarizeni/VratitDialog';
+import { useUcet } from '../ucty/ucet';
 import { Button, ConfirmDialog, SidePanel, StatusDot, TabPanel, Tabs, ToastProvider, useToast } from '../ui';
 import { ToastPanel } from '../ui/Toast';
 import { VysetreniPanel } from '../vysetreni/VysetreniPanel';
@@ -85,23 +86,47 @@ function klicPanelu(l: Location): string {
  * Boční panel medvídka: rychlé akce, záložky s nastavením, paměť a živé rozhovory, aniž sestra opustí seznam.
  * Otevřenou záložku drží adresa (&tab=…).
  */
-export function PanelZarizeni(props: PanelZarizeniProps) {
-  // po zavření zůstane poslední medvídek připojený, aby se nativní dialog korektně zavřel a vrátil fokus na řádek
-  const posledni = useRef<PohledZarizeni | null>(null);
-  if (props.pohled) posledni.current = props.pohled;
-  const zobrazit = props.pohled ?? posledni.current;
-  if (!zobrazit) return null;
-  const { device, navstevaId } = zobrazit;
-  const otevreno = props.pohled != null;
-  // Přesun na jiné oddělení může správce vrátit. Změnou medvídka či návštěvy nabídka končí.
+export function PanelZarizeni({ pohled, ...props }: PanelZarizeniProps) {
+  const { uzivatel, zamceno, revizePohledu } = useUcet();
+  if (!pohled || zamceno || !uzivatel || uzivatel.musi_zmenit_heslo) return null;
+  const klic = JSON.stringify([pohled.device.id, revizePohledu, uzivatel.id, uzivatel.role]);
+  return <Panel key={klic} pohled={pohled} {...props} />;
+}
+
+/** Změna MAC zahodí obsah panelu. Správce ale musí v původním okně vidět, proč už nejde odpárovat. */
+function Panel({ pohled, onClose, now, volni }: PanelZarizeniProps & { pohled: PohledZarizeni }) {
+  const { device, navstevaId } = pohled;
+  const [odparovat, setOdparovat] = useState<CilParovani | null>(null);
+  const spoustec = useRef<HTMLButtonElement>(null);
+  const vratitFokus = useRef(false);
+  useLayoutEffect(() => {
+    if (odparovat || !vratitFokus.current) return;
+    vratitFokus.current = false;
+    // Původní tlačítko v zásobníku oken už po změně MAC nemusí existovat.
+    const cil = spoustec.current;
+    if (document.activeElement === document.body && cil?.isConnected && !cil.matches(':disabled')
+      && !cil.closest('[inert]') && !document.querySelector('[role="alertdialog"]')) cil.focus();
+  }, [odparovat]);
+
   return (
-    <ToastProvider vPanelu pristup={otevreno ? JSON.stringify([device.id, device.mac, navstevaId]) : ''}>
-      <Panel key={klicPredani(zobrazit)} {...props} pohled={zobrazit} open={otevreno} />
+    <ToastProvider vPanelu pristup={JSON.stringify([device.id, device.mac, navstevaId])}>
+      <SidePanel size="full" workspace open onClose={onClose} title={device.nazev} subtitle={[device.umisteni, device.oddeleni].filter(Boolean).join(', ') || undefined}>
+        <ObsahPanelu key={klicPredani(pohled)} pohled={pohled} now={now} volni={volni}
+          spoustec={spoustec} onOdparovat={setOdparovat} />
+      </SidePanel>
+      {odparovat && <OdparovaniDialog cil={odparovat} poOdparovani={onClose} zavrit={() => {
+        vratitFokus.current = true;
+        setOdparovat(null);
+      }} />}
     </ToastProvider>
   );
 }
 
-function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { pohled: PohledZarizeni; open: boolean }) {
+function ObsahPanelu({ pohled, now, volni, spoustec, onOdparovat }: Pick<PanelZarizeniProps, 'now' | 'volni'> & {
+  pohled: PohledZarizeni;
+  spoustec: RefObject<HTMLButtonElement>;
+  onOdparovat: (cil: CilParovani) => void;
+}) {
   const { device, navstevaId = null } = pohled;
   const cekaNaPredani = pohled.cekaNaPredani || pohled.spojeni?.nepotvrzeno === 'vratit' || pohled.spojeni?.nepotvrzeno === 'vydat';
   const { snapshot, spojeni } = useLive();
@@ -113,12 +138,11 @@ function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { poh
   const draft = useDeviceDraft(device, navstevaId);
   const blokace = !pripojeno ? 'Počkejte na spojení s Centrem.'
     : pohled.spojeni?.nepotvrzeno ? 'Počkejte na potvrzení předchozího příkazu.' : '';
-  const upravaHlasu = useUpravaHlasu(pohled, open, !!blokace);
+  const upravaHlasu = useUpravaHlasu(pohled, true, !!blokace);
   const [params, setParams] = useSearchParams();
   const [vydat, setVydat] = useState(false);
   const [vratit, setVratit] = useState(false);
   const [firmware, setFirmware] = useState(false);
-  const [odparovat, setOdparovat] = useState<CilParovani | null>(null);
   const cil = cilParovani(pohled);
   const duvod = ziveParovani(snapshot, pripojeno, technik)
     ? duvodOdparovani(cil, snapshot?.cekajiciNaParovani ?? []) : bezSpojeni;
@@ -128,26 +152,13 @@ function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { poh
   const orientation = useSectionOrientation();
   const tichaInfo = vsechna.some((u) => !mimoNavstevu(u) && u.zarizeni === device.id && u.stav === 'nove' && u.uroven === 'info' && jenVSeznamu(u));
 
-  const dirty = open && (draft.count > 0 || upravaHlasu.zmeneno || draft.saving || upravaHlasu.ukladam);
+  const dirty = draft.count > 0 || upravaHlasu.zmeneno || draft.saving || upravaHlasu.ukladam;
   const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && klicPanelu(currentLocation) !== klicPanelu(nextLocation));
   useBeforeUnload((event) => {
     if (!dirty) return;
     event.preventDefault();
     event.returnValue = '';
   });
-
-  const discard = useRef(draft.discard);
-  discard.current = draft.discard;
-  useEffect(() => {
-    if (!open) {
-      discard.current();
-      setFocusInvalid(false);
-      setVydat(false);
-      setVratit(false);
-      setFirmware(false);
-      setOdparovat(null);
-    }
-  }, [open]);
 
   const zalozky = technik ? ZALOZKY_SPRAVCE : ZALOZKY_SESTRY;
   // u medvídka, který je u dítěte, se otevře rovnou průvodce vyšetřením
@@ -166,13 +177,13 @@ function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { poh
   // Nová zpráva ve spodní liště může zmenšit prostor pro právě upravované pole.
   useLayoutEffect(() => {
     const pole = document.activeElement;
-    if (open && pole instanceof HTMLElement && content.current?.contains(pole)) {
+    if (pole instanceof HTMLElement && content.current?.contains(pole)) {
       pole.scrollIntoView({ block: 'nearest' });
     }
-  }, [open, konflikt, blokace, draft.saveError, skrytyHlas]);
+  }, [konflikt, blokace, draft.saveError, skrytyHlas]);
 
   useLayoutEffect(() => {
-    if (!open || !focusInvalid || draft.saving || blocker.state === 'blocked') return;
+    if (!focusInvalid || draft.saving || blocker.state === 'blocked') return;
     if (chybnePole && chybnePole.zalozka !== aktivni && zalozky.some((z) => z.id === chybnePole.zalozka)) {
       const next = new URLSearchParams(params);
       next.set('tab', chybnePole.zalozka);
@@ -189,16 +200,16 @@ function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { poh
       control?.scrollIntoView({ block: 'nearest' });
     }
     setFocusInvalid(false);
-  }, [open, focusInvalid, draft.saving, blocker.state, chybnePole, aktivni, zalozky, params, setParams]);
+  }, [focusInvalid, draft.saving, blocker.state, chybnePole, aktivni, zalozky, params, setParams]);
 
   useLayoutEffect(() => {
     if (!prejitNaWifi.current) return;
     prejitNaWifi.current = false;
-    if (!open || aktivni !== 'zarizeni') return;
+    if (aktivni !== 'zarizeni') return;
     const wifi = content.current?.querySelector<HTMLSelectElement>('[data-config-field="wifi_profil"] select');
     wifi?.focus({ preventScroll: true });
     wifi?.scrollIntoView({ block: 'center' });
-  }, [open, aktivni]);
+  }, [aktivni]);
 
   function prepnout(tab: string) {
     const next = new URLSearchParams(params);
@@ -231,7 +242,6 @@ function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { poh
 
   return (
     <>
-      <SidePanel size="full" workspace open={open} onClose={onClose} title={device.nazev} subtitle={[device.umisteni, device.oddeleni].filter(Boolean).join(', ') || undefined}>
         <div className="flex min-h-0 flex-1 flex-col">
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b border-border px-4 py-3 sm:px-5">
             <p className="flex min-w-0 flex-wrap items-center gap-2">
@@ -293,7 +303,8 @@ function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { poh
                     technik={technik}
                     onUlozit={() => void ulozit()}
                     duvodOdparovani={duvod}
-                    onOdparovat={() => setOdparovat(cil)}
+                    spoustecOdparovani={spoustec}
+                    onOdparovat={() => onOdparovat(cil)}
                   />
                 ) : null}
                 {aktivni === 'vysetreni' && (cekaNaPredani ? (
@@ -311,7 +322,7 @@ function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { poh
                     <DiagnosticsPanel key={device.mac} id={device.id} mac={device.mac} />
                     {cil.sparovany ? (
                       <div className="border-t border-border pt-4">
-                        <Button icon={<Unlink className="h-4 w-4" />} disabled={!!duvod} onClick={() => setOdparovat(cil)}>Odpárovat</Button>
+                        <Button ref={spoustec} icon={<Unlink className="h-4 w-4" />} disabled={!!duvod} onClick={() => onOdparovat(cil)}>Odpárovat</Button>
                         {duvod ? <p className="mt-2 text-sm text-text-muted">{duvod}</p> : null}
                       </div>
                     ) : null}
@@ -371,13 +382,9 @@ function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { poh
             </div>
           ) : null}
         </div>
-      </SidePanel>
-
-      {/* Okna jsou vedle panelu, ne v něm: Escape v nich nesmí zavřít i panel. */}
-      <VydatDialog open={open && vydat} onClose={() => setVydat(false)} zarizeni={device} volni={pripojeno ? volni : []} />
-      <VratitDialog pohled={open && vratit ? pohled : null} onClose={() => setVratit(false)} />
-      <FirmwareDialog pohled={open && firmware ? pohled : null} onClose={() => setFirmware(false)} />
-      {open && odparovat && <OdparovaniDialog cil={odparovat} zavrit={() => setOdparovat(null)} poOdparovani={onClose} />}
+      <VydatDialog open={vydat} onClose={() => setVydat(false)} zarizeni={device} volni={pripojeno ? volni : []} />
+      <VratitDialog pohled={vratit ? pohled : null} onClose={() => setVratit(false)} />
+      <FirmwareDialog pohled={firmware ? pohled : null} onClose={() => setFirmware(false)} />
       <ConfirmDialog
         open={blocker.state === 'blocked'}
         title="Zahodit neuložené změny?"

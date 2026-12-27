@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { LocateFixed, Play, RotateCcw, Unlink } from 'lucide-react';
 import type { Device, DevicePatch, Settings } from '@shared/schema';
 import { JAZYK_POPIS, type Jazyk } from '@shared/protokol';
@@ -30,6 +30,7 @@ export interface NastaveniMedvidkaProps {
   onUlozit: () => void;
   /** otevře potvrzení odpárování, které má panel */
   onOdparovat: () => void;
+  spoustecOdparovani: RefObject<HTMLButtonElement>;
   duvodOdparovani: string;
 }
 
@@ -133,7 +134,9 @@ function Sekce({ id, nadpis, popis, children }: { id: string; nadpis: string; po
  * Nastavení medvídka pro správce na jednom místě. Zvuk, světlo, jazyk a přerušení jdou do medvídka hned
  * (po puštění posuvníku, přepnutí, výběru); Chování rozhovoru se ukládá spodní lištou panelu.
  */
-export function NastaveniMedvidka({ pohled, now, settings, draft, upravaHlasu, technik, onUlozit, onOdparovat, duvodOdparovani }: NastaveniMedvidkaProps) {
+export function NastaveniMedvidka({
+  pohled, now, settings, draft, upravaHlasu, technik, onUlozit, onOdparovat, spoustecOdparovani, duvodOdparovani,
+}: NastaveniMedvidkaProps) {
   const { device, spojeni, navstevaId = null } = pohled;
   const spojeno = useLive().spojeni === 'pripojeno';
   const toast = useToast();
@@ -343,7 +346,7 @@ export function NastaveniMedvidka({ pohled, now, settings, draft, upravaHlasu, t
               <p className="font-medium">Odpárovat</p>
               <p className="text-sm text-text-muted">{duvodOdparovani || 'Medvídek ztratí přístup k Centru. Odpárování nepotvrzuje smazání paměti.'}</p>
             </div>
-            <Button icon={<Unlink className="h-4 w-4" />} disabled={!!duvodOdparovani} onClick={onOdparovat}>Odpárovat</Button>
+            <Button ref={spoustecOdparovani} icon={<Unlink className="h-4 w-4" />} disabled={!!duvodOdparovani} onClick={onOdparovat}>Odpárovat</Button>
           </div>
         ) : null}
       </section>
