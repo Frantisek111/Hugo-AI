@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ChybaProvozu } from '../podminky.js';
+import { platneVydani } from './vydani.js';
 
 // Také pro dosud neexistující cestu ověříme skutečné umístění nejbližšího rodiče.
 function umisteni(cesta: string): string {
@@ -31,11 +32,8 @@ export function chybyVydani(app: string, dist: string): string[] {
   for (const soucast of ['relay/cesty.json', 'firmware-ref/config.h.reference']) {
     if (!soubor(path.join(app, soucast))) chyby.push(`Z vydání aplikace doplňte ${soucast}. Centrum jej načítá při spuštění.`);
   }
-  for (const vstup of ['index.html', 'mobile-v2/web/index.html']) {
-    const cesta = path.join(dist, vstup);
-    if (!soubor(cesta) || fs.realpathSync(cesta) !== cesta || !fs.statSync(cesta).size) {
-      chyby.push(`Chybí funkční vstup dist/${vstup}. Ve složce app spusťte npm run build.`);
-    }
+  if (!platneVydani(dist)) {
+    chyby.push('Web Centra pro počítač nebo telefon je neúplný nebo se změnil. Na schváleném počítači ve složce app spusťte npm run build a nahraďte celou složku dist.');
   }
   return chyby;
 }
@@ -51,7 +49,9 @@ function overEnv(dist: string, cesta: string) {
 /** V obou spouštěčích se načítá tentýž dotenv/config jako v index.ts, a to jen jednou. */
 export async function pripravProvoz(app: string) {
   const dist = path.join(app, 'dist');
-  if (umisteni(dist) !== dist) throw new ChybaProvozu('Nahraďte odkaz na dist místní složkou a znovu spusťte npm run build.');
+  if (fs.lstatSync(dist, { throwIfNoEntry: false })?.isSymbolicLink() || umisteni(dist) !== dist) {
+    throw new ChybaProvozu('Nahraďte odkaz na dist místní složkou a znovu spusťte npm run build.');
+  }
   // Parametry dotenv mají přednost i před HUGO_ENV_FILE. Ladicí výpis a zpráva
   // o chybějícím .vault by mohly do protokolu zapsat soukromou cestu.
   if (process.argv.slice(2).some((arg) => arg.startsWith('dotenv_config_'))) {
