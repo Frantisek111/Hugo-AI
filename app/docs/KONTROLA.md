@@ -23,7 +23,17 @@ Stejnou kontrolu spustíte přímo příkazem `node --import tsx scripts/kontrol
 - **První instalace.** Chybějící soubory YAML doplní až Centrum ze vzorů. Po spuštění vytvořte osobní účet správce přímo u počítače Centra a ověřte seznam oddělení.
 - **Aktualizace.** Pokud kontrola hlásí první instalaci, i když už Centrum používáte, nepokračujte. Ověřte `HUGO_DATA_DIR`, účet služby a [zálohu](ZALOHY.md). Při chybějícím souboru účtů vedle dřívějších záznamů nejprve prověřte původ dat. Samotná přítomnost souboru nepotvrzuje platnost účtů.
 - **Uložení dat.** Výchozí složka je `app/data`. Datovou složku a soubor `.env` držte mimo `dist`. Do datové složky neumisťujte ani samotný adresář `dist`. Případný `HUGO_ENV_FILE` nastavte přímo v prostředí služby. Pro port a přístup z telefonu mají běžně přednost proměnné prostředí. Pro bránu a externí služby mají přednost hodnoty ze souboru.
-- **Sestavení a porty.** Kontrola hledá vstupy obou webových rozhraní, `relay/cesty.json` a `firmware-ref/config.h.reference`. Centrum a brána používají dva různé porty v rozsahu 1024 až 65535. Výchozí hodnoty jsou 8787 a 3001. Změnu portu Centra promítněte i do místní proxy.
+- **Další soubory a porty.** Kontrola hledá také `relay/cesty.json` a `firmware-ref/config.h.reference`. Centrum a brána používají dva různé porty v rozsahu 1024 až 65535. Výchozí hodnoty jsou 8787 a 3001. Změnu portu Centra promítněte i do místní proxy.
+
+## Když web Centra není úplný nebo se změnil
+
+Před prvním spuštěním této verze připravte nové sestavení. Starší složce `dist` chybí soupis `vydani.json`. Příkazy `npm run kontrola` i `npm start` ověřují podle soupisu obě stránky pro personál, obrázky, písma, styly a skripty včetně částí, které se načítají až při otevření příslušné obrazovky. Kontrolují seznam souborů, jejich velikosti a otisky SHA-256. Tak se pozná i neúplná aktualizace, při které by se úvodní stránka ještě otevřela.
+
+1. Na schváleném počítači ve složce `app` připravené z důvěryhodného vydání spusťte `npm run build`. Pracujte v čisté kopii mimo běžící instalaci. Při chybě sestavení výsledek nepoužívejte.
+2. Při odstávce Centra nahraďte celou složku `dist` z téhož vydání včetně `vydani.json`. Nekombinujte jednotlivé soubory z různých verzí. Nepoužívejte odkazy ani připojené složky. Data a nastavení ponechte beze změny.
+3. Pod účtem služby zopakujte `npm run kontrola`. Pokud chyba trvá, ověřte, že má tento účet oprávnění číst všechny soubory vydání. Centrum spusťte až po úspěšné kontrole.
+
+Centrum soupis neposkytuje přes web. Neupravujte ho ručně. Zachytí změny oproti sestavení, ale sám nepotvrzuje původ vydání. Při pochybnostech o zdroji použijte ověřenou kopii od správce pracoviště.
 
 ## Když se Centrum zastaví před spuštěním
 
