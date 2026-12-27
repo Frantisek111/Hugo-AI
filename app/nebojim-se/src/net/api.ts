@@ -25,6 +25,10 @@ export function adresaCentra(vstup: string, vyvoj = typeof __DEV__ !== 'undefine
   const host = m[2].toLowerCase();
   const ip = /^\d{1,3}(\.\d{1,3}){3}$/.test(host) && host.split('.').every((s) => +s <= 255 && String(+s) === s);
   if (/^[\d.]+$/.test(host) && !ip) return null;
+  // Koncová tečka je platnou součástí úplného doménového jména. Ponecháme ji i ve vazbě tokenu.
+  const domena = host.replace(/\.$/, '');
+  if (domena.length > 253 || (!host.startsWith('[')
+    && domena.split('.').some((cast) => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(cast)))) return null;
   const mistni = host === 'localhost' || host === '[::1]' || host.endsWith('.local')
     || (ip && /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host));
   if (m[1].toLowerCase() !== 'https' && (!vyvoj || !mistni)) return null;
@@ -87,6 +91,13 @@ export const priprava = (server: string, token: string, data: { plan?: string; p
   zavolat<unknown>(server, '/api/rodic/priprava', { method: 'POST', body: JSON.stringify(data), token, signal });
 
 export const upravitKod = (kod: string) => kod.toUpperCase().replace(/[\s-]/g, '');
+
+/** Údaje z pozvánky se před prvním spojením kontrolují pohromadě na displeji. */
+export function keKontrole(adresa: string, vstup: string) {
+  const url = adresaCentra(adresa);
+  const kod = upravitKod(vstup);
+  return url && /^[A-Z0-9]{6}$/.test(kod) ? { url, kod } : null;
+}
 
 /** QR od sestřičky: {"url":"https://…","kod":"K7M4QX"}; bere i holý kód. */
 /** typ 'domov' = aktivace Hugo domů (od sestry v menu Rodiče), jinak pozvánka k návštěvě */

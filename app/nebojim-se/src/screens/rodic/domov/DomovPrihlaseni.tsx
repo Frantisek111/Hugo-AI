@@ -5,7 +5,6 @@ import { Nadpis, Telo, Tlacitko } from '../../../components/prvky';
 import { Maskot } from '../../../components/Maskot';
 import { cs } from '../../../i18n/cs';
 import { aktivovat, odemknout, popisChyby, useDomov, zapomenout, zrusitPrihlaseni } from '../../../net/domov';
-import { VYCHOZI_SERVER } from '../../../store/store';
 import { barvy } from '../../../theme';
 import { PripojovaciKod } from '../RodicPripojeni';
 import { PinPad } from './prvky';
@@ -49,7 +48,7 @@ export function DomovOdemknout() {
 export function DomovAktivace() {
   const [krok, setKrok] = useState<'kod' | 'pin' | 'pin2'>('kod');
   const [kod, setKod] = useState('');
-  const [server, setServer] = useState(VYCHOZI_SERVER);
+  const [server, setServer] = useState('');
   const [pin, setPin] = useState('');
   const [chyba, setChyba] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -62,6 +61,7 @@ export function DomovAktivace() {
       if (s === 'active') return;
       setPin('');
       setKod('');
+      setServer('');
       setChyba(null);
       setKrok('kod');
     });

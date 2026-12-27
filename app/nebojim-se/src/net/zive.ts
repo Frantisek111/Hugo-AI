@@ -117,7 +117,7 @@ export function zrusitParovani() {
 }
 
 const bezNavstevy = {
-  vazba: null, sdileni: false, fronta: null, navsteva: null, demo: false,
+  server: '', vazba: null, sdileni: false, fronta: null, navsteva: null, demo: false,
 };
 
 export async function odpojit(vyprselo = false): Promise<boolean> {
@@ -136,9 +136,14 @@ export async function odpojit(vyprselo = false): Promise<boolean> {
 export async function pripojitKodem(adresa: string, kod: string) {
   const server = api.adresaCentra(adresa);
   if (!server) throw new api.ApiChyba(-1, 'Zkontrolujte adresu centra. Použijte HTTPS.');
+  if (AppState.currentState !== 'active') return;
   zastavit();
   const pokus = new AbortController();
   parovani = pokus;
+  // Pozdní odpověď po zhasnutí telefonu nesmí připojit ani uložit novou návštěvu.
+  const odber = AppState.addEventListener('change', (stav) => {
+    if (stav !== 'active' && parovani === pokus) zrusitParovani();
+  });
   nastavit(zacatek());
   try {
     if (ziskat().navsteva) {
@@ -159,7 +164,10 @@ export async function pripojitKodem(adresa: string, kod: string) {
     void povolitOznameni();
     spustit();
     return true;
+  } catch (e) {
+    if (!pokus.signal.aborted) throw e;
   } finally {
+    odber.remove();
     if (parovani === pokus) parovani = null;
   }
 }
@@ -310,6 +318,8 @@ export function obnovitSpojeni() {
 export function spustit() {
   const s = ziskat();
   if (relace || !s.navsteva || s.demo) return;
+  // Starší záznam bez adresy nikdy nespojujeme s jiným centrem, ani při obnově tokenu.
+  if (!api.adresaCentra(s.server)) return void odpojit(true);
   const r: Relace = {
     server: s.server, vysetreni: s.navsteva.vysetreni, token: null, ctrl: new AbortController(),
     ws: null, pokus: 0, revize: 0, otviram: false, overeno: false,

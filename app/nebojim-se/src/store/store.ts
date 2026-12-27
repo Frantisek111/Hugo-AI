@@ -51,7 +51,6 @@ export interface Stav {
 }
 
 const KLIC = 'hugo-nebojim-se/v1';
-export const VYCHOZI_SERVER = 'https://centrum.hugo-ai.cz';
 
 const prazdne = (): Stav => ({
   nacteno: false,
@@ -66,7 +65,7 @@ const prazdne = (): Stav => ({
   nalepky: [],
   hvezdy: 0,
   ztlumeno: false,
-  server: VYCHOZI_SERVER,
+  server: '',
   navsteva: null,
   demo: false,
   vazba: null,
