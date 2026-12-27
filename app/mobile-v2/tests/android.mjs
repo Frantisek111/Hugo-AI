@@ -159,9 +159,12 @@ after(async () => { await vite?.close(); });
 const navsteva = {
   id: '6bd25045-476f-46a1-8352-74dc8c08f711', stav: 'ceka', zarizeni: '', oddeleni: 'Odběry',
   dite_jmeno: 'Tobiáš', dite_vek: '6', vysetreni: 'ekg', jazyk: 'sk', fhir_patient: 'test-456',
+  nazev_zarizeni: '', umisteni: '', zacatek: '2026-09-09T10:00:00Z', anonymizovano: false,
+  faze_aktualni: null, casova_osa: [], souhrn: null,
   konec: null, strach: { pred: null, po: null, behem: [] }, planovano: '2026-09-10T09:30:00Z',
-  plan: { text: 'Chci držet tátu za ruku.', zdroj: 'domov' },
-  priprava: [{ krok: 'priprava', jak: 'vysvetleno' }, { krok: 'nalepky', jak: 'zkouska' }],
+  plan: { text: 'Chci držet tátu za ruku.', zdroj: 'domov', cas: '2026-09-09T11:00:00Z' },
+  priprava: [{ krok: 'priprava', jak: 'vysvetleno', cas: '2026-09-09T11:10:00Z' },
+    { krok: 'nalepky', jak: 'zkouska', cas: '2026-09-09T11:15:00Z' }],
 };
 const sestra = {
   jmeno: 'Eva Testová', osobni_cislo: 'EVA1', aktivni: true, ma_pin: true, musi_zmenit_heslo: false,
@@ -211,8 +214,8 @@ async function oddeleni(t) {
   const page = await telefon(t);
   const api = {
     zamceno: false, role: 'sestra', vydani: [], vraceni: [], chybaVydani: 0, chybaSeznamu: false,
-    cekajici: [navsteva, { ...navsteva, id: '2', dite_jmeno: 'Klára', oddeleni: 'Ambulance' },
-      { ...navsteva, id: '3', dite_jmeno: 'Neaktivní', stav: 'uzavreno' }],
+    cekajici: [navsteva, { ...navsteva, id: '6bd25045-476f-46a1-8352-74dc8c08f712', dite_jmeno: 'Klára', oddeleni: 'Ambulance' },
+      { ...navsteva, id: '6bd25045-476f-46a1-8352-74dc8c08f713', dite_jmeno: 'Neaktivní', stav: 'uzavreno' }],
     pacienti: [], dotazyNaPacienty: [], prepis: [], cteni: 0,
   };
   await page.route('**/api/**', route => {
@@ -468,6 +471,18 @@ test('Výběr podle oddělení, změna medvídka, správné údaje i plán v det
   await expect(page.getByText('Medvídek tu není')).toBeVisible();
   await expect(page.locator('body')).not.toContainText(/Tobiáš|držet/);
   await expect(tlacitko(page, 'Vydat dítěti')).toHaveCount(0);
+});
+
+test('Dvě děti se stejným číslem návštěvy se nesmí nabídnout k výběru', async t => {
+  const { list, api, otevrit } = await oddeleni(t);
+  api.cekajici = [navsteva, { ...navsteva, dite_jmeno: 'Dana' }];
+  await otevrit.click();
+  await expect(list.getByRole('alert')).toContainText('nepodařilo načíst');
+  await expect(list).not.toContainText(/Tobiáš|Dana|nikdo nečeká/);
+  api.cekajici = [navsteva];
+  await tlacitko(list, 'Obnovit').click();
+  await expect(list.getByRole('button', { name: /Tobiáš/ })).toBeVisible();
+  assert.equal(api.vydani.length, 0);
 });
 
 test('Chyba načtení, ruční vydání a návrat po výpadku bez přepsání formuláře', async t => {

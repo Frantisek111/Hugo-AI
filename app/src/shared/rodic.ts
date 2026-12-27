@@ -9,10 +9,10 @@
  * SESTRA (cookie relace, sestra jen svá oddělení, vše do Záznamu činností):
  *   POST   /api/navstevy                     body NovaNavsteva            -> Navsteva (stav ceka)
  *   GET    /api/navstevy?stav=ceka|probiha|hotovo|uzavreno                -> Navsteva[]
- *   POST   /api/navstevy/:id/rodic            body { revize: string|null } -> PozvankaRodice (null pro první kód)
+ *   POST   /api/navstevy/:id/rodic            body { revize: string|null } -> PotvrzeniPozvanky (null pro první kód)
  *   DELETE /api/navstevy/:id/rodic            body { revize: string }      -> { ok } (kód i tokeny rodiče zneplatní)
  *   Změny přístupu patří k původní revizi. Pokud mezitím někdo vytvořil jinou pozvánku, vrátí server 409.
- *   POST   /api/navstevy/:id/uzavrit                                      -> Navsteva (jen bez medvídka, jinak použít vrácení)
+ *   POST   /api/navstevy/:id/uzavrit          body { revize: string|null } -> Navsteva (jen bez medvídka, jinak použít vrácení)
  *   POST   /api/zarizeni/:id/vydat  + navsteva?: string (id čekající návštěvy) → návštěva dostane medvídka (probiha);
  *                                   plan a pripraveno z návštěvy jdou medvídkovi v příkazu vydat.
  *
@@ -68,6 +68,11 @@ export interface PozvankaRodice {
   vyprsi: string;
   /** obsah QR: jen adresa a kód, žádné jméno */
   qr: { url: string; kod: string };
+}
+
+/** Jen pro personál. Číslo návštěvy se nekóduje do QR ani se neposílá telefonu. */
+export interface PotvrzeniPozvanky extends PozvankaRodice {
+  navsteva: string;
 }
 
 export interface PripojeniRodice {

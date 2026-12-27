@@ -4,6 +4,7 @@
  */
 import { expect, request, type APIRequestContext, type Page } from '@playwright/test';
 import type { Snapshot } from '../src/shared/schema';
+import type { Navsteva } from '../src/shared/vysetreni';
 import { PORTY } from './porty.mjs';
 
 export const WEB = `http://127.0.0.1:${PORTY.web}`;
@@ -61,6 +62,15 @@ export async function prihlasitUI(page: Page, kdo: { osobni_cislo: string; heslo
   await page.getByLabel(/osobní číslo/i).fill(kdo.osobni_cislo);
   await page.getByLabel('Heslo', { exact: true }).fill(kdo.heslo);
   await page.getByRole('button', { name: /přihlásit/i }).click();
+}
+
+/** Pouze pro úklid návštěvy vytvořené touto zkouškou. Nezavírat jinou ani vydanou návštěvu. */
+export async function ukliditCekajici(page: Page, id: string) {
+  const seznam = await (await page.request.get('/api/navstevy?stav=ceka')).json() as Navsteva[];
+  const ceka = seznam.find((n) => n.id === id);
+  if (!ceka) return;
+  const r = await page.request.post('/api/navstevy/' + id + '/uzavrit', { data: { revize: ceka.rodic?.revize ?? null } });
+  expect(r.status()).toBe(200);
 }
 
 /** Ověření účtu zůstává skutečné. Doručení dalších snímků řídí zkouška v této kartě. */

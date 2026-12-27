@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useLocation, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowRight, CalendarPlus, House, Link2, WifiOff } from 'lucide-react';
 import type { Navsteva } from '@shared/vysetreni';
 import type { Upozorneni } from '@shared/udalosti';
@@ -40,6 +40,7 @@ function MedvidciOddeleni() {
   const { cekajici, obnovit, chyba, pridat } = useCekarna();
   const { oddeleni, nastavit } = useOddeleni();
   const { hash } = useLocation();
+  const prejit = useNavigate();
   const role = useRole();
   const moznosti = role.spravce ? snapshot?.nastaveni.oddeleni ?? [] : role.oddeleni;
   const { spojeni } = useLive();
@@ -211,7 +212,11 @@ function MedvidciOddeleni() {
       )}
       <OstatniRadek key={String(filtr.aktivni)} rozbalit={filtr.aktivni} spojeno={pripojeno} ostatni={vysledek.ostatni} now={now} onOtevrit={(p) => otevritPanel(p)} />
       {nova && <NovaNavstevaDialog oddeleni={moznosti} vychoziOddeleni={oddeleni || (moznosti.length === 1 ? moznosti[0] : '')}
-        onClose={() => setNova(false)} onHotovo={(n) => {
+        onClose={() => setNova(false)} onKontrola={(cilove) => {
+          setNova(false);
+          obnovit();
+          prejit({ pathname: '/navstevy', search: '?oddeleni=' + encodeURIComponent(cilove) });
+        }} onHotovo={(n) => {
           if (oddeleni && n.oddeleni !== oddeleni) nastavit(n.oddeleni);
           pridat(n);
           setDotaz('');

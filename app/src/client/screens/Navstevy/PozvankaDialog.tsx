@@ -19,7 +19,6 @@ export function platnyKodDo(rodic: Navsteva['rodic'], ted: number = Date.now()):
 
 export interface PozvatRodiceProps {
   navsteva: Navsteva;
-  onZmena: (udaje: Navsteva['rodic']) => void;
   variant?: ButtonVariant;
   className?: string;
   ukazatPlatnost?: boolean;
@@ -32,7 +31,7 @@ export function PozvatRodice(props: PozvatRodiceProps) {
 
 type Zamer = 'obnovit' | 'odebrat';
 
-function Pozvanka({ navsteva, onZmena, variant, className, ukazatPlatnost }: PozvatRodiceProps) {
+function Pozvanka({ navsteva, variant, className, ukazatPlatnost }: PozvatRodiceProps) {
   const { spojeni } = useLive();
   const { obnovit, chyba: chybaCekarny, cekajici } = useCekarna();
   // Živý snímek nese vydané návštěvy. U čekajících potřebujeme i úspěšné načtení čekárny.
@@ -44,19 +43,26 @@ function Pozvanka({ navsteva, onZmena, variant, className, ukazatPlatnost }: Poz
   const [potvrdit, setPotvrdit] = useState<Zamer | null>(null);
   const [busy, setBusy] = useState(false);
   const [chyba, setChyba] = useState('');
+  const [nejiste, setNejiste] = useState('');
+  const [predZmenou, setPredZmenou] = useState<string | null>();
   const [oznameni, setOznameni] = useState('');
   const [pozvanka, setPozvanka] = useState<PozvankaRodice | null>(null);
   const [qr, setQr] = useState('');
   const dotaz = useRef<AbortController>();
   const platnost = platnyKodDo(navsteva.rodic);
   const aktualni = platnost ? navsteva.rodic?.revize ?? null : null;
-  const zmena = otevreno && !busy && (revize !== aktualni || Boolean(platnost && !aktualni));
+  // U vydaného medvídka může zpráva s novou revizí dorazit až po odpovědi na zápis.
+  // Kód nesmí probliknout, dokud se odpověď a živý stav neshodují.
+  const cekame = otevreno && predZmenou !== undefined && predZmenou === aktualni && revize !== aktualni;
+  const zmena = otevreno && !busy && !cekame && (revize !== aktualni || Boolean(platnost && !aktualni));
 
   function zavrit() {
     dotaz.current?.abort();
     dotaz.current = undefined;
     setBusy(false);
     setRevize(undefined);
+    setPredZmenou(undefined);
+    setNejiste('');
     setPotvrdit(null);
     setPozvanka(null);
     setQr('');
@@ -69,20 +75,35 @@ function Pozvanka({ navsteva, onZmena, variant, className, ukazatPlatnost }: Poz
     window.addEventListener('pagehide', zavrit);
     return () => {
       dotaz.current?.abort();
+      dotaz.current = undefined;
       document.removeEventListener('visibilitychange', skryt);
       window.removeEventListener('pagehide', zavrit);
     };
   }, [otevreno]);
 
   useEffect(() => {
-    if (!otevreno || !platnost) return;
-    const casovac = window.setTimeout(zavrit, Math.max(0, Date.parse(platnost) - Date.now()));
+    if (!otevreno || predZmenou === undefined) return;
+    if (!cekame) {
+      setPredZmenou(undefined);
+      return;
+    }
+    const casovac = window.setTimeout(() => setPredZmenou(undefined), 8_000);
     return () => window.clearTimeout(casovac);
-  }, [otevreno, platnost]);
+  }, [otevreno, predZmenou, cekame]);
+
+  useEffect(() => {
+    const konec = pozvanka?.vyprsi ?? platnost;
+    if (!otevreno || !konec || busy || nejiste) return;
+    const zbyva = Math.max(0, Date.parse(konec) - Date.now());
+    const casovac = window.setTimeout(zavrit, pozvanka ? Math.min(300_000, zbyva) : zbyva);
+    return () => window.clearTimeout(casovac);
+  }, [otevreno, platnost, pozvanka, busy, nejiste]);
 
   useEffect(() => {
     if (!otevreno || (dostupne && !zmena)) return;
+    if (dotaz.current) setNejiste('Spojení se přerušilo. Před předáním kódu zkontrolujte přístup rodiče v přehledu návštěv.');
     dotaz.current?.abort();
+    setPredZmenou(undefined);
     dotaz.current = undefined;
     setBusy(false);
     setPotvrdit(null);
@@ -93,7 +114,7 @@ function Pozvanka({ navsteva, onZmena, variant, className, ukazatPlatnost }: Poz
   }, [otevreno, dostupne, zmena]);
 
   useEffect(() => {
-    if (!pozvanka || zmena || !dostupne) return;
+    if (!pozvanka || zmena || !dostupne || cekame || nejiste) return;
     let aktivni = true;
     void import('qrcode').then(({ default: QRCode }) =>
       QRCode.toString(JSON.stringify(pozvanka.qr), { type: 'svg', margin: 4 }),
@@ -103,13 +124,12 @@ function Pozvanka({ navsteva, onZmena, variant, className, ukazatPlatnost }: Poz
       if (aktivni) setChyba('QR kód se nepodařilo vytvořit. Rodič může zadat kód ručně.');
     });
     return () => { aktivni = false; };
-  }, [pozvanka, zmena, dostupne]);
+  }, [pozvanka, zmena, dostupne, cekame, nejiste]);
 
   async function provest(akce: Zamer, puvodni: string | null) {
-    if (!dostupne || dotaz.current || (akce === 'odebrat' && !puvodni)) return;
+    if (!dostupne || cekame || nejiste || zmena || document.hidden || dotaz.current || (akce === 'odebrat' && !puvodni)) return;
     const radic = new AbortController();
     dotaz.current = radic;
-    const lhuta = window.setTimeout(() => radic.abort(), 12_000);
     setBusy(true);
     setChyba('');
     setOznameni('');
@@ -118,24 +138,26 @@ function Pozvanka({ navsteva, onZmena, variant, className, ukazatPlatnost }: Poz
     try {
       if (akce === 'odebrat' && puvodni) {
         await api.navstevy.zneplatnit(navsteva.id, puvodni, radic.signal);
-        if (dotaz.current !== radic) return;
+        if (dotaz.current !== radic || radic.signal.aborted || document.hidden) return;
+        setPredZmenou(puvodni);
         setRevize(null);
         setOznameni('Přístup rodiče skončil. Původní kód už neplatí.');
-        onZmena(undefined);
+        if (navsteva.stav === 'ceka') obnovit();
       } else {
         const data = await api.navstevy.pozvat(navsteva.id, puvodni, radic.signal);
-        if (dotaz.current !== radic) return;
+        if (dotaz.current !== radic || radic.signal.aborted || document.hidden) return;
+        setPredZmenou(puvodni);
         setRevize(data.revize);
         setPozvanka(data);
-        // Do čekárny patří jen stav přístupu. Čitelný kód zůstane v tomto okně.
-        onZmena({ pozvan: true, pripojen: false, revize: data.revize, vyprsi: data.vyprsi });
+        // Opožděná odpověď nesmí přepsat mezitím změněnou pozvánku v čekárně.
+        if (navsteva.stav === 'ceka') obnovit();
       }
     } catch (error) {
-      if (dotaz.current !== radic) return;
-      setChyba(error instanceof ApiChyba ? error.message : 'Přístup se nepodařilo změnit. Zkontrolujte stav pozvánky.');
+      if (dotaz.current !== radic || radic.signal.aborted || document.hidden) return;
+      if (error instanceof ApiChyba && error.status !== 0) setChyba(error.message);
+      else setNejiste(error instanceof ApiChyba ? error.message : 'Změnu se nepodařilo ověřit. Zkontrolujte přístup rodiče v přehledu návštěv.');
       obnovit();
     } finally {
-      window.clearTimeout(lhuta);
       if (dotaz.current === radic) {
         dotaz.current = undefined;
         setPotvrdit(null);
@@ -152,7 +174,7 @@ function Pozvanka({ navsteva, onZmena, variant, className, ukazatPlatnost }: Poz
     else obnovit();
   }
 
-  const pristup = dostupne && !zmena;
+  const pristup = dostupne && !zmena && !cekame && !nejiste;
   const rozhodnuti = pristup && potvrdit && revize;
   return (
     <>
@@ -169,7 +191,7 @@ function Pozvanka({ navsteva, onZmena, variant, className, ukazatPlatnost }: Poz
             {potvrdit === 'odebrat' ? 'Odebrat přístup' : 'Nahradit kód'}
           </Button>
         </> : <>
-          <Button key="zavrit" onClick={zavrit}>Zavřít</Button>
+          <Button key={pristup ? 'zavrit' : 'overit'} autoFocus={!pristup} onClick={zavrit}>Zavřít</Button>
           {pristup && revize && <Button disabled={busy} onClick={() => setPotvrdit('odebrat')}>Zneplatnit</Button>}
           {pristup && <Button variant="primary" loading={busy}
             onClick={() => revize ? setPotvrdit('obnovit') : void provest('obnovit', null)}>
@@ -182,6 +204,8 @@ function Pozvanka({ navsteva, onZmena, variant, className, ukazatPlatnost }: Poz
             Čekající návštěvu se nepodařilo ověřit. Kód zatím rodičům nepředávejte.
             <Button onClick={obnovit}>Zkusit znovu</Button>
           </div>
+          : nejiste ? <p role="alert" className="text-danger-ink">{nejiste}</p>
+          : cekame ? <p role="status">Čekám na ověření přístupu v Centru…</p>
           : zmena ? <p role="alert">Přístup rodiče se mezitím změnil. Zavřete okno a znovu otevřete pozvánku.</p>
           : rozhodnuti ? <p role="alert">{potvrdit === 'obnovit'
             ? 'Nový kód odpojí všechny telefony u této návštěvy. Rodičům bude potřeba předat nový kód.'
@@ -196,7 +220,7 @@ function Pozvanka({ navsteva, onZmena, variant, className, ukazatPlatnost }: Poz
                 <p className="text-sm text-text-muted">Adresa centra</p>
                 <p className="font-medium [overflow-wrap:anywhere]" dir="ltr">{pozvanka.qr.url}</p>
               </div>
-              <p className="text-sm">Kód ukažte jen rodiči tohoto dítěte. Před připojením porovnejte adresu s telefonem. Rodič uvidí průběh návštěvy bez přepisu rozhovoru.</p>
+              <p className="text-sm">Kód ukažte jen rodiči tohoto dítěte. Okno se za pět minut zavře. Před připojením porovnejte adresu s telefonem. Rodič uvidí průběh návštěvy bez přepisu rozhovoru.</p>
             </div> : platnost && <p>{navsteva.rodic?.pripojen
               ? 'Rodič už má přístup k návštěvě.' : 'Pozvánka už byla vytvořena.'} Původní kód nelze znovu zobrazit.</p>}
             {platnost && <p className="text-sm text-text-muted">Kód platí nejdéle do <time dateTime={platnost}>{formatVyprsi.format(new Date(platnost))}</time>.</p>}

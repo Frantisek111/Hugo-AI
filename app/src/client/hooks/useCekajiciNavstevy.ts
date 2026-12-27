@@ -17,7 +17,6 @@ interface Cekarna {
   obnovit: () => void;
   pridat: (n: Navsteva) => void;
   vyradit: (id: string) => void;
-  pozvanka: (id: string, udaje: Navsteva['rodic']) => void;
 }
 
 const Kontext = createContext<Cekarna | null>(null);
@@ -37,18 +36,23 @@ export function CekarnaProvider({ children }: { children: ReactNode }) {
     dotaz.current?.abort();
     const radic = new AbortController();
     dotaz.current = radic;
-    const lhuta = window.setTimeout(() => radic.abort(), 10_000);
     void api.navstevy.seznam('ceka', radic.signal).then((data) => {
       if (dotaz.current !== radic) return;
-      setSeznam(data.filter((n) => n.stav === 'ceka' && !n.zarizeni && !n.konec && !n.anonymizovano));
+      setSeznam(data);
       setChyba('');
     }).catch((e) => {
       if (dotaz.current === radic) setChyba(e instanceof ApiChyba ? e.message : 'Čekající návštěvy se nepodařilo načíst.');
     }).finally(() => {
-      window.clearTimeout(lhuta);
       if (dotaz.current === radic) dotaz.current = undefined;
     });
   }, []);
+
+  // Po vrácení medvídka zmizí návštěva z živého snímku. Starší odpověď ji nesmí nabídnout podruhé.
+  const vydane = useMemo(() => new Set(Object.values(snapshot?.navstevy ?? {}).map((n) => n.id)), [snapshot?.navstevy]);
+  const vyber = [...vydane].sort().join(',');
+  useEffect(() => {
+    if (seznam?.some((n) => vydane.has(n.id))) setSeznam(seznam.filter((n) => !vydane.has(n.id)));
+  }, [seznam, vydane]);
 
   useEffect(() => {
     obnovit();
@@ -62,10 +66,9 @@ export function CekarnaProvider({ children }: { children: ReactNode }) {
       document.removeEventListener('visibilitychange', obnovit);
       window.removeEventListener('online', obnovit);
     };
-  }, [obnovit, spojeni]);
+  }, [obnovit, spojeni, vyber]);
 
   const hodnota = useMemo<Cekarna>(() => {
-    const vydane = new Set(Object.values(snapshot?.navstevy ?? {}).map((n) => n.id));
     return {
       cekajici: seznam?.filter((n) => (!oddeleni || n.oddeleni === oddeleni) && !vydane.has(n.id)) ?? null,
       chyba, obnovit,
@@ -77,12 +80,8 @@ export function CekarnaProvider({ children }: { children: ReactNode }) {
         setSeznam((stare) => stare?.filter((x) => x.id !== id) ?? null);
         obnovit();
       },
-      pozvanka: (id, rodic) => {
-        setSeznam((stare) => stare?.map((n) => n.id === id ? { ...n, rodic } : n) ?? null);
-        obnovit();
-      },
     };
-  }, [seznam, oddeleni, chyba, obnovit, snapshot?.navstevy]);
+  }, [seznam, oddeleni, chyba, obnovit, vydane]);
 
   return createElement(Kontext.Provider, { value: hodnota }, children);
 }

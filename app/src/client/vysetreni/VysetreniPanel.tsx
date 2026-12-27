@@ -223,7 +223,7 @@ export function VysetreniPanel({ id }: { id: string }) {
         {pohled.navsteva && pohled.navsteva.stav !== 'uzavreno' && !pohled.navsteva.konec ? (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 sm:ms-auto">
             {/* novou platnost mezitím drží dialog, pak ji přinese živý snapshot */}
-            <PozvatRodice navsteva={pohled.navsteva} onZmena={() => undefined} ukazatPlatnost />
+            <PozvatRodice navsteva={pohled.navsteva} ukazatPlatnost />
           </div>
         ) : null}
       </div>

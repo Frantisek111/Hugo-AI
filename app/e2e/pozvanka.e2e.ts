@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { ODDELENI, SESTRA, pripravit, prihlasitUI, rodic } from './pomocnici';
+import { ODDELENI, SESTRA, pripravit, prihlasitUI, rodic, ukliditCekajici } from './pomocnici';
 
 test.beforeAll(async () => { await pripravit(); });
 
@@ -15,12 +15,12 @@ async function navsteva(page: Page) {
     .getByRole('button', { name: 'Pozvat rodiče' });
   await expect(otevrit).toBeVisible();
   const okno = page.getByRole('dialog', { name: 'Pozvat rodiče' });
-  return { otevrit, okno, url: '/api/navstevy/' + id, kod: okno.getByText(/^[A-Z0-9]{3}-[A-Z0-9]{3}$/) };
+  return { id, otevrit, okno, url: '/api/navstevy/' + id, kod: okno.getByText(/^[A-Z0-9]{3}-[A-Z0-9]{3}$/) };
 }
 
 test('první kód vidí sestra jednou, nahrazení i ukončení přístupu vyžadují potvrzení', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 750 });
-  const { otevrit, url, kod, okno } = await navsteva(page);
+  const { id, otevrit, kod, okno } = await navsteva(page);
   try {
     await otevrit.click();
     await expect(okno).toContainText('Tereza, 9 let');
@@ -52,12 +52,12 @@ test('první kód vidí sestra jednou, nahrazení i ukončení přístupu vyžad
     await expect(okno.getByRole('status')).toContainText('Přístup rodiče skončil');
     expect((await page.request.post(rodic + '/pripojit', { data: { kod: novyKod } })).status()).toBe(404);
   } finally {
-    await page.request.post(url + '/uzavrit');
+    await ukliditCekajici(page, id);
   }
 });
 
 test('starší potvrzení nemůže nahradit ani zrušit novější kód jiné stanice', async ({ page }) => {
-  const { otevrit, okno, url, kod } = await navsteva(page);
+  const { id, otevrit, okno, url, kod } = await navsteva(page);
   try {
     const cesta = url + '/rodic';
     const prvni = page.waitForResponse((r) => r.url().endsWith(cesta) && r.request().method() === 'POST');
@@ -70,6 +70,8 @@ test('starší potvrzení nemůže nahradit ani zrušit novější kód jiné st
     expect((await page.request.post(cesta, { data: { revize } })).status()).toBe(409);
     expect((await page.request.delete(cesta, { data: { revize } })).status()).toBe(409);
     expect((await page.request.post(cesta)).status()).toBe(409);
+    expect((await page.request.post(url + '/uzavrit', { data: { revize } })).status()).toBe(409);
+    expect((await page.request.post(url + '/uzavrit')).status()).toBe(409);
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
     await expect(okno.getByRole('alert')).toContainText('mezitím změnil');
     await expect(okno.getByRole('button', { name: 'Odebrat přístup' })).toHaveCount(0);
@@ -78,12 +80,12 @@ test('starší potvrzení nemůže nahradit ani zrušit novější kód jiné st
     await page.keyboard.press('Escape');
     await expect(otevrit).toBeFocused();
   } finally {
-    await page.request.post(url + '/uzavrit');
+    await ukliditCekajici(page, id);
   }
 });
 
 test('výpadek čekárny skryje otevřený kód i při běžícím živém spojení', async ({ page }) => {
-  const { otevrit, url, kod, okno } = await navsteva(page);
+  const { id, otevrit, kod, okno } = await navsteva(page);
   try {
     await otevrit.click();
     await expect(kod).toBeVisible();
@@ -101,6 +103,89 @@ test('výpadek čekárny skryje otevřený kód i při běžícím živém spoje
     await expect(kod).toHaveCount(0);
     await expect(okno.getByRole('img')).toHaveCount(0);
   } finally {
-    await page.request.post(url + '/uzavrit');
+    await ukliditCekajici(page, id);
   }
+});
+
+test('neshodný QR po skutečném vystavení pozvánky nezobrazí ani jeden kód', async ({ page }, info) => {
+  await page.setViewportSize({ width: 320, height: 750 });
+  const { id, otevrit, url, okno, kod } = await navsteva(page);
+  try {
+    let pocet = 0;
+    await page.route('**' + url + '/rodic', async (route) => {
+      pocet++;
+      const r = await route.fetch();
+      const p = await r.json();
+      const jiny = p.kod === 'ABC234' ? 'XYZ789' : 'ABC234';
+      await route.fulfill({ json: { ...p, qr: { ...p.qr, kod: jiny } } });
+    });
+    await otevrit.click();
+    await expect(okno.getByRole('alert')).toContainText('Centrum nepotvrdilo pozvánku');
+    await expect(kod).toHaveCount(0);
+    await expect(okno.getByRole('img')).toHaveCount(0);
+    await expect(okno.getByRole('button')).toHaveCount(1);
+    await expect(okno.getByRole('button', { name: 'Zavřít' })).toBeFocused();
+    expect(await okno.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await page.screenshot({ path: info.outputPath('overeni-pozvanky-320.png'), animations: 'disabled' });
+    await page.keyboard.press('Escape');
+    await expect(page.getByText('Rodič má pozvánku')).toBeVisible();
+    await otevrit.click();
+    await expect(okno).toContainText('Původní kód nelze znovu zobrazit.');
+    await expect(kod).toHaveCount(0);
+    expect(pocet).toBe(1);
+  } finally { await ukliditCekajici(page, id); }
+});
+
+test('prázdná odpověď na odebrání nezakryje trvající přístup ani neumožní opakované odeslání', async ({ page }) => {
+  const { id, otevrit, url, okno, kod } = await navsteva(page);
+  try {
+    await otevrit.click();
+    await expect(kod).toBeVisible();
+    let pocet = 0;
+    await page.route('**' + url + '/rodic', (route) => {
+      if (route.request().method() !== 'DELETE') return route.continue();
+      pocet++;
+      return route.fulfill({ status: 204 });
+    });
+    await okno.getByRole('button', { name: 'Zneplatnit' }).click();
+    await okno.getByRole('button', { name: 'Odebrat přístup' }).click();
+    await expect(okno.getByRole('alert')).toContainText('Centrum nepotvrdilo odebrání přístupu');
+    await expect(okno.getByText(/Přístup rodiče skončil/)).toHaveCount(0);
+    await expect(kod).toHaveCount(0);
+    await expect(okno.getByRole('button')).toHaveCount(1);
+    await expect(okno.getByRole('button', { name: 'Zavřít' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(okno).toHaveCount(0);
+    await expect(page.getByText('Rodič má pozvánku')).toBeVisible();
+    await otevrit.click();
+    await expect(okno.getByRole('button', { name: 'Zneplatnit' })).toBeVisible();
+    expect(pocet).toBe(1);
+  } finally { await ukliditCekajici(page, id); }
+});
+
+test('opožděná odpověď nepřepíše novější revizi v čekárně ani krátce neukáže starý kód', async ({ page }) => {
+  const { id, otevrit, url, okno, kod } = await navsteva(page);
+  try {
+    await page.evaluate(() => {
+      const o = new MutationObserver(() => {
+        if (document.querySelector('[role=dialog] img, [role=dialog] [aria-label^="Kód "]')) {
+          document.body.dataset.ukazanyKod = 'ano';
+        }
+      });
+      o.observe(document.body, { childList: true, subtree: true });
+    });
+    let potvrzeno = false;
+    await page.route('**' + url + '/rodic', async (route) => {
+      const prvni = await route.fetch();
+      const { revize } = await prvni.json();
+      const dalsi = await page.request.post(url + '/rodic', { data: { revize } });
+      potvrzeno = dalsi.status() === 200;
+      await route.fulfill({ response: prvni });
+    });
+    await otevrit.click();
+    await expect(okno.getByRole('alert')).toContainText('Přístup rodiče se mezitím změnil.');
+    expect(potvrzeno).toBe(true);
+    await expect(kod).toHaveCount(0);
+    expect(await page.evaluate(() => document.body.dataset.ukazanyKod)).toBeUndefined();
+  } finally { await ukliditCekajici(page, id); }
 });

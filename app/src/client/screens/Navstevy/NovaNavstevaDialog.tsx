@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { jednotkaVeku, popisPacienta } from '../../iris/pacient';
 import { usePacienti } from '../../iris/usePacienti';
 import { VyhledatDite } from '../../iris/VyhledatDite';
@@ -11,11 +11,12 @@ import { api, ApiChyba } from '../../api';
 import { Button, Dialog, Field, Select, TextInput } from '../../ui';
 
 const typVysetreni = (hodnota: string | undefined): NovaNavsteva['vysetreni'] | undefined => PROCEDURY.find((t) => t === hodnota);
-export function NovaNavstevaDialog({ oddeleni, vychoziOddeleni, onClose, onHotovo }: {
+export function NovaNavstevaDialog({ oddeleni, vychoziOddeleni, onClose, onHotovo, onKontrola }: {
   oddeleni: string[];
   vychoziOddeleni: string;
   onClose: () => void;
   onHotovo: (navsteva: Navsteva) => void;
+  onKontrola: (oddeleni: string) => void;
 }) {
   const formId = useId();
   const [pacient, setPacient] = useState<PacientFhir>();
@@ -26,6 +27,12 @@ export function NovaNavstevaDialog({ oddeleni, vychoziOddeleni, onClose, onHotov
   const [odd, setOdd] = useState(vychoziOddeleni);
   const [cas, setCas] = useState('');
   const [busy, setBusy] = useState(false);
+  const [nejiste, setNejiste] = useState(false);
+  const odesilani = useRef<AbortController>();
+  useEffect(() => () => {
+    odesilani.current?.abort();
+    odesilani.current = undefined;
+  }, []);
   const [chyba, setChyba] = useState('');
   const [chyby, setChyby] = useState<Partial<Record<keyof NovaNavsteva, string>>>({});
 
@@ -55,7 +62,7 @@ export function NovaNavstevaDialog({ oddeleni, vychoziOddeleni, onClose, onHotov
   }
 
   async function zalozit() {
-    if (busy || hledaSe || !plati || !dostupne) return;
+    if (odesilani.current || busy || nejiste || hledaSe || !plati || !dostupne) return;
     setChyba('');
     const pole: typeof chyby = {};
     const datum = cas ? new Date(cas) : null;
@@ -68,21 +75,44 @@ export function NovaNavstevaDialog({ oddeleni, vychoziOddeleni, onClose, onHotov
     if (datum && !Number.isFinite(datum.getTime())) pole.cas = 'Zadejte platné datum a čas.';
     setChyby(pole);
     if (Object.keys(pole).length) return;
+    const dotaz = new AbortController();
+    odesilani.current = dotaz;
     setBusy(true);
+    let navsteva: Navsteva;
     try {
-      onHotovo(await api.navstevy.nova({
+      navsteva = await api.navstevy.nova({
         jmeno: jmeno.trim(), vek: vek.trim(), vysetreni: typ, oddeleni: odd,
         ...(datum ? { cas: datum.toISOString() } : {}),
         ...(pacient ? { fhir_patient: pacient.id, fhir_vyber: pacient.fhir_vyber } : {}),
-      }));
+      }, dotaz.signal);
     } catch (error) {
-      if (error instanceof ApiChyba) {
+      if (dotaz.signal.aborted) return;
+      if (error instanceof ApiChyba && error.status !== 0) {
         setChyby(error.data.pole ?? {});
         setChyba(error.message);
-      } else setChyba('Návštěvu se nepodařilo založit.');
+      } else {
+        setChyba(error instanceof ApiChyba ? error.message : 'Zkontrolujte čekárnu, než návštěvu založíte znovu.');
+        setNejiste(true);
+      }
+      return;
     } finally {
-      setBusy(false);
+      if (odesilani.current === dotaz) {
+        odesilani.current = undefined;
+        setBusy(false);
+      }
     }
+    if (!dotaz.signal.aborted) onHotovo(navsteva);
+  }
+
+  // Zápis už mohl proběhnout. Enter ani opakované kliknutí nesmí založit druhou návštěvu.
+  if (nejiste) {
+    const zkontrolovat = () => onKontrola(odd);
+    return (
+      <Dialog open title="Ověřte návštěvu v čekárně" size="sm" onClose={zkontrolovat}
+        footer={<Button key="overit" variant="primary" autoFocus onClick={zkontrolovat}>Zkontrolovat čekárnu</Button>}>
+        <p role="alert">{chyba}</p>
+      </Dialog>
+    );
   }
 
   return (

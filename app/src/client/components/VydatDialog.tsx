@@ -86,6 +86,7 @@ function Vydani({ onClose, zarizeni: predvolba, volni, navsteva, onHotovo }: Vyd
     && p.jmeno === f.jmeno && String(p.vek ?? '') === f.vek && (p.narozeni || undefined) === zdroj.narozeni);
   const zmena = Boolean(zdroj.typ === 'navsteva' && seznam && (!vybrana
     || (vybrana.dite_jmeno ?? '') !== f.jmeno || (vybrana.dite_vek ?? '') !== f.vek
+    || vybrana.vysetreni !== f.vysetreni || (cil && vybrana.oddeleni !== cil.oddeleni)
     || (vybrana.fhir_patient || undefined) !== zdroj.fhir));
   const nepristupne = !spojeno || jinyCil || hledaSe || zmena || jineOddeleni || Boolean(idNavstevy && (!seznam || chyba)) || Boolean(f.medvidek && !vybrany);
 
@@ -188,7 +189,7 @@ function Vydani({ onClose, zarizeni: predvolba, volni, navsteva, onHotovo }: Vyd
 
   if (!busy && (jinyCil || zmena)) {
     return (
-      <Dialog open onClose={onClose} title="Zkontrolujte výběr" size="sm" footer={<Button onClick={onClose} autoFocus>Zavřít</Button>}>
+      <Dialog open onClose={onClose} title="Zkontrolujte výběr" size="sm" footer={<Button key="zmena-vyberu" onClick={onClose} autoFocus>Zavřít</Button>}>
         <p role="alert">{jinyCil ? 'Vybraný medvídek se mezitím změnil nebo už není volný. Zkontrolujte přehled a zvolte medvídka znovu.'
           : 'Návštěva se mezitím změnila nebo už nečeká na vydání. Zkontrolujte seznam návštěv.'}</p>
       </Dialog>

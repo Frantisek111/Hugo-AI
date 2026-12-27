@@ -77,7 +77,7 @@ export function MedvidekKarta({ pohled, upozorneni, onVyresit, onPrepis, onRict,
       {navsteva ? (
         <div className="-mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
           {/* novou platnost mezitím drží dialog, pak ji přinese živý snapshot */}
-          <PozvatRodice key={navsteva.id} navsteva={navsteva} onZmena={() => undefined} variant="ghost" className={cn(MALE, '-ms-3.5')} ukazatPlatnost />
+          <PozvatRodice key={navsteva.id} navsteva={navsteva} variant="ghost" className={cn(MALE, '-ms-3.5')} ukazatPlatnost />
         </div>
       ) : null}
 
