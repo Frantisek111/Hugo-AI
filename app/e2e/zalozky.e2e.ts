@@ -3,7 +3,7 @@ import { MEDVIDEK, SPRAVCE, pripravit, prihlasitUI } from './pomocnici';
 
 const uzky = { width: 320, height: 820 };
 const siroky = { width: 1440, height: 900 };
-test.use({ viewport: uzky, reducedMotion: 'reduce' });
+test.use({ viewport: uzky, contextOptions: { reducedMotion: 'reduce' } });
 
 let id: string;
 test.beforeAll(async () => { id = (await pripravit()).medvidek; });
