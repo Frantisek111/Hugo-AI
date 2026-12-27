@@ -1,12 +1,32 @@
 import { spawn } from 'node:child_process';
-import type { FastifyPluginAsync } from 'fastify';
+import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import type { Settings } from '../../shared/schema.js';
 import { appendHistory, readHistory } from '../history.js';
 import { DATA_DIR } from '../paths.js';
 import { describeSecret, readSecrets, secretKeys, writeSecret } from '../secrets.js';
 import { storage, StorageError, validBody, type YamlStorage } from '../storage/index.js';
-import { requireSpravce, requireUzivatel, vidiOddeleni, zaznamenatCinnost } from '../ucty/pristup.js';
+import { souhlasiRevize } from '../storage/revizeNastaveni.js';
+import {
+  BEZ_OPRAVNENI, NEPRIHLASEN, ZAMCENO, naPocitaciCentra, prihlasenyZPozadavku,
+  requireSpravce, requireUzivatel, vidiOddeleni, zaznamenatCinnost,
+} from '../ucty/pristup.js';
 import { requireLocalRequest, sendApiError } from './stav.js';
+
+export const ZMENA_NASTAVENI = 'Nastavení se mezitím změnilo. Zkontrolujte aktuální hodnoty.';
+
+/** Volat uvnitř patchSettings, když už je načtené tělo i aktuální soubor. */
+export function overitZapisNastaveni(request: FastifyRequest, nyni: Settings, pole: string[]): void {
+  const p = prihlasenyZPozadavku(request);
+  if (!p || p.relace.id !== request.relaceId || p.uzivatel.id !== request.uzivatel?.id) {
+    throw new StorageError(401, NEPRIHLASEN);
+  }
+  if (p.relace.zamceno) throw new StorageError(423, ZAMCENO);
+  if (p.uzivatel.role !== 'spravce' || p.uzivatel.musi_zmenit_heslo || !naPocitaciCentra(request)) {
+    throw new StorageError(403, BEZ_OPRAVNENI);
+  }
+  if (!souhlasiRevize(nyni, pole, request.headers['x-hugo-nastaveni'])) throw new StorageError(409, ZMENA_NASTAVENI);
+}
 
 export const nastaveniRoutes: FastifyPluginAsync<{ store?: YamlStorage }> = async (app, volby) => {
   const store = volby.store ?? storage;
@@ -16,8 +36,11 @@ export const nastaveniRoutes: FastifyPluginAsync<{ store?: YamlStorage }> = asyn
 
   app.put('/api/nastaveni', spravce, async (request, reply) => {
     reply.header('Cache-Control', 'no-store');
-    const nastaveni = store.patchSettings(request.body);
-    const pole = Object.keys(request.body as object);
+    const pole = request.body && typeof request.body === 'object' ? Object.keys(request.body) : [];
+    const nastaveni = store.patchSettings((nyni) => {
+      overitZapisNastaveni(request, nyni, pole);
+      return request.body;
+    });
     if (pole.length) zaznamenatCinnost(request, { akce: 'nastaveni_zmeneno', popis: `Změněno nastavení: ${pole.join(', ')}` });
     return nastaveni;
   });

@@ -221,6 +221,8 @@ export interface Snapshot {
   revize_pohledu?: string;
   /** Verze neprázdných seznamů vzpomínek podle id viditelného medvídka. Při zamčení vždy prázdné. */
   revize_pameti?: Record<string, string>;
+  /** Verze jednotlivých částí nastavení, jen pro odemčeného správce. */
+  revize_nastaveni?: Partial<Record<keyof Settings, string>>;
   zarizeni: Device[];
   nastaveni: Settings;
   /** prázdné pole = soubory jsou v pořádku */

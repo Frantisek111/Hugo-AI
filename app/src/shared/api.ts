@@ -21,6 +21,10 @@
  * POST   /api/zarizeni/:id/zapsat-firmware body { revize_exportu: string } -> ZapisVysledek (záloha .bak)
  * GET    /api/zarizeni/:id/config          -> FirmwareConfig JSON (pro budoucí stahování medvídkem přes Wi-Fi)
  * PUT    /api/nastaveni                    body SettingsPatch -> Settings
+ * PUT    /api/nastaveni/hlas-oddeleni      body { oddeleni, voice_id, rychlost } -> Settings
+ *                                             X-Hugo-Nastaveni je JSON s revizemi ze Snapshot.revize_nastaveni
+ *                                             při zahájení úprav. Jen klíče z SettingsPatch, u hlasu jen hlas_oddeleni.
+ *                                             Při neshodě server vrátí 409 a neuloží žádnou část změny.
  * GET    /api/tajne                        -> TajnaHodnota[] (pevné klíče + WIFI_PASS_* pro každý Wi-Fi profil)
  * PUT    /api/tajne/:klic                  body { hodnota: string } -> TajnaHodnota  (zapíše .env)
  * GET    /api/historie?zarizeni=<id>       -> HistoryEntry[] (nejnovější první, max 500)

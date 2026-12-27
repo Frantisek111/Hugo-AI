@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NASTAVENI_VZOR, ZARIZENI_VZOR } from '../paths.js';
 import type { Link } from '../link/index.js';
 import { YamlStorage } from '../storage/index.js';
+import { revizeNastaveni } from '../storage/revizeNastaveni.js';
 import { pouzitUcty } from '../ucty/pristup.js';
 import type { SluzbaUctu } from '../ucty/sluzba.js';
 import type { Uzivatel } from '../ucty/uloziste.js';
@@ -77,6 +78,7 @@ afterEach(async () => {
   }
   pouzitUcty(undefined);
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
 });
 
 function fetchHlasy() {
@@ -120,9 +122,48 @@ describe('hlasové API', () => {
     const saved = await s.app.inject({ method: 'PUT', url, headers: s.spravce, payload: body });
     expect(saved.statusCode).toBe(200);
     expect(saved.json().hlas_oddeleni).toMatchObject({ 'Odběry': { voice_id: id2, rychlost: 1.1 } });
-    expect(s.zaznamy.at(-1)).toMatchObject({ akce: 'hlas_zmenen', popis: expect.stringContaining('Odběry') });
+    expect(s.zaznamy.at(-1)).toMatchObject({ akce: 'hlas_zmenen', popis: 'Změněn výchozí hlas oddělení' });
     const nurseSample = await s.app.inject({ method: 'GET', url: `/api/hlasy/${id2}/ukazka-cs`, headers: s.sestra });
     expect(nurseSample.statusCode).toBe(200);
+  });
+
+  it('v provozu ověřuje celou mapu hlasů a zachová změnu jiného oddělení v YAML', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    const s = await server(fetchHlasy());
+    const ulozit = (revize?: object, oddeleni = 'Odběry') => s.app.inject({
+      method: 'PUT', url: '/api/nastaveni/hlas-oddeleni', payload: { oddeleni, voice_id: id2, rychlost: 1.1 },
+      headers: { ...s.spravce, ...(revize && { 'X-Hugo-Nastaveni': JSON.stringify(revize) }) },
+    });
+    const pred = revizeNastaveni(s.store.getSettings());
+    const puvodni = { hlas_oddeleni: pred.hlas_oddeleni };
+    const konflikt = { chyba: 'Nastavení se mezitím změnilo. Zkontrolujte aktuální hodnoty.' };
+    for (const revize of [undefined, { oddeleni: pred.oddeleni }, { ...puvodni, oddeleni: pred.oddeleni }]) {
+      const r = await ulozit(revize);
+      expect(r.statusCode).toBe(409);
+      expect(r.json()).toEqual(konflikt);
+    }
+    const zrusene = await ulozit(puvodni, 'SOUKROME');
+    expect(zrusene.statusCode).toBe(409);
+    expect(zrusene.json()).toEqual(konflikt);
+    const cesta = path.join(s.dir, 'nastaveni.yaml');
+    const obsah = YAML.parse(fs.readFileSync(cesta, 'utf8'));
+    const ekg = { voice_id: id1, rychlost: 0.9 };
+    obsah.hlas_oddeleni.EKG = ekg;
+    const soubor = YAML.stringify(obsah);
+    fs.writeFileSync(cesta, soubor);
+    const stare = await ulozit(puvodni);
+    expect(stare.statusCode).toBe(409);
+    expect(stare.json()).toEqual(konflikt);
+    expect(fs.readFileSync(cesta, 'utf8')).toBe(soubor);
+    expect(s.zaznamy).toEqual([]);
+    const { hlas_oddeleni } = revizeNastaveni(s.store.getSettings());
+    const nove = await ulozit({ hlas_oddeleni });
+    expect(nove.statusCode).toBe(200);
+    expect(nove.json()).toEqual(s.store.getSettings());
+    expect(nove.json().hlas_oddeleni).toEqual({ Odběry: { voice_id: id2, rychlost: 1.1 }, EKG: ekg });
+    expect((await ulozit({ hlas_oddeleni }, 'EKG')).statusCode).toBe(409);
+    expect(s.zaznamy).toHaveLength(1);
+    expect(JSON.stringify(s.zaznamy)).not.toMatch(/Odběry|EKG|hlasId|[a-f0-9]{64}/);
   });
 
   it('hlásí chybějící hlas bez vrácení seznamu a omezuje zkoušku na medvídka na oddělení', async () => {

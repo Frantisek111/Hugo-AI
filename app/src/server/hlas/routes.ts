@@ -11,6 +11,7 @@ import { getSecret } from '../secrets.js';
 import { StorageError, storage, validBody, type YamlStorage } from '../storage/index.js';
 import { BEZ_OPRAVNENI, requireSpravce, requireUzivatel, vidiOddeleni, zaznamenatCinnost } from '../ucty/pristup.js';
 import { requireLocalRequest, sendApiError } from '../routes/stav.js';
+import { overitZapisNastaveni, ZMENA_NASTAVENI } from '../routes/nastaveni.js';
 import { HlasChyba, HlasovaSluzba } from './sluzba.js';
 
 interface HlasRoutesVolby {
@@ -57,14 +58,15 @@ export const hlasRoutes: FastifyPluginAsync<Partial<HlasRoutesVolby>> = async (a
     catch (error) { return odpovedChyby(error, reply); }
   });
 
-  app.put('/api/nastaveni/hlas-oddeleni', { onRequest: requireSpravce }, async (request) => {
-    const { oddeleni, voice_id, rychlost } = validBody(ZmenaHlasuOddeleni, request.body);
-    store.reload();
-    const settings = store.getSettings();
-    if (!settings.oddeleni.includes(oddeleni)) throw new StorageError(400, 'Vybrané oddělení není v nastavení.');
-    const hlas_oddeleni = { ...settings.hlas_oddeleni, [oddeleni]: { voice_id, rychlost } };
-    const ulozene = store.patchSettings({ hlas_oddeleni });
-    zaznamenatCinnost(request, { akce: 'hlas_zmenen', popis: `Výchozí hlas změněn pro oddělení ${oddeleni}` });
+  app.put('/api/nastaveni/hlas-oddeleni', { onRequest: requireSpravce }, async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    const ulozene = store.patchSettings((nyni) => {
+      overitZapisNastaveni(request, nyni, ['hlas_oddeleni']);
+      const { oddeleni, voice_id, rychlost } = validBody(ZmenaHlasuOddeleni, request.body);
+      if (!nyni.oddeleni.includes(oddeleni)) throw new StorageError(409, ZMENA_NASTAVENI);
+      return { hlas_oddeleni: { ...nyni.hlas_oddeleni, [oddeleni]: { voice_id, rychlost } } };
+    });
+    zaznamenatCinnost(request, { akce: 'hlas_zmenen', popis: 'Změněn výchozí hlas oddělení' });
     return ulozene;
   });
 

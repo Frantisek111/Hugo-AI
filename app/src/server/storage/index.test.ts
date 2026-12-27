@@ -161,11 +161,37 @@ describe('YAML úložiště', () => {
     expect(storage.patch('hugo-01', { CHILD_NAME: 'Zkouška', CHILD_AGE: '6' })).toMatchObject({ CHILD_NAME: 'Zkouška' });
     expect(() => storage.patchSettings({ vychozi: obsah.vychozi })).toThrow('při vydání');
     expect(readFileSync(settingsFile, 'utf8')).toBe(puvodni);
-    const zmena = storage.patchSettings({ vychozi: { ...storage.getSettings().vychozi, DEFAULT_VOLUME: 54 } });
+    obsah.firmware_slozka = 'upraveno-na-disku';
+    writeFileSync(settingsFile, YAML.stringify(obsah));
+    const zmena = storage.patchSettings((nyni) => {
+      expect(nyni.firmware_slozka).toBe('upraveno-na-disku');
+      expect(nyni.vychozi).toMatchObject({ CHILD_NAME: '', CHILD_AGE: '' });
+      return { vychozi: { ...nyni.vychozi, DEFAULT_VOLUME: 54 } };
+    });
+    expect(zmena.firmware_slozka).toBe('upraveno-na-disku');
     expect(zmena.vychozi.DEFAULT_VOLUME).toBe(54);
     expect(readFileSync(settingsFile, 'utf8')).not.toContain('SOUKROME');
     expect(storage.getDevice('hugo-01')?.CHILD_NAME).toBe('Zkouška');
     expect(readFileSync(history, 'utf8')).not.toMatch(/SOUKROME|Zkouška/);
+  });
+
+  it('v provozu zapne ntfy jen s adresou HTTPS bez přihlášení, dotazu a fragmentu', () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    const puvodni = readFileSync(settingsFile, 'utf8');
+    const ulozit = (ntfy_server: string, ntfy_zapnuto = true) => storage.patchSettings({
+      upozorneni: { ...storage.getSettings().upozorneni, ntfy_server, ntfy_zapnuto },
+    });
+    for (const cil of [
+      'http://example.test', 'https://jmeno:heslo@example.test', 'https://example.test/?tema=SOUKROME',
+      'https://example.test/#SOUKROME', 'https://example.test/?', 'https://example.test/#',
+    ]) expect(() => ulozit(cil)).toThrow(expect.objectContaining({
+      statusCode: 400, pole: { 'upozorneni.ntfy_server': expect.stringContaining('HTTPS') },
+    }));
+    expect(readFileSync(settingsFile, 'utf8')).toBe(puvodni);
+    expect(readHistory('nastaveni', history)).toEqual([]);
+    expect(ulozit('http://example.test', false).upozorneni.ntfy_zapnuto).toBe(false);
+    expect(ulozit('https://example.test/ntfy/').upozorneni.ntfy_zapnuto).toBe(true);
+    expect(readFileSync(history, 'utf8')).not.toContain('example.test');
   });
 
   it('neodebere používané oddělení a po zrušení jeho hlasu se obnoví obecná volba', () => {
