@@ -145,6 +145,8 @@ Běžný vývoj v Expo nevyžaduje podpisové údaje. Pro kontrolu postupu bez k
 
 Test použije nainstalované závislosti a místní šablonu Expo. V dočasné složce vygeneruje projekt pro Android bez stahování a ověří začátek metody `onCreate` v `MainActivity.kt`. Doplněk [withSecureWindow.cjs](plugins/withSecureWindow.cjs) má nastavit ochranu při `!BuildConfig.DEBUG` před úvodní obrazovkou i před `super.onCreate(null)`. Při vydání skript kontroluje i skutečný výstup Expo. Chybějící doplněk nebo změněné pořadí zastaví vydání před spuštěním Gradle. Po změně šablony ověřte znovu i chování dialogů na telefonu.
 
+Příprava projektu v Expo má limit **120 sekund**. Používá dočasný profil a šablonu z nainstalovaného balíčku Expo. Nic nedoinstaluje. Pokud se zastaví, zkontrolujte místní závislosti a volné místo. Správci předejte jen krátké hlášení s důvodem a posledním rozpoznaným krokem. Samotný manifest ještě nepotvrzuje ochranu okna. Dokud kontrola neprojde, ve vydání nepokračujte.
+
 #### Příprava na zabezpečeném počítači správce
 
 1. Obnovte ze zabezpečené zálohy původní úložiště `max-nebojim-se.p12` s aliasem `max`. **Pokud chybí, vydání zastavte.** Nový klíč by znemožnil běžnou [aktualizaci původní instalace](https://developer.android.com/studio/publish/app-signing). Při neshodě aplikaci z telefonu neodinstalovávejte.
