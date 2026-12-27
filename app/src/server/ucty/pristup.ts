@@ -5,8 +5,8 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { UzivatelVerejny, ZaznamCinnosti } from '../../shared/ucty.js';
 import type { Upozorneni } from '../../shared/udalosti.js';
-import type { Prihlaseny, SluzbaUctu } from './sluzba.js';
-import { verejny } from './uloziste.js';
+import { zachytitPristup, ZmenaPohledu, type Prihlaseny, type SluzbaUctu } from './sluzba.js';
+import { ChybaUctu, verejny } from './uloziste.js';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -92,8 +92,14 @@ export async function requireSpravce(request: FastifyRequest, reply: FastifyRepl
   return undefined;
 }
 
-/** cesty, které smí zavolat i nepřihlášený */
-const VEREJNE = new Set(['/api/ucet/stav', '/api/ucet/prvni-spravce', '/api/ucet/prihlasit', '/api/ucet/odhlasit']);
+/** Zde stránka teprve získává aktuální pohled. Odhlášení naopak patří konkrétnímu účtu. */
+const BEZ_POHLEDU = new Set(['GET /api/ucet/stav', 'HEAD /api/ucet/stav', 'POST /api/ucet/prvni-spravce', 'POST /api/ucet/prihlasit']);
+const kontroly = new WeakMap<FastifyRequest, ReturnType<typeof zachytitPristup>>();
+
+export function odmitnoutZmenuPohledu(reply: FastifyReply, chyba: ZmenaPohledu) {
+  reply.header('X-Hugo-Obnovit-Ucet', '1');
+  return odmitnout(reply, chyba.statusCode, chyba.message);
+}
 
 /**
  * Pojistka na kořeni místního API: nová cesta, u které někdo zapomene na requireUzivatel, nezůstane veřejná.
@@ -101,8 +107,28 @@ const VEREJNE = new Set(['/api/ucet/stav', '/api/ucet/prvni-spravce', '/api/ucet
  */
 export async function strazceApi(request: FastifyRequest, reply: FastifyReply): Promise<unknown> {
   const cesta = request.routeOptions.url;
-  if (!cesta?.startsWith('/api/') || VEREJNE.has(cesta) || prihlasenyZPozadavku(request)) return undefined;
-  return odmitnout(reply, 401, NEPRIHLASEN);
+  if (!cesta?.startsWith('/api/') || BEZ_POHLEDU.has(`${request.method} ${cesta}`)) return;
+  const p = prihlasenyZPozadavku(request);
+  const revize = request.headers['x-hugo-pohled'];
+  if (!p) {
+    if (request.method === 'POST' && cesta === '/api/ucet/odhlasit' && revize === undefined) return;
+    return odmitnout(reply, 401, NEPRIHLASEN);
+  }
+  if (revize !== undefined && revize !== p.relace.revizePohledu) return odmitnoutZmenuPohledu(reply, new ZmenaPohledu());
+  kontroly.set(request, zachytitPristup(p));
+}
+
+/** Po načtení těla ověřit i požadavky starších klientů. Druhá kontrola neprodlužuje aktivitu. */
+export async function overitPredZpracovanim(request: FastifyRequest, reply: FastifyReply): Promise<unknown> {
+  const kontrola = kontroly.get(request);
+  if (!kontrola) return;
+  try {
+    kontrola(prihlasenyZPozadavku(request));
+  } catch (e) {
+    if (e instanceof ZmenaPohledu) return odmitnoutZmenuPohledu(reply, e);
+    if (e instanceof ChybaUctu) return odmitnout(reply, e.statusCode, e.message);
+    throw e;
+  }
 }
 
 /* ------------------------------------------------------------- oddělení */

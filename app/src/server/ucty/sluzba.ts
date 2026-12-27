@@ -41,6 +41,26 @@ export interface NovePrihlaseni {
   stav: UcetStav;
 }
 
+export class ZmenaPohledu extends ChybaUctu {
+  constructor() {
+    super(409, 'Přihlášení nebo oprávnění se změnilo. Obnovte účet a zkuste to znovu.');
+  }
+}
+
+/** Relace se mění na místě. Porovnáváme hodnoty z počátku požadavku i po zamčení a opětovném odemčení. */
+export function zachytitPristup({ relace, uzivatel }: Prihlaseny) {
+  const { id, revizePohledu, zamceno } = relace;
+  const prava = (u: Uzivatel) => JSON.stringify([u.id, u.role, u.oddeleni, u.musi_zmenit_heslo]);
+  const puvodni = prava(uzivatel);
+  return (p: Prihlaseny | undefined): Prihlaseny => {
+    if (!p) throw new ChybaUctu(401, 'Přihlaste se.');
+    if (!zamceno && p.relace.zamceno) throw new ChybaUctu(423, 'Obrazovka je zamčená.');
+    if (p.relace.id !== id || p.relace.revizePohledu !== revizePohledu || p.relace.zamceno !== zamceno
+      || prava(p.uzivatel) !== puvodni) throw new ZmenaPohledu();
+    return p;
+  };
+}
+
 /** do záznamu jen id a jméno, nikdy celý objekt (hashe) */
 const kdo = (u: Pick<Uzivatel, 'id' | 'jmeno'>) => ({ id: u.id, jmeno: u.jmeno });
 const osoba = (u: Uzivatel) => `${u.jmeno} (${u.osobni_cislo})`;
@@ -120,6 +140,7 @@ export class SluzbaUctu {
       prvniSpusteni: !this.uloziste.poskozeno && this.uloziste.pocet() === 0,
       uzivatel: p ? verejny(p.uzivatel) : null,
       zamceno: p?.relace.zamceno ?? false,
+      ...(p && { revize_pohledu: p.relace.revizePohledu }),
     };
   }
 
@@ -174,15 +195,15 @@ export class SluzbaUctu {
     return this.novaRelace(nyni, puvodniToken);
   }
 
-  /** ověří heslo (nebo PIN) PŘIHLÁŠENÉHO se stejným limitem pokusů a vrátí čerstvou relaci */
-  private async overitPrihlaseneho(p: Prihlaseny, zadane: string, hash: 'heslo_hash' | 'pin_hash', chyba: { zprava: string; pole: string; popis: string }): Promise<Prihlaseny> {
+  /** Ověří heslo nebo PIN a vrátí kontrolu pro okamžik zápisu po případném výpočtu nového hashe. */
+  private async overitPrihlaseneho(p: Prihlaseny, zadane: string, hash: 'heslo_hash' | 'pin_hash', chyba: { zprava: string; pole: string; popis: string }) {
+    const overit = zachytitPristup(p);
     const klic = klicLoginu(p.uzivatel.osobni_cislo);
     const pokus = this.pokusy.zacit(klic);
     if (!pokus.smi) throw new ChybaUctu(429, MOC_POKUSU);
     const puvodni = p.uzivatel[hash]!;
     const shoda = await sedi(zadane, puvodni);
-    const nyni = this.prihlaseny(p.token);
-    if (!nyni) throw new ChybaUctu(401, 'Přihlaste se.');
+    const nyni = overit(this.prihlaseny(p.token));
     if (!shoda || nyni.uzivatel[hash] !== puvodni) {
       if (hash === 'pin_hash') nyni.relace.spatnePiny++;
       this.zaznam({ uzivatel: kdo(nyni.uzivatel), akce: 'prihlaseni_neuspesne', popis: `${chyba.popis}: ${osoba(nyni.uzivatel)}${pokus.posledni ? '; zablokováno na 5 minut' : ''}` });
@@ -190,7 +211,14 @@ export class SluzbaUctu {
       throw new ChybaUctu(400, chyba.zprava, { [chyba.pole]: chyba.zprava });
     }
     this.pokusy.smazat(klic);
-    return nyni;
+    return (iZamcena = false) => {
+      const aktualni = overit(this.prihlaseny(p.token));
+      if (aktualni.relace.zamceno && !iZamcena) throw new ChybaUctu(423, 'Obrazovka je zamčená.');
+      if (aktualni.uzivatel.heslo_hash !== p.uzivatel.heslo_hash || aktualni.uzivatel.pin_hash !== p.uzivatel.pin_hash) {
+        throw new ZmenaPohledu();
+      }
+      return aktualni;
+    };
   }
 
   /** „Zamknout obrazovku“: sestra odchází od sdíleného počítače */
@@ -205,15 +233,16 @@ export class SluzbaUctu {
   async odemknout(p: Prihlaseny, udaje: { pin?: string; heslo?: string }): Promise<UcetStav> {
     // Po uspání nebo výpadku sítě může být zamčená zatím jen obrazovka klienta.
     // I tehdy musí každé odemčení prokázat znalost PINu nebo hesla.
-    let overeny: Prihlaseny;
+    let predZapisem: (iZamcena: boolean) => Prihlaseny;
     if (udaje.pin !== undefined) {
       if (!p.uzivatel.pin_hash) throw new ChybaUctu(400, 'PIN nemáte nastavený. Zadejte heslo.');
       // čtyři číslice se nesmí dát hádat dál ani po vypršení pauzy
       if (p.relace.spatnePiny >= MAX_POKUSU) throw new ChybaUctu(429, 'PIN je po 5 špatných pokusech vypnutý. Zadejte heslo.');
-      overeny = await this.overitPrihlaseneho(p, udaje.pin, 'pin_hash', { zprava: 'Nesprávný PIN.', pole: 'pin', popis: 'Neúspěšné odemčení PINem' });
+      predZapisem = await this.overitPrihlaseneho(p, udaje.pin, 'pin_hash', { zprava: 'Nesprávný PIN.', pole: 'pin', popis: 'Neúspěšné odemčení PINem' });
     } else {
-      overeny = await this.overitPrihlaseneho(p, udaje.heslo ?? '', 'heslo_hash', { zprava: 'Nesprávné heslo.', pole: 'heslo', popis: 'Neúspěšné odemčení heslem' });
+      predZapisem = await this.overitPrihlaseneho(p, udaje.heslo ?? '', 'heslo_hash', { zprava: 'Nesprávné heslo.', pole: 'heslo', popis: 'Neúspěšné odemčení heslem' });
     }
+    const overeny = predZapisem(true);
     this.relace.odemknout(overeny.relace);
     this.zaznam({ uzivatel: kdo(overeny.uzivatel), akce: 'odemceni', popis: `Odemčení obrazovky ${udaje.pin !== undefined ? 'PINem' : 'heslem'}` });
     return this.stav(overeny.token);
@@ -225,10 +254,9 @@ export class SluzbaUctu {
       const zprava = 'Nové heslo se musí lišit od starého.';
       throw new ChybaUctu(400, zprava, { nove: zprava });
     }
-    await this.overitPrihlaseneho(p, stare, 'heslo_hash', { zprava: 'Staré heslo nesouhlasí.', pole: 'stare', popis: 'Neúspěšná změna hesla' });
+    const predZapisem = await this.overitPrihlaseneho(p, stare, 'heslo_hash', { zprava: 'Staré heslo nesouhlasí.', pole: 'stare', popis: 'Neúspěšná změna hesla' });
     const heslo_hash = await hashovat(nove, this.cost);
-    const nyni = this.prihlaseny(p.token);
-    if (!nyni || nyni.uzivatel.heslo_hash !== p.uzivatel.heslo_hash) throw new ChybaUctu(401, 'Přihlaste se.');
+    const nyni = predZapisem();
     const u = this.uloziste.upravit(nyni.uzivatel.id, { heslo_hash, musi_zmenit_heslo: false });
     this.relace.ukoncitUzivatele(u.id, nyni.relace); // kdo znal staré heslo, je venku
     this.relace.obnovit(nyni.relace);
@@ -237,10 +265,9 @@ export class SluzbaUctu {
   }
 
   async nastavitPin(p: Prihlaseny, pin: string | null, heslo: string): Promise<UcetStav> {
-    await this.overitPrihlaseneho(p, heslo, 'heslo_hash', { zprava: 'Nesprávné heslo.', pole: 'heslo', popis: 'Neúspěšná změna PINu' });
+    const predZapisem = await this.overitPrihlaseneho(p, heslo, 'heslo_hash', { zprava: 'Nesprávné heslo.', pole: 'heslo', popis: 'Neúspěšná změna PINu' });
     const pin_hash = pin === null ? null : await hashovat(pin, this.cost);
-    const nyni = this.prihlaseny(p.token);
-    if (!nyni || nyni.uzivatel.heslo_hash !== p.uzivatel.heslo_hash) throw new ChybaUctu(401, 'Přihlaste se.');
+    const nyni = predZapisem();
     const u = this.uloziste.upravit(nyni.uzivatel.id, { pin_hash });
     nyni.relace.spatnePiny = 0;
     this.zaznam({ uzivatel: kdo(u), akce: 'pin_zmenen', popis: pin === null ? 'Zrušení PINu' : 'Nastavení PINu' });
@@ -262,7 +289,28 @@ export class SluzbaUctu {
     }
   }
 
-  async vytvorit(spravce: UzivatelVerejny, data: NovyUzivatel): Promise<{ uzivatel: UzivatelVerejny; docasne_heslo: string }> {
+  /** HTTP vždy předává celou relaci. I při přímém volání služby znovu přečteme práva správce. */
+  private kontrolaSpravce(spravce: Prihlaseny | UzivatelVerejny) {
+    let cist: () => Uzivatel;
+    if ('relace' in spravce) {
+      const overit = zachytitPristup(spravce);
+      cist = () => {
+        const p = overit(this.prihlaseny(spravce.token));
+        if (p.relace.zamceno) throw new ChybaUctu(423, 'Obrazovka je zamčená.');
+        return p.uzivatel;
+      };
+    } else {
+      cist = () => this.najit(spravce.id);
+    }
+    return () => {
+      const u = cist();
+      if (!u.aktivni || u.role !== 'spravce' || u.musi_zmenit_heslo) throw new ZmenaPohledu();
+      return u;
+    };
+  }
+
+  async vytvorit(spravce: Prihlaseny | UzivatelVerejny, data: NovyUzivatel): Promise<{ uzivatel: UzivatelVerejny; docasne_heslo: string }> {
+    const predZapisem = this.kontrolaSpravce(spravce);
     const volne = () => {
       if (this.uloziste.podleLoginu(data.osobni_cislo)) {
         const zprava = 'Uživatel s tímto osobním číslem už existuje.';
@@ -276,10 +324,11 @@ export class SluzbaUctu {
     const heslo_hash = await hashovat(docasne_heslo, this.cost);
     const pin_hash = data.pin ? await hashovat(data.pin, this.cost) : null;
     // Během výpočtu mohl jiný správce odebrat oddělení nebo obsadit osobní číslo.
+    const autor = predZapisem();
     this.overitOddeleni(data.role, oddeleni);
     volne();
     const u = this.zalozit({ jmeno: data.jmeno, osobni_cislo: data.osobni_cislo, role: data.role, oddeleni, heslo_hash, pin_hash, musi_zmenit_heslo: true });
-    this.zaznam({ uzivatel: kdo(spravce), akce: 'uzivatel_vytvoren', popis: `Vytvořen účet ${osoba(u)}: ${this.popisRole(u)}` });
+    this.zaznam({ uzivatel: kdo(autor), akce: 'uzivatel_vytvoren', popis: `Vytvořen účet ${osoba(u)}: ${this.popisRole(u)}` });
     return { uzivatel: verejny(u), docasne_heslo };
   }
 
@@ -299,16 +348,18 @@ export class SluzbaUctu {
     return verejny(u);
   }
 
-  async resetHesla(spravce: UzivatelVerejny, id: string): Promise<{ docasne_heslo: string }> {
+  async resetHesla(spravce: Prihlaseny, id: string): Promise<{ docasne_heslo: string }> {
+    const predZapisem = this.kontrolaSpravce(spravce);
     // jinak by se jediný správce mohl odhlásit dřív, než si nové heslo opíše
-    if (id === spravce.id) throw new ChybaUctu(409, 'Své heslo změníte v nabídce Změnit heslo.');
+    if (id === spravce.uzivatel.id) throw new ChybaUctu(409, 'Své heslo změníte v nabídce Změnit heslo.');
     this.najit(id);
     const docasne_heslo = docasneHeslo();
     const heslo_hash = await hashovat(docasne_heslo, this.cost);
+    const autor = predZapisem();
     const u = this.uloziste.upravit(id, { heslo_hash, pin_hash: null, musi_zmenit_heslo: true });
     this.relace.ukoncitUzivatele(id);
     this.pokusy.smazat(klicLoginu(u.osobni_cislo));
-    this.zaznam({ uzivatel: kdo(spravce), akce: 'heslo_reset', popis: `Reset hesla: ${osoba(u)}` });
+    this.zaznam({ uzivatel: kdo(autor), akce: 'heslo_reset', popis: `Reset hesla: ${osoba(u)}` });
     return { docasne_heslo };
   }
 
