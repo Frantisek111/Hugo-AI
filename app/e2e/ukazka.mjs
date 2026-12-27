@@ -2,9 +2,11 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { readdir, writeFile } from 'node:fs/promises';
 import test from 'node:test';
 import { setTimeout as cekat } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { rezervovatData } from '../src/server/provoz/rezervaceDat.mjs';
 import { spustit } from './spustit-centrum.mjs';
 
 const cwd = fileURLToPath(new URL('../', import.meta.url));
@@ -43,6 +45,47 @@ test('spuštění ukázky odmítne produkci, chybějící souhlas a jiné adresy
     assert.equal((await skript.hotovo)[0], 1);
     assert.match(skript.vystup(), /Místní ukázka vyžaduje|Pro ukázku použijte/);
     assert.ok(!skript.vystup().includes(tajne));
+  }
+});
+
+for (const [zdroj, volby, rezim] of [
+  ['z prostředí', { NODE_ENV: 'production', DOTENV_CONFIG_OVERRIDE: 'true' }, 'development'],
+  ['ze souboru .env', {}, 'production'],
+]) {
+  test('vývojové API odmítne provozní režim ' + zdroj + ' před otevřením úložiště', { timeout: 45_000 }, async (t) => {
+    const server = await spustit(t, volby, {
+      ukazka: true,
+      priprav: (_data, soubor) => writeFile(soubor, 'NODE_ENV=' + rezim + '\nHUGO_LOCAL_ONLY=1\nTEST=' + tajne + '\n'),
+    });
+    assert.equal(server.kod, 1);
+    assert.match(server.log(), /Pro provoz Centra použijte npm start\./);
+    assert.ok(!server.log().includes(tajne));
+    assert.doesNotMatch(server.log(), /hugo-provoz-|Centrum běží/);
+    assert.deepEqual((await readdir(server.data)).sort(), ['.env', 'nastaveni.yaml']);
+  });
+}
+
+test('vývojové API sdílí rezervaci dat s provozním spouštěčem a zálohou', { timeout: 100_000 }, async (t) => {
+  const ukazkove = await spustit(t, {}, { ukazka: true });
+  assert.equal(ukazkove.kod, null, ukazkove.log());
+  const provozni = await spustit(t, {}, { restart: ukazkove });
+  assert.notEqual(provozni.api, ukazkove.api);
+  assert.equal(provozni.kod, 1);
+  assert.match(provozni.log(), /Složku dat se nepodařilo rezervovat/);
+  const stav = await fetch(ukazkove.api + '/api/ucet/stav', { signal: AbortSignal.timeout(10_000) });
+  assert.equal(stav.status, 200);
+  assert.equal((await stav.json()).prvniSpusteni, true);
+  await ukazkove.ukoncit();
+
+  // Stejnou rezervaci drží i nástroj po celou dobu vytváření zálohy.
+  const uvolnit = await rezervovatData(ukazkove.data);
+  try {
+    const dalsi = await spustit(t, {}, { ukazka: true, restart: ukazkove });
+    assert.equal(dalsi.kod, 1);
+    assert.match(dalsi.log(), /Složku dat se nepodařilo rezervovat/);
+    assert.doesNotMatch(dalsi.log(), /hugo-provoz-|Centrum běží/);
+  } finally {
+    await uvolnit();
   }
 });
 

@@ -23,7 +23,7 @@ Pro jednu datovou složku spusťte Centrum jen jednou. Před otevřením záznam
 
 Na počítači Centra otevřete [HUGO Centrum](http://127.0.0.1:8787/). Pokud jste změnili `HUGO_API_PORT`, použijte port uvedený při spuštění. Vytvořte prvního správce přímo na počítači Centra. Založte samostatné účty pro personál a přidělte jim oddělení. Správa zůstává dostupná pouze na tomto počítači.
 
-Příkaz `npm run dev` spouští vývojový server. Při zapnutém `HUGO_MOBIL` může zpřístupnit vývojové rozhraní na portu 5173 po HTTP. Používejte jej pouze na oddělené testovací síti se smyšlenými údaji.
+Příkaz `npm run dev` spouští vývojový server. I vývojové API musí mít vlastní volnou složku pro zkušební data. Pokud zjistí `NODE_ENV=production` v prostředí nebo v souboru `.env`, skončí před načtením dat. Pro provoz použijte `npm start`. Při zapnutém `HUGO_MOBIL` může zpřístupnit vývojové rozhraní na portu 5173 po HTTP. Používejte jej pouze na oddělené testovací síti se smyšlenými údaji.
 
 ## Předání účtu zaměstnanci
 

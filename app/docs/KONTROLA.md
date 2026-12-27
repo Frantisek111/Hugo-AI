@@ -39,9 +39,9 @@ Centrum soupis neposkytuje přes web. Neupravujte ho ručně. Zachytí změny op
 
 **Složku dat se nepodařilo rezervovat.** Zkontrolujte, jestli už Centrum neběží jako služba nebo v jiném okně a zda neprobíhá záloha či obnova. Spojte se se správcem probíhající operace. Po jejím řádném ukončení zkuste spuštění znovu. Neměňte port kvůli této chybě a nemažte soubory. Příkaz `npm run kontrola` pouze čte a dostupnost rezervace neověřuje.
 
-Rezervaci sdílejí provozní spouštěč a [nástroj pro zálohu a obnovu](ZALOHY.md). Ve Windows se využívá pojmenovaná roura, v Linuxu abstraktní místní soket. Ten vyžaduje Node.js alespoň 20.8, pro provoz používejte podporované vydání LTS od verze 22. Na ostatních unixových systémech může po pádu zůstat místní soket v `/tmp`. Pokud chyba trvá i po ověřené odstávce, požádejte správce počítače o kontrolu oprávnění a místní komunikace.
+Rezervaci sdílejí provozní spouštěč, vývojové API a [nástroj pro zálohu a obnovu](ZALOHY.md). Ve Windows se využívá pojmenovaná roura, v Linuxu abstraktní místní soket. Ten vyžaduje Node.js alespoň 20.8, pro provoz používejte podporované vydání LTS od verze 22. Na ostatních unixových systémech může po pádu zůstat místní soket v `/tmp`. Pokud chyba trvá i po ověřené odstávce, požádejte správce počítače o kontrolu oprávnění a místní komunikace.
 
-Data udržujte na místním disku pod jedinou cestou. Rezervace nebrání zápisu ze starších verzí, vývojového serveru, jiné aplikace, dalšího počítače ani z odděleného prostředí se samostatnou místní komunikací. Stejnou složku nepřipojujte do více prostředí.
+Data udržujte na místním disku pod jedinou cestou. Rezervace nebrání zápisu ze starších verzí, jiné aplikace, dalšího počítače ani z odděleného prostředí se samostatnou místní komunikací. Stejnou složku nepřipojujte do více prostředí.
 
 I při vynechání kontroly ověří `npm start` před zápisem dat umístění souborů, provozní režim a úplnost instalace. Při hlášení o režimu zrušte přepis `NODE_ENV` přes `DOTENV_CONFIG_OVERRIDE` a odstraňte `NODE_TLS_REJECT_UNAUTHORIZED=0`. Opravte důvěru k certifikátu na počítači služby. Cestu k nastavení zadejte přes `HUGO_ENV_FILE` v prostředí služby. Vynechte argumenty `dotenv_config_*`.
 

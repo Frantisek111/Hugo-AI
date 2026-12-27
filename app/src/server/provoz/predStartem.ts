@@ -2,8 +2,25 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ChybaProvozu } from '../podminky.js';
-import { umisteni } from './rezervaceDat.mjs';
+import { CHYBA_REZERVACE, rezervovatData, umisteni } from './rezervaceDat.mjs';
 import { platneVydani } from './vydani.js';
+
+/** Oba spouštěče předají skutečnou cestu. Samotná kontrola instalace nic nerezervuje. */
+export async function rezervovatProCentrum(data: string): Promise<void> {
+  try {
+    await rezervovatData(data);
+  } catch {
+    throw new ChybaProvozu(CHYBA_REZERVACE);
+  }
+  // paths.ts musí i po přesměrování původního odkazu otevřít rezervovanou složku.
+  process.env.HUGO_DATA_DIR = data;
+}
+
+export function ukoncitPoChybe(e: unknown): never {
+  // Surová chyba může obsahovat část záznamu, hesla, adresu nebo cestu k souboru.
+  console.error(e instanceof ChybaProvozu ? e.message : 'Centrum se nepodařilo spustit. Zkontrolujte nastavení, přístup ke složce dat a zálohu.');
+  process.exit(1);
+}
 
 function uvnitr(koren: string, cesta: string) {
   const cast = path.relative(koren, cesta);
@@ -37,7 +54,7 @@ function overEnv(dist: string, cesta: string) {
   return soubor(cesta);
 }
 
-/** V obou spouštěčích se načítá tentýž dotenv/config jako v index.ts, a to jen jednou. */
+/** Provozní spouštěč a samostatná kontrola načtou dotenv před ověřením výsledného nastavení. */
 export async function pripravProvoz(app: string) {
   const dist = path.join(app, 'dist');
   if (fs.lstatSync(dist, { throwIfNoEntry: false })?.isSymbolicLink() || umisteni(dist) !== dist) {
