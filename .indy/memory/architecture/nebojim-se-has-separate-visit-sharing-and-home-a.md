@@ -1,10 +1,10 @@
 ---
 kind: architecture
 status: active
-paths: [app/nebojim-se/src/net, app/nebojim-se/src/store, app/nebojim-se/tests]
-author: Codex Julia
-task: 48
-updated: 2026-12-26T19:45:13.218Z
+paths: [app/nebojim-se/src/net, app/nebojim-se/src/store, app/nebojim-se/tests, app/nebojim-se/src/screens/rodic, app/src/client/screens/Navstevy/PozvankaDialog.tsx, app/src/client/screens/Rodice/SpravaUctu.tsx]
+author: Codex Mark
+task: 3
+updated: 2026-12-27T05:19:44.236Z
 ---
 
 # Nebojím se has separate visit sharing and home account access
@@ -16,3 +16,5 @@ Home controls require a valid initial stav message from Centrum. A WebSocket han
 Run npm test in app/nebojim-se. With app and app/nebojim-se dependencies installed, npm run test:centrum exercises Fastify handlers and the real outbound relay tunnel on a random loopback port using temporary data. Keep transport mapping inside tests so the release still enforces HTTPS and WSS.
 
 When sharing is enabled, saving a plan replaces the queued preference for this visit. A draft can have a different answer while dataPripravy still serializes the last confirmed choice. A queued string already on disk is a past snapshot. Do not silently regenerate it from a newer draft or another visit. Tests in tests/plan.test.ts cover the switch from holding hands with a relative to declining hand-holding.
+
+The short code has no destination of its own. Both staff dialogs show the exact parent address beside it. In Nebojím se, start without a default origin. keKontrole validates and shows the normalized origin and the code before any network request, including after a QR scan. Changing the code or backgrounding the form clears the reviewed address. A pairing ending in the background cannot activate the phone. On restart a missing or invalid destination invalidates the association before reading or migrating stored access. Never fall back to a public example host.
