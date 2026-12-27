@@ -10,6 +10,9 @@ const { smazatTelefon } = require('../src/net/soukromi.ts');
 
 const { centrum, adresa, overit, sestava } = require('./rodiny.cjs');
 const Fastify = centrum('fastify');
+const { moznostiTerminu } = centrum('./src/client/lib/termin.ts');
+const { terminNavstevy } = require('../src/screens/rodic/termin.ts');
+const { denVraceni } = require('../src/screens/rodic/domov/denVraceni.ts');
 
 function propojit(brana, rodice, zapujcky) {
   telefon.sit(async (url, init) => {
@@ -54,11 +57,16 @@ test('Centrum a Nebojím se sdílejí přípravu jen do dokončení a oddělují
   await brana.ready();
   propojit(brana, rodice, zapujcky);
 
-  const v = kniha.naplanovat({ jmeno: 'Ema', vek: '6', vysetreni: 'odber', oddeleni: 'Odběry' });
+  // Skutečný převod formuláře na oddělení a samostatný převod v aplikaci rodiče.
+  const volba = moznostiTerminu('25. 10. 2026', '02:30');
+  assert.equal(volba.typ, 'dva');
+  const v = kniha.naplanovat({ jmeno: 'Ema', vek: '6', vysetreni: 'odber', oddeleni: 'Odběry', cas: volba.druhy });
   const pozvanka = precistQr(JSON.stringify(rodice.sluzba.pozvat(v.id).qr), 'navsteva');
   await navsteva.pripojitKodem(pozvanka.url, pozvanka.kod);
   await overit(() => navsteva.stavNavstevy().spojeni === 'ano', 'Čekající návštěva');
   assert.equal(navsteva.stavNavstevy().max, null);
+  assert.equal(postup.ziskat().navsteva.cas, '2026-10-25T01:30:00.000Z');
+  assert.equal(terminNavstevy(postup.ziskat().navsteva.cas), '25. 10. 2026 v 02:30 (zimní čas)');
   postup.dokoncitKrok('odber', 'priprava');
   postup.ulozitPlan({ divat: 'divat', pomoc: ['dychat'], ruka: 'maminka' });
   assert.equal(kniha.podleId(v.id).plan, null);
@@ -87,6 +95,11 @@ test('Centrum a Nebojím se sdílejí přípravu jen do dokončení a oddělují
   const termin = new Date(hodiny.ted + 2 * 86400000).toISOString().slice(0, 10);
   await zapujcky.sluzba.pujcit('hugo-01', ucet.id, termin);
   await overit(() => doma.stavDomova().nastaveni, 'Živá změna zápůjčky');
+  const zapujcka = doma.stavDomova().medvidek.zapujcka;
+  assert.equal(zapujcka.den, termin);
+  const [rok, mesic, den] = termin.split('-');
+  assert.equal(denVraceni(zapujcka), Number(den) + '. ' + Number(mesic) + '. ' + rok);
+  assert.equal([...telefon.disk.values()].some((text) => text.includes(volba.druhy)), false);
   await doma.ulozitNastaveni({ jas: 45, hlasitost: 30, jazyk: 'sk' });
   assert.equal(doma.stavDomova().nastaveni.jas, 45);
   assert.equal(doma.stavDomova().nastaveni.hlasitost, 30);
@@ -131,6 +144,7 @@ test('Centrum a Nebojím se sdílejí přípravu jen do dokončení a oddělují
   await navsteva.pripojitKodem(bezVykonu.url, bezVykonu.kod);
   await overit(() => navsteva.stavNavstevy().spojeni === 'ano', 'Návštěva bez vyšetření');
   assert.equal(postup.ziskat().navsteva.vysetreni, '');
+  assert.equal(terminNavstevy(postup.ziskat().navsteva.cas), null);
   assert.equal(postup.ziskat().vysetreni, null);
   assert.deepEqual(navsteva.stavNavstevy().pripraveno, []);
   assert.equal(navsteva.stavNavstevy().krok, null);
