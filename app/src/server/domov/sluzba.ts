@@ -4,20 +4,28 @@
  */
 import { createHash, randomUUID } from 'node:crypto';
 import type {
-  DomovUdalost, JaRodic, NastaveniDomov, PolozkaDomov, StavMedvidkaDomov, Zapujcka, ZmenaNastaveni,
+  CilZapujcky, DomovUdalost, JaRodic, NastaveniDomov, PolozkaDomov, StavMedvidkaDomov, Zapujcka, ZmenaNastaveni,
 } from '../../shared/domov.js';
 import { jasNaProcenta, procentaNaJas } from '../../shared/jas.js';
 import type { BearZprava } from '../../shared/protokol.js';
 import type { Device } from '../../shared/schema.js';
 import type { SpojeniZarizeni } from '../../shared/udalosti.js';
 import { denZ } from '../events/soubory.js';
+import { produkce } from '../podminky.js';
 import { ChybaDomova, UctyDomova, type ZavislostiUctu } from './ucty.js';
 import { proRodice, vlozit } from './zpravy.js';
 
 interface Odber { posli: (z: DomovUdalost) => void; zavri: () => void }
 
+interface PristupPredani {
+  revize: string;
+  overit(oddeleni: string): void;
+}
+
 export interface ZavislostiDomova extends ZavislostiUctu {
   getDevice(id: string): Device | undefined;
+  /** Načte platné soubory a doplní MAC z knihy párování i během zápůjčky. */
+  zarizeniProPredani?(id: string): Device | undefined;
   spojeni(id: string): SpojeniZarizeni | undefined;
   vydany(id: string): boolean;
   najit(id: string): Promise<{ ok: boolean }>;
@@ -90,13 +98,39 @@ export class SluzbaDomova {
     }));
   }
 
-  private volny(id: string, ucet: string) {
+  private zarizeniProPredani(id: string, pristup?: PristupPredani) {
+    if (this.d.zarizeniProPredani) return this.d.zarizeniProPredani(id);
+    // Přímé vývojové zkoušky telefonu běží bez správce párování. MAC z YAML není důkaz.
+    if (produkce() || pristup) return undefined;
+    const d = this.d.getDevice(id);
+    return d && { ...d, mac: '' };
+  }
+
+  /** Před smazáním i před zápisem musí jít o tentýž telefon, účet, oddělení a párování. */
+  private kontrolaPredani(id: string, ucet: string, pristup?: PristupPredani, cil?: CilZapujcky) {
+    const revize = pristup?.revize ?? this.ucty.ucet(ucet).revize;
+    let vyber = cil && { ...cil };
+    return () => {
+      const d = this.zarizeniProPredani(id, pristup);
+      if (!d || d.id !== id || (produkce() && (!pristup || !d.mac))
+        || (vyber && (d.mac !== vyber.mac || d.oddeleni !== vyber.oddeleni))) {
+        throw new ChybaDomova(409, 'Párování nebo oddělení se změnilo. Zkontrolujte medvídka v Centru.');
+      }
+      pristup?.overit(d.oddeleni);
+      const u = this.ucty.ucet(ucet);
+      if (!u.oddeleni || d.oddeleni !== u.oddeleni) throw new ChybaDomova(409, 'Vyberte medvídka ze stejného oddělení.');
+      if (u.revize !== revize) throw new ChybaDomova(409, 'Přístup nebo zápůjčka se mezitím změnily. Zkontrolujte aktuální údaje.');
+      // U vrácení určuje původní zápůjčku účet a čas. Fyzický cíl zachytíme před odesláním.
+      vyber ??= { mac: d.mac, oddeleni: d.oddeleni };
+      return d;
+    };
+  }
+
+  private volny(d: Device, ucet: string) {
+    const { id } = d;
     if (this.d.tunelPripojen && !this.d.tunelPripojen()) throw new ChybaDomova(503, 'Spojení s aplikací rodičů není dostupné.');
     if (this.d.spojeni(id)?.nepotvrzeno) throw new ChybaDomova(409, 'Počkejte, až medvídek potvrdí předchozí příkaz.');
     const u = this.ucty.ucet(ucet);
-    const d = this.d.getDevice(id);
-    if (!d) throw new ChybaDomova(404, 'Medvídek neexistuje.');
-    if (!u.oddeleni || d.oddeleni !== u.oddeleni) throw new ChybaDomova(409, 'Vyberte medvídka ze stejného oddělení.');
     if (!u.pinHash || !u.tokenHash) throw new ChybaDomova(409, 'Rodič musí nejdřív aktivovat telefon.');
     if (u.zamekDo > this.now) throw new ChybaDomova(409, 'Přístup z telefonu je dočasně zamčený. Před zápůjčkou počkejte na odemknutí.');
     if (Object.hasOwn(this.data.zapujcky, id) || Object.values(this.data.zapujcky).some((z) => z.ucet === ucet)) {
@@ -133,13 +167,15 @@ export class SluzbaDomova {
     }
   }
 
-  async pujcit(id: string, ucet: string, den: string): Promise<Zapujcka> {
+  async pujcit(id: string, ucet: string, den: string, pristup?: PristupPredani & { cil?: CilZapujcky }): Promise<Zapujcka> {
     const konec = konecDne(den);
     if (konec <= this.now) throw new ChybaDomova(400, 'Zadejte dnešní nebo pozdější datum.');
-    const telefon = this.volny(id, ucet);
+    if (produkce() && !pristup?.cil) throw new ChybaDomova(409, 'Před předáním vyberte medvídka znovu.');
+    const overit = this.kontrolaPredani(id, ucet, pristup, pristup?.cil);
+    const telefon = this.volny(overit(), ucet);
     await this.predat(id, () => {
       // Jiný počítač mohl mezitím zrušit účet nebo vydat téže rodině jiného medvídka.
-      if (telefon !== this.volny(id, ucet) || konec <= this.now) throw new ChybaDomova(409, 'Údaje se změnily. Zkontrolujte je.');
+      if (telefon !== this.volny(overit(), ucet) || konec <= this.now) throw new ChybaDomova(409, 'Údaje se změnily. Zkontrolujte je.');
       this.ucty.zmen((data) => {
         data.zapujcky[id] = { ucet, od: this.iso(), do: this.iso(konec), nastaveni: {} };
         data.ucty.find((u) => u.id === ucet)!.revize = randomUUID();
@@ -152,18 +188,26 @@ export class SluzbaDomova {
     return this.zapujcky()[id];
   }
 
-  async ukoncit(id: string, puvodni: Pick<Zapujcka, 'ucet' | 'od'>): Promise<void> {
-    const z = this.data.zapujcky[id];
-    if (!z || z.ucet !== puvodni.ucet || z.od !== puvodni.od) throw new ChybaDomova(409, 'Zápůjčka se změnila. Obnovte seznam.');
+  async ukoncit(id: string, puvodni: Pick<Zapujcka, 'ucet' | 'od'>, pristup?: PristupPredani): Promise<void> {
+    const { ucet, od } = puvodni;
+    const overitZapujcku = () => {
+      const z = this.data.zapujcky[id];
+      if (!z || z.ucet !== ucet || z.od !== od) throw new ChybaDomova(409, 'Zápůjčka se změnila. Obnovte seznam.');
+    };
+    overitZapujcku();
+    const overit = this.kontrolaPredani(id, ucet, pristup);
+    overit();
     await this.predat(id, () => {
+      overit();
+      overitZapujcku();
       this.ucty.zmen((data) => {
         delete data.zapujcky[id];
-        data.ucty.find((u) => u.id === z.ucet)!.revize = randomUUID();
+        data.ucty.find((u) => u.id === ucet)!.revize = randomUUID();
         data.vraceno[id] = this.now;
-        vlozit(data, z.ucet, this.iso(), { typ: 'zapujcka', nadpis: 'Zápůjčka skončila', text: 'Hugo se vrátil na oddělení.', nalehave: false });
+        vlozit(data, ucet, this.iso(), { typ: 'zapujcka', nadpis: 'Zápůjčka skončila', text: 'Hugo se vrátil na oddělení.', nalehave: false });
       });
     });
-    this.vyslatStav(z.ucet);
+    this.vyslatStav(ucet);
   }
 
   ja(id: string): JaRodic {

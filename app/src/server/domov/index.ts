@@ -5,11 +5,13 @@
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import type { WebSocket } from 'ws';
 import { z } from 'zod';
-import { ZAPUJCKA_VYCHOZI_DNI, type PrehledDomova } from '../../shared/domov.js';
+import { ZAPUJCKA_VYCHOZI_DNI, type PotvrzeniAktivaceRodice, type PotvrzeniZapujcky, type PrehledDomova } from '../../shared/domov.js';
 import { denZ } from '../events/soubory.js';
 import { requireLocalRequest, sendApiError } from '../routes/stav.js';
 import { StorageError, validBody } from '../storage/index.js';
-import { BEZ_OPRAVNENI, requireUzivatel, vidiOddeleni, zaznamenatCinnost } from '../ucty/pristup.js';
+import { BEZ_OPRAVNENI, NEPRIHLASEN, odmitnoutZmenuPohledu, prihlasenyZPozadavku, requireUzivatel, vidiOddeleni, zaznamenatCinnost } from '../ucty/pristup.js';
+import { zachytitPristup, ZmenaPohledu } from '../ucty/sluzba.js';
+import { ChybaUctu } from '../ucty/uloziste.js';
 import { SluzbaDomova, type ZavislostiDomova } from './sluzba.js';
 import { ChybaDomova, Nastaveni } from './ucty.js';
 
@@ -22,7 +24,8 @@ const NovyUcet = z.object({
   dite: z.string().trim().min(1, 'Zadejte jméno dítěte.').max(40),
 }).strict();
 const Revize = z.object({ revize: z.string().uuid() }).strict();
-const Pujcit = Revize.extend({ ucet: z.string().uuid(), do: z.string().date().optional() });
+const Cil = z.object({ mac: z.string().max(17), oddeleni: z.string().min(1).max(80) }).strict();
+const Pujcit = Revize.extend({ ucet: z.string().uuid(), do: z.string().date().optional(), cil: Cil.optional() }).strict();
 const Vratit = z.object({ ucet: z.string().uuid(), od: z.string().datetime() }).strict();
 const Prikaz = Vratit.pick({ od: true });
 const Zmena = Nastaveni.extend(Prikaz.shape);
@@ -114,13 +117,20 @@ export function vytvoritDomov(d: ZavislostiDomova) {
 
   /** místní API pro sestru a správce */
   const sestraRoutes: FastifyPluginAsync = async (app) => {
+    const kontroly = new WeakMap<FastifyRequest, ReturnType<typeof zachytitPristup>>();
     app.setErrorHandler((error, _request, reply) => {
       if (error instanceof ChybaDomova) return reply.code(error.status).send({ chyba: error.message });
+      if (error instanceof ZmenaPohledu) return odmitnoutZmenuPohledu(reply, error);
+      if (error instanceof ChybaUctu) return reply.code(error.statusCode).send({ chyba: error.message });
       return sendApiError(error, reply);
     });
     app.addHook('onRequest', async (request, reply) => {
       reply.header('Cache-Control', 'no-store');
       requireLocalRequest(request);
+      if (request.routeOptions.url?.startsWith('/api/zarizeni/')) {
+        const p = prihlasenyZPozadavku(request);
+        if (p) kontroly.set(request, zachytitPristup(p));
+      }
       return requireUzivatel(request, reply);
     });
     function overOddeleni(request: FastifyRequest, oddeleni: string) {
@@ -153,10 +163,16 @@ export function vytvoritDomov(d: ZavislostiDomova) {
       ted.setDate(ted.getDate() + ZAPUJCKA_VYCHOZI_DNI);
       return { dnes, vychoziDo: denZ(ted) };
     }
-    function overZarizeni(request: FastifyRequest, id: string) {
-      const zar = d.getDevice(id);
-      if (!zar) throw new ChybaDomova(404, 'Medvídek neexistuje.');
-      overOddeleni(request, zar.oddeleni);
+    function pristupPredani(request: FastifyRequest, revize: string) {
+      const kontrola = kontroly.get(request);
+      if (!kontrola) throw new ChybaDomova(401, NEPRIHLASEN);
+      return {
+        revize,
+        overit(oddeleni: string) {
+          const { uzivatel } = kontrola(prihlasenyZPozadavku(request));
+          if (!vidiOddeleni(uzivatel, oddeleni)) throw new ChybaDomova(403, BEZ_OPRAVNENI);
+        },
+      };
     }
     const uctyPro = (r: FastifyRequest) => ucty.seznam().filter((u) => vidiOddeleni(r.uzivatel!, u.oddeleni));
     const zapujckyPro = (r: FastifyRequest) => Object.fromEntries(
@@ -177,12 +193,12 @@ export function vytvoritDomov(d: ZavislostiDomova) {
       zaznamenatCinnost(request, { akce: 'rodic_ucet', popis: 'Účet rodiče vytvořen' });
       return u;
     });
-    app.post<{ Params: { id: string } }>('/api/domov/ucty/:id/aktivace', async (request) => {
+    app.post<{ Params: { id: string } }>('/api/domov/ucty/:id/aktivace', async (request): Promise<PotvrzeniAktivaceRodice> => {
       overZmenu(request, request.params.id);
       overDostupnost();
       const a = ucty.aktivace(request.params.id);
       zaznamenatCinnost(request, { akce: 'rodic_ucet', popis: 'Aktivační kód pro telefon rodiče (72 h)' });
-      return a;
+      return { ...a, ucet: request.params.id };
     });
     app.post<{ Params: { id: string } }>('/api/domov/ucty/:id/odhlasit', async (request) => {
       overZmenu(request, request.params.id);
@@ -196,21 +212,19 @@ export function vytvoritDomov(d: ZavislostiDomova) {
       zaznamenatCinnost(request, { akce: 'rodic_ucet', popis: 'Účet rodiče smazán' });
       return { ok: true };
     });
-    app.post<{ Params: { id: string } }>('/api/zarizeni/:id/domov', async (request) => {
+    app.post<{ Params: { id: string } }>('/api/zarizeni/:id/domov', async (request): Promise<PotvrzeniZapujcky> => {
       const b = validBody(Pujcit, request.body);
       overZmenu(request, b.ucet, b.revize);
-      overZarizeni(request, request.params.id);
       overDostupnost();
       const doKdy = b.do ?? datum().vychoziDo;
-      const z = await sluzba.pujcit(request.params.id, b.ucet, doKdy);
+      const z = await sluzba.pujcit(request.params.id, b.ucet, doKdy, { ...pristupPredani(request, b.revize), cil: b.cil });
       zaznamenatCinnost(request, { akce: 'zapujcka', zarizeni: request.params.id, popis: `Půjčen domů do ${doKdy}` });
-      return z;
+      return { ...z, zarizeni: request.params.id };
     });
     app.post<{ Params: { id: string } }>('/api/zarizeni/:id/domov/konec', async (request) => {
       const puvodni = validBody(Vratit, request.body);
-      overZarizeni(request, request.params.id);
-      overUcet(request, puvodni.ucet);
-      await sluzba.ukoncit(request.params.id, puvodni);
+      const revize = overUcet(request, puvodni.ucet);
+      await sluzba.ukoncit(request.params.id, puvodni, pristupPredani(request, revize));
       zaznamenatCinnost(request, { akce: 'zapujcka', zarizeni: request.params.id, popis: 'Zápůjčka ukončena, medvídek zpět v nemocnici' });
       return { ok: true };
     });
