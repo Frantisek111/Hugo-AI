@@ -27,7 +27,7 @@ function ZapujckyOddeleni({ oddeleni }: { oddeleni: string }) {
   const [volba, setVolba] = useState<Volba>();
   const [dotaz, setDotaz] = useState('');
   const zavrit = useCallback(() => setVolba(undefined), []);
-  const { stav, obnovit, potvrdit, nacitam, chyba } = useDomov(Boolean(volba));
+  const { stav, obnovit, pridat, nacitam, chyba } = useDomov(Boolean(volba));
   const { snapshot, spojeni } = useLive();
   const role = useRole();
   const moznosti = (role.spravce ? snapshot?.nastaveni.oddeleni ?? [] : role.oddeleni)
@@ -36,7 +36,12 @@ function ZapujckyOddeleni({ oddeleni }: { oddeleni: string }) {
   const dostupne = stav && overeno && pristupRodicu(stav.pristup);
   const radky = useMemo(() => stav && rozpis(stav, oddeleni, dotaz), [stav, oddeleni, dotaz]);
   const zpet = { pathname: '/', search: oddeleni ? '?oddeleni=' + encodeURIComponent(oddeleni) : '' };
-  const okno = stav && { stav, overeno, obnovit, zavrit };
+  const kontrola = useCallback(() => {
+    setVolba(undefined);
+    setDotaz('');
+    void obnovit();
+  }, [obnovit]);
+  const okno = stav && { stav, overeno, obnovit, zavrit, kontrola };
   const seznam = stav && { stav, overeno, vybrat: setVolba };
 
   return (
@@ -74,11 +79,11 @@ function ZapujckyOddeleni({ oddeleni }: { oddeleni: string }) {
 
       {okno && volba?.typ === 'novy' && <NovyUcet {...okno} oddeleni={moznosti}
         vytvoreno={(ucet) => {
-          potvrdit(ucet);
+          pridat(ucet);
           setDotaz('');
           setVolba({ typ: 'pristup', ucet });
         }} />}
-      {okno && volba?.typ === 'pristup' && <SpravaUctu {...okno} ucet={volba.ucet} potvrdit={potvrdit} />}
+      {okno && volba?.typ === 'pristup' && <SpravaUctu {...okno} ucet={volba.ucet} />}
       {okno && volba?.typ === 'predani' && <Predani {...okno} ucet={volba.ucet} zapujcka={volba.zapujcka} />}
     </div>
   );

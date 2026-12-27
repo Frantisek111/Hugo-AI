@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PrehledDomova, UcetRodiceSestra, Zapujcka } from '@shared/domov';
 import type { PohledZarizeni } from '../../lib/zarizeni';
-import { ceskyDen, popisUctu, pristupRodicu, proRodinu, rozpis } from './model';
+import { ceskyDen, popisUctu, pristupRodicu, proRodinu, rozpis, stejnaRodina } from './model';
 
 const ucet = (id: string, dite: string, zarizeni: string | null, oddeleni = 'Odběry'): UcetRodiceSestra => ({
   id, dite, jmeno: 'Tereza Dvořáková', oddeleni, zarizeni, pripojen: true, aktivace_do: null, revize: 'r' + id, vytvoreno: '2026-03-26T08:00:00Z',
@@ -57,11 +57,21 @@ describe('Přehled zápůjček', () => {
   });
   it('přijme jen volné medvídky stejného oddělení v klidu a bez existující zápůjčky', () => {
     const medvidek = (id: string, oddeleni = 'Odběry', stav = 'klid') => ({
-      device: { id, oddeleni, nazev: id }, spojeni: { stav }, stav: 'online', vydan: false, vRozhovoru: false,
+      device: { id, oddeleni, nazev: id, mac: '02:00:00:00:00:01' }, spojeni: { stav }, stav: 'online', vydan: false, vRozhovoru: false,
     } as PohledZarizeni);
     const dostupni = proRodinu([medvidek('m1'), medvidek('m3'), medvidek('m4', 'EKG'), medvidek('m5', 'Odběry', 'mluví'),
+      { ...medvidek('m8'), device: { ...medvidek('m8').device, mac: '' } },
       { ...medvidek('m6'), vydan: true }, { ...medvidek('m7'), vRozhovoru: true }], 'Odběry', stav);
     expect(dostupni.map((p) => p.device.id)).toEqual(['m3']);
+  });
+  it('aktivační odpověď smí změnit revizi a přístup, nikdy údaje vybrané rodiny', () => {
+    const puvodni = ucty[0];
+    expect(stejnaRodina(puvodni, { ...puvodni, revize: 'nova', pripojen: false })).toBe(true);
+    expect(stejnaRodina(puvodni, undefined)).toBe(false);
+    for (const zmena of [{ id: 'b' }, { oddeleni: 'EKG' }, { jmeno: 'Tereza' }, { dite: 'Žofie' },
+      { vytvoreno: '2026-03-26T08:01:00Z' }, { zarizeni: null }]) {
+      expect(stejnaRodina(puvodni, { ...puvodni, ...zmena })).toBe(false);
+    }
   });
   it('vypnutý nebo přerušený tunel neumožní vydávat kódy', () => {
     expect(pristupRodicu('odpojeno')).toBe(false);

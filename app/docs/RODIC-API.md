@@ -39,6 +39,16 @@ Přes `/ws/rodic?token=<token>` dostane aplikace nejprve zprávu `snapshot`, pak
 
 Na stránce **Zápůjčky domů** personál založí účet na příslušném oddělení a předá jednorázový aktivační kód. Ten platí nejvýše 72 hodin. V aplikaci rodič otevře **Můj Hugo** a **Hugo domů**. Aktivace `POST /api/rodic/aktivovat` přijme `kod` a šestimístný `pin` jako řetězce. Aplikace uchová přijatý token v chráněném úložišti telefonu. Pro další přihlášení vyžaduje `POST /api/rodic/prihlasit` token aktivovaného telefonu i pole `ucet` a `pin`. Po pěti chybných pokusech se přístup zamkne na 15 minut. Při ztrátě telefonu nejdřív odvolejte jeho přístup v Centru.
 
+### Předání v Centru
+
+Personál ověří rodinu a příslušné oddělení. Požadavek `POST /api/domov/ucty/:id/aktivace` obsahuje původní hodnotu `revize`. Odpověď navíc potvrzuje číslo účtu v poli `ucet`. QR kód obsahuje pouze `url`, `kod` a `typ` s hodnotou `domov`. Centrum před zobrazením znovu ověří účet, revizi a platnost kódu v přehledu. Po skrytí stránky nebo po pěti minutách se okno s kódem zavře.
+
+Při zápůjčce odešle Centrum na `POST /api/zarizeni/:id/domov` číslo účtu `ucet`, jeho `revize`, sjednaný den vrácení `do` a výběr `cil` s původní adresou `mac` a hodnotou `oddeleni`. Server ověří párování, oddělení a oprávnění personálu před smazáním paměti i po potvrzení od medvídka. Odpověď musí potvrdit stejné zařízení v poli `zarizeni`, stejnou rodinu a sjednaný den. Teprve potom ověřte spojení s telefonem rodiče a medvídka předejte.
+
+Při fyzickém převzetí zpět odešlete na `POST /api/zarizeni/:id/domov/konec` původní `ucet` a `od`. Vrácení funguje i při výpadku spojení s aplikací rodičů. Pokud odpověď na předání nebo vrácení chybí, zvolte **Zkontrolovat přehled**. Změnu neopakujte, dokud neověříte skutečný stav zápůjčky.
+
+### Aplikace rodiče
+
 | Požadavek za `/api/rodic/` | Výsledek nebo potřebné údaje |
 | --- | --- |
 | `GET ja` | Údaje aktivovaného účtu |

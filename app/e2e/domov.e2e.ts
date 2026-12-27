@@ -1,7 +1,8 @@
 /** Skutečné Centrum a simulovaný medvídek v dočasné složce. Telefon rodiče nemá cookie personálu. */
 import { expect, test, type Page } from '@playwright/test';
 import type { PrehledDomova } from '../src/shared/domov';
-import { MEDVIDEK, ODDELENI, SESTRA, pripravit, prihlasitUI, rodic } from './pomocnici';
+import type { Snapshot } from '../src/shared/schema';
+import { MEDVIDEK, ODDELENI, SESTRA, dorucitSnimek, pripravit, prihlasitUI, riditSnimky, rodic } from './pomocnici';
 
 let id: string;
 test.beforeAll(async () => { id = (await pripravit()).medvidek; });
@@ -65,7 +66,12 @@ test('zápůjčka přes aktivovaný telefon končí až potvrzeným vrácením m
     await expect(pujcit).toBeDisabled();
     await termin.fill(stav.vychoziDo);
     expect(await okno.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+    const prikaz = page.waitForRequest((r) => r.url().endsWith('/api/zarizeni/' + id + '/domov'));
     await pujcit.click();
+    expect((await prikaz).postDataJSON()).toEqual({
+      ucet: stav.ucty[0].id, revize: stav.ucty[0].revize, do: stav.vychoziDo,
+      cil: { mac: MEDVIDEK.mac, oddeleni: ODDELENI },
+    });
     await expect(okno).toHaveCount(0);
     await expect(tlacitko(page, /^Převzít zpět/)).toBeVisible();
     const zapujcka = (await prehled(page)).zapujcky[id];
@@ -149,7 +155,7 @@ test('dvě shodná jména rozliší číslo účtu, dočasně zamčený telefon 
   await page.setViewportSize({ width: 320, height: 750 });
   const zaklad = {
     jmeno: 'Tereza Dvořáková', dite: 'Žofie', oddeleni: ODDELENI, vytvoreno: '2026-02-01T10:00:00Z',
-    revize: 'zmena', pripojen: true, aktivace_do: null, zarizeni: null,
+    revize: '00000000-0000-4000-8000-000000000001', pripojen: true, aktivace_do: null, zarizeni: null,
   };
   await page.route('**/api/domov', (r) => r.fulfill({ json: {
     pristup: 'pripojeno', dnes: '2026-02-01', vychoziDo: '2026-02-15', zapujcky: {},
@@ -169,4 +175,185 @@ test('dvě shodná jména rozliší číslo účtu, dočasně zamčený telefon 
   await expect(okno).toContainText('AFE65526');
   await expect(okno).toContainText('po chybném PINu');
   expect(await okno.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+});
+
+test('založený účet s prázdnou odpovědí se po kontrole objeví právě jednou', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 750 });
+  await otevrit(page);
+  const dite = 'Pavlína';
+  let pocet = 0;
+  try {
+    await page.route('**/api/domov/ucty', async (route) => {
+      if (route.request().method() !== 'POST') return route.continue();
+      pocet++;
+      await route.fetch();
+      await route.fulfill({ status: 204 });
+    });
+    await tlacitko(page, 'Nový účet rodiče').click();
+    const okno = page.getByRole('dialog');
+    await okno.getByLabel('Jméno a příjmení rodiče').fill('Jana Krátká');
+    await okno.getByLabel('Křestní jméno dítěte').fill(dite);
+    await tlacitko(page, 'Vytvořit účet').click();
+    await expect(okno.getByRole('alert')).toContainText('Centrum nepotvrdilo založení účtu');
+    await expect(okno).not.toContainText(/Pavlína|Jana Krátká/);
+    await expect(okno.getByRole('button')).toHaveCount(1);
+    await expect(tlacitko(page, 'Zkontrolovat přehled')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('heading', { name: dite })).toHaveCount(1);
+    expect((await prehled(page)).ucty.filter((u) => u.dite === dite)).toHaveLength(1);
+    expect(pocet).toBe(1);
+  } finally { await uklidit(page, dite); }
+});
+
+test('novější aktivace na jiné stanici skryje opožděný kód před jeho prvním zobrazením', async ({ page }) => {
+  await otevrit(page);
+  const dite = 'Robert';
+  try {
+    const data = { oddeleni: ODDELENI, dite, jmeno: 'Tereza Dvořáková' };
+    const u = await (await page.request.post('/api/domov/ucty', { data })).json();
+    const cesta = '/api/domov/ucty/' + u.id + '/aktivace';
+    await tlacitko(page, 'Obnovit zápůjčky').click();
+    await tlacitko(page, /^Aktivovat telefon.*Robert/).click();
+    await page.evaluate(() => {
+      const o = new MutationObserver(() => {
+        if (document.querySelector('[role=dialog] img, [role=dialog] [aria-label^="Aktivační kód"]')) {
+          document.body.dataset.ukazanyKod = 'ano';
+        }
+      });
+      o.observe(document.body, { childList: true, subtree: true });
+    });
+    let potvrzeno = false;
+    await page.route('**' + cesta, async (route) => {
+      const prvni = await route.fetch();
+      const { revize } = await prvni.json();
+      const druha = await page.request.post(cesta, { data: { revize } });
+      potvrzeno = druha.status() === 200;
+      await route.fulfill({ response: prvni });
+    });
+    await tlacitko(page, 'Vystavit kód').click();
+    const okno = page.getByRole('dialog');
+    await expect(okno.getByRole('alert')).toContainText('Platnost aktivačního kódu se nepodařilo ověřit');
+    await expect(okno.getByRole('img')).toHaveCount(0);
+    expect(potvrzeno).toBe(true);
+    expect(await page.evaluate(() => document.body.dataset.ukazanyKod)).toBeUndefined();
+    await tlacitko(page, 'Zkontrolovat přehled').click();
+    await expect(tlacitko(page, /^Správa účtu.*Robert/)).toBeVisible();
+  } finally { await uklidit(page, dite); }
+});
+
+test('jiné párování pod stejným názvem zakáže předání bez odeslání', async ({ page }, info) => {
+  await page.setViewportSize({ width: 320, height: 750 });
+  await otevrit(page);
+  const aktualni = await (await page.request.get('/api/stav')).json() as Snapshot;
+  const u = {
+    jmeno: 'Jana Krátká', dite: 'Pavlína', oddeleni: ODDELENI, vytvoreno: '2031-02-01T10:00:00Z',
+    id: '00000000-0000-4000-8000-000000000001', revize: '00000000-0000-4000-8000-000000000002',
+    pripojen: true, aktivace_do: null, zarizeni: null,
+  };
+  await page.route('**/api/domov', (r) => r.fulfill({ json: {
+    pristup: 'pripojeno', dnes: '2031-02-01', vychoziDo: '2031-02-15', zapujcky: {}, ucty: [u],
+  } }));
+  let pocet = 0;
+  await page.route('**/api/zarizeni/' + id + '/domov', (r) => {
+    pocet++;
+    return r.fulfill({ status: 409 });
+  });
+  await riditSnimky(page, aktualni);
+  await page.goto('/rodice');
+  await tlacitko(page, /^Půjčit domů.*Pavlína/).click();
+  const okno = page.getByRole('dialog');
+  await okno.getByLabel('Medvídek', { exact: true }).selectOption(id);
+  await expect(tlacitko(page, 'Potvrdit zápůjčku')).toBeEnabled();
+  await expect(okno.getByText(/vrátit do 15\. 2\. 2031/)).toBeVisible();
+  expect(await okno.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+  await page.screenshot({ path: info.outputPath('vyber-domu-320.png'), animations: 'disabled' });
+  await dorucitSnimek(page, {
+    ...aktualni, zarizeni: aktualni.zarizeni.map((d) => d.id === id ? { ...d, mac: '02:00:00:00:00:07' } : d),
+  });
+  await expect(okno.getByRole('status')).toContainText('Párování nebo oddělení se mezitím změnilo');
+  await expect(okno).not.toContainText(/Jana Krátká|Pavlína/);
+  await expect(tlacitko(page, 'Potvrdit zápůjčku')).toHaveCount(0);
+  await expect(tlacitko(page, 'Zkontrolovat přehled')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(okno).toHaveCount(0);
+  expect(pocet).toBe(0);
+});
+
+test('ztracené potvrzení předání i vrácení vede ke kontrole bez dalšího resetu medvídka', async ({ page, request }, info) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await otevrit(page);
+  const dite = 'Bohdan';
+  const okno = page.getByRole('dialog');
+  const cesta = '/api/zarizeni/' + id + '/domov';
+  const predani: number[] = [];
+  const vraceni: number[] = [];
+  try {
+    const data = { oddeleni: ODDELENI, dite, jmeno: 'Tereza Dvořáková' };
+    const u = await (await page.request.post('/api/domov/ucty', { data })).json();
+    const a = await page.request.post('/api/domov/ucty/' + u.id + '/aktivace', { data: { revize: u.revize } });
+    const { kod } = await a.json();
+    expect((await request.post(rodic + '/aktivovat', { data: { kod, pin: '482673' } })).status()).toBe(200);
+    await tlacitko(page, 'Obnovit zápůjčky').click();
+    await page.route('**' + cesta, async (route) => {
+      const r = await route.fetch();
+      predani.push(r.status());
+      await route.fulfill({ status: 204 });
+    });
+    await page.route('**' + cesta + '/konec', async (route) => {
+      const r = await route.fetch();
+      vraceni.push(r.status());
+      await route.fulfill({ json: { ok: false } });
+    });
+
+    await page.getByRole('searchbox').fill('Bohdan');
+    await tlacitko(page, /^Půjčit domů.*Bohdan/).click();
+    await okno.getByLabel('Medvídek', { exact: true }).selectOption(id);
+    await tlacitko(page, 'Potvrdit zápůjčku').click();
+    await expect(okno.getByRole('alert')).toContainText('Medvídka zatím nepředávejte');
+    await expect(okno.getByRole('button')).toHaveCount(1);
+    await expect(tlacitko(page, 'Zkontrolovat přehled')).toBeFocused();
+    await expect(page.getByText(/^Zápůjčka je potvrzená/)).toHaveCount(0);
+    expect(await okno.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+    await page.screenshot({ path: info.outputPath('overeni-zapujcky-320.png'), animations: 'disabled' });
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('searchbox')).toHaveValue('');
+    await tlacitko(page, /^Převzít zpět.*Bohdan/).click();
+    await okno.getByRole('checkbox').check();
+    await tlacitko(page, 'Potvrdit vrácení').click();
+    await expect(okno.getByRole('alert')).toContainText('Centrum nepotvrdilo vrácení');
+    await expect(page.getByText('Medvídek je zpátky na oddělení.')).toHaveCount(0);
+    await expect(tlacitko(page, 'Zkontrolovat přehled')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(tlacitko(page, /^Půjčit domů.*Bohdan/)).toBeVisible();
+    expect((await prehled(page)).zapujcky[id]).toBeUndefined();
+    expect(predani).toEqual([200]);
+    expect(vraceni).toEqual([200]);
+  } finally { await uklidit(page, dite); }
+});
+
+test('neplatný přehled skryje aktivační kód a obnovení ho samo neodhalí', async ({ page }) => {
+  await otevrit(page);
+  const dite = 'Běla';
+  try {
+    await page.request.post('/api/domov/ucty', { data: { oddeleni: ODDELENI, dite, jmeno: 'Tereza Dvořáková' } });
+    await tlacitko(page, 'Obnovit zápůjčky').click();
+    await tlacitko(page, /^Aktivovat telefon.*Běla/).click();
+    await tlacitko(page, 'Vystavit kód').click();
+    const okno = page.getByRole('dialog');
+    await expect(okno.getByRole('img')).toBeVisible();
+    const puvodni = await prehled(page);
+    const cesta = '**/api/domov';
+    await page.route(cesta, (r) => r.fulfill({ json: { ...puvodni, ucty: [...puvodni.ucty, ...puvodni.ucty] } }));
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await expect(okno.getByRole('alert')).toContainText('Kód nepředávejte');
+    await expect(okno.getByRole('img')).toHaveCount(0);
+    await page.unroute(cesta);
+    const obnoveno = page.waitForResponse((r) => r.url().endsWith('/api/domov') && r.status() === 200);
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await obnoveno;
+    await expect(page.getByText(/Přehled se nepodařilo aktualizovat/)).toHaveCount(0);
+    await expect(okno.getByRole('img')).toHaveCount(0);
+    await expect(okno.getByText(/^[A-Z0-9]{3}-[A-Z0-9]{3}$/)).toHaveCount(0);
+    await expect(tlacitko(page, 'Zkontrolovat přehled')).toBeFocused();
+  } finally { await uklidit(page, dite); }
 });
