@@ -12,14 +12,15 @@ import { detiText, klicPredani, stavVeVete, vysetreniText, type PohledZarizeni }
 import { DiagnosticsPanel, ExportPanel, MemoryPanel } from '../screens/Detail/DevicePanels';
 import { ConversationPanel } from '../screens/Detail/Rozhovory/ConversationPanel';
 import { FirmwareDialog } from '../screens/Zarizeni/FirmwareDialog';
-import { ODLOZENO, jdeDoMedvidka, zpetnyPatch } from '../screens/Zarizeni/model';
+import { ODLOZENO, jdeDoMedvidka } from '../screens/Zarizeni/model';
 import { PoleZalozka } from '../screens/Zarizeni/panel/PoleZalozka';
 import { HlasZalozka } from '../screens/Zarizeni/panel/HlasZalozka';
 import { NastaveniMedvidka } from '../screens/Zarizeni/panel/NastaveniMedvidka';
 import { StavZalozka } from '../screens/Zarizeni/panel/StavZalozka';
 import { RadkoveAkce } from '../screens/Zarizeni/RadkoveAkce';
 import { VratitDialog } from '../screens/Zarizeni/VratitDialog';
-import { Button, ConfirmDialog, SidePanel, StatusDot, TabPanel, Tabs, useToast } from '../ui';
+import { Button, ConfirmDialog, SidePanel, StatusDot, TabPanel, Tabs, ToastProvider, useToast } from '../ui';
+import { ToastPanel } from '../ui/Toast';
 import { VysetreniPanel } from '../vysetreni/VysetreniPanel';
 import { PripravaDitete, TichaInformace } from '../vysetreni/PripravaDitete';
 import { cilParovani, duvodOdparovani, ziveParovani, type CilParovani } from '../lib/parovani';
@@ -90,7 +91,14 @@ export function PanelZarizeni(props: PanelZarizeniProps) {
   if (props.pohled) posledni.current = props.pohled;
   const zobrazit = props.pohled ?? posledni.current;
   if (!zobrazit) return null;
-  return <Panel key={klicPredani(zobrazit)} {...props} pohled={zobrazit} open={props.pohled != null} />;
+  const { device, navstevaId } = zobrazit;
+  const otevreno = props.pohled != null;
+  // Přesun na jiné oddělení může správce vrátit. Změnou medvídka či návštěvy nabídka končí.
+  return (
+    <ToastProvider vPanelu key={JSON.stringify([device.id, device.mac, navstevaId])} pristup={otevreno ? 'panel' : ''}>
+      <Panel key={klicPredani(zobrazit)} {...props} pohled={zobrazit} open={otevreno} />
+    </ToastProvider>
+  );
 }
 
 function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { pohled: PohledZarizeni; open: boolean }) {
@@ -145,6 +153,8 @@ function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { poh
   if (technik && zAdresy === PRO_TECHNIKY.id) aktivni = TECHNICKE[0].id;
   const nazevZalozky = zalozky.find((z) => z.id === aktivni)?.label ?? '';
   const chybnePole = FIELDS.find((f) => draft.errors[f.klic]);
+  const konflikt = draft.conflicts[0];
+  const nelzeUlozit = !pripojeno || !!pohled.spojeni?.nepotvrzeno || !!konflikt;
 
   useLayoutEffect(() => {
     if (!open || !focusInvalid || draft.saving || blocker.state === 'blocked') return;
@@ -173,20 +183,21 @@ function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { poh
   }
 
   async function ulozit() {
-    if (!draft.count || draft.saving) return;
+    if (!draft.count || draft.saving || nelzeUlozit) return;
     if (draft.invalid) {
       setFocusInvalid(true);
       return;
     }
-    const zpet = zpetnyPatch(device, draft.value);
-    const odlozene = pohled.stav !== 'online' && pohled.stav !== 'chyba' && jdeDoMedvidka(zpet);
-    if (!(await draft.save())) {
+    const zpet = await draft.save();
+    if (!zpet) {
       setFocusInvalid(true);
       return;
     }
+    const odlozene = pohled.stav !== 'online' && pohled.stav !== 'chyba' && jdeDoMedvidka(zpet);
     toast.undo(odlozene ? ODLOZENO : 'Změny jsou uložené.', async () => {
+      toast.show({ text: 'Vracím změny…', durationMs: 0 });
       try {
-        await api.ulozit(device.id, zpet, navstevaId);
+        await api.ulozit(device.id, zpet);
         toast.show({ tone: 'ok', text: 'Změny jsou vrácené zpět.' });
       } catch (e) {
         toast.show({ tone: 'danger', text: e instanceof ApiChyba ? e.message : 'Změny se nepodařilo vrátit.', durationMs: 0 });
@@ -280,9 +291,22 @@ function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { poh
             </div>
           </div>
 
-          {draft.count > 0 ? (
-            <div className="shrink-0 space-y-2 border-t border-border bg-surface-1 px-4 py-3 sm:px-5">
-              {draft.changedUnderneath ? <p role="status">Některá z upravovaných hodnot se mezitím změnila. Vaše úpravy zůstaly.</p> : null}
+          <ToastPanel />
+          {draft.count > 0 || draft.saving ? (
+            <div className="max-h-[42dvh] shrink-0 space-y-2 overflow-y-auto border-t border-border bg-surface-1 px-4 py-3 sm:px-5">
+              {konflikt && !draft.saving ? (
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                  <p role="alert" className="max-w-prose font-medium text-warn-ink">
+                    {draft.conflicts.length === 1
+                      ? `Pole „${konflikt.stitek}“ se mezitím změnilo.`
+                      : `Některá pole se mezitím změnila (${draft.conflicts.map((f) => f.stitek).join(', ')}).`}
+                    {draft.count > draft.conflicts.length ? ' Ostatní úpravy vám zůstanou.' : ''}
+                  </p>
+                  <Button onClick={draft.loadConflicts}>Načíst aktuální hodnoty</Button>
+                </div>
+              ) : null}
+              {!pripojeno ? <p role="alert">Počkejte na spojení s Centrem.</p>
+                : pohled.spojeni?.nepotvrzeno ? <p role="status">Počkejte na potvrzení předchozího příkazu.</p> : null}
               {draft.saveError ? <p role="alert" className="font-medium text-danger-ink">{draft.saveError}</p> : null}
               {chybnePole ? (
                 <p role="alert" className="font-medium text-danger-ink">
@@ -290,10 +314,10 @@ function Panel({ pohled, open, now, onClose, volni }: PanelZarizeniProps & { poh
                 </p>
               ) : null}
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p role="status" className="font-medium">Neuložené změny: <span className="num">{draft.count}</span></p>
+                <p role="status" className="font-medium">{draft.saving ? 'Ukládám změny…' : <>Neuložené změny: <span className="num">{draft.count}</span></>}</p>
                 <div className="flex gap-2">
                   <Button disabled={draft.saving} onClick={draft.discard}>Zahodit</Button>
-                  <Button variant="primary" loading={draft.saving} onClick={() => void ulozit()}>Uložit</Button>
+                  <Button variant="primary" disabled={nelzeUlozit} loading={draft.saving} onClick={() => void ulozit()}>Uložit</Button>
                 </div>
               </div>
             </div>

@@ -66,7 +66,12 @@ function Detail({ device, navsteva, settings, currentTab }: { device: Device; na
         className="overflow-y-hidden py-1 sm:[&_[role=tablist]]:min-w-0 sm:[&_[role=tablist]]:flex-wrap"
       />
 
-      {draft.changedUnderneath && <p role="status" className="rounded border border-border bg-surface-2 px-4 py-3 text-sm">Některé rozpracované hodnoty se mezitím změnily v souboru. Vaše úpravy zůstaly zachované.</p>}
+      {draft.conflicts.length > 0 && !draft.saving && (
+        <div className="flex flex-wrap items-center gap-2 rounded border border-border bg-surface-2 px-4 py-3">
+          <p role="alert">Některá pole se mezitím změnila ({draft.conflicts.map((f) => f.stitek).join(', ')}).</p>
+          <Button onClick={draft.loadConflicts}>Načíst aktuální hodnoty</Button>
+        </div>
+      )}
       {notice && <p role="status" className="text-sm">{notice}</p>}
 
       <TabPanel id={tab.id} value={tab.id} className="min-w-0 rounded-lg border border-border bg-surface-1 p-4 sm:p-6">
@@ -105,7 +110,7 @@ function Detail({ device, navsteva, settings, currentTab }: { device: Device; na
             <p role="status" className="font-semibold">Neuložené změny: {draft.count}</p>
             <div className="flex flex-wrap gap-2">
               <Button disabled={draft.saving} onClick={draft.discard}>Zahodit změny</Button>
-              <Button variant="primary" disabled={draft.invalid} loading={draft.saving} onClick={() => void save()}>{draft.saving ? 'Ukládám…' : 'Uložit'}</Button>
+              <Button variant="primary" disabled={draft.invalid || draft.conflicts.length > 0} loading={draft.saving} onClick={() => void save()}>{draft.saving ? 'Ukládám…' : 'Uložit'}</Button>
             </div>
           </div>
         </div>
@@ -122,5 +127,5 @@ export default function DetailScreen() {
   const device = snapshot.zarizeni.find((item) => item.id === id);
   if (!device) return <div><h1 className="text-2xl font-semibold">Zařízení nebylo nalezeno</h1><Link className={`${actionClass} mt-3 border border-border`} to="/">Zpět na přehled</Link></div>;
   const navsteva = snapshot.navstevy?.[device.id]?.id ?? null;
-  return <Detail key={navsteva ?? device.id} device={device} navsteva={navsteva} settings={snapshot.nastaveni} currentTab={tab} />;
+  return <Detail key={JSON.stringify([device.id, device.mac, device.oddeleni, navsteva])} device={device} navsteva={navsteva} settings={snapshot.nastaveni} currentTab={tab} />;
 }

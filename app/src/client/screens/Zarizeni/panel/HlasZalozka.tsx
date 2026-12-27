@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Play, Save } from 'lucide-react';
-import type { Settings } from '@shared/schema';
+import type { Device, Settings } from '@shared/schema';
 import type { SeznamHlasu } from '@shared/hlas';
 import { efektivniHlas } from '@shared/protokol';
 import { api, ApiChyba } from '../../../api';
+import { upravaZarizeni } from '../../../lib/upravaZarizeni';
 import type { PohledZarizeni } from '../../../lib/zarizeni';
 import { useLive } from '../../../hooks/useLive';
 import { useRole } from '../../../hooks/useRole';
@@ -14,10 +15,10 @@ interface HlasZalozkaProps {
   settings: Settings;
 }
 
-interface HlasDraft {
-  hlas_vlastni: boolean;
-  VOICE_ID: string;
-  VOICE_SPEED: number;
+type HlasDraft = Pick<Device, 'hlas_vlastni' | 'VOICE_ID' | 'VOICE_SPEED'>;
+
+function stejnyHlas(a: HlasDraft, b: HlasDraft) {
+  return a.hlas_vlastni === b.hlas_vlastni && a.VOICE_ID === b.VOICE_ID && a.VOICE_SPEED === b.VOICE_SPEED;
 }
 
 function rychlostText(rychlost: number): string {
@@ -34,7 +35,7 @@ export function HlasZalozka({ pohled, settings }: HlasZalozkaProps) {
   const [seznam, setSeznam] = useState<SeznamHlasu | null>(null);
   const [nazevZEndpointu, setNazevZEndpointu] = useState<string | null>(null);
   const [chybaSeznamu, setChybaSeznamu] = useState('');
-  const [draft, setDraft] = useState<HlasDraft | null>(null);
+  const [draft, setDraft] = useState<{ pred: Device; hodnoty: HlasDraft } | null>(null);
   const [ukladam, setUkladam] = useState(false);
   const [zkousim, setZkousim] = useState(false);
   const [chyba, setChyba] = useState('');
@@ -63,16 +64,22 @@ export function HlasZalozka({ pohled, settings }: HlasZalozkaProps) {
   const hlasSeznamu = seznam?.hlasy.find((item) => item.voice_id === hlas.hlas);
   const hlasZLegacySeznamu = settings.hlasy.find((item) => item.id === hlas.hlas)?.nazev;
   const nazevHlasu = hlasSeznamu?.jmeno ?? nazevZEndpointu ?? hlasZLegacySeznamu ?? hlas.hlas;
-  const formular: HlasDraft = draft ?? {
+  const formular: HlasDraft = draft?.hodnoty ?? {
     hlas_vlastni: device.hlas_vlastni,
     VOICE_ID: device.VOICE_ID,
     VOICE_SPEED: device.VOICE_SPEED,
   };
-  const zmeneno = Boolean(draft && (
-    draft.hlas_vlastni !== device.hlas_vlastni ||
-    draft.VOICE_ID !== device.VOICE_ID ||
-    draft.VOICE_SPEED !== device.VOICE_SPEED
-  ));
+  const zmeneno = !!draft && !stejnyHlas(formular, device);
+  const konflikt = !!draft && !stejnyHlas(draft.pred, device);
+  useEffect(() => {
+    if (draft && !zmeneno) setDraft(null);
+  }, [draft, zmeneno]);
+  function upravit(hodnoty: HlasDraft) {
+    setChyba('');
+    const pred = draft?.pred ?? device;
+    setDraft(stejnyHlas(hodnoty, device) || (!hodnoty.hlas_vlastni && !device.hlas_vlastni)
+      ? null : { pred, hodnoty });
+  }
   const moznostiHlasu = useMemo(() => {
     const options = seznam?.hlasy.map((item) => ({ value: item.voice_id, label: item.jmeno })) ?? [];
     if (formular.VOICE_ID && !options.some((item) => item.value === formular.VOICE_ID)) {
@@ -82,14 +89,15 @@ export function HlasZalozka({ pohled, settings }: HlasZalozkaProps) {
   }, [seznam, formular.VOICE_ID]);
 
   async function ulozit() {
-    if (!zmeneno || ukladam) return;
+    if (!draft || !zmeneno || ukladam || konflikt || blokovano) return;
     setUkladam(true);
     setChyba('');
-    const zmena = formular.hlas_vlastni
-      ? { hlas_vlastni: true, VOICE_ID: formular.VOICE_ID, VOICE_SPEED: formular.VOICE_SPEED }
-      : { hlas_vlastni: false };
+    // Rychlost a výběr hlasu tvoří jeden celek. Při vypnutí zachováme uložené hodnoty.
+    const zmena = formular.hlas_vlastni ? formular : {
+      hlas_vlastni: false, VOICE_ID: draft.pred.VOICE_ID, VOICE_SPEED: draft.pred.VOICE_SPEED,
+    };
     try {
-      await api.ulozit(device.id, zmena, navstevaId);
+      await api.ulozit(device.id, upravaZarizeni(draft.pred, zmena, navstevaId));
       setDraft(null);
       toast.show({ tone: 'ok', text: `Hlas medvídka ${device.nazev} je uložený.` });
     } catch (e) {
@@ -129,7 +137,7 @@ export function HlasZalozka({ pohled, settings }: HlasZalozkaProps) {
             <Field label="Vlastní hlas pro tohoto medvídka" help="Vypnutím se použije hlas nastavený pro oddělení.">
               <Switch
                 checked={formular.hlas_vlastni}
-                onChange={(value) => setDraft({ ...formular, hlas_vlastni: value })}
+                onChange={(value) => upravit({ ...formular, hlas_vlastni: value })}
               />
             </Field>
             {formular.hlas_vlastni ? (
@@ -142,7 +150,7 @@ export function HlasZalozka({ pohled, settings }: HlasZalozkaProps) {
                   <Select
                     value={formular.VOICE_ID}
                     options={moznostiHlasu}
-                    onChange={(value) => setDraft({ ...formular, VOICE_ID: value })}
+                    onChange={(value) => upravit({ ...formular, VOICE_ID: value })}
                     disabled={!seznam?.klic || moznostiHlasu.length === 0}
                   />
                 </Field>
@@ -152,7 +160,7 @@ export function HlasZalozka({ pohled, settings }: HlasZalozkaProps) {
                 >
                   <Slider
                     value={formular.VOICE_SPEED}
-                    onChange={(value) => setDraft({ ...formular, VOICE_SPEED: value })}
+                    onChange={(value) => upravit({ ...formular, VOICE_SPEED: value })}
                     min={0.7}
                     max={1.2}
                     step={0.05}
@@ -163,10 +171,15 @@ export function HlasZalozka({ pohled, settings }: HlasZalozkaProps) {
               </>
             ) : null}
             {chyba ? <Banner tone="danger">{chyba}</Banner> : null}
+            {konflikt && zmeneno && !ukladam ? (
+              <Banner tone="warn">Hlas se mezitím změnil. Před další úpravou načtěte aktuální nastavení.</Banner>
+            ) : null}
             {zmeneno ? (
               <div className="flex flex-wrap gap-2">
-                <Button variant="primary" icon={<Save className="h-4 w-4" />} loading={ukladam} onClick={() => void ulozit()}>Uložit hlas</Button>
-                <Button disabled={ukladam} onClick={() => setDraft(null)}>Zahodit</Button>
+                <Button variant="primary" icon={<Save className="h-4 w-4" />} loading={ukladam} disabled={konflikt} onClick={() => void ulozit()}>Uložit hlas</Button>
+                <Button disabled={ukladam} onClick={() => { setChyba(''); setDraft(null); }}>
+                  {konflikt ? 'Načíst aktuální nastavení' : 'Zahodit'}
+                </Button>
               </div>
             ) : null}
           </fieldset>
