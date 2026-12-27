@@ -102,10 +102,14 @@ function Vydani({ onClose, zarizeni: predvolba, volni, navsteva, onHotovo }: Vyd
 
   useEffect(obnovit, [obnovit]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!presunFokus.current) return;
     presunFokus.current = false;
-    nadpisy.current[krok]?.focus();
+    const nadpis = nadpisy.current[krok];
+    if (!nadpis || nadpis.closest('[inert]') || document.querySelector('[role="alertdialog"]')) return;
+    // Po stisku „Další“ dole v dlouhém kroku by jinak horní okraj přeřízl ukazatel postupu.
+    nadpis.closest('[role="dialog"]')?.scrollIntoView({ block: 'start', inline: 'nearest' });
+    nadpis.focus();
   }, [krok]);
 
   useEffect(() => {
@@ -215,6 +219,7 @@ function Vydani({ onClose, zarizeni: predvolba, volni, navsteva, onHotovo }: Vyd
         ? [zarizeni.id, zarizeni.oddeleni, zarizeni.umisteni].filter(Boolean).join(' · ')
         : vychozi?.oddeleni ?? 'Zkontrolujte dítě, medvídka a vyšetření před předáním.'}
       size="lg"
+      className="scroll-mt-4 max-[429px]:[&>div]:gap-3 max-[429px]:[&>div]:p-4"
       footer={
         <>
           <Button variant="ghost" size="lg" className="mr-auto !px-3" onClick={onClose} disabled={busy}>Zrušit</Button>
@@ -297,7 +302,7 @@ function Vydani({ onClose, zarizeni: predvolba, volni, navsteva, onHotovo }: Vyd
               />
             </section>
             {/* krok 3 je v DOM i skrytý: Profil z nemocnice se načítá už po výběru dítěte a úpravy přežijí „Zpět“ */}
-            <section aria-labelledby={`${nadpisId}-3`} hidden={krok !== 3} className={krok === 3 ? 'flex flex-col gap-4' : undefined}>
+            <section aria-labelledby={`${nadpisId}-3`} hidden={krok !== 3} className={krok === 3 ? 'flex flex-col gap-3 sm:gap-4' : undefined}>
               <NadpisKroku krok={3} id={`${nadpisId}-3`} ref={(el) => { nadpisy.current[3] = el; }} />
               <KrokProfil
                 f={f}

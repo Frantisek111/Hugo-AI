@@ -196,14 +196,6 @@ export function rekapitulace(f: Formular): string {
   return [diteSVekem(f.jmeno, f.vek), datum, vysetreniVeVete(f.vysetreni), JAZYK_REKAP[f.jazyk]].filter(Boolean).join(', ');
 }
 
-/** Zástupný text prázdného profilu: podle jména, věku a vyšetření, aby sestra věděla, co sem patří. Neodesílá se. */
-export function zastupnyProfil(jmeno: string, vek: string, vysetreni: Procedura): string {
-  const kdo = jmeno.trim() || 'Dítě';
-  const kolik = vek.trim() ? ` (${vek.trim()} ${jednotkaVeku(Number(vek))})` : '';
-  const co = vysetreni ? `jde na ${vysetreniVeVete(vysetreni)}` : 'dnes nemá vyšetření';
-  return `${kdo}${kolik} ${co}. Co dítě baví, čeho se bojí a co mu pomáhá. Bez diagnóz, léků a výsledků.`;
-}
-
 /** Bez diakritiky a velikosti písmen: „tomas“ najde „Tomáš“. */
 export function normalizovat(text: string): string {
   return text.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();

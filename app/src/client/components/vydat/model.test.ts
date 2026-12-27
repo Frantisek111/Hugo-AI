@@ -4,7 +4,7 @@ import { KONTEXT_MAX } from '@shared/iris';
 import type { Navsteva } from '@shared/vysetreni';
 import {
   casNavstevy, chybyKroku, filtrovatDeti, klicZdroje, krokPlatny, pacientIris, novyFormular, polozkyDeti, prvniNeplatnyKrok, rekapitulace, teloVydani, textKroku,
-  textVydat, zastupnyProfil, zNavstevy, zNoveho, zPacienta, type Formular,
+  textVydat, zNavstevy, zNoveho, zPacienta, type Formular,
 } from './model';
 
 const pacient = (z: Partial<PacientFhir> = {}): PacientFhir => ({
@@ -211,9 +211,9 @@ describe('Vydat: seznam dětí a profil', () => {
     expect(rekapitulace(zaklad({ jmeno: 'Petr', vysetreni: '', jazyk: 'auto' }))).toBe('Petr, bez vyšetření, jazyk pozná Hugo');
   });
 
-  it('zástupný text profilu podle jména, věku a vyšetření', () => {
-    expect(zastupnyProfil('Ema', '6', 'odber')).toBe('Ema (6 let) jde na odběr krve. Co dítě baví, čeho se bojí a co mu pomáhá. Bez diagnóz, léků a výsledků.');
-    expect(zastupnyProfil('', '', '')).toMatch(/^Dítě dnes nemá vyšetření\./);
-    expect(zastupnyProfil('Petr', '', 'ekg')).toMatch(/^Petr jde na EKG\./);
+  it('do ručního profilu se dostane jen to, co sestra napsala', () => {
+    const f = zaklad({ jmeno: 'Ema', vek: '6', vysetreni: 'odber', profil: '  Pomáhá tiché povídání.  ' });
+    expect(teloVydani(f).kontext).toBe('Pomáhá tiché povídání.');
+    expect(teloVydani({ ...f, profil: '   ' })).not.toHaveProperty('kontext');
   });
 });
