@@ -210,6 +210,7 @@ export const cs = {
     jinyTelefonPotvrdit: 'Zapomenout účet na tomto telefonu? Pro nové připojení budete potřebovat kód od sestřičky.',
     adresa: 'Adresa centra',
     doma: (d: string) => `Doma do ${d}`,
+    overitVraceni: 'Datum vrácení ověřte na oddělení.',
     online: 'Hugo je připojený',
     neznamyStav: 'Stav se ověřuje',
     offline: 'Hugo není připojený',

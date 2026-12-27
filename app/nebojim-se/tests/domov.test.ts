@@ -5,6 +5,7 @@ import { aktivovat, najit, neprectene, obnovit, odemknout, popisChyby, precteno,
 import { smazatTelefon } from '../src/net/soukromi';
 import { pripojitKodem, sdiletPripravu, stavNavstevy, zrusitParovani } from '../src/net/zive';
 import { dokoncitKrok, nacist, ziskat } from '../src/store/store';
+import { denVraceni } from '../src/screens/rodic/domov/denVraceni';
 
 const server = 'https://centrum.test';
 const prihlaseni = (token = 'test-doma') => Response.json({ token, ucet: { id: '1', jmeno: 'Ada', dite: 'Ema' } });
@@ -39,6 +40,74 @@ beforeEach(() => {
   sit(odpoved);
 });
 afterEach(async () => { await smazatTelefon(); });
+
+test('den vrácení určuje oddělení i přes půlnoc a na přestupný rok', () => {
+  const z = medvidek.zapujcka;
+  assert.equal(denVraceni(z), '15. 1. 2026');
+  assert.equal(denVraceni({ ...z, do: '2027-01-01T00:00:00.000Z', den: '2026-12-31' }), '31. 12. 2026');
+  assert.equal(denVraceni({ ...z, do: '2026-12-31T23:59:59-05:00', den: '2026-12-31' }), '31. 12. 2026');
+  assert.equal(denVraceni({ ...z, den: '2028-02-29' }), '29. 2. 2028');
+  assert.equal(denVraceni({ ...z, do: '2000-02-29' }), '29. 2. 2000');
+});
+
+test('neplatný den nepřepíšeme ani zdánlivě použitelným datem v poli do', () => {
+  for (const den of [
+    '', '0000-01-01', '2026-00-15', '2026-13-15', '2026-02-00', '2026-02-29', '2100-02-29', '2026-04-31',
+    '2026-1-15', '15. 1. 2026', ' 2026-01-15', '2026-01-15T22:59:59.999Z', '2026-12-31T23:59:59+01:00', 'cizí údaj',
+  ]) {
+    assert.equal(denVraceni({ ...medvidek.zapujcka, den }), null, den);
+    assert.equal(denVraceni({ ...medvidek.zapujcka, do: den }), null, den);
+  }
+});
+
+test('novější den z živého spojení přežije opožděný snímek i zprávu po odpojení', async () => {
+  const prvni = { ...medvidek, zapujcka: { ...medvidek.zapujcka, den: '2026-12-31' } };
+  const dalsi = { ...medvidek, zapujcka: { ...medvidek.zapujcka, den: '2027-01-02' } };
+  const pozde = zpozdeni();
+  let cekat = false;
+  sit((url) => {
+    if (url.endsWith('/medvidek')) return cekat ? pozde.ceka : Response.json(prvni);
+    return odpoved(url);
+  });
+  await aktivovat(server, 'ABC234', '123456');
+  await krok();
+  assert.equal(denVraceni(stavDomova().medvidek!.zapujcka), '31. 12. 2026');
+  const socket = posledni();
+  socket.prijmout({ typ: 'stav', medvidek: prvni });
+  cekat = true;
+  const obnova = obnovit();
+  socket.prijmout({ typ: 'stav', medvidek: dalsi });
+  pozde.vyresit(Response.json(prvni));
+  await obnova;
+  assert.equal(denVraceni(stavDomova().medvidek!.zapujcka), '2. 1. 2027');
+  socket.close(1012);
+  socket.prijmout({ typ: 'stav', medvidek: prvni });
+  assert.equal(stavDomova().spojeni, 'obnovuji');
+  assert.equal(denVraceni(stavDomova().medvidek!.zapujcka), '2. 1. 2027');
+  await assert.rejects(najit(), { status: 0 });
+  assert.doesNotMatch(disk.get(klic)!, /2026-12-31|2027-01-02/);
+});
+
+test('nečitelný den neodpojí medvídka ani se nepřenese do příkazu', async () => {
+  const vadny = { ...medvidek, zapujcka: { ...medvidek.zapujcka, den: ['2026-01-20'] } };
+  sit((url) => url.endsWith('/medvidek') ? Response.json(vadny) : odpoved(url));
+  await aktivovat(server, 'ABC234', '123456');
+  await krok();
+  assert.equal(typeof stavDomova().medvidek?.zapujcka.den, 'string');
+  assert.equal(denVraceni(stavDomova().medvidek!.zapujcka), null);
+  const socket = posledni();
+  socket.prijmout({ typ: 'stav', medvidek: { ...medvidek, zapujcka: { ...medvidek.zapujcka, den: null } } });
+  assert.equal(stavDomova().spojeni, 'ano');
+  assert.equal(denVraceni(stavDomova().medvidek!.zapujcka), null);
+  assert.equal(stavDomova().nastaveni?.jas, n.jas);
+  await najit();
+  assert.deepEqual(JSON.parse(String(dotazy.at(-1)?.init.body)), { od: medvidek.zapujcka.od });
+  socket.prijmout({ typ: 'stav', medvidek });
+  assert.equal(denVraceni(stavDomova().medvidek!.zapujcka), '15. 1. 2026');
+  socket.close(4001);
+  assert.equal(stavDomova().medvidek, undefined);
+  assert.equal(stavDomova().odemceno, false);
+});
 
 test('PIN použije uložený token jen pro původní centrum, aktivace jiného centra ho nikdy neobdrží', async () => {
   await prihlasit();
