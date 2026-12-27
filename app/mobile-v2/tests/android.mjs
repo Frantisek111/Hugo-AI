@@ -172,6 +172,7 @@ const sestra = {
   vytvoreno: '2025-01-01T10:00:00Z', posledni_prihlaseni: null,
 };
 const zvire = { id: 'b1', mac: '02:00:00:00:00:01', nazev: 'Bruno', oddeleni: 'Odběry', umisteni: 'Pokoj 1', CHILD_NAME: '', CHILD_AGE: '', PROCEDURE: '', DEFAULT_VOLUME: 40 };
+const cilVydani = ({ mac, oddeleni, nazev, umisteni }) => ({ mac, oddeleni, nazev, umisteni });
 const zkusebniVolani = id => ({
   id, stav: 'nove', volat: true, uroven: 'nalehave', zarizeni: 'b1', nazev_zarizeni: 'Bruno', cas: new Date().toISOString(),
   umisteni: 'Pokoj 1', popis: '', citace: '', zdroj: 'medvidek', eskalovano: false, ponechat: false,
@@ -454,7 +455,7 @@ test('Výběr podle oddělení, změna medvídka, správné údaje i plán v det
   await expect(tlacitko(page, 'Vydat dítěti: Bruno')).toHaveCount(0);
   assert.deepEqual(api.vydani, [{
     cesta: '/api/zarizeni/b1/vydat', jmeno: 'Tobiáš', vek: '6', vysetreni: 'ekg', jazyk: 'sk',
-    cil: { mac: zvire.mac, oddeleni: zvire.oddeleni },
+    cil: cilVydani(zvire),
     umisteni: 'Pokoj 1', zacit: true, pas: false, fhir_patient: navsteva.fhir_patient, navsteva: navsteva.id,
   }]);
   await snapshot({ ...vydano, navstevy: {} });
@@ -515,7 +516,7 @@ test('Chyba načtení, ruční vydání a návrat po výpadku bez přepsání fo
   await expect(list).toHaveCount(0);
   assert.equal(api.vydani.length, 2);
   assert.equal(api.vydani[1].jmeno, 'Ema');
-  assert.deepEqual(api.vydani[1].cil, { mac: zvire.mac, oddeleni: zvire.oddeleni });
+  assert.deepEqual(api.vydani[1].cil, cilVydani(zvire));
   assert(!('navsteva' in api.vydani[1] || 'fhir_patient' in api.vydani[1]));
 });
 
@@ -815,14 +816,77 @@ test('Jiná návštěva se stejnými údaji nepřevezme oznámení z rozpracovan
   await expect(page.getByText(/Medvídek potvrdil vydání/)).toHaveCount(0);
 });
 
-test('Výměna párování zruší rozpracované vydání i u stejného čísla medvídka', async t => {
+test('Změna jména, pokoje, oddělení nebo párování zruší výběr i po návratu původních údajů', async t => {
   const { page, list, api, snapshot } = await oddeleni(t);
-  await tlacitko(page, 'Vydat dítěti: Bruno').click();
-  await list.getByRole('button', { name: /Tobiáš/ }).click();
-  await snapshot({ ...zive, zarizeni: [{ ...zvire, mac: '02:00:00:00:00:04' }] });
+  const otevrit = tlacitko(page, 'Vydat dítěti: Bruno');
+  for (const zmena of [{ nazev: 'Bruník' }, { umisteni: 'Pokoj 7' }, { oddeleni: 'Ambulance' }, { mac: '02:00:00:00:00:04' }]) {
+    await otevrit.click();
+    await expect(list.getByRole('group', { name: 'Medvídek' })).toHaveCount(0);
+    await expect(list.locator('.list-hlava')).toContainText('ID b1');
+    await expect(list.locator('.list-hlava')).toContainText('Současná místnost · Pokoj 1');
+    await expect(list.getByLabel('Křestní jméno')).toHaveValue('');
+    await list.getByRole('button', { name: /Tobiáš/ }).click();
+    await expect(list).toContainText(navsteva.plan.text);
+    // Ani přesun na totéž místo, které má sestra rozepsané, není potvrzením výběru.
+    await list.getByLabel('Místnost po vydání').fill('Pokoj 7');
+    await snapshot({ ...zive, zarizeni: [zive.zarizeni[0], { ...zvire, ...zmena }] });
+    await expect(list).toHaveCount(0);
+    await snapshot(zive);
+    await expect(otevrit).toBeEnabled();
+    await expect(list).toHaveCount(0);
+    await expect(page.locator('body')).not.toContainText(/Tobiáš|držet/);
+    assert.deepEqual(api.vydani, []);
+  }
+});
+
+test('Vydání na úzkém telefonu odliší dva stejnojmenné medvídky a pošle původní i cílovou místnost', async t => {
+  const { page, list, api, otevrit, odeslat, snapshot } = await oddeleni(t);
+  const nazev = 'Bruno z dětské ambulance v přízemí';
+  const prvni = { ...zvire, nazev, umisteni: '' };
+  const druhy = { ...prvni, mac: zive.zarizeni[0].mac, id: 'hugo-detska-ambulance-prizemi-02', umisteni: 'Pokoj 103, lůžko u okna naproti sesterně' };
+  const stav = { ...zive, zarizeni: [prvni, druhy], spojeni: { b1: zive.spojeni.b1, [druhy.id]: zive.spojeni.b2 } };
+  await snapshot(stav);
+  await otevrit.tap();
+  const medvidci = list.getByRole('group', { name: 'Medvídek' });
+  await expect(medvidci.getByRole('button', { name: /Bruno/ })).toHaveCount(2);
+  await expect(medvidci.getByRole('button', { name: /ID b1/ })).toContainText('Místnost neuvedena');
+  const volba = medvidci.getByRole('button', { name: new RegExp(druhy.id) });
+  await expect(volba).toContainText(druhy.umisteni);
+  await volba.tap();
+  await expect(volba).toHaveAttribute('aria-pressed', 'true');
+  await list.getByRole('button', { name: /Tobiáš/ }).tap();
+  const mistnost = list.getByLabel('Místnost po vydání');
+  await expect(mistnost).toHaveValue(druhy.umisteni);
+  await mistnost.fill('Pokoj 7');
+  await snapshot({ ...stav, zarizeni: [{ ...prvni, nazev: 'Běla' }, { ...druhy, DEFAULT_VOLUME: 55 }] });
+  await expect(list).toHaveAccessibleName(`Vydat medvídka „${nazev}“`);
+  const hlavicka = list.locator('.list-hlava');
+  for (const text of ['ID ' + druhy.id, 'Odběry', 'Současná místnost · ' + druhy.umisteni]) {
+    await expect(hlavicka).toContainText(text);
+  }
+  await expect(odeslat).toHaveAccessibleDescription(/ID hugo-detska-ambulance-prizemi-02.*Pokoj 103.*Místnost po vydání · Pokoj 7/);
+  await expect(list).not.toContainText(druhy.mac);
+  await expect(mistnost).toHaveValue('Pokoj 7');
+  await list.locator('.pole').filter({ hasText: 'Místnost po vydání' }).scrollIntoViewIfNeeded();
+  await expect(hlavicka).toBeInViewport({ ratio: 1 });
+  await expect(list.getByText('Místnost po vydání', { exact: true })).toBeInViewport({ ratio: 1 });
+  await expect(mistnost).toBeInViewport({ ratio: 1 });
+  await expect(odeslat).toBeInViewport({ ratio: 1 });
+  assert.ok(await list.locator('h2, p, label, button').evaluateAll(prvky => prvky.every(p => p.scrollWidth <= p.clientWidth + 1)));
+  await obrazovka(page, 'vydani-kontrola-320', false);
+  await odeslat.tap();
   await expect(list).toHaveCount(0);
-  await expect(page.locator('body')).not.toContainText(/Tobiáš|držet/);
-  assert.equal(api.vydani.length, 0);
+  assert.equal(api.vydani.length, 1);
+  assert.equal(api.vydani[0].cesta, '/api/zarizeni/' + druhy.id + '/vydat');
+  assert.deepEqual(api.vydani[0].cil, cilVydani(druhy));
+  assert.equal(api.vydani[0].umisteni, 'Pokoj 7');
+  assert.equal(api.vydani[0].navsteva, navsteva.id);
+  await snapshot({
+    ...stav,
+    zarizeni: [prvni, { ...vydano.zarizeni[0], ...cilVydani(druhy), id: druhy.id, umisteni: 'Pokoj 7' }],
+    navstevy: { [druhy.id]: { ...vydano.navstevy.b1, zarizeni: druhy.id, nazev_zarizeni: nazev, umisteni: 'Pokoj 7' } },
+  });
+  await expect(page.getByText('Medvídek potvrdil vydání.')).toBeVisible();
 });
 
 test('Bez platné odpovědi po vydání se pokyn neopakuje ani nepřenese na jiné párování', async t => {
