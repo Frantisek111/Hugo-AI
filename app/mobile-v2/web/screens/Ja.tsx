@@ -1,13 +1,14 @@
 /** Já: účet, PIN pro rychlé odemknutí, vzhled, oznámení, zvuk, centrum a odhlášení. */
 import { useEffect, useId, useState } from 'react';
 import { Bell, ChevronRight, KeyRound, Lock, LogOut, Monitor, Moon, Server, Sun, Volume2 } from 'lucide-react';
-import { ROLE_POPIS } from '@shared/ucty';
+import { CHYBNY_PIN, DLOUHE_HESLO, Pin, ROLE_POPIS, prilisDlouheHeslo } from '@shared/ucty';
 import { BEZ_ZVUKU, pipnout, stavZvuku, zapnoutZvuk } from '@client/alerts/zvuk';
 import { usePriSkryti } from '@client/ucty/heslo';
 import { textChyby, ucet, useUcet } from '@client/ucty/ucet';
 import { nativni, type StavOznameni } from '../lib/native';
 import { nastavitTema, useTema, type VolbaTematu } from '../lib/stav';
 import { List, Pole, Tlacitko, useOznam } from '../ui/prvky';
+import { useChybaPole } from './Brana';
 
 const TEMATA: { value: VolbaTematu; label: string; ikona: JSX.Element }[] = [
   { value: 'system', label: 'Podle telefonu', ikona: <Monitor aria-hidden /> },
@@ -29,25 +30,25 @@ function PinList({ otevreno, onZavrit }: { otevreno: boolean; onZavrit: () => vo
   const idH = useId();
   const [pin, setPin] = useState('');
   const [heslo, setHeslo] = useState('');
-  const [chyba, setChyba] = useState<string>();
+  const chyba = useChybaPole();
   const [busy, setBusy] = useState(false);
-  usePriSkryti(() => { setPin(''); setHeslo(''); });
-  useEffect(() => { if (otevreno) { setPin(''); setHeslo(''); setChyba(undefined); } }, [otevreno]);
+  function vycistit() { setPin(''); setHeslo(''); chyba.zrusit(); }
+  usePriSkryti(vycistit);
+  useEffect(() => { vycistit(); }, [otevreno]);
 
   async function ulozit(novy: string | null) {
     if (busy) return;
-    if (novy !== null && !/^\d{4}$/.test(novy)) return setChyba('PIN jsou 4 číslice.');
-    if (!heslo) return setChyba('Pro změnu PINu zadejte své heslo.');
+    if (novy !== null && !Pin.safeParse(novy).success) return chyba.ohlasit(idP, CHYBNY_PIN);
+    if (!heslo) return chyba.ohlasit(idH, 'Pro změnu PINu zadejte své heslo.');
+    if (prilisDlouheHeslo(heslo)) return chyba.ohlasit(idH, DLOUHE_HESLO);
     setBusy(true);
-    setPin('');
-    setHeslo('');
-    setChyba(undefined);
+    vycistit();
     try {
       await ucet.nastavitPin(novy, heslo);
       oznam({ ton: 'ok', text: novy ? 'PIN je nastavený. Zamčenou aplikaci odemknete čtyřmi číslicemi.' : 'PIN je zrušený.' });
       onZavrit();
     } catch (e) {
-      setChyba(textChyby(e, 'PIN se nepodařilo uložit.'));
+      chyba.ohlasit(idH, textChyby(e, 'PIN se nepodařilo uložit.'));
     } finally {
       setBusy(false);
     }
@@ -66,11 +67,15 @@ function PinList({ otevreno, onZavrit }: { otevreno: boolean; onZavrit: () => vo
         </>
       }
     >
-      <Pole nazev="Nový PIN" htmlFor={idP} napoveda="Čtyři číslice.">
-        <input id={idP} className="vstup" disabled={busy} type="password" inputMode="numeric" autoComplete="off" maxLength={4} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))} style={{ letterSpacing: '0.5em' }} />
+      <Pole nazev="Nový PIN" htmlFor={idP} napoveda="Čtyři číslice." chyba={chyba.pro(idP)}>
+        <input id={idP} className="vstup" disabled={busy} type="password" inputMode="numeric" autoComplete="off"
+          aria-invalid={!!chyba.pro(idP)} aria-description={chyba.pro(idP)}
+          value={pin} onChange={(e) => { setPin(e.target.value); chyba.zrusit(); }} style={{ letterSpacing: '0.5em' }} />
       </Pole>
-      <Pole nazev="Vaše heslo" htmlFor={idH} chyba={chyba}>
-        <input id={idH} className="vstup" disabled={busy} type="password" autoComplete="current-password" value={heslo} onChange={(e) => setHeslo(e.target.value)} />
+      <Pole nazev="Vaše heslo" htmlFor={idH} chyba={chyba.pro(idH)}>
+        <input id={idH} className="vstup" disabled={busy} type="password" autoComplete="current-password"
+          aria-invalid={!!chyba.pro(idH)} aria-description={chyba.pro(idH)}
+          value={heslo} onChange={(e) => { setHeslo(e.target.value); chyba.zrusit(); }} />
       </Pole>
     </List>
   );
