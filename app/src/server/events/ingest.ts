@@ -7,6 +7,7 @@ import type { Device } from '../../shared/schema.js';
 import { FirmwareUdalost, type UlozenaUdalost, type Upozorneni } from '../../shared/udalosti.js';
 import { heuristika, type Klasifikator } from '../ai/klasifikator.js';
 import { klicVety, OKNO_SPOJENI_MS, vychoziVolat, type Hlaseni, type KnihaUpozorneni } from '../alerts/engine.js';
+import { verejnaChyba } from '../link/diagnostika.js';
 import type { KnihaNavstev } from '../vysetreni/kniha.js';
 import type { Jadro } from './jadro.js';
 import type { Prepisy } from './prepisy.js';
@@ -17,6 +18,14 @@ const Obalka = z.object({
   odeslano_uptime_ms: z.number().int().nonnegative(),
   udalosti: z.array(z.unknown()).min(1).max(50),
 });
+
+// Přímé dávky neprocházejí převodem WebSocketu. Sjednotíme i starší názvy fází
+// před kontrolou schématu, aby do přepisu i statistik přišly stejné údaje.
+const PrijataUdalost = z.preprocess((v) => {
+  if (!v || typeof v !== 'object' || !('typ' in v) || v.typ !== 'chyba') return v;
+  const { boot, seq, ts, uptime_ms, faze } = v as Record<string, unknown>;
+  return { typ: 'chyba', boot, seq, ts, uptime_ms, ...verejnaChyba(faze) };
+}, FirmwareUdalost);
 
 const MAX_STARI_MS = 7 * 86_400_000;
 const MAX_NAPRED_MS = 5 * 60_000;
@@ -66,7 +75,7 @@ export class Prijem {
     const obalka = Obalka.safeParse(telo);
     if (!zarizeni || !obalka.success) return { ok: false, chyba: 'Neplatná dávka událostí.' };
 
-    const parsovane = obalka.data.udalosti.map((u) => FirmwareUdalost.safeParse(u));
+    const parsovane = obalka.data.udalosti.map((u) => PrijataUdalost.safeParse(u));
     const platne = parsovane.flatMap((p) => (p.success ? [p.data] : []));
     if (platne.length < parsovane.length) console.warn(`Medvídek ${id}: ${parsovane.length - platne.length} neplatných událostí přeskočeno.`);
     if (!platne.length) return { ok: false, chyba: 'Dávka neobsahuje žádnou platnou událost.' };
