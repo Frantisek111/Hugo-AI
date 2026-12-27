@@ -9,7 +9,7 @@ import { useVysetreni } from '../../vysetreni/useVysetreni';
 import { PozvatRodice } from '../Navstevy/PozvankaDialog';
 import { KrokyRada } from './KrokyRada';
 import { NastaveniOdkaz } from './NastaveniOdkaz';
-import { planKarty, stavSlovem, type UpozorneniKarty } from './model';
+import { hlavniAkce, planKarty, stavSlovem, type UpozorneniKarty } from './model';
 import { Rozhovor } from './Rozhovor';
 import { Strach } from './Strach';
 import { InfoTecka, UpozorneniPruh } from './UpozorneniPruh';
@@ -37,6 +37,7 @@ export function MedvidekKarta({ pohled, upozorneni, onVyresit, onPrepis, onRict,
   const nadpisId = useId();
   const stav = stavSlovem(pohled);
   const plan = planKarty(v?.navsteva);
+  const akce = v?.kroky.length ? hlavniAkce(v.kroky, v.faze) : null;
   const misto = [device.nazev, device.umisteni].filter(Boolean).join(', ');
   const navsteva = v?.navsteva && v.navsteva.stav !== 'uzavreno' && !v.navsteva.konec ? v.navsteva : null;
 
@@ -62,9 +63,10 @@ export function MedvidekKarta({ pohled, upozorneni, onVyresit, onPrepis, onRict,
 
       <UpozorneniPruh upozorneni={upozorneni} onVyresit={onVyresit} />
 
-      {v?.kroky.length ? (
+      {v && akce ? (
         <KrokyRada
           kroky={v.kroky}
+          akce={akce}
           aktualni={v.faze}
           odesilam={odesilam}
           dostupny={v.dostupny}
@@ -108,13 +110,16 @@ export function MedvidekKarta({ pohled, upozorneni, onVyresit, onPrepis, onRict,
           href={`/prezentace?medvidek=${encodeURIComponent(device.id)}`}
           target="_blank"
           rel="noopener"
-          className={cn('inline-flex items-center justify-center gap-2 rounded font-medium', BUTTON_VARIANT.secondary, BUTTON_SIZE.md, MALE)}
+          className={cn('inline-flex items-center justify-center gap-2 rounded font-medium', BUTTON_VARIANT.secondary, BUTTON_SIZE.md, MALE,
+            akce?.druh === 'vratit' && 'col-span-2 sm:ms-auto')}
         >
           <MonitorPlay aria-hidden className="h-4 w-4" />
           Na projektor
           <span className="sr-only"> (otevře se v novém okně)</span>
         </a>
-        <Button variant="secondary" className={cn(MALE, 'sm:ms-auto')} icon={<Undo2 className="h-4 w-4" />} onClick={onVratit}>Odepnout pacienta</Button>
+        {akce?.druh !== 'vratit' ? (
+          <Button variant="secondary" className={cn(MALE, 'sm:ms-auto')} icon={<Undo2 className="h-4 w-4" />} onClick={onVratit}>Vrátit medvídka</Button>
+        ) : null}
       </div>
     </Card>
   );

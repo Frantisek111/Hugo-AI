@@ -469,7 +469,8 @@ export const api = {
   pridat: (req: NewDeviceRequest) => call<Device>('POST', '/api/zarizeni', req),
   ulozit: ulozitZarizeni,
   smazat: (id: string) => call<{ ok: true }>('DELETE', `/api/zarizeni/${e(id)}`),
-  noveDite: (id: string, navsteva: string | null) => call<Device>('POST', `/api/zarizeni/${e(id)}/nove-dite`, { navsteva }),
+  noveDite: (id: string, navsteva: string | null, revize_vraceni: string) =>
+    call<Device>('POST', `/api/zarizeni/${e(id)}/nove-dite`, { navsteva, revize_vraceni }),
   smazatPamet,
   diagnostika: async (id: string, signal?: AbortSignal): Promise<Diagnostika> => {
     const data = await call<unknown>('GET', `/api/zarizeni/${e(id)}/diagnostika`, undefined, signal).catch((e: unknown) => {
@@ -519,9 +520,9 @@ export const api = {
   /** FÁZE 5: jazyk dítěte jde ve „vydat“ (výchozí cs) */
   vydat: (id: string, req: VydatRequest, { mac, oddeleni }: Pick<Device, 'mac' | 'oddeleni'>) =>
     prikazMedvidkovi(id, 'vydat', { ...req, cil: { mac, oddeleni } }),
-  /** null znamená, že při otevření potvrzení neměl medvídek přiřazenou návštěvu. */
-  vratit: (id: string, navsteva: string | null) =>
-    prikazMedvidkovi(id, 'vratit', { navsteva }),
+  /** Oba údaje patří k okamžiku otevření potvrzení, i když ještě nebyla přiřazena návštěva. */
+  vratit: (id: string, navsteva: string | null, revize_vraceni: string) =>
+    prikazMedvidkovi(id, 'vratit', { navsteva, revize_vraceni }),
   prikaz: (id: string, req: PrikazRequest, navsteva: string | null) => prikazMedvidkovi(id, 'prikaz', { ...req, navsteva }),
   /* FÁZE 5 – vyšetření (viz src/shared/vysetreni.ts) */
   faze: (id: string, faze: Krok, navsteva: string | null) => prikazMedvidkovi(id, 'faze', { faze, navsteva }),

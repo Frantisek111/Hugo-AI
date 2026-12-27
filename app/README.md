@@ -41,7 +41,8 @@ V **Nastavení → Obecné → Párování medvídků** porovnejte celou adresu 
 2. Pokud je připojená služba pro rodiče, můžete u návštěvy zvolit **Pozvat rodiče**. Před předáním kódu si ověřte příjemce. Nová pozvánka odpojí dříve připojené telefony. Při návratu rodiny zkontrolujte přípravu dítěte a jeho přání.
 3. U čekající návštěvy zvolte **Vydat medvídka**. Ověřte dítě, přístroj, oddělení, místnost a vyšetření. Volný medvídek musí být připojený a musí sám ohlásit klid. Pokud chcete začít rozhovor později, vypněte **Začít hned**. Po potvrzení počkejte na odpověď přístroje. Návštěvu najdete v části **Probíhá**.
 4. Na kartě na obrazovce **Medvídci** můžete při zvoleném vyšetření posouvat kroky. Na obrazovce **Výsledky** porovnávejte hodnocení strachu před a po jen u návštěv s oběma hodnotami. Chybějící odpověď neznamená nulu. Návštěva bez vyšetření nemá průvodce a do těchto výsledků se nezapočítá.
-5. Při vrácení u správné karty zvolte **Odepnout pacienta** a po kontrole údajů **Odepnout a smazat údaje**. Dokud přístroj nepotvrdí smazání a znovu neohlásí klid, dalšímu dítěti ho nevydávejte. Před opětovným použitím postupujte podle pravidel pracoviště pro kontrolu a čištění přístroje.
+5. Na kartě dítěte zvolte **Vrátit medvídka**. Porovnejte dítě, označení přístroje, oddělení a místo. Pokud se údaje změnily, zavřete okno a kontrolu zopakujte. Volbou **Vrátit a smazat údaje** ukončíte návštěvu i přístup rodičů k ní. Záznam o návštěvě zůstane uložený po nastavenou dobu.
+6. Dokud přístroj nepotvrdí smazání a znovu neohlásí klid, dalšímu dítěti ho nevydávejte. Před opětovným použitím postupujte podle pravidel pracoviště pro kontrolu a čištění přístroje.
 
 ### Zápůjčka domů
 

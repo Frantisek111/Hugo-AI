@@ -46,7 +46,7 @@ Správce před spuštěním připraví služební telefon se schválenou a podep
 
 ## 5. B vrátí medvídka a se správcem ověří smazání
 
-1. Správce odpojí od sítě pouze medvídka. B na počítači připojeném k Centru otevře **Medvídci** a na kartě přístroje zvolí **Odepnout pacienta**, ověří první návštěvu a potvrdí **Odepnout a smazat údaje**. Zkontrolujte zprávu o odloženém doručení.
+1. Správce odpojí od sítě pouze medvídka. B na počítači připojeném k Centru otevře **Medvídci** a na kartě přístroje zvolí **Vrátit medvídka**. Porovná dítě z první návštěvy, oddělení, místo a označení přístroje. Potvrdí **Vrátit a smazat údaje**. Zkontrolujte zprávu o odloženém doručení.
 2. Správce se ve svém profilu přihlásí a na stránce **Zařízení** ověří stav **Čeká na potvrzení smazání**. Další vydání musí zůstat blokované.
 3. Připojte stejný kus. Vyčkejte na potvrzení smazání a nové hlášení klidu. Odpárováním čekání neobcházejte. Očistěte přístroj podle pravidel pracoviště. Po restartu správce podle pokynů výrobce ověří prázdný profil i paměť návštěvy přímo na přístroji. Zmizení karty v Centru smazání nedokládá.
 4. Teprve poté B zopakuje vydání pro novou návštěvu „Ivo“, 8 let, **Bez vyšetření**, s prázdným profilem. Na medvídkovi, na kartě dítěte, v přepisu i v použitém telefonu nesmí u nové návštěvy zůstat jméno Ema, zmínka o drakovi, starý plán, rozhovor ani upozornění. Případný záznam **Dřívější návštěva** musí být zřetelně oddělený.

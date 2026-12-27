@@ -17,7 +17,7 @@ Sestřička převezme připravenou návštěvu, vydá medvídka, vyřídí prosb
 | 0:40 | Počkejte na prosbu o deku. Převezměte ji tlačítkem **Vyřizuji** a po předvedení vyřízení zvolte **Vyřešeno**. | Na kartě je vidět, kdo se prosby ujal. |
 | 1:10 | Začněte přípravou. Procházejte kroky na kartě až k **Hotovo**. Jeden krok můžete posunout zadáním `k2` a Enter v okně simulátoru. | Po každém kroku vyčkejte na potvrzení. Ukažte hodnocení před a po, jen pokud obě skutečně dorazila. |
 | 2:10 | Otevřete **Výsledky**. Zkontrolujte oddělení, časové období a počet srovnatelných návštěv. | Hodnoty ze simulátoru pouze ukazují, jak se odpovědi zobrazí. Z této ukázky nelze hodnotit účinnost Huga. |
-| 2:35 | Otevřete obrazovku **Medvídci**. Zkontrolujte dítě a zvolte **Odepnout pacienta → Odepnout a smazat údaje**. | Teprve po potvrzení smazání a novém hlášení klidu se Bruno opět nabídne k vydání. |
+| 2:35 | Na obrazovce **Medvídci** zvolte **Vrátit medvídka**. Zkontrolujte dítě, označení přístroje a místo. Potvrďte **Vrátit a smazat údaje**. | Teprve po potvrzení smazání a novém hlášení klidu se Bruno opět nabídne k vydání. |
 
 Pokud se spojení přeruší, nepokračujte podle časového plánu. Ověřte aktuální návštěvu a stav po obnovení. Chybějící odpověď ponechte bez hodnoty. Po potvrzeném vrácení ukončete simulátor pomocí Ctrl+C, odhlaste se a stejným způsobem zastavte Centrum.
 

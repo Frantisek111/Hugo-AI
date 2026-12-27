@@ -135,7 +135,8 @@ test('při údržbě jen vybraný medvídek stáhne ukázková data a po novém 
   }
   assert.equal(prikazy[0].url, server.brana + '/ota/Hugo-2.4.0.bin');
   assert.equal((await volat('stav')).spojeni[id].nepotvrzeno, 'ota');
-  await volat(cesta + 'vratit', { navsteva: null }, 409);
+  const predVydanim = (await volat('stav')).revize_vraceni[id];
+  await volat(cesta + 'vratit', { navsteva: null, revize_vraceni: predVydanim }, 409);
   await volat(cesta + 'vydat', vydani, 409);
   const r = await stahnout();
   assert.equal(r.status, 200);
@@ -153,9 +154,16 @@ test('při údržbě jen vybraný medvídek stáhne ukázková data a po novém 
   await volat(cesta + 'ota', cil, 409);
   assert.equal((await volat(cesta + 'vydat', vydani)).odlozeno, false);
   await volat(cesta + 'ota', { ...cil, ota_revize: novaRevize }, 409);
-  const navsteva = (await volat('stav')).navstevy[id].id;
-  assert.equal((await volat(cesta + 'vratit', { navsteva })).odlozeno, false);
+  const kontrola = await volat('stav');
+  const navsteva = kontrola.navstevy[id].id;
+  const revize_vraceni = kontrola.revize_vraceni[id];
+  assert.match(revize_vraceni, /^[a-f0-9]{64}$/);
+  await volat(cesta + 'vratit', { navsteva }, 409);
+  await volat(cesta + 'vratit', { navsteva, revize_vraceni: predVydanim }, 409);
+  assert.equal((await volat('stav')).navstevy[id].id, navsteva);
+  assert.equal((await volat(cesta + 'vratit', { navsteva, revize_vraceni })).odlozeno, false);
   assert.deepEqual(prikazy.map((p) => p.prikaz), ['ota', 'vydat', 'vratit']);
   assert.ok(!Object.hasOwn(prikazy[1], 'cil'));
+  assert.ok(!Object.hasOwn(prikazy[2], 'revize_vraceni'));
   assert.ok(!server.log().includes(token));
 });
