@@ -49,21 +49,36 @@ const NASTAVENI: Record<Hladina, { vzor: Ton[]; hlasitost: number; perioda: numb
   eskalace: { vzor: ESKALACE, hlasitost: 0.55, perioda: 1300 },
 };
 
-let ctx: AudioContext | null = null;
+let ctx: AudioContext | null | undefined;
 let smycka: number | null = null;
 let aktualni: Hladina | null = null;
 
 function context(): AudioContext | null {
-  if (ctx) return ctx;
-  const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-  if (!Ctor) return null;
-  ctx = new Ctor();
+  if (ctx !== undefined) return ctx;
+  try {
+    const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    ctx = Ctor ? new Ctor() : null;
+  } catch {
+    // Například při vyčerpání prostředků musí přivolání zůstat alespoň viditelné.
+    ctx = null;
+  }
   return ctx;
 }
 
 function zahrat(vzor: Ton[], hlasitost: number) {
   const c = context();
   if (!c || c.state !== 'running') return;
+  try {
+    naplanovat(c, vzor, hlasitost);
+  } catch {
+    // Po chybě výstupu už nesmíme Androidu hlásit funkční zvuk.
+    ctx = null;
+    zmenaZvuku();
+    void c.close().catch(() => undefined);
+  }
+}
+
+function naplanovat(c: AudioContext, vzor: Ton[], hlasitost: number) {
   const t0 = c.currentTime;
   for (const ton of vzor) {
     const osc = c.createOscillator();
@@ -82,25 +97,40 @@ function zahrat(vzor: Ton[], hlasitost: number) {
   }
 }
 
-/** Odemkne zvuk po první interakci uživatele. Volá se jednou při startu aplikace. */
-export function odemknoutZvukPriInterakci(): void {
-  const odemknout = () => {
-    const c = context();
-    if (c && c.state === 'suspended') void c.resume();
-    if (c?.state === 'running') {
-      window.removeEventListener('pointerdown', odemknout);
-      window.removeEventListener('keydown', odemknout);
-    }
-  };
-  window.addEventListener('pointerdown', odemknout);
-  window.addEventListener('keydown', odemknout);
+const odbery = new Set<() => void>();
+const zmenaZvuku = () => odbery.forEach((oznamit) => oznamit());
+
+/** Po návratu na stránku může být dříve spuštěný zvuk znovu pozastaven. */
+export async function zapnoutZvuk() {
+  const c = context();
+  if (!c || c.state === 'running' || c.state === 'closed') return;
+  try { await c.resume(); }
+  catch { /* Prohlížeč vyžaduje novou interakci. */ }
+  zmenaZvuku();
 }
+
+export function sledovatZvuk(oznamit: () => void) {
+  const c = context();
+  odbery.add(oznamit);
+  c?.addEventListener('statechange', zmenaZvuku);
+  window.addEventListener('pointerdown', zapnoutZvuk);
+  window.addEventListener('keydown', zapnoutZvuk);
+  return () => {
+    odbery.delete(oznamit);
+    if (odbery.size) return;
+    c?.removeEventListener('statechange', zmenaZvuku);
+    window.removeEventListener('pointerdown', zapnoutZvuk);
+    window.removeEventListener('keydown', zapnoutZvuk);
+  };
+}
+
+export const BEZ_ZVUKU = 'Zvuk přivolání není dostupný. Použijte náhradní postup oddělení.';
 
 export type StavZvuku = 'nepodporovano' | 'zablokovano' | 'pripraven';
 
 export function stavZvuku(): StavZvuku {
   const c = context();
-  if (!c) return 'nepodporovano';
+  if (!c || c.state === 'closed') return 'nepodporovano';
   return c.state === 'running' ? 'pripraven' : 'zablokovano';
 }
 

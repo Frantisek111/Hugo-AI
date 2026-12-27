@@ -2,13 +2,13 @@
  * Přivolání, prosby a poznámky v telefonu. Logika (kdo volá, co zvoní) je stejná jako na počítači:
  * bere ji z @client/alerts/privolani a zvuk z @client/alerts/zvuk, jen bez komponent počítačového rozhraní.
  */
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useSyncExternalStore, type ReactNode } from 'react';
 import { UROVEN_PORADI, type Upozorneni } from '@shared/udalosti';
 import { api, ApiChyba } from '@client/api';
 import { useLive } from '@client/hooks/useLive';
 import { useUcet } from '@client/ucty/ucet';
 import { aktivniProsby, cekaNaPrevzeti, cekajiciPrivolani, hladinaZvuku, jePrivolani, probihajiciPrivolani, tichePoznamky } from '@client/alerts/privolani';
-import { odemknoutZvukPriInterakci, spustitAlarm, stavZvuku, zastavitAlarm, type StavZvuku } from '@client/alerts/zvuk';
+import { sledovatZvuk, spustitAlarm, stavZvuku, zastavitAlarm, type StavZvuku } from '@client/alerts/zvuk';
 import { useOznam } from '../ui/prvky';
 import { nativni } from './native';
 
@@ -44,16 +44,10 @@ export function seradit(l: Upozorneni[]): Upozorneni[] {
 export const popisNebo = (u: Pick<Upozorneni, 'popis'>) => (u.popis?.trim() ? u.popis : 'Podrobnosti uvidíte po odemknutí.');
 
 export function UpozorneniProvider({ children }: { children: ReactNode }) {
-  const { snapshot } = useLive();
+  const { snapshot, spojeni } = useLive();
   const { zamceno } = useUcet();
   const oznam = useOznam();
-  const [zvuk, setZvuk] = useState<StavZvuku>(stavZvuku());
-
-  useEffect(() => {
-    odemknoutZvukPriInterakci();
-    const t = window.setInterval(() => setZvuk(stavZvuku()), 2000);
-    return () => window.clearInterval(t);
-  }, []);
+  const zvuk = useSyncExternalStore(sledovatZvuk, stavZvuku);
 
   const zdroj = snapshot?.upozorneni;
   const vsechna = useMemo(() => seradit(zdroj ?? []), [zdroj]);
@@ -109,5 +103,12 @@ export function UpozorneniProvider({ children }: { children: ReactNode }) {
     () => ({ vsechna, privolani, probihajici, prosby, poznamky, cekaPocet, zvuk, jduTam, vyresit }),
     [vsechna, privolani, probihajici, prosby, poznamky, cekaPocet, zvuk, jduTam, vyresit],
   );
-  return <UpozorneniCtx.Provider value={hodnota}>{children}</UpozorneniCtx.Provider>;
+  // Android ponechá vlastní upozornění zapnutá, dokud stránka nemá živá data i funkční zvuk.
+  const pripraveno = spojeni === 'pripojeno' && Array.isArray(zdroj) && zvuk === 'pripraven';
+  return (
+    <UpozorneniCtx.Provider value={hodnota}>
+      {pripraveno && <span hidden data-hugo-volani="" />}
+      {children}
+    </UpozorneniCtx.Provider>
+  );
 }

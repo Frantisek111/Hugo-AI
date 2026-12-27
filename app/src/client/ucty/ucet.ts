@@ -8,7 +8,7 @@
  * Zámek řídí server. Klient hlásí vstup nejvýš 1× za minutu a po 15 minutách bez potvrzené
  * aktivity skryje data i při výpadku sítě. Po návratu z uspání kontroluje čas před prvním vstupem.
  */
-import { useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { UcetStav, UzivatelVerejny } from '@shared/ucty';
 import { api, ApiChyba, odebiratZmenyRelace } from '../api';
 import { nastavitNaKonecSpojeni, resetLive } from '../hooks/useLive';
@@ -96,6 +96,22 @@ export function obnovitUcet(): Promise<void> {
     });
   nacitani = dotaz;
   return dotaz;
+}
+
+/** Sdílí jeden dotaz s automatickou obnovou i při opakovaném stisknutí tlačítka. */
+export function useObnoveniUctu(nedostupny: boolean) {
+  const [zkousim, setZkousim] = useState(false);
+  useEffect(() => {
+    if (!nedostupny) return;
+    const t = window.setInterval(() => void obnovitUcet(), 4000);
+    return () => window.clearInterval(t);
+  }, [nedostupny]);
+  async function znovu() {
+    setZkousim(true);
+    try { await obnovitUcet(); }
+    finally { setZkousim(false); }
+  }
+  return { zkousim, znovu };
 }
 
 /* ------------------------------------------------------------- akce */

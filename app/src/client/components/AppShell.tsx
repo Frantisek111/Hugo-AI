@@ -2,6 +2,7 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { BarChart3, Bell, CalendarClock, CalendarDays, Cpu, History, LayoutDashboard, Lock, MonitorPlay, Moon, PawPrint, Settings, Sun } from 'lucide-react';
 import { useAlerts } from '../alerts/AlertsProvider';
+import { BEZ_ZVUKU } from '../alerts/zvuk';
 import { useCekajiciNavstevy } from '../hooks/useCekajiciNavstevy';
 import { useLive } from '../hooks/useLive';
 import { useOddeleni } from '../hooks/useOddeleni';
@@ -9,7 +10,7 @@ import { useRole } from '../hooks/useRole';
 import { useTheme } from '../hooks/useTheme';
 import { UzivatelskeMenu } from '../ucty/UzivatelskeMenu';
 import { ucet } from '../ucty/ucet';
-import { IconButton, Select, StatusDot, cn } from '../ui';
+import { Banner, IconButton, Select, StatusDot, cn } from '../ui';
 import { Znacka } from './Logo';
 
 interface PolozkaMenu {
@@ -185,7 +186,7 @@ function SpravaMenu({ hledani }: { hledani: string }) {
 /** Rám aplikace: levé menu, horní lišta (oddělení, server, počet upozornění, role, vzhled) a obsah. */
 export function AppShell({ children }: { children: ReactNode }) {
   const { snapshot, spojeni } = useLive();
-  const { nova, privolani } = useAlerts();
+  const { nova, privolani, zvuk } = useAlerts();
   const { spravce, oddeleni: svojeOddeleni } = useRole();
   const { oddeleni, nastavit } = useOddeleni();
   const { tema, prepnout } = useTheme();
@@ -260,6 +261,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         </header>
         <main id="obsah" tabIndex={-1} className="mx-auto flex w-full max-w-page flex-col gap-5 px-4 pb-[calc(5rem+env(safe-area-inset-bottom))] pt-6 outline-none sm:px-6 md:pb-20">
+          {zvuk === 'nepodporovano' && <Banner tone="warn">{BEZ_ZVUKU}</Banner>}
           {children}
         </main>
         <MobilniMenu hledani={hledani} pocty={pocty} spravce={spravce} />

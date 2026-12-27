@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>HUGO Centrum</title>
+    <link rel="stylesheet" href="/src/client/styles/obnova.css" />
     <meta name="color-scheme" content="light dark" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <script>
@@ -16,7 +17,16 @@
     </script>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <main class="hugo-obnova">
+        <h1>Otevírám HUGO Centrum…</h1>
+        <div class="hugo-obnova__pomoc">
+          <noscript>Pro spuštění HUGO Centra je třeba v prohlížeči povolit JavaScript.</noscript>
+          <p>Pokud se Centrum neotevře, zkontrolujte připojení. Přivolání se tady nemusí zobrazit. Použijte náhradní postup oddělení.</p>
+          <a href="/">Otevřít Centrum znovu</a>
+        </div>
+      </main>
+    </div>
     <script type="module" src="/src/client/main.tsx"></script>
   </body>
 </html>

@@ -1,7 +1,74 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, odebiratZmenyRelace } from './api';
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe('obnovení účtu na sdíleném zařízení', () => {
+  const sestra = {
+    id: 's1', osobni_cislo: 'SESTRA1', role: 'sestra', jmeno: 'Eva', oddeleni: ['Odběry'],
+    aktivni: true, ma_pin: true, musi_zmenit_heslo: false, vytvoreno: '2025-01-01', posledni_prihlaseni: null,
+  };
+  const platny = { prvniSpusteni: false, uzivatel: sestra, zamceno: false };
+
+  it.each(['hlavičky', 'tělo'])('přeruší neúplné čtení po 10 s (%s) a další čtení může pokračovat', async (kde) => {
+    vi.useFakeTimers();
+    const ceka = new Promise<never>(() => {});
+    const fetch = vi.fn()
+      .mockReturnValueOnce(kde === 'hlavičky' ? ceka : Promise.resolve({ status: 200, ok: true, json: () => ceka }))
+      .mockResolvedValueOnce(Response.json(platny));
+    vi.stubGlobal('fetch', fetch);
+    const vysledek = expect(api.ucet.stav()).rejects.toMatchObject({ status: 0, message: expect.stringMatching(/Centrum neodpovídá/) });
+    const signal = fetch.mock.calls[0][1].signal as AbortSignal;
+    await vi.advanceTimersByTimeAsync(9999);
+    expect(signal.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await vysledek;
+    expect(signal.aborted).toBe(true);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await expect(api.ucet.stav()).resolves.toEqual(platny);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(fetch.mock.calls.map(([url, o]) => [url, o.method])).toEqual([
+      ['/api/ucet/stav', 'GET'], ['/api/ucet/stav', 'GET'],
+    ]);
+  });
+
+  it('přijímá úplné stavy pro přihlášení, první spuštění i zamčenou obrazovku', async () => {
+    for (const data of [
+      { prvniSpusteni: false, uzivatel: null, zamceno: false },
+      { prvniSpusteni: true, uzivatel: null, zamceno: false },
+      { ...platny, zamceno: true },
+    ]) {
+      vi.stubGlobal('fetch', async () => Response.json(data));
+      await expect(api.ucet.stav()).resolves.toEqual(data);
+    }
+  });
+
+  it('nepřijme neúplnou odpověď, rozporný stav účtu ani prázdnou odpověď', async () => {
+    for (const data of [
+      null, {}, { prvniSpusteni: true }, { ...platny, zamceno: undefined }, { ...platny, prvniSpusteni: true },
+      { ...platny, uzivatel: { ...sestra, aktivni: false } }, { ...platny, uzivatel: { ...sestra, oddeleni: 'Odběry' } },
+      { ...platny, uzivatel: null, zamceno: true }, { ...platny, uzivatel: { ...sestra, role: 'neznama' } },
+    ]) {
+      vi.stubGlobal('fetch', async () => Response.json(data));
+      await expect(api.ucet.stav()).rejects.toThrow(/^Odpověď HUGO Centra/);
+    }
+    vi.stubGlobal('fetch', async () => new Response(null, { status: 204 }));
+    await expect(api.ucet.stav()).rejects.toThrow(/^Odpověď HUGO Centra/);
+  });
+
+  it('nepovažuje odemčenou odpověď za potvrzení zámku a zápis automaticky neopakuje', async () => {
+    vi.useFakeTimers();
+    const fetch = vi.fn().mockResolvedValue(Response.json(platny));
+    vi.stubGlobal('fetch', fetch);
+    await expect(api.ucet.zamknout()).rejects.toThrow(/^Odpověď HUGO Centra/);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledWith('/api/ucet/zamknout', expect.objectContaining({ method: 'POST' }));
+  });
+});
 
 describe('česká odezva pro Centrum a mobil', () => {
   it('při vrácení pošle původní návštěvu, i když původně žádná nebyla', async () => {

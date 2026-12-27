@@ -1,5 +1,6 @@
 import { createBrowserRouter, Outlet, ScrollRestoration, type RouteObject } from 'react-router-dom';
 import { AppShell } from './components/AppShell';
+import { Obnova } from './components/Obnova';
 import { FileErrorBanner } from './components/FileErrorBanner';
 import { ToastProvider } from './ui';
 import { AlertsProvider } from './alerts/AlertsProvider';
@@ -93,6 +94,17 @@ function ShellPrezentace() {
   );
 }
 
+/** V prezentaci vykresluje přivolání sama stránka. Při její chybě převezme službu běžné okno. */
+function ObnovaPrezentace() {
+  const { zamceno } = useUcet();
+  return (
+    <>
+      <div id="aplikace">{!zamceno && <Obnova seZamkem />}</div>
+      <PrivolaniOverlay />
+    </>
+  );
+}
+
 /**
  * Datový router (nutný pro useBlocker v detailu). Nové obrazovky přidávejte sem.
  *   /                    – Medvídci (karta pro každého medvídka u dítěte: kroky, prosby, vydat, vrátit)
@@ -101,35 +113,43 @@ function ShellPrezentace() {
  *   /zarizeni/:id/:tab?  – stará adresa detailu, přesměruje do panelu
  *   /nastaveni           – Obecné; /nastaveni/uzivatele a /nastaveni/zaznam jen pro správce
  */
+const stranky: RouteObject[] = [
+  { path: '/', element: <MedvidciScreen /> },
+  { path: '/prehled', element: <PrehledScreen /> },
+  { path: '/zarizeni', element: <ZarizeniScreen /> },
+  { path: '/navstevy', element: <NavstevyScreen /> },
+  { path: '/rodice', element: <RodiceScreen /> },
+  { path: '/zarizeni/:id/:tab?', element: <PresmerovatDetail /> },
+  { path: '/historie', element: <Historie /> },
+  { path: '/vysledky', element: <VysledkyScreen /> },
+  {
+    path: '/nastaveni',
+    element: <NastaveniLayout />,
+    children: [
+      { index: true, element: <NastaveniObecne /> },
+      { path: 'uzivatele', element: <UzivateleScreen /> },
+      { path: 'zaznam', element: <ZaznamScreen /> },
+      { path: 'integrace', element: <IntegraceScreen /> },
+      { path: 'uceni', element: <UceniScreen /> },
+      { path: 'hlas', element: <HlasScreen /> },
+    ],
+  },
+  { path: '/dnes', element: <DnesScreen /> },
+  { path: '/upozorneni', element: <UpozorneniScreen /> },
+  { path: '*', element: <NenalezenaStranka /> },
+];
+
 export const routes: RouteObject[] = [
-  { element: <ShellPrezentace />, children: [{ path: '/prezentace', element: <PrezentaceScreen /> }] },
+  {
+    element: <ShellPrezentace />,
+    errorElement: <Obnova celeCentrum />,
+    children: [{ path: '/prezentace', element: <PrezentaceScreen />, errorElement: <ObnovaPrezentace /> }],
+  },
   {
     element: <Shell />,
-    children: [
-      { path: '/', element: <MedvidciScreen /> },
-      { path: '/prehled', element: <PrehledScreen /> },
-      { path: '/zarizeni', element: <ZarizeniScreen /> },
-      { path: '/navstevy', element: <NavstevyScreen /> },
-      { path: '/rodice', element: <RodiceScreen /> },
-      { path: '/zarizeni/:id/:tab?', element: <PresmerovatDetail /> },
-      { path: '/historie', element: <Historie /> },
-      { path: '/vysledky', element: <VysledkyScreen /> },
-      {
-        path: '/nastaveni',
-        element: <NastaveniLayout />,
-        children: [
-          { index: true, element: <NastaveniObecne /> },
-          { path: 'uzivatele', element: <UzivateleScreen /> },
-          { path: 'zaznam', element: <ZaznamScreen /> },
-          { path: 'integrace', element: <IntegraceScreen /> },
-          { path: 'uceni', element: <UceniScreen /> },
-          { path: 'hlas', element: <HlasScreen /> },
-        ],
-      },
-      { path: '/dnes', element: <DnesScreen /> },
-      { path: '/upozorneni', element: <UpozorneniScreen /> },
-      { path: '*', element: <NenalezenaStranka /> },
-    ],
+    errorElement: <Obnova celeCentrum />,
+    // Výjimka uvnitř stránky nesmí shodit společný zámek, menu ani přivolání.
+    children: [{ errorElement: <Obnova />, children: stranky }],
   },
 ];
 

@@ -7,7 +7,7 @@ import { useEffect, useId, useLayoutEffect, useState, type ReactNode } from 'rea
 import { Eye, EyeOff, LockKeyhole, Server } from 'lucide-react';
 import { OsobniCislo } from '@shared/ucty';
 import { useLive } from '@client/hooks/useLive';
-import { obnovitUcet, snapshotRekl, textChyby, ucet, ulozeneCislo, useUcet } from '@client/ucty/ucet';
+import { snapshotRekl, textChyby, ucet, ulozeneCislo, useObnoveniUctu, useUcet } from '@client/ucty/ucet';
 import { nativni } from '../lib/native';
 import { UpozorneniProvider, useUpozorneni } from '../lib/upozorneni';
 import { Pole, PinKlavesnice, Tlacitko, ToastProvider } from '../ui/prvky';
@@ -223,14 +223,12 @@ function Zamek() {
 /* ------------------------------------------------------------------ načítání a výpadek */
 
 function Nacitani({ nedostupny }: { nedostupny: boolean }) {
-  useEffect(() => {
-    if (!nedostupny) return;
-    const t = window.setInterval(() => void obnovitUcet(), 4000);
-    return () => window.clearInterval(t);
-  }, [nedostupny]);
-  if (!nedostupny) return <div className="brana" aria-busy="true"><Znak /></div>;
+  const { zkousim, znovu } = useObnoveniUctu(nedostupny);
+  if (!nedostupny) return <Stranka nadpis="Ověřuji přihlášení…" />;
   return (
-    <Stranka nadpis="Centrum neodpovídá" uvod="Zkontrolujte, že je telefon ve Wi-Fi oddělení a že počítač s HUGO Centrem běží. Aplikace to zkouší znovu každé 4 sekundy.">
+    <Stranka nadpis="Centrum neodpovídá" uvod="Ověřte, že je telefon na Wi-Fi oddělení a HUGO Centrum běží. Spojení zkoušíme obnovit automaticky.">
+      <p className="pruh prosba" role="alert">Přivolání se tady nemusí zobrazit. Použijte náhradní postup oddělení.</p>
+      <Tlacitko varianta="primarni" velke cele nacita={zkousim} onClick={znovu}>Zkusit znovu</Tlacitko>
       <CentrumRadek />
     </Stranka>
   );
