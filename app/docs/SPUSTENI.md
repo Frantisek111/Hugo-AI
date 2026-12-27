@@ -19,6 +19,8 @@ Zkontrolujte, že oba příkazy uspěly. Pod účtem služby a se stejnými prom
 
 Ve Windows spusťte `app\start.bat`. Na ostatních systémech nebo v příkazovém řádku spusťte ve složce `app` příkaz `npm start`. Spouštěč nastaví provozní režim a použije připravené soubory. Pokud sestavení chybí, dokončete přípravu výše. Okno ponechte otevřené. K ukončení použijte Ctrl+C.
 
+Pro jednu datovou složku spusťte Centrum jen jednou. Před otevřením záznamů si aplikace na tomto počítači rezervuje skutečnou cestu ke složce. Další spuštění nad stejnými daty se zastaví i při jiné hodnotě `HUGO_API_PORT`. Pro více uživatelů otevřete tutéž službu v prohlížeči. Před [zálohou nebo obnovou](ZALOHY.md) vyčkejte, až se služba úplně ukončí. Pokud rezervace selže, postupujte podle [návodu pro správce](KONTROLA.md#když-se-centrum-zastaví-před-spuštěním).
+
 Na počítači Centra otevřete [HUGO Centrum](http://127.0.0.1:8787/). Pokud jste změnili `HUGO_API_PORT`, použijte port uvedený při spuštění. Vytvořte prvního správce přímo na počítači Centra. Založte samostatné účty pro personál a přidělte jim oddělení. Správa zůstává dostupná pouze na tomto počítači.
 
 Příkaz `npm run dev` spouští vývojový server. Při zapnutém `HUGO_MOBIL` může zpřístupnit vývojové rozhraní na portu 5173 po HTTP. Používejte jej pouze na oddělené testovací síti se smyšlenými údaji.

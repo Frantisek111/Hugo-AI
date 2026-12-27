@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { CHYBA_REZERVACE, rezervovatData } from '../src/server/provoz/rezervaceDat.mjs';
 import { proved } from './zaloha.mjs';
 
 const program = fileURLToPath(new URL('./zaloha.mjs', import.meta.url));
@@ -48,6 +49,33 @@ function priprav(t) {
   return { zaklad, zdroj, zaloha, cil, vytvor, spust };
 }
 
+async function priObsazeni(cesta, kontrola) {
+  const uvolnit = await rezervovatData(cesta);
+  try {
+    await kontrola();
+  } finally {
+    await uvolnit();
+  }
+}
+
+async function overUvolneni(...cesty) {
+  for (const cesta of cesty) {
+    const uvolnit = await rezervovatData(cesta);
+    await uvolnit();
+  }
+}
+
+async function odmitnePredCtenim(t, prikaz, cil) {
+  const cteni = t.mock.method(fs, 'readdirSync');
+  try {
+    await assert.rejects(proved(prikaz), { message: CHYBA_REZERVACE });
+    assert.equal(cteni.mock.callCount(), 0);
+    assert.ok(!fs.existsSync(cil));
+  } finally {
+    cteni.mock.restore();
+  }
+}
+
 test('samostatné příkazy zkopírují, ověří a obnoví zkušební data včetně prázdných složek', (t) => {
   const { zdroj, zaloha, cil, vytvor, spust } = priprav(t);
   const mimo = ['.env', '.env.local', '.sim-tokeny.json', 'audit.jsonl.123.tmp', 'udalosti/.env', 'test.swp', 'test.pem', 'proxy.key', 'x.pfx'];
@@ -74,68 +102,105 @@ test('samostatné příkazy zkopírují, ověří a obnoví zkušební data vče
   }
 });
 
-test('vyžaduje zastavení, úplné cesty a samostatný nový cíl, nic nepřepíše', (t) => {
+test('obsazený zdroj ani budoucí data zálohy nedovolí vytvořit cíl', async (t) => {
+  const { zdroj, zaloha, vytvor, spust } = priprav(t);
+  const data = path.join(zaloha, 'data');
+  await priObsazeni(zdroj, () => {
+    // Samostatný proces musí vrátit jen bezpečnou zprávu, bez cest a údajů.
+    assert.ok(spust(vytvor, 1).stderr.includes(CHYBA_REZERVACE));
+    assert.ok(!fs.existsSync(zaloha));
+  });
+  await priObsazeni(data, async () => {
+    await odmitnePredCtenim(t, vytvor, zaloha);
+    await overUvolneni(zdroj);
+  });
+  assert.match(await proved(vytvor), /Záloha vytvořena/);
+  await overUvolneni(zdroj, data);
+});
+
+test('kontrola pouze čte, obnova potřebuje obě datové složky volné', async (t) => {
+  const { zaloha, cil, vytvor } = priprav(t);
+  const otisk = (await proved(vytvor)).split('\n').at(-1);
+  const data = path.join(zaloha, 'data');
+  const obnov = ['obnov', '--offline', zaloha, cil, otisk];
+  await priObsazeni(data, async () => {
+    assert.match(await proved(['over', zaloha, otisk]), /odpovídá/);
+    await odmitnePredCtenim(t, obnov, cil);
+  });
+  await priObsazeni(cil, async () => {
+    await odmitnePredCtenim(t, obnov, cil);
+    await overUvolneni(data);
+  });
+  assert.match(await proved(obnov), /Obnova ověřena/);
+  await overUvolneni(data, cil);
+});
+
+test('vyžaduje zastavení, úplné cesty a samostatný nový cíl, nic nepřepíše', async (t) => {
   const { zaklad, zdroj, zaloha, cil, vytvor, spust } = priprav(t);
   assert.match(spust(['vytvor', zdroj, zaloha], 1).stderr, /--offline/);
   spust(['vytvor', '--offline', path.join(zaklad, soukrome), zaloha], 1);
   for (const adresa of [zdroj, zaklad, path.join(zdroj, 'vnorena'), '.', 'zaloha', path.parse(zdroj).root]) {
-    assert.throws(() => proved(['vytvor', '--offline', zdroj, adresa]), /cesty/);
+    await assert.rejects(proved(['vytvor', '--offline', zdroj, adresa]), /cesty/);
   }
   assert.ok(!fs.existsSync(zaloha));
-  const otisk = proved(vytvor).split('\n').at(-1);
-  assert.throws(() => proved(vytvor), /existuje/);
+  const otisk = (await proved(vytvor)).split('\n').at(-1);
+  await assert.rejects(proved(vytvor), /existuje/);
   const obnov = ['obnov', '--offline', zaloha, cil, otisk];
   fs.mkdirSync(cil);
-  assert.throws(() => proved(obnov), /existuje/);
+  await assert.rejects(proved(obnov), /existuje/);
   fs.writeFileSync(path.join(cil, 'audit.jsonl'), soukrome);
-  assert.throws(() => proved(obnov), /existuje/);
+  await assert.rejects(proved(obnov), /existuje/);
   assert.equal(fs.readFileSync(path.join(cil, 'audit.jsonl'), 'utf8'), soukrome);
-  assert.throws(() => proved(['obnov', '--offline', zaloha, path.join(zaloha, 'jine'), otisk]), /cesty/);
+  await assert.rejects(proved(['obnov', '--offline', zaloha, path.join(zaloha, 'jine'), otisk]), /cesty/);
 });
 
-test('odhalí chybějící, přidané nebo změněné soubory i změnu samotného manifestu před obnovou', (t) => {
+test('odhalí chybějící, přidané nebo změněné soubory i změnu samotného manifestu před obnovou', async (t) => {
   const { zaloha, cil, vytvor } = priprav(t);
-  const otisk = proved(vytvor).split('\n').at(-1);
-  function odmitne(hodnota = otisk) {
-    assert.throws(() => proved(['over', zaloha, hodnota]), /nesouhlasí/);
-    assert.throws(() => proved(['obnov', '--offline', zaloha, cil, hodnota]), /nesouhlasí/);
+  const otisk = (await proved(vytvor)).split('\n').at(-1);
+  async function odmitne(hodnota = otisk) {
+    await assert.rejects(proved(['over', zaloha, hodnota]), /nesouhlasí/);
+    await assert.rejects(proved(['obnov', '--offline', zaloha, cil, hodnota]), /nesouhlasí/);
     assert.ok(!fs.existsSync(cil));
   }
-  odmitne('0'.repeat(64));
+  await odmitne('0'.repeat(64));
+  await overUvolneni(path.join(zaloha, 'data'), cil);
   const audit = path.join(zaloha, 'data/audit.jsonl');
   fs.writeFileSync(audit, 'změna');
-  odmitne();
+  await odmitne();
   fs.unlinkSync(audit);
-  odmitne();
+  await odmitne();
   fs.writeFileSync(audit, soubory['audit.jsonl']);
   const pridany = path.join(zaloha, 'data/.env');
   fs.writeFileSync(pridany, soukrome);
-  odmitne();
+  await odmitne();
   fs.unlinkSync(pridany);
   fs.writeFileSync(path.join(zaloha, 'manifest.json'), '{"obsah":[{"soubor":"../../mimo"}]}');
-  odmitne();
+  await odmitne();
 });
 
-test('odmítne odkazy ve zdroji, v cílové cestě i v ověřované záloze', (t) => {
+test('odmítne odkazy ve zdroji, v cílové cestě i v ověřované záloze', async (t) => {
   const { zaklad, zdroj, zaloha, vytvor, cil } = priprav(t);
   const odkaz = path.join(zaklad, 'odkaz');
   fs.symlinkSync(zdroj, odkaz, 'junction');
-  assert.throws(() => proved(['vytvor', '--offline', odkaz, zaloha]), /Odkazy/);
-  assert.throws(() => proved(['vytvor', '--offline', zdroj, path.join(odkaz, 'cil')]), /Odkazy/);
+  // Neplatná cesta musí selhat ještě před pokusem rezervovat obsazený zdroj.
+  await priObsazeni(zdroj, async () => {
+    await assert.rejects(proved(['vytvor', '--offline', odkaz, zaloha]), /Odkazy/);
+    await assert.rejects(proved(['vytvor', '--offline', zdroj, path.join(odkaz, 'cil')]), /Odkazy/);
+  });
   const uvnitr = path.join(zdroj, 'vedle');
   fs.symlinkSync(zaklad, uvnitr, 'junction');
-  assert.throws(() => proved(vytvor), /Odkazy/);
+  await assert.rejects(proved(vytvor), /Odkazy/);
   fs.unlinkSync(uvnitr);
   fs.linkSync(path.join(zdroj, 'uzivatele.json'), uvnitr);
-  assert.throws(() => proved(vytvor), /Odkazy/);
+  await assert.rejects(proved(vytvor), /Odkazy/);
   fs.unlinkSync(uvnitr);
-  const otisk = proved(vytvor).split('\n').at(-1);
+  const otisk = (await proved(vytvor)).split('\n').at(-1);
   fs.symlinkSync(zdroj, path.join(zaloha, 'data/vedle'), 'junction');
-  assert.throws(() => proved(['obnov', '--offline', zaloha, cil, otisk]), /Odkazy/);
+  await assert.rejects(proved(['obnov', '--offline', zaloha, cil, otisk]), /Odkazy/);
   assert.ok(!fs.existsSync(cil));
 });
 
-test('změna již zkopírovaného souboru zneplatní výsledek, neúplná kopie nemá manifest', (t) => {
+test('změna již zkopírovaného souboru zneplatní výsledek, neúplná kopie nemá manifest', async (t) => {
   const { zdroj, zaloha, vytvor } = priprav(t);
   const puvodni = fs.writeFileSync;
   let zapisy = 0;
@@ -143,25 +208,27 @@ test('změna již zkopírovaného souboru zneplatní výsledek, neúplná kopie 
     if (typeof fd === 'number' && ++zapisy === 2) puvodni(path.join(zdroj, 'audit.jsonl'), 'změna');
     return puvodni(fd, ...args);
   });
-  assert.throws(() => proved(vytvor), /změnil/);
+  await assert.rejects(proved(vytvor), /změnil/);
   assert.ok(!fs.existsSync(path.join(zaloha, 'manifest.json')));
+  await overUvolneni(zdroj, path.join(zaloha, 'data'));
 });
 
-test('změna zálohy mezi ověřením a zápisem nedokončí obnovu', (t) => {
+test('změna zálohy mezi ověřením a zápisem nedokončí obnovu', async (t) => {
   const { zaloha, cil, vytvor } = priprav(t);
-  const otisk = proved(vytvor).split('\n').at(-1);
+  const otisk = (await proved(vytvor)).split('\n').at(-1);
   const vytvorit = fs.mkdirSync;
   t.mock.method(fs, 'mkdirSync', (jmeno, ...args) => {
     if (jmeno === cil) fs.appendFileSync(path.join(zaloha, 'data/audit.jsonl'), soukrome);
     return vytvorit(jmeno, ...args);
   });
-  assert.throws(() => proved(['obnov', '--offline', zaloha, cil, otisk]), /změnil/);
+  await assert.rejects(proved(['obnov', '--offline', zaloha, cil, otisk]), /změnil/);
   assert.ok(!fs.existsSync(path.join(cil, 'audit.jsonl')));
+  await overUvolneni(path.join(zaloha, 'data'), cil);
 });
 
-test('předčasný konec čtení nevytvoří platnou zálohu', (t) => {
+test('předčasný konec čtení nevytvoří platnou zálohu', async (t) => {
   const { zaloha, vytvor } = priprav(t);
   t.mock.method(fs, 'readSync', () => 0, { times: 1 });
-  assert.throws(() => proved(vytvor), /změnil/);
+  await assert.rejects(proved(vytvor), /změnil/);
   assert.ok(!fs.existsSync(path.join(zaloha, 'manifest.json')));
 });
