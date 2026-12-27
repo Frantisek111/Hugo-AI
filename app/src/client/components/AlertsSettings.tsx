@@ -1,8 +1,7 @@
-import { useState } from 'react';
 import { Settings } from '@shared/schema';
-import { api, ApiChyba } from '../api';
+import { platnyServerNtfy } from '../lib/potvrzeniNastaveni';
 import { useDraft } from '../hooks/useDraft';
-import { Field, NumberInput, Switch, TextInput, useToast } from '../ui';
+import { Field, NumberInput, Switch, TextInput } from '../ui';
 import { chybaPole, platnaAdresaBrany } from '../ui/overeni';
 import { SettingsSection } from './SettingsSection';
 
@@ -11,11 +10,9 @@ type Cast = { upozorneni: Rozpracovane<Settings['upozorneni']>; brana: Rozpracov
 
 /** Upozornění a soukromí, brána pro medvídky. Klíče (token, téma ntfy) jsou výše v Klíčích a heslech. */
 export function AlertsSettings({ settings }: { settings: Settings }) {
-  const toast = useToast();
   const zdroj: Cast = { upozorneni: settings.upozorneni, brana: settings.brana };
-  const { draft, setDraft, dirty, reset, markSaved } = useDraft<Cast>(zdroj);
-  const [saving, setSaving] = useState(false);
-  const [serverChyba, setServerChyba] = useState<string | null>(null);
+  const sekce = useDraft<Cast>(zdroj, ['upozorneni', 'brana']);
+  const { draft, setDraft, dirty, saving } = sekce;
 
   const u = draft.upozorneni;
   const b = draft.brana;
@@ -28,6 +25,9 @@ export function AlertsSettings({ settings }: { settings: Settings }) {
   if (!kontrola.success) {
     for (const i of kontrola.error.issues) chyby[String(i.path[0])] = chybaPole(i);
   }
+  if (u.ntfy_zapnuto && !platnyServerNtfy(u.ntfy_server)) {
+    chyby.ntfy_server = 'Zadejte adresu začínající https:// bez přihlašovacích údajů, dotazu a části za znakem #.';
+  }
   const kontrolaBrany = Settings.shape.brana.safeParse(b);
   if (!kontrolaBrany.success) {
     for (const i of kontrolaBrany.error.issues) chyby[`brana.${String(i.path[0])}`] = chybaPole(i);
@@ -36,19 +36,10 @@ export function AlertsSettings({ settings }: { settings: Settings }) {
   if (appUrl && !platnaAdresaBrany(appUrl)) chyby['brana.app_url'] = 'Zadejte adresu ve tvaru http://192.168.1.50:3001.';
   const maChyby = Object.keys(chyby).length > 0;
 
-  async function ulozit() {
-    if (maChyby || !kontrola.success || !kontrolaBrany.success || saving) return;
-    setSaving(true);
-    setServerChyba(null);
-    try {
-      await api.ulozitNastaveni({ upozorneni: kontrola.data, brana: { ...kontrolaBrany.data, app_url: appUrl } });
-      toast.show({ tone: 'ok', text: 'Nastavení upozornění je uložené.' });
-      markSaved();
-    } catch (e) {
-      setServerChyba(e instanceof ApiChyba ? e.message : 'Nastavení se nepodařilo uložit.');
-    } finally {
-      setSaving(false);
-    }
+  function ulozit() {
+    if (maChyby || !kontrola.success || !kontrolaBrany.success) return;
+    void sekce.save({ upozorneni: kontrola.data, brana: { ...kontrolaBrany.data, app_url: appUrl } },
+      'Nastavení upozornění a brány je uložené.');
   }
 
   return (
@@ -58,13 +49,11 @@ export function AlertsSettings({ settings }: { settings: Settings }) {
       description="Jak aplikace upozorní personál, když dítě řekne něco důležitého, a jak dlouho se rozhovory uchovávají. Téma ntfy najdete v Klíčích a heslech."
       dirty={dirty}
       saving={saving}
-      invalid={maChyby}
-      error={serverChyba ?? (dirty && maChyby ? 'Před uložením opravte označená pole.' : null)}
-      onReset={() => {
-        reset();
-        setServerChyba(null);
-      }}
-      onSave={() => void ulozit()}
+      invalid={sekce.invalid || maChyby}
+      error={sekce.error ?? (dirty && maChyby ? 'Před uložením opravte označená pole.' : null)}
+      onReset={sekce.reset}
+      onCheck={sekce.onCheck}
+      onSave={ulozit}
     >
       <p className="rounded border border-border bg-surface-2 px-3 py-2">
         Přivolání sestry zní, dokud někdo nezvolí „Jdu tam“. V aplikaci ho nelze ztlumit ani vypnout. Poznámky bez přivolání jsou tiché.
@@ -83,8 +72,8 @@ export function AlertsSettings({ settings }: { settings: Settings }) {
         <Switch checked={u.ntfy_zapnuto} onChange={(v) => patchU({ ntfy_zapnuto: v })}>
           Posílat upozornění na telefon (ntfy)
         </Switch>
-        <p className="-mt-2 max-w-2xl text-sm text-text-muted">Zpráva na telefon obsahuje jen medvídka, místnost a úroveň, nikdy slova ani jméno dítěte. Téma kanálu je tajné a zadává se výše.</p>
-        <Field label="Server ntfy" help="Před zapnutím ověřte, který server vaše pracoviště povoluje. Server ntfy.sh je veřejný." error={chyby.ntfy_server}>
+        <p className="-mt-2 max-w-2xl text-sm text-text-muted">V provozu přijde na telefon jen výzva k otevření Centra, bez jména, místnosti a slov dítěte. Správce musí povolit odesílání na serveru a zadat téma v části Klíče a hesla.</p>
+        <Field label="Server ntfy" help="Použijte adresu HTTPS schválenou pracovištěm. Server ntfy.sh je veřejný." error={chyby.ntfy_server}>
           <TextInput value={u.ntfy_server} onChange={(e) => patchU({ ntfy_server: e.target.value })} spellCheck={false} inputMode="url" />
         </Field>
       </div>
@@ -92,7 +81,7 @@ export function AlertsSettings({ settings }: { settings: Settings }) {
       <div className="flex flex-col gap-4 border-t border-border pt-5">
         <div>
           <h3 className="text-lg">Brána pro medvídky</h3>
-          <p className="max-w-2xl text-sm text-text-muted">Medvídci vyhledávají HUGO Centrum v síti automaticky. Pevnou adresu zadejte jen v případě, že automatické hledání nefunguje.</p>
+          <p className="max-w-2xl text-sm text-text-muted">Síťové připojení medvídků musí správce povolit v Centru. Pevnou adresu zadejte jen tehdy, když automatické vyhledání nefunguje.</p>
         </div>
         <div className="grid grid-cols-1 gap-5 sm:grid-cols-[10rem_minmax(0,1fr)] sm:items-end">
           <Field label="Port" help="Výchozí je 3001. Změna se projeví po restartu Centra." error={chyby['brana.port']}>

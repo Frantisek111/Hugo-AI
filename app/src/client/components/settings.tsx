@@ -132,24 +132,42 @@ export function TajneSeznam({ profily, verze }: { profily: WifiProfil[]; verze: 
 
 /* ------------------------------------------------------------ editory seznamů */
 
+/** Po přidání přejde klávesnice rovnou na název, po odebrání na následující řádek nebo na Přidat. */
+function useRadky(pocet: number) {
+  const pole = useRef<(HTMLInputElement | HTMLTextAreaElement | null)[]>([]);
+  const pridat = useRef<HTMLButtonElement>(null);
+  const zamerit = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (zamerit.current === null) return;
+    (pole.current[zamerit.current] ?? pridat.current)?.focus();
+    zamerit.current = null;
+  }, [pocet]);
+  return { pole, pridat, zamerit };
+}
+
 export function WifiEditor({ value, onChange }: { value: WifiProfil[]; onChange: (v: WifiProfil[]) => void }) {
+  const { pole, pridat, zamerit } = useRadky(value.length);
+  const klice = value.map((p) => wifiPassEnvKey(p.nazev.trim()));
   const upravit = (i: number, patch: Partial<WifiProfil>) => onChange(value.map((p, j) => (j === i ? { ...p, ...patch } : p)));
   return (
     <div className="flex flex-col gap-3">
       {value.length === 0 ? <p className="text-text-muted">Zatím žádný profil. Přidejte první síť, ke které se medvídci připojují.</p> : null}
       {value.map((p, i) => (
         <div key={i} className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto] sm:items-end">
-          <Field label="Název profilu" help={i === 0 ? 'Podle něj vyberete síť u medvídka.' : undefined}>
-            <TextInput aria-label={`Název profilu ${i + 1}`} value={p.nazev} onChange={(e) => upravit(i, { nazev: e.target.value })} maxLength={40} placeholder="Například Nemocnice" />
+          <Field label="Název profilu" help={i === 0 ? 'Podle něj vyberete síť u medvídka.' : undefined}
+            error={p.nazev.trim() && klice.indexOf(klice[i]) !== i ? 'Tento název by sdílel heslo s jiným profilem.' : undefined}>
+            <TextInput ref={(el) => { pole.current[i] = el; }} aria-label={`Název profilu ${i + 1}`} value={p.nazev} onChange={(e) => upravit(i, { nazev: e.target.value })} maxLength={40} placeholder="Například Nemocnice" />
           </Field>
           <Field label="Název sítě (SSID)" help={i === 0 ? 'Přesně tak, jak se síť jmenuje na telefonu.' : undefined}>
             <TextInput aria-label={`Název sítě (SSID) pro profil ${p.nazev || i + 1}`} value={p.ssid} onChange={(e) => upravit(i, { ssid: e.target.value })} maxLength={64} placeholder="Například FN-Pacienti" />
           </Field>
-          <IconButton label={`Odebrat profil ${p.nazev || i + 1}`} icon={<Trash2 className="h-5 w-5" />} variant="secondary" onClick={() => onChange(value.filter((_, j) => j !== i))} />
+          <IconButton label={`Odebrat profil ${p.nazev || i + 1}`} icon={<Trash2 className="h-5 w-5" />} variant="secondary"
+            onClick={() => { zamerit.current = i; onChange(value.filter((_, j) => j !== i)); }} />
         </div>
       ))}
       <div>
-        <Button icon={<Plus className="h-4 w-4" />} onClick={() => onChange([...value, { nazev: '', ssid: '' }])}>Přidat Wi-Fi profil</Button>
+        <Button ref={pridat} icon={<Plus className="h-4 w-4" />}
+          onClick={() => { zamerit.current = value.length; onChange([...value, { nazev: '', ssid: '' }]); }}>Přidat Wi-Fi profil</Button>
       </div>
     </div>
   );
@@ -164,14 +182,7 @@ interface OddeleniEditorProps {
 
 export function OddeleniEditor({ value, onChange, duvody, odebrana }: OddeleniEditorProps) {
   const id = useId();
-  const pole = useRef<(HTMLInputElement | HTMLTextAreaElement | null)[]>([]);
-  const pridat = useRef<HTMLButtonElement>(null);
-  const zamerit = useRef<number | null>(null);
-  useLayoutEffect(() => {
-    if (zamerit.current === null) return;
-    (pole.current[zamerit.current] ?? pridat.current)?.focus();
-    zamerit.current = null;
-  }, [value]);
+  const { pole, pridat, zamerit } = useRadky(value.length);
 
   function pridatRadek(nazev: string) {
     zamerit.current = value.length;
@@ -238,6 +249,7 @@ export function OddeleniEditor({ value, onChange, duvody, odebrana }: OddeleniEd
 }
 
 export function HlasyEditor({ value, onChange }: { value: Hlas[]; onChange: (v: Hlas[]) => void }) {
+  const { pole, pridat, zamerit } = useRadky(value.length);
   const upravit = (i: number, patch: Partial<Hlas>) => onChange(value.map((h, j) => (j === i ? { ...h, ...patch } : h)));
   return (
     <div className="flex flex-col gap-3">
@@ -245,16 +257,18 @@ export function HlasyEditor({ value, onChange }: { value: Hlas[]; onChange: (v: 
       {value.map((h, i) => (
         <div key={i} className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto] sm:items-end">
           <Field label="Název hlasu" help={i === 0 ? 'Jak hlas uvidíte ve výběru.' : undefined}>
-            <TextInput aria-label={`Název hlasu ${i + 1}`} value={h.nazev} onChange={(e) => upravit(i, { nazev: e.target.value })} maxLength={40} placeholder="Například Denisa" />
+            <TextInput ref={(el) => { pole.current[i] = el; }} aria-label={`Název hlasu ${i + 1}`} value={h.nazev} onChange={(e) => upravit(i, { nazev: e.target.value })} maxLength={40} placeholder="Například Denisa" />
           </Field>
           <Field label="ID hlasu z ElevenLabs" help={i === 0 ? 'Dlouhý kód z knihovny hlasů na webu ElevenLabs.' : undefined}>
             <TextInput aria-label={`ID hlasu z ElevenLabs – ${h.nazev || i + 1}`} value={h.id} onChange={(e) => upravit(i, { id: e.target.value })} maxLength={64} spellCheck={false} />
           </Field>
-          <IconButton label={`Odebrat hlas ${h.nazev || i + 1}`} icon={<Trash2 className="h-5 w-5" />} variant="secondary" onClick={() => onChange(value.filter((_, j) => j !== i))} />
+          <IconButton label={`Odebrat hlas ${h.nazev || i + 1}`} icon={<Trash2 className="h-5 w-5" />} variant="secondary"
+            onClick={() => { zamerit.current = i; onChange(value.filter((_, j) => j !== i)); }} />
         </div>
       ))}
       <div>
-        <Button icon={<Plus className="h-4 w-4" />} onClick={() => onChange([...value, { nazev: '', id: '' }])}>Přidat hlas</Button>
+        <Button ref={pridat} icon={<Plus className="h-4 w-4" />}
+          onClick={() => { zamerit.current = value.length; onChange([...value, { nazev: '', id: '' }]); }}>Přidat hlas</Button>
       </div>
     </div>
   );
