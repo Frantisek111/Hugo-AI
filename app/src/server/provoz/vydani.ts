@@ -11,8 +11,11 @@ const maxSoupis = 512 * 1024;
 const maxSoubor = 16 * 1024 * 1024;
 const maxCelkem = 64 * 1024 * 1024;
 
+// Zvyšujeme při nekompatibilní změně rozhraní mezi webem a Centrem.
+const verze = 2;
 type Polozka = { cesta: string; bajtu: number; sha256: string };
-type Vydani = { verze: 1; soubory: Polozka[] };
+type Vydani = { verze: typeof verze; soubory: Polozka[] };
+export type OverenyWeb = { readonly soubor: (jmeno: string) => Buffer | undefined };
 
 function over(plati: boolean): asserts plati {
   if (!plati) throw new Error('Neúplné sestavení webu Centra.');
@@ -61,13 +64,14 @@ function obsah(dist: string, cesta: string, limit: number) {
   }
 }
 
-function otisky(dist: string, cesty: string[]): Polozka[] {
+function* otisky(dist: string, cesty: string[]) {
   let zbyva = maxCelkem;
-  return cesty.map((cesta) => {
+  for (const cesta of cesty) {
     const data = obsah(dist, cesta, Math.min(zbyva, maxSoubor));
     zbyva -= data.length;
-    return { cesta, bajtu: data.length, sha256: createHash('sha256').update(data).digest('hex') };
-  });
+    const polozka = { cesta, bajtu: data.length, sha256: createHash('sha256').update(data).digest('hex') };
+    yield { polozka, data };
+  }
 }
 
 /** Volá pouze Vite po zápisu obou stránek, všech částí sestavení i veřejných obrázků. */
@@ -77,14 +81,14 @@ export function sestavitVydani(dist: string, vystupy: string[]): Vydani {
   const vytvorene = new Set(vystupy.filter((c) => c.startsWith('assets/')));
   over(vytvorene.size === cesty.length - pevne.length);
   over(cesty.every((c) => !c.startsWith('assets/') || vytvorene.has(c)));
-  return { verze: 1, soubory: otisky(dist, cesty) };
+  return { verze, soubory: Array.from(otisky(dist, cesty), ({ polozka }) => polozka) };
 }
 
-export function platneVydani(dist: string): boolean {
+export function nacistVydani(dist: string): OverenyWeb | null {
   try {
     const cesty = cestyWebu(dist);
     const vydani: Vydani = JSON.parse(obsah(dist, 'vydani.json', maxSoupis).toString('utf8'));
-    over(vydani?.verze === 1 && Object.keys(vydani).length === 2);
+    over(vydani?.verze === verze && Object.keys(vydani).length === 2);
     over(Array.isArray(vydani.soubory) && vydani.soubory.length === cesty.length);
     // Údaje z JSON slouží jen k porovnání. Žádnou cestu ze soupisu neotevíráme.
     const seznam = new Map<string, Polozka>();
@@ -95,12 +99,21 @@ export function platneVydani(dist: string): boolean {
       seznam.set(s.cesta, s);
     }
     over(cesty.every((c) => seznam.has(c)));
-    return otisky(dist, cesty).every(({ cesta, bajtu, sha256 }) => {
-      const polozka = seznam.get(cesta)!;
-      return polozka.bajtu === bajtu && polozka.sha256 === sha256;
+    // Uchováme právě ty bajty, ze kterých vznikl otisk. Další čtení by mohlo vrátit jiné vydání.
+    const soubory = new Map<string, Buffer>();
+    for (const { polozka, data } of otisky(dist, cesty)) {
+      const zaznam = seznam.get(polozka.cesta)!;
+      over(zaznam.bajtu === polozka.bajtu && zaznam.sha256 === polozka.sha256);
+      soubory.set(polozka.cesta, data);
+    }
+    return Object.freeze({
+      soubor(jmeno: string) {
+        const data = soubory.get(jmeno);
+        return data && Buffer.from(data);
+      },
     });
   } catch {
     // Chyby souborového systému a parseru mohou obsahovat neveřejné cesty nebo hodnoty.
-    return false;
+    return null;
   }
 }
