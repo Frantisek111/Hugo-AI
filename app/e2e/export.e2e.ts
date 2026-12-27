@@ -177,6 +177,48 @@ test('skrytí zavře potvrzení, rozpracované úpravy zabrání stažení i zá
   expect(s.zapisy).toEqual([]);
 });
 
+test('při pomalém zápisu se fokus vrátí do panelu a zápis nelze zopakovat', async ({ page }) => {
+  await page.clock.install();
+  await page.setViewportSize({ width: 320, height: 820 });
+  const s = await otevrit(page);
+  const panel = page.getByRole('region', { name: 'Export config.h' });
+  const stav = panel.getByRole('status').filter({ hasText: 'Čekám na potvrzení zápisu souboru config.h.' });
+  const pred = s.revize.length;
+  let uvolnit!: () => void;
+  const cekani = new Promise<void>((resolve) => { uvolnit = resolve; });
+  await page.route('**/api/zarizeni/*/zapsat-firmware', async (route) => {
+    s.zapisy.push(route.request().postDataJSON());
+    await cekani;
+    await route.fulfill({ json: { ok: true, cesta: cilovaCesta, zaloha: null } });
+  });
+  await s.zapsat.click();
+  const potvrdit = s.dialog.getByRole('button', { name: 'Zapsat do firmware' });
+  await potvrdit.focus();
+  await page.keyboard.press('Enter');
+  try {
+    await expect.poll(() => s.zapisy.length).toBe(1);
+    await expect(s.dialog).toHaveCount(0);
+    await expect(panel).toBeFocused();
+    await expect(stav).toBeInViewport();
+    await expect(s.zapsat).toBeDisabled();
+    await expect(s.stahnout).toBeDisabled();
+    await expect(panel.getByRole('button', { name: 'Obnovit náhled' })).toBeDisabled();
+    await expect(panel.getByRole('button', { name: 'Zkopírovat' })).toBeDisabled();
+    await page.keyboard.press('Enter');
+    if (process.env.E2E_SHOTS) {
+      await page.screenshot({ path: join(process.env.E2E_SHOTS, 'export-zapis-320.png') });
+    }
+    await page.clock.fastForward(16_000);
+    await expect(panel.getByRole('alert')).toContainText('Centrum nepotvrdilo zápis');
+    await expect(stav).toHaveCount(0);
+  } finally { uvolnit(); }
+  await s.novyNahled(pred);
+  await expect(s.zapsat).toBeEnabled();
+  await expect(page.getByText(/Soubor byl zapsán/)).toHaveCount(0);
+  expect(s.zapisy).toEqual([{ revize_exportu: s.revize[pred - 1] }]);
+  expect(s.primeCteni).toEqual([]);
+});
+
 test('zápis použije revizi jednou a úspěch vyžaduje potvrzení správné cesty', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 820 });
   const s = await otevrit(page);

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { cz } from '@shared/fields';
 import { PLATNOST_EXPORTU_MS, type Diagnostika } from '@shared/api';
 import { FIRMWARE_KEYS, type Device, type Settings } from '@shared/schema';
@@ -191,6 +191,8 @@ function SavedExport({ id, name, dirty }: { id: string; name: string; dirty: boo
   const { data, error, retry } = useResource(id, readPreview, 15_000);
   const [confirmation, setConfirmation] = useState<{ action: 'download' | 'write'; revision: string }>();
   const submitted = useRef<string>();
+  const panel = useRef<HTMLElement>(null);
+  const pendingId = useId();
   const [writing, setWriting] = useState(false);
   const [copying, setCopying] = useState(false);
   const [actionError, setActionError] = useState('');
@@ -199,6 +201,12 @@ function SavedExport({ id, name, dirty }: { id: string; name: string; dirty: boo
   const download = confirmation?.action === 'download';
   const [expired, setExpired] = useState<string>();
   const stale = data !== undefined && expired === data.revize_exportu;
+
+  useLayoutEffect(() => {
+    if (!writing) return;
+    panel.current?.focus({ preventScroll: true });
+    panel.current?.scrollIntoView({ block: 'start', inline: 'nearest' });
+  }, [writing]);
 
   useEffect(() => {
     if (!data || writing) return;
@@ -234,6 +242,7 @@ function SavedExport({ id, name, dirty }: { id: string; name: string; dirty: boo
       return;
     }
     submitted.current = confirmation.revision;
+    setConfirmation(undefined);
     clearFeedback();
     try {
       if (download) {
@@ -255,13 +264,16 @@ function SavedExport({ id, name, dirty }: { id: string; name: string; dirty: boo
         : 'Zápis se nepodařilo ověřit. Před dalším pokusem zkontrolujte soubor ve složce firmwaru.'));
     } finally {
       setWriting(false);
-      setConfirmation(undefined);
       retry();
     }
   }
 
   return (
-    <div className="min-w-0 space-y-4 [overflow-wrap:anywhere]">
+    <section
+      ref={panel} tabIndex={-1} aria-label="Export config.h" aria-describedby={writing ? pendingId : undefined}
+      className="min-w-0 space-y-4 [overflow-wrap:anywhere] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+    >
+      {writing && <p id={pendingId} role="status">Čekám na potvrzení zápisu souboru config.h.</p>}
       {message && <p role="status">{message}</p>}
       {actionError && <p role="alert" className="text-danger-ink">{actionError}</p>}
       {!data ? <LoadStatus error={error} retry={retry} /> : <>
@@ -287,11 +299,10 @@ function SavedExport({ id, name, dirty }: { id: string; name: string; dirty: boo
             ? 'Uložte ho do soukromé složky.'
             : 'Zkontrolujte cílovou cestu ' + data.cilovaCesta + '.'}`}
           confirmLabel={download ? 'Stáhnout config.h' : 'Zapsat do firmware'}
-          busy={writing}
           onConfirm={() => void confirm()}
-          onCancel={() => { if (!writing) setConfirmation(undefined); }}
+          onCancel={() => setConfirmation(undefined)}
         />
       </>}
-    </div>
+    </section>
   );
 }
