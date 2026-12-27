@@ -1,4 +1,5 @@
 /** Co smí sestra a co jen správce: kontrola na serveru, ne schovaná tlačítka. */
+import fs from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { testovaciServer, type TestovaciServer } from './testovaci-server.js';
 
@@ -108,6 +109,50 @@ describe('jen správce', () => {
 });
 
 describe('sestra a oddělení', () => {
+  it('při přesunu v YAML těsně před zápisem znovu ověří oprávnění k oddělení', async () => {
+    const s = await server();
+    const { id, mac, oddeleni, umisteni } = s.zarizeni();
+    const headers = s.ucty.hlavicky('sestra', [oddeleni]);
+    const presun = fs.readFileSync(s.soubory.devices, 'utf8').replace('oddeleni: Odběry', 'oddeleni: EKG');
+    const patch = s.store.patch.bind(s.store);
+    vi.spyOn(s.store, 'patch').mockImplementationOnce((klic, zmena) => {
+      fs.writeFileSync(s.soubory.devices, presun);
+      return patch(klic, zmena);
+    });
+    const r = await s.app.inject({
+      method: 'PUT', url: '/api/zarizeni/' + id, headers,
+      payload: { navsteva: null, umisteni: 'Pokoj 3', pred_zmenou: { mac, oddeleni, hodnoty: { umisteni } } },
+    });
+    expect(r.statusCode).toBe(403);
+    expect(s.zarizeni()).toMatchObject({ oddeleni: 'EKG', umisteni });
+    expect(fs.readFileSync(s.soubory.devices, 'utf8')).toBe(presun);
+    expect(s.historie).toEqual([]);
+    expect(s.ucty.zaznamy).toEqual([]);
+  });
+
+  it('po změně správce na sestru před zápisem nepovolí ani část úpravy s technickým polem', async () => {
+    const s = await server();
+    const pred = s.zarizeni();
+    const { mac, oddeleni, umisteni, MIC_GAIN_DB } = pred;
+    const ucet = s.ucty.uzivatel('spravce');
+    const patch = s.store.patch.bind(s.store);
+    vi.spyOn(s.store, 'patch').mockImplementationOnce((id, zmena) => {
+      s.ucty.sluzba.uloziste.upravit(ucet.id, { role: 'sestra', oddeleni: [oddeleni] });
+      return patch(id, zmena);
+    });
+    const r = await s.app.inject({
+      method: 'PUT', url: '/api/zarizeni/' + pred.id, headers: s.ucty.relaceZa(ucet),
+      payload: {
+        navsteva: null, umisteni: 'Pokoj 3', MIC_GAIN_DB: MIC_GAIN_DB === 30 ? 27 : 30,
+        pred_zmenou: { mac, oddeleni, hodnoty: { umisteni, MIC_GAIN_DB } },
+      },
+    });
+    expect(r.statusCode).toBe(403);
+    expect(s.zarizeni()).toEqual(pred);
+    expect(s.historie).toEqual([]);
+    expect(s.ucty.zaznamy).toEqual([]);
+  });
+
   it.each(CIZI_ODDELENI)('cizí oddělení: %s %s %j → 403', async (...volani) => {
     const s = await server();
     await vsechnoZamitne(s, volani as Volani, s.ucty.hlavicky('sestra', ['Odběry']), 403);

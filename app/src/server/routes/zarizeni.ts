@@ -16,7 +16,7 @@ import { faze2 as hackyFaze2 } from '../events/hooks.js';
 import { MEDVIDEK_ODPOJEN, link as spojka, type Link, type PrikazBezId } from '../link/index.js';
 import { produkce } from '../podminky.js';
 import { storage, StorageError, validBody, type YamlStorage } from '../storage/index.js';
-import { BEZ_OPRAVNENI, requireSpravce, requireUzivatel, vidiOddeleni, zaznamenatCinnost } from '../ucty/pristup.js';
+import { BEZ_OPRAVNENI, requireSpravce, requireUzivatel, uzivatelZRelace, vidiOddeleni, zaznamenatCinnost } from '../ucty/pristup.js';
 import { overitNavstevu, pouzeNavsteva, vazba } from '../vysetreni/prikazy.js';
 import { navstevy as spojkaNavstev, type Navstevy } from '../vysetreni/hooks.js';
 import type { VyberPacienta } from '../iris/vyber.js';
@@ -42,7 +42,32 @@ function doNavstevy(d: Device, zmenena: string[]): UpravaNavstevy {
   };
 }
 
-const ZmenaZarizeni = DevicePatch.extend(vazba).strict();
+const PredZmenou = z.object({
+  mac: z.string().max(17),
+  oddeleni: Device.shape.oddeleni,
+  // Původní hodnoty musí odpovídat uloženým přesně, bez náhradních hodnot ze schématu (např. VOICE_ID).
+  hodnoty: z.record(z.unknown()),
+}).strict();
+const ZmenaZarizeni = DevicePatch.extend({ ...vazba, pred_zmenou: PredZmenou.optional() }).strict();
+const ZMENA_NASTAVENI = 'Nastavení medvídka se mezitím změnilo. Zkontrolujte aktuální hodnoty a upravte je znovu.';
+
+/** Adresa patří spárovanému medvídkovi. Medvídek rezervovaný pro domov v přehledu chybí. */
+function vPrehledu(d: Device): Device {
+  const [viditelny] = hackyFaze2.overlay([d]);
+  if (viditelny?.id !== d.id) throw new StorageError(409, ZMENA_NASTAVENI);
+  return viditelny;
+}
+
+function overitPuvodniNastaveni(nyni: Device, klice: string[], pred: z.infer<typeof PredZmenou> | undefined) {
+  const { mac } = vPrehledu(nyni);
+  if (!pred && !produkce()) return;
+  // I stejný výsledek mohl mezitím uložit někdo jiný. Kontrolujeme všechny zaslané klíče.
+  const hodnoty = Object.fromEntries(klice.map((k) => [k, Reflect.get(nyni, k)]));
+  if (!pred || pred.mac !== mac || pred.oddeleni !== nyni.oddeleni || !isDeepStrictEqual(pred.hodnoty, hodnoty)) {
+    throw new StorageError(409, ZMENA_NASTAVENI);
+  }
+}
+
 const obsazeny = (d: Device) => Boolean(d.CHILD_NAME || d.CHILD_AGE || d.pamet.length || d.pas);
 
 const Vydani = z.object({
@@ -142,33 +167,41 @@ export const zarizeniRoutes: FastifyPluginAsync<Partial<ZavislostiZarizeni>> = a
     return reply.code(201).send(zarizeni);
   });
 
-  app.put<{ Params: { id: string } }>('/api/zarizeni/:id', async (request, reply) => {
-    const { navsteva: puvodni, ...zmena } = validBody(ZmenaZarizeni, request.body);
-    store.reload();
-    const nyni = store.requireDevice(request.params.id);
-    const zmenena = Object.entries(zmena).filter(([k, v]) => !isDeepStrictEqual(Reflect.get(nyni, k), v)).map(([k]) => k);
-    if (request.uzivatel!.role !== 'spravce' && zmenena.some((k) => !PRO_SESTRU.has(k))) {
-      return reply.code(403).send({ chyba: BEZ_OPRAVNENI });
-    }
-    overitPrikaz(nyni.id, puvodni);
-    const navsteva = navstevy.aktivni(nyni.id);
-    if (produkce() && zmenena.some((k) => ['CHILD_NAME', 'CHILD_AGE', 'pas', 'pamet'].includes(k)
-      || (k === 'PROCEDURE' && navsteva))) {
-      throw new StorageError(409, 'Údaje dítěte nastavte při vydání medvídka. Před změnou dítěte ho nejdřív vraťte.');
-    }
-    if (produkce() && zmenena.includes('mac')) throw new StorageError(409, 'Adresu medvídka nastavte při párování.');
-    if (zmenena.includes('oddeleni') && (navsteva || obsazeny(nyni))) {
-      throw new StorageError(409, 'Před změnou oddělení nejdřív vraťte medvídka.');
-    }
-    if (navsteva && (navsteva.rodic || navsteva.fhir_patient || navsteva.planovano !== undefined)
-        && zmenena.some((k) => ['CHILD_NAME', 'CHILD_AGE', 'PROCEDURE'].includes(k))) {
-      throw new StorageError(409, 'Údaje dítěte nelze změnit u propojené návštěvy. Nejdřív vraťte medvídka.');
-    }
-    const ulozene = store.patch(request.params.id, zmena);
+  app.put<{ Params: { id: string } }>('/api/zarizeni/:id', async (request) => {
+    const { navsteva: puvodni, pred_zmenou, ...zmena } = validBody(ZmenaZarizeni, request.body);
+    const klice = Object.keys(zmena);
+    let zmenena: string[] = [];
+    const ulozene = store.patch(request.params.id, (nyni) => {
+      // Úložiště právě znovu načetlo YAML. Od kontroly do zápisu nesmí přijít další načtení.
+      const uzivatel = uzivatelZRelace(request);
+      if (!uzivatel || uzivatel.id !== request.uzivatel!.id || !vidiOddeleni(uzivatel, nyni.oddeleni)) {
+        throw new StorageError(403, BEZ_OPRAVNENI);
+      }
+      zmenena = klice.filter((k) => !isDeepStrictEqual(Reflect.get(nyni, k), Reflect.get(zmena, k)));
+      if (uzivatel.role !== 'spravce' && zmenena.some((k) => !PRO_SESTRU.has(k))) {
+        throw new StorageError(403, BEZ_OPRAVNENI);
+      }
+      overitPrikaz(nyni.id, puvodni);
+      const navsteva = navstevy.aktivni(nyni.id);
+      if (produkce() && zmenena.some((k) => ['CHILD_NAME', 'CHILD_AGE', 'pas', 'pamet'].includes(k)
+        || (k === 'PROCEDURE' && navsteva))) {
+        throw new StorageError(409, 'Údaje dítěte nastavte při vydání medvídka. Před změnou dítěte ho nejdřív vraťte.');
+      }
+      if (produkce() && zmenena.includes('mac')) throw new StorageError(409, 'Adresu medvídka nastavte při párování.');
+      if (zmenena.includes('oddeleni') && (navsteva || obsazeny(nyni))) {
+        throw new StorageError(409, 'Před změnou oddělení nejdřív vraťte medvídka.');
+      }
+      if (navsteva && (navsteva.rodic || navsteva.fhir_patient || navsteva.planovano !== undefined)
+          && zmenena.some((k) => ['CHILD_NAME', 'CHILD_AGE', 'PROCEDURE'].includes(k))) {
+        throw new StorageError(409, 'Údaje dítěte nelze změnit u propojené návštěvy. Nejdřív vraťte medvídka.');
+      }
+      overitPuvodniNastaveni(nyni, klice, pred_zmenou);
+      return zmena;
+    });
     // jen názvy polí: hodnoty můžou být údaje o dítěti
     if (zmenena.length) zaznamenatCinnost(request, { akce: 'nastaveni_zmeneno', popis: `${ulozene.nazev}: upraveno ${zmenena.join(', ')}`, zarizeni: ulozene.id });
     navstevy.upravit(ulozene.id, doNavstevy(ulozene, zmenena));
-    return ulozene;
+    return pred_zmenou ? vPrehledu(ulozene) : ulozene;
   });
 
   app.delete<{ Params: { id: string } }>('/api/zarizeni/:id', { onRequest: requireSpravce }, async (request) => {

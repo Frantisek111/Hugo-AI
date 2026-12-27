@@ -1,5 +1,7 @@
 import fs from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Device, DevicePatch } from '../../shared/schema.js';
+import { faze2 } from '../events/hooks.js';
 import { testovaciServer, type TestovaciServer } from './testovaci-server.js';
 
 const servery: TestovaciServer[] = [];
@@ -12,6 +14,154 @@ async function server(volny = false) {
 const post = (s: TestovaciServer, url: string, payload?: object, headers: Record<string, string> = {}) =>
   s.app.inject({ method: 'POST', url, payload, headers: { ...s.sestra, ...headers } });
 const VYDAT = { jmeno: ' Ola ', vek: '7', vysetreni: 'uzv', umisteni: 'Sonografie 2', zacit: true };
+const predZmenou = ({ mac, oddeleni }: Device, hodnoty: DevicePatch) => ({ mac, oddeleni, hodnoty });
+
+describe('Uložení a vrácení změn nastavení', () => {
+  const id = 'hugo-01';
+  const konflikt = 'Nastavení medvídka se mezitím změnilo. Zkontrolujte aktuální hodnoty a upravte je znovu.';
+  const upravit = (s: TestovaciServer, payload: object, headers = s.sestra) =>
+    s.app.inject({ method: 'PUT', url: '/api/zarizeni/' + id, headers, payload });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  });
+
+  it('uloží i vrátí místnost při téže návštěvě a zachová souběžnou poznámku i živý stav', async () => {
+    const s = await server(true);
+    vi.stubEnv('NODE_ENV', 'production');
+    s.link.pripojene.add(id);
+    expect((await post(s, '/api/zarizeni/' + id + '/vydat', VYDAT)).statusCode).toBe(200);
+    const navsteva = s.navstevy.aktivni(id)!.id;
+    const mac = '02:00:00:00:00:71';
+    const pred = { ...s.zarizeni(), mac };
+    vi.spyOn(faze2, 'overlay').mockImplementation((seznam) => seznam.map((d) => ({ ...d, mac, stav: 'online' as const })));
+    s.store.patch(id, { poznamka: 'Nová poznámka' });
+    const umisteni = 'Pokoj 3';
+    const r = await upravit(s, { navsteva, umisteni, pred_zmenou: predZmenou(pred, { umisteni: pred.umisteni }) });
+    expect(r.statusCode).toBe(200);
+    expect(r.json()).toEqual({ ...s.zarizeni(), mac, stav: 'online', umisteni, poznamka: 'Nová poznámka' });
+    expect(s.navstevy.aktivni(id)?.umisteni).toBe(umisteni);
+    const zpet = await upravit(s, { navsteva, umisteni: pred.umisteni, pred_zmenou: predZmenou(r.json(), { umisteni }) });
+    expect(zpet.statusCode).toBe(200);
+    expect(s.navstevy.aktivni(id)?.umisteni).toBe(pred.umisteni);
+    expect(s.zarizeni()).toMatchObject({ umisteni: pred.umisteni, poznamka: 'Nová poznámka', stav: 'offline' });
+    expect(fs.readFileSync(s.soubory.devices, 'utf8')).not.toMatch(/pred_zmenou|navsteva|02:00:00:00:00:71/);
+    expect(s.ucty.zaznamy.slice(-2).map((z) => z.popis)).toEqual(Array(2).fill('Bruno: upraveno umisteni'));
+  });
+
+  it('odmítne staré uložení i vrácení po další úpravě, včetně stejného cíle a změny více polí', async () => {
+    const s = await server(true);
+    vi.stubEnv('NODE_ENV', 'production');
+    s.link.pripojene.add(id);
+    await post(s, '/api/zarizeni/' + id + '/vydat', VYDAT);
+    const navsteva = s.navstevy.aktivni(id)!.id;
+    const pred = s.zarizeni();
+    const prvni = { navsteva, umisteni: 'Pokoj 3', pred_zmenou: predZmenou(pred, { umisteni: pred.umisteni }) };
+    expect((await upravit(s, prvni)).statusCode).toBe(200);
+    const zpet = { navsteva, umisteni: pred.umisteni, pred_zmenou: predZmenou(pred, { umisteni: prvni.umisteni }) };
+    const dalsi = { ...zpet, umisteni: 'Pokoj 4' };
+    expect((await upravit(s, dalsi, s.spravce)).statusCode).toBe(200);
+    const soubor = fs.readFileSync(s.soubory.devices, 'utf8');
+    const zaznamy = s.ucty.zaznamy.length;
+    const historie = s.historie.length;
+    for (const payload of [prvni, zpet, dalsi, {
+      ...dalsi, poznamka: 'Jiná poznámka',
+      pred_zmenou: predZmenou(pred, { umisteni: prvni.umisteni, poznamka: pred.poznamka }),
+    }]) {
+      const r = await upravit(s, payload);
+      expect([r.statusCode, r.json()]).toEqual([409, { chyba: konflikt }]);
+    }
+    expect(fs.readFileSync(s.soubory.devices, 'utf8')).toBe(soubor);
+    expect(s.ucty.zaznamy).toHaveLength(zaznamy);
+    expect(s.historie).toHaveLength(historie);
+    expect(s.navstevy.aktivni(id)?.umisteni).toBe(dalsi.umisteni);
+    expect(s.link.prikazy).toHaveLength(1);
+    expect(s.link.configy).toEqual([]);
+  });
+
+  it('vyžaduje přesně původní hodnoty, odmítne chybný tvar a neprozradí zaslané údaje', async () => {
+    const s = await server(true);
+    vi.stubEnv('NODE_ENV', 'production');
+    const pred = s.zarizeni();
+    const zmena = { navsteva: null, umisteni: 'Pokoj 9' };
+    const puvodni = predZmenou(pred, { umisteni: pred.umisteni });
+    for (const pred_zmenou of [undefined, { ...puvodni, hodnoty: {} },
+      { ...puvodni, hodnoty: { poznamka: pred.poznamka } },
+      { ...puvodni, hodnoty: { ...puvodni.hodnoty, poznamka: pred.poznamka } },
+      { ...puvodni, hodnoty: { umisteni: ['Neveřejný údaj'] } },
+    ]) {
+      const r = await upravit(s, { ...zmena, pred_zmenou });
+      expect([r.statusCode, r.json()]).toEqual([409, { chyba: konflikt }]);
+    }
+    for (const pred_zmenou of [null, { ...puvodni, navic: 'Neveřejný údaj' }, { ...puvodni, mac: undefined },
+      { ...puvodni, oddeleni: 42 }, { ...puvodni, hodnoty: [] }, { ...puvodni, hodnoty: null }]) {
+      const r = await upravit(s, { ...zmena, pred_zmenou });
+      expect(r.statusCode).toBe(400);
+      expect(r.body).not.toContain('Neveřejný údaj');
+    }
+    expect(s.zarizeni()).toEqual(pred);
+    expect(s.ucty.zaznamy).toEqual([]);
+    expect(s.historie).toEqual([]);
+  });
+
+  it('nepřepíše ruční změnu v YAML mezi přijetím požadavku a posledním načtením před zápisem', async () => {
+    const s = await server();
+    const pred = s.zarizeni();
+    const novySoubor = fs.readFileSync(s.soubory.devices, 'utf8').replace('pokoj 1', 'pokoj 7');
+    const patch = s.store.patch.bind(s.store);
+    vi.spyOn(s.store, 'patch').mockImplementationOnce((klic, zmena) => {
+      fs.writeFileSync(s.soubory.devices, novySoubor);
+      return patch(klic, zmena);
+    });
+    const r = await upravit(s, {
+      navsteva: null, umisteni: 'Pokoj 9', poznamka: 'Jiná poznámka',
+      pred_zmenou: predZmenou(pred, { umisteni: pred.umisteni, poznamka: pred.poznamka }),
+    });
+    expect([r.statusCode, r.json()]).toEqual([409, { chyba: konflikt }]);
+    expect(fs.readFileSync(s.soubory.devices, 'utf8')).toBe(novySoubor);
+    expect(s.zarizeni()).toEqual({ ...pred, umisteni: 'pokoj 7' });
+    expect(s.historie).toEqual([]);
+    expect(s.ucty.zaznamy).toEqual([]);
+  });
+
+  it('nepřevede neplatné původní ID hlasu na prázdný řetězec ze staršího YAML', async () => {
+    const s = await server();
+    const soubor = fs.readFileSync(s.soubory.devices, 'utf8').replace('nazev: Bruno', 'nazev: Bruno\n    VOICE_ID: ""');
+    fs.writeFileSync(s.soubory.devices, soubor);
+    const { mac, oddeleni, VOICE_ID } = s.zarizeni();
+    expect(VOICE_ID).toBe('');
+    const r = await upravit(s, {
+      navsteva: null, VOICE_ID: 'syntetickyHlas12345', pred_zmenou: { mac, oddeleni, hodnoty: { VOICE_ID: null } },
+    }, s.spravce);
+    expect([r.statusCode, r.json()]).toEqual([409, { chyba: konflikt }]);
+    expect(fs.readFileSync(s.soubory.devices, 'utf8')).toBe(soubor);
+  });
+
+  it('ověří aktuální párování, předání domů, oddělení a čekající potvrzení příkazu', async () => {
+    const s = await server(true);
+    vi.stubEnv('NODE_ENV', 'production');
+    const pred = s.zarizeni();
+    const zmena = { navsteva: null, umisteni: 'Pokoj 9', pred_zmenou: predZmenou(pred, { umisteni: pred.umisteni }) };
+    const overlay = vi.spyOn(faze2, 'overlay');
+    for (const pohled of [[{ ...pred, mac: '02:00:00:00:00:72' }], [{ ...pred, mac: '' }], []]) {
+      overlay.mockReturnValueOnce(pohled);
+      const r = await upravit(s, zmena);
+      expect([r.statusCode, r.json()]).toEqual([409, { chyba: konflikt }]);
+    }
+    for (const nepotvrzeno of ['ota', 'odparovat', 'vydat', 'vratit'] as const) {
+      s.link.zive.set(id, { nepotvrzeno });
+      const r = await upravit(s, zmena);
+      expect(r.statusCode).toBe(409);
+      expect(r.json().chyba).toContain('předchozí příkaz');
+    }
+    s.link.zive.clear();
+    s.store.patch(id, { oddeleni: 'EKG' });
+    const r = await upravit(s, zmena);
+    expect([r.statusCode, r.json()]).toEqual([409, { chyba: konflikt }]);
+    expect(s.zarizeni()).toEqual({ ...pred, oddeleni: 'EKG' });
+    expect(s.ucty.zaznamy).toEqual([]);
+  });
+});
 
 describe('Vydat dítěti', () => {
   it('dokud připojený medvídek nepotvrdí klid mimo rozhovor, návštěva dál čeká', async () => {
@@ -290,6 +440,7 @@ describe('Ovládání v ostrém provozu patří původní návštěvě', () => {
       ['POST', '/faze', { faze: 'priprava' }], ['POST', '/souhrn', {}], ['POST', '/jazyk', { jazyk: 'uk' }],
       ['POST', '/rict', { text: 'Návrh pro první dítě', hlas: 'sestra' }], ['POST', '/kontext', { text: 'Původní profil' }],
       ['DELETE', '/pamet', {}], ['DELETE', '/pamet/0', {}], ['PUT', '', { umisteni: 'Jiný pokoj' }],
+      ['PUT', '', { umisteni: 'Jiný pokoj', pred_zmenou: predZmenou(pred, { umisteni: 'Původní pokoj' }) }],
     ];
     for (const [method, cesta, telo] of cesty) {
       for (const navsteva of [undefined, null, predchozi]) {
@@ -320,13 +471,20 @@ describe('Ovládání v ostrém provozu patří původní návštěvě', () => {
     s.link.pripojene.add(id);
     const upravit = (payload: object) => s.app.inject({ method: 'PUT', url, payload, headers: s.spravce });
     for (const zmena of [{ CHILD_NAME: 'Petr' }, { CHILD_AGE: '5' }, { pas: true }, { pamet: ['Tajné'] }, { mac: '01:02:03:04:05:06' }]) {
-      expect((await upravit({ ...zmena, navsteva: null })).statusCode).toBe(409);
+      const r = await upravit({ ...zmena, navsteva: null });
+      expect(r.statusCode).toBe(409);
+      expect(r.json().chyba).toContain('mac' in zmena ? 'při párování' : 'při vydání');
     }
-    expect((await upravit({ umisteni: 'Jiná ordinace', navsteva: null })).statusCode).toBe(200);
+    const pred = s.zarizeni();
+    const pred_zmenou = predZmenou(pred, { umisteni: pred.umisteni });
+    expect((await upravit({ umisteni: 'Jiná ordinace', navsteva: null, pred_zmenou })).statusCode).toBe(200);
     expect(s.zarizeni()).not.toHaveProperty('navsteva');
+    expect(s.zarizeni()).not.toHaveProperty('pred_zmenou');
     expect((await post(s, url + '/vydat', VYDAT)).statusCode).toBe(200);
     const navsteva = s.navstevy.aktivni(id)!.id;
-    expect((await upravit({ navsteva, PROCEDURE: 'ekg' })).statusCode).toBe(409);
+    const postup = await upravit({ navsteva, PROCEDURE: 'ekg' });
+    expect(postup.statusCode).toBe(409);
+    expect(postup.json().chyba).toContain('při vydání');
     expect((await s.app.inject({ method: 'DELETE', url, headers: s.spravce })).statusCode).toBe(409);
     expect(s.zarizeni()).toMatchObject({ CHILD_NAME: 'Ola', PROCEDURE: 'uzv' });
     expect(s.navstevy.aktivni(id)?.id).toBe(navsteva);
