@@ -26,7 +26,9 @@ export function platnySnimek(v: unknown): v is Snapshot {
     && (v.zamceno === undefined || typeof v.zamceno === 'boolean')
     && objekt(v.nastaveni) && Array.isArray(v.nastaveni.oddeleni) && v.nastaveni.oddeleni.every((o) => typeof o === 'string')
     && Array.isArray(v.zarizeni) && jedinecnaId(v.zarizeni, (d) =>
-      typeof d.nazev === 'string' && typeof d.oddeleni === 'string' && typeof d.umisteni === 'string')
+      typeof d.nazev === 'string' && typeof d.oddeleni === 'string' && typeof d.umisteni === 'string'
+      && (d.CHILD_NAME === undefined || typeof d.CHILD_NAME === 'string')
+      && (d.CHILD_AGE === undefined || typeof d.CHILD_AGE === 'string'))
     && (v.spojeni === undefined || (objekt(v.spojeni) && Object.values(v.spojeni).every((s) =>
       objekt(s) && typeof s.pripojeno === 'boolean' && (s.v_rozhovoru === undefined || typeof s.v_rozhovoru === 'boolean'))))
     && (v.navstevy === undefined || (objekt(v.navstevy) && Object.entries(v.navstevy).every(([id, n]) =>

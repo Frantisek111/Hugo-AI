@@ -97,7 +97,9 @@ export const stavRoutes: FastifyPluginAsync = async (app) => {
 
   app.get('/api/stav', { onRequest: requireUzivatel }, async (request, reply) => reply
     .header('Cache-Control', 'no-store')
-    .send(snapshotProPohled(getSnapshot(), { uzivatel: request.uzivatel!, zamceno: false })));
+    .send(snapshotProPohled(getSnapshot(), {
+      uzivatel: request.uzivatel!, zamceno: false, revize_pohledu: prihlasenyZPozadavku(request)?.relace.revizePohledu,
+    })));
 
   app.get('/api/udalosti', { onRequest: requireSpojeni }, (request, reply) => {
     const sluzba = sluzbaUctu()!;
@@ -111,7 +113,9 @@ export const stavRoutes: FastifyPluginAsync = async (app) => {
     });
     const pohled = (): Pohled | null => {
       const p = sluzba.prihlaseny(token);
-      return p && !p.uzivatel.musi_zmenit_heslo ? { uzivatel: verejny(p.uzivatel), zamceno: p.relace.zamceno } : null;
+      return p && !p.uzivatel.musi_zmenit_heslo ? {
+        uzivatel: verejny(p.uzivatel), zamceno: p.relace.zamceno, revize_pohledu: p.relace.revizePohledu,
+      } : null;
     };
     const send = () => {
       const p = pohled();

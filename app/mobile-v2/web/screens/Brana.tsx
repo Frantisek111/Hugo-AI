@@ -272,10 +272,11 @@ export function Brana({ children, nadZamkem }: { children: ReactNode; nadZamkem:
     return <Stranka nadpis="Centrum zatím nemá účty" uvod="Prvního správce vytvořte na počítači HUGO Centra. Pak se tady přihlásíte svým osobním číslem." />;
   }
   if (!u.uzivatel) return <Prihlaseni />;
-  if (u.uzivatel.musi_zmenit_heslo) return u.zamceno ? <Zamek /> : <ZmenaHesla />;
+  if (u.uzivatel.musi_zmenit_heslo) return u.zamceno
+    ? <Zamek key={u.revizePohledu} /> : <ZmenaHesla key={u.revizePohledu} />;
   // Živé spojení a přivolání až po přihlášení: bez relace by server spojení jen odmítal.
   return (
-    <ToastProvider key={JSON.stringify([u.uzivatel.id, u.uzivatel.role, u.uzivatel.oddeleni, u.zamceno])}>
+    <ToastProvider key={JSON.stringify([u.revizePohledu, u.uzivatel.id, u.uzivatel.role, u.uzivatel.oddeleni, u.zamceno])}>
       <UpozorneniProvider>
         <HlidacZamku>{children}</HlidacZamku>
         {nadZamkem}

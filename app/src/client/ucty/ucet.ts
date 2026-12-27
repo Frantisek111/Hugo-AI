@@ -12,6 +12,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { UcetStav, UzivatelVerejny } from '@shared/ucty';
 import { api, ApiChyba, odebiratZmenyRelace } from '../api';
 import { nastavitNaKonecSpojeni, resetLive } from '../hooks/useLive';
+import { nastavitPohled, revizePohledu } from './pohled';
 
 export const LIMIT_NECINNOSTI_MS = 15 * 60_000;
 const HLASENI_AKTIVITY_MS = 60_000;
@@ -36,7 +37,7 @@ function set(next: Partial<UcetState>) {
 
 function otisk(s: UcetStav | null): string {
   const u = s?.uzivatel;
-  return JSON.stringify([u?.id, u?.role, u?.oddeleni, u?.musi_zmenit_heslo, s?.zamceno, s?.prvniSpusteni]);
+  return JSON.stringify([s?.revize_pohledu, u?.id, u?.role, u?.oddeleni, u?.musi_zmenit_heslo, s?.zamceno, s?.prvniSpusteni]);
 }
 
 /** Přijme nový stav; když se změnil uživatel nebo zámek, zahodí živý snapshot a otevře nové spojení. */
@@ -47,6 +48,7 @@ function prijmout(stav: UcetStav, oznameni?: string | null, novaRelace = false) 
   const vyhozen = pocatek != null && stav.uzivatel == null && oznameni === undefined;
   if (zmena) {
     const u = stav.uzivatel;
+    nastavitPohled(u ? stav.revize_pohledu : undefined);
     resetLive(!u || u.musi_zmenit_heslo ? 'odhlasen' : stav.zamceno ? 'zamceno' : 'plny');
   }
   set({
@@ -61,6 +63,7 @@ function prijmout(stav: UcetStav, oznameni?: string | null, novaRelace = false) 
 
 let nacitani: Promise<void> | null = null;
 let akce: symbol | null = null;
+let neplatnyPohled: string | undefined;
 const BEZ_UCTU: UcetStav = { prvniSpusteni: false, uzivatel: null, zamceno: false };
 
 // Při výpadku sítě mohla cookie zůstat platná i po odchodu obsluhy. Příznak v kartě může
@@ -84,6 +87,14 @@ export function obnovitUcet(): Promise<void> {
     .stav()
     .then((s) => {
       if (nacitani !== dotaz) return;
+      // Stará odpověď prostředníka nesmí znovu otevřít zneplatněnou stránku ani spustit smyčku.
+      if (s.uzivatel && neplatnyPohled && (!s.revize_pohledu || s.revize_pohledu === neplatnyPohled)) {
+        // Po dalším, samostatném ověření lze přijmout i původní účet, pokud vadný proud skončil.
+        neplatnyPohled = undefined;
+        set({ nacteno: true, nedostupny: true });
+        return;
+      }
+      neplatnyPohled = undefined;
       if (!s.uzivatel || (omezeni === 'zamceno' && s.zamceno)) omezit(null);
       // Po nezdařeném ručním zamčení si u stejného účtu vyžádáme zamčený pohled s přivoláními.
       if (omezeni === 'zamceno' && s.uzivatel?.id === state.stav?.uzivatel?.id) return ucet.zamknout();
@@ -119,12 +130,18 @@ export function useObnoveniUctu(nedostupny: boolean) {
 /** Starší čtení ani odpověď na předchozí akci nesmějí změnit uživatele pod novou obrazovkou. */
 async function zmenit(provest: () => Promise<UcetStav>, novaRelace = false) {
   const pokus = Symbol();
+  const kdo = state.stav?.uzivatel?.id;
+  const pohled = revizePohledu();
   akce = pokus;
   nacitani = null;
   try {
     const stav = await provest();
     // Po odemčení navazuje i „Jdu tam“. Nesmí pokračovat pod cizím jménem.
     if (akce !== pokus) throw new Error('Přihlášení se mezitím změnilo.');
+    if (!novaRelace && (stav.uzivatel?.id !== kdo || stav.revize_pohledu !== pohled)) {
+      zmenenyPohled();
+      throw new ApiChyba(409, { chyba: 'Přihlášení se mezitím změnilo. Zkontrolujte aktuální účet.' });
+    }
     omezit(null);
     prijmout(stav, null, novaRelace);
   } finally {
@@ -139,6 +156,19 @@ function skrytData() {
   if (s?.uzivatel && !s.zamceno) prijmout({ ...s, zamceno: true });
 }
 
+/** Při změně účtu v jiné kartě nesmí zůstat ani jméno na zámku nebo nevyřízená přivolání. */
+function zmenenyPohled(zeSnimku = false) {
+  nacitani = null;
+  akce = null;
+  // Po přerušení zápisu zámkem může pořád platit stejná veřejná revize.
+  neplatnyPohled = zeSnimku ? revizePohledu() : undefined;
+  nastavitPohled(undefined);
+  if (!zeSnimku) resetLive('odhlasen');
+  set({ nacteno: false, nedostupny: false, stav: null, oznameni: null });
+  naplanovatHlidani();
+  void obnovitUcet();
+}
+
 export const ucet = {
   async prvniSpravce(b: Parameters<typeof api.ucet.prvniSpravce>[0]) {
     await zmenit(() => api.ucet.prvniSpravce(b), true);
@@ -150,8 +180,11 @@ export const ucet = {
   /** PIN nebo heslo přihlášeného; po úspěchu se nahraje plný snapshot */
   async odemknout(b: { pin?: string; heslo?: string }) {
     const kdo = state.stav?.uzivatel?.id;
+    const pohled = revizePohledu();
     await zmenit(() => api.ucet.odemknout(b));
-    if (!kdo || state.stav?.uzivatel?.id !== kdo || state.stav.zamceno) throw new Error('Přihlášení se mezitím změnilo.');
+    if (!kdo || state.stav?.uzivatel?.id !== kdo || state.stav.zamceno || revizePohledu() !== pohled) {
+      throw new Error('Přihlášení se mezitím změnilo.');
+    }
   },
   async zamknout() {
     omezit('zamceno');
@@ -160,10 +193,12 @@ export const ucet = {
   },
   async odhlasit() {
     omezit('odhlasen');
+    // Hlavička musí patřit odcházejícímu účtu. Obrazovku skryjeme bez čekání na odpověď.
+    const odhlaseni = api.ucet.odhlasit();
     prijmout(BEZ_UCTU, null);
     try {
       await zmenit(async () => {
-        await api.ucet.odhlasit();
+        await odhlaseni;
         return BEZ_UCTU;
       });
     } catch {
@@ -259,6 +294,7 @@ function pripojitHlidani() {
 
   odebiratZmenyRelace((status) => {
     if (!state.stav?.uzivatel) return;
+    if (status === 'jinyPohled') return zmenenyPohled();
     if (status === 401) {
       nacitani = null;
       akce = null;
@@ -266,8 +302,9 @@ function pripojitHlidani() {
     } else if (!state.stav.zamceno) skrytData();
     void obnovitUcet();
   });
-  nastavitNaKonecSpojeni((zamceno) => {
-    if (zamceno) skrytData();
+  nastavitNaKonecSpojeni((duvod) => {
+    if (duvod === 'jinyPohled') return zmenenyPohled(true);
+    if (duvod === 'zamceno') skrytData();
     if (state.stav?.uzivatel) poNavratu();
   });
 }
@@ -295,6 +332,7 @@ export interface UcetPohled {
   nedostupny: boolean;
   prvniSpusteni: boolean;
   uzivatel: UzivatelVerejny | null;
+  revizePohledu?: string;
   zamceno: boolean;
   oznameni: string | null;
 }
@@ -306,6 +344,7 @@ export function useUcet(): UcetPohled {
     nedostupny: s.nedostupny,
     prvniSpusteni: s.stav?.prvniSpusteni ?? false,
     uzivatel: s.stav?.uzivatel ?? null,
+    revizePohledu: s.stav?.revize_pohledu,
     zamceno: s.stav?.zamceno ?? false,
     oznameni: s.oznameni,
   };

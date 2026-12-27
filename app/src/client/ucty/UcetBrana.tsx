@@ -159,10 +159,11 @@ export function UcetBrana({ children }: { children: ReactNode }) {
   if (!u.nacteno || u.nedostupny) return <Nacitani nedostupny={u.nedostupny} />;
   if (u.prvniSpusteni) return <PrvniSpravceObrazovka />;
   if (!u.uzivatel) return <PrihlaseniObrazovka />;
-  if (u.uzivatel.musi_zmenit_heslo) return u.zamceno ? <ZamekObrazovky /> : <PovinnaZmenaHesla key={u.uzivatel.id} />;
+  if (u.uzivatel.musi_zmenit_heslo) return u.zamceno
+    ? <ZamekObrazovky key={u.revizePohledu} /> : <PovinnaZmenaHesla key={u.revizePohledu} />;
   // Přepnutí uživatele neprojde přes přihlašovací stránku. Zahoďme i rozpracované formuláře a přepisy.
   return (
-    <Fragment key={JSON.stringify([u.uzivatel.id, u.uzivatel.role, u.uzivatel.oddeleni])}>
+    <Fragment key={JSON.stringify([u.revizePohledu, u.uzivatel.id, u.uzivatel.role, u.uzivatel.oddeleni])}>
       <HlidacZamku />
       {children}
       {u.zamceno ? <ZamekObrazovky /> : null}

@@ -53,10 +53,51 @@ afterEach(() => {
 });
 
 describe('hlídání živého spojení', () => {
+  it('při jiné revizi ukončí spojení i u poškozeného snímku', async () => {
+    const { nastavitNaKonecSpojeni } = await import('./useLive');
+    const overit = vi.fn();
+    nastavitNaKonecSpojeni(overit);
+    posledni().posli('snapshot', vychozi);
+    posledni().posli('snapshot', { revize_pohledu: '00000000-0000-4000-8000-000000000002', upozorneni: null });
+    expect(overit).toHaveBeenCalledWith('jinyPohled');
+    expect(useLive().snapshot).toBeNull();
+    expect(posledni().zavreno).toBe(true);
+  });
+
+  it.each([undefined, '00000000-0000-4000-8000-000000000002'])('nepřijme pohled jiného účtu ani po obnovení spojení (%s)', async (jiny) => {
+    const { nastavitNaKonecSpojeni, resetLive, useSseEvent } = await import('./useLive');
+    const { nastavitPohled } = await import('../ucty/pohled');
+    const revize = '00000000-0000-4000-8000-000000000001';
+    const overit = vi.fn();
+    const hlaseni = vi.fn();
+    nastavitPohled(revize);
+    nastavitNaKonecSpojeni(overit);
+    useSseEvent('upozorneni', hlaseni);
+    posledni().posli('snapshot', { ...vychozi, revize_pohledu: revize });
+    expect(useLive().spojeni).toBe('pripojeno');
+    posledni().radek('snapshot', '{');
+    await vi.advanceTimersByTimeAsync(3000);
+    const novy = posledni();
+    novy.posli('snapshot', { ...zamceny, revize_pohledu: jiny, upozorneni: [volani] });
+    novy.posli('upozorneni', zprava);
+    expect(overit).toHaveBeenLastCalledWith('jinyPohled');
+    expect(useLive().snapshot).toBeNull();
+    expect(hlaseni).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(posledni()).toBe(novy);
+    expect(novy.zavreno).toBe(true);
+    nastavitPohled(jiny);
+    resetLive('zamceno');
+    posledni().posli('snapshot', { ...zamceny, revize_pohledu: jiny });
+    expect(useLive().spojeni).toBe('pripojeno');
+  });
+
   it.each([
     ['neúplný zápis', '{'],
     ['chybějící přivolání', JSON.stringify({ ...vychozi, upozorneni: undefined })],
     ['neplatný seznam zařízení', JSON.stringify({ ...vychozi, zarizeni: [null] })],
+    ['věk místo textu', JSON.stringify({ ...vychozi, zarizeni: [{ ...medvidek('hugo-01'), CHILD_AGE: 6 }], upozorneni: [volani] })],
+    ['neplatné jméno', JSON.stringify({ ...vychozi, zarizeni: [{ ...medvidek('hugo-01'), CHILD_NAME: {} }], upozorneni: [volani] })],
     ['duplicitní medvídek', JSON.stringify({ ...vychozi, zarizeni: [medvidek('aa'), medvidek('aa')] })],
     ['chybějící oddělení', JSON.stringify({ ...vychozi, nastaveni: {} })],
     ['nejasné spojení', JSON.stringify({ ...vychozi, spojeni: { aa: { pripojeno: 'false' } } })],
@@ -107,11 +148,11 @@ describe('hlídání živého spojení', () => {
 
   it.each([true, 'ano'])('při poškozeném zamčení ihned zahodí původní pohled (%s)', async (zamceno) => {
     const { nastavitNaKonecSpojeni, resetLive } = await import('./useLive');
-    const overit = vi.fn((skryt?: boolean) => { if (skryt) resetLive('zamceno'); });
+    const overit = vi.fn((duvod?: 'zamceno' | 'jinyPohled') => { if (duvod === 'zamceno') resetLive('zamceno'); });
     nastavitNaKonecSpojeni(overit);
     posledni().posli('snapshot', { zamceno });
     expect(useLive()).toEqual({ snapshot: null, spojeni: 'odpojeno' });
-    expect(overit).toHaveBeenCalledWith(true);
+    expect(overit).toHaveBeenCalledWith('zamceno');
     expect(FalesnyEventSource.vsechny).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(3000);
     posledni().posli('snapshot', vychozi);

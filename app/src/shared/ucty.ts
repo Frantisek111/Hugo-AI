@@ -42,6 +42,9 @@
  *   POST   /api/upozorneni/:id/jdu              -> Upozorneni    (sestra svého oddělení nebo kdokoli u eskalovaného; jen volat:true)
  *                                               Zamčená relace: klient nejdřív odemkne (PIN/heslo), pak /jdu – „Jdu tam“ musí mít jméno.
  *   POST   /api/upozorneni/:id/vyreseno         body { poznamka?: string } -> Upozorneni
+ *   U již převzatého přivolání vrací /jdu i starší /prevzit 409. U vyřešeného vrátí všechny tři akce 409 bez nového zápisu.
+ *   Přihlášená stránka přikládá X-Hugo-Pohled. Při změně účtu nebo oprávnění vrátí server 409
+ *   s X-Hugo-Obnovit-Ucet: 1. Stránka skryje data a znovu načte /api/ucet/stav bez této hlavičky.
  *   Dočasné heslo: 12 znaků bez zaměnitelných (0/O, 1/l/I), zobrazí se jen v odpovědi, nikde se neloguje.
  *   Pokud musi_zmenit_heslo: všechna API kromě /api/ucet/* vrací 403 { chyba:'Nejdřív si změňte heslo.' }.
  */
@@ -72,8 +75,10 @@ export type UzivatelVerejny = z.infer<typeof VerejnyUcet>;
 export const UcetStav = z.object({
   prvniSpusteni: z.boolean(),
   uzivatel: VerejnyUcet.nullable(),
+  /** Veřejné označení aktuálního pohledu. Nepřihlašuje uživatele a nenahrazuje cookie. */
+  revize_pohledu: z.string().uuid().optional(),
   zamceno: z.boolean(),
-}).refine((s) => s.uzivatel ? !s.prvniSpusteni && s.uzivatel.aktivni : !s.zamceno);
+}).refine((s) => s.uzivatel ? !!s.revize_pohledu && !s.prvniSpusteni && s.uzivatel.aktivni : !s.zamceno && !s.revize_pohledu);
 export type UcetStav = z.infer<typeof UcetStav>;
 
 const jmeno = z.string().trim().min(2, 'Zadejte jméno a příjmení').max(80);

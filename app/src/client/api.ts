@@ -10,6 +10,7 @@ import type { Device, DevicePatch, HistoryEntry, Settings, SettingsPatch, Snapsh
 import type { StavUceni, VerzeLekci } from '@shared/uceni';
 import type { HlasOddeleni, SeznamHlasu } from '@shared/hlas';
 import type { AktivaceRodice, NovyUcetRodice, PrehledDomova, UcetRodiceSestra, Zapujcka } from '@shared/domov';
+import { hlavickyPohledu, jinyPohled, revizePohledu } from './ucty/pohled';
 
 export class ApiChyba extends Error {
   constructor(public status: number, public data: ApiError) {
@@ -22,28 +23,35 @@ export class ApiChyba extends Error {
  * Obrazovky se o změně relace dozvědí přes tyto odběry (viz ucty/ucet.ts):
  *   401 = nikdo není přihlášený (nebo uživatele deaktivovali), 423 = obrazovka je zamčená.
  */
-const naRelaci = new Set<(status: 401 | 423) => void>();
-export function odebiratZmenyRelace(fn: (status: 401 | 423) => void): () => void {
+type ZmenaRelace = 401 | 423 | 'jinyPohled';
+const naRelaci = new Set<(status: ZmenaRelace) => void>();
+export function odebiratZmenyRelace(fn: (status: ZmenaRelace) => void): () => void {
   naRelaci.add(fn);
   return () => naRelaci.delete(fn);
 }
-const oznamitRelaci = (status: 401 | 423) => naRelaci.forEach((f) => f(status));
+const oznamitRelaci = (status: ZmenaRelace) => naRelaci.forEach((f) => f(status));
 
 /** Cesty, u kterých 401/423 nic neznamená (přihlášení samo, odemčení, dotaz na stav). */
 const BEZ_OZNAMENI = /^\/api\/ucet\/(stav|prihlasit|prvni-spravce|odemknout)$/;
+const BEZ_POHLEDU = /^\/api\/ucet\/(stav|prihlasit|prvni-spravce)$/;
 
 const NEDOSTUPNE = 'HUGO Centrum neodpovídá. Zkontrolujte připojení a zkuste to znovu.';
 const NEPLATNA_ODPOVED = 'Odpověď HUGO Centra se nepodařilo načíst. Obnovte stránku a zkontrolujte stav.';
 
 async function pozadavek<T>(url: string, init: RequestInit): Promise<T> {
+  const pohled = revizePohledu();
+  const hlavicky = BEZ_POHLEDU.test(url) ? init.headers : hlavickyPohledu(init.headers);
   let res: Response;
   try {
-    res = await fetch(url, { ...init, credentials: 'same-origin', cache: 'no-store' });
+    res = await fetch(url, { ...init, headers: hlavicky, credentials: 'same-origin', cache: 'no-store' });
   } catch {
     throw new ApiChyba(0, { chyba: NEDOSTUPNE });
   }
   if (res.status === 204) return undefined as T;
-  if ((res.status === 401 || res.status === 423) && !BEZ_OZNAMENI.test(url)) oznamitRelaci(res.status);
+  if (pohled === revizePohledu()) {
+    if (jinyPohled(res)) oznamitRelaci('jinyPohled');
+    else if ((res.status === 401 || res.status === 423) && !BEZ_OZNAMENI.test(url)) oznamitRelaci(res.status);
+  }
   const data = await res.json().catch(() => undefined);
   if (!res.ok) {
     // Chybové stránky prostředníka ani interní texty Fastify do rozhraní nepatří.
@@ -54,6 +62,9 @@ async function pozadavek<T>(url: string, init: RequestInit): Promise<T> {
       : res.status === 429 ? 'Příliš mnoho pokusů. Zkuste to za chvíli.'
       : 'Požadavek se nepodařilo dokončit. Zkontrolujte stav a zkuste to znovu.';
     throw new ApiChyba(res.status, chyba && chyba !== res.statusText ? { ...data, chyba } : { chyba: nahradni });
+  }
+  if (pohled !== revizePohledu() && !BEZ_POHLEDU.test(url)) {
+    throw new ApiChyba(409, { chyba: 'Přihlášení se mezitím změnilo. Zkontrolujte aktuální účet.' });
   }
   if (data === undefined) throw new ApiChyba(res.status, { chyba: NEPLATNA_ODPOVED });
   return data as T;

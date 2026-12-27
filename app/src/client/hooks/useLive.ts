@@ -10,6 +10,7 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import type { Device, Snapshot } from '@shared/schema';
 import { hlasiZamek, platnaZmena, platnySnimek } from './snimek';
+import { revizePohledu } from '../ucty/pohled';
 
 export type Spojeni = 'pripojuji' | 'pripojeno' | 'odpojeno';
 
@@ -70,7 +71,7 @@ function prerusit(spojeni: EventSource, zamek = false) {
   const skryt = zamek && pristup === 'plny';
   if (skryt) pristup = 'zamceno';
   set({ spojeni: 'odpojeno', ...(skryt && { snapshot: null }) });
-  naKonecSpojeni?.(skryt);
+  naKonecSpojeni?.(skryt ? 'zamceno' : undefined);
 }
 
 /**
@@ -108,6 +109,12 @@ function jePripojeno(spojeni: EventSource) {
   if (source === spojeni && prijimatUdalosti) ziva(spojeni);
 }
 
+function zahoditCiziPohled() {
+  // Cookie je společná pro všechny karty. Ani zamčený pohled cizího účtu sem nepatří.
+  resetLive('odhlasen');
+  naKonecSpojeni?.('jinyPohled');
+}
+
 function connect() {
   if (source || dalsiPokus != null || pristup === 'odhlasen') return;
   const spojeni = new EventSource('/api/udalosti');
@@ -119,7 +126,12 @@ function connect() {
   spojeni.addEventListener('snapshot', (ev) => {
     if (source !== spojeni) return;
     const snapshot = precist(ev);
-    if (!platnySnimek(snapshot)) return prerusit(spojeni, hlasiZamek(snapshot));
+    if (!platnySnimek(snapshot)) {
+      if (snapshot && typeof snapshot === 'object' && 'revize_pohledu' in snapshot
+        && snapshot.revize_pohledu !== revizePohledu()) return zahoditCiziPohled();
+      return prerusit(spojeni, hlasiZamek(snapshot));
+    }
+    if (snapshot.revize_pohledu !== revizePohledu()) return zahoditCiziPohled();
     if (snapshot.zamceno) pristup = 'zamceno';
     if (pristup !== 'plny' && !snapshot.zamceno) {
       // Po návratu sítě se server o místním zámku ještě nemusel dozvědět.
@@ -157,7 +169,7 @@ function connect() {
 }
 
 /** Při výpadku nebo nesouladu zámku ověří účet přístup u serveru (ucty/ucet.ts). */
-let naKonecSpojeni: ((zamceno?: boolean) => void) | null = null;
+let naKonecSpojeni: ((duvod?: 'zamceno' | 'jinyPohled') => void) | null = null;
 export function nastavitNaKonecSpojeni(fn: typeof naKonecSpojeni): void {
   naKonecSpojeni = fn;
 }

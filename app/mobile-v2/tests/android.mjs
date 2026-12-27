@@ -173,6 +173,7 @@ const zkusebniVolani = id => ({
   umisteni: 'Pokoj 1', popis: '', citace: '', zdroj: 'medvidek', eskalovano: false, ponechat: false,
 });
 const zive = {
+  revize_pohledu: '00000000-0000-4000-8000-000000000001',
   zarizeni: [{ ...zvire, id: 'b2', nazev: 'Běla', umisteni: 'Pokoj 2', oddeleni: 'Ambulance' }, zvire],
   spojeni: { b1: { pripojeno: true, stav: 'klid' }, b2: { pripojeno: true, stav: 'klid' } },
   nastaveni: { oddeleni: ['Odběry', 'Ambulance'] }, upozorneni: [], navstevy: {},
@@ -217,7 +218,7 @@ async function oddeleni(t) {
       && (cesta === '/api/ucet/zamknout' || cesta === '/api/ucet/odemknout');
     if (zmenaZamku) api.zamceno = cesta === '/api/ucet/zamknout';
     if (cesta === '/api/ucet/stav' || zmenaZamku) return route.fulfill({ json: {
-      prvniSpusteni: false, zamceno: api.zamceno,
+      prvniSpusteni: false, revize_pohledu: zive.revize_pohledu, zamceno: api.zamceno,
       uzivatel: { ...sestra, id: api.uzivatel ?? 'demo', role: api.role, oddeleni: zive.nastaveni.oddeleni },
     } });
     if (cesta === '/api/navstevy' && route.request().url().endsWith('?stav=ceka')) {
@@ -767,7 +768,7 @@ test('Ruční zamčení potvrdí celý stav účtu a skryje oddělení', async t
   const odpoved = await potvrzeni;
   assert.equal(odpoved.request().method(), 'POST');
   assert.deepEqual(await odpoved.json(), {
-    prvniSpusteni: false, zamceno: true,
+    prvniSpusteni: false, revize_pohledu: zive.revize_pohledu, zamceno: true,
     uzivatel: { ...sestra, id: 'demo', role: 'sestra', oddeleni: zive.nastaveni.oddeleni },
   });
   assert.equal(api.zamceno, true);
@@ -778,7 +779,7 @@ test('Ruční zamčení potvrdí celý stav účtu a skryje oddělení', async t
 test('Po zamčení během prvního přihlášení je možné nejdřív odemknout', async t => {
   const { page } = await oddeleni(t);
   await page.route('**/api/ucet/stav', route => route.fulfill({ json: {
-    prvniSpusteni: false, zamceno: true,
+    prvniSpusteni: false, revize_pohledu: zive.revize_pohledu, zamceno: true,
     uzivatel: { ...sestra, id: 'nova', role: 'sestra', oddeleni: ['Odběry'], ma_pin: false, musi_zmenit_heslo: true },
   } }));
   await page.reload();
