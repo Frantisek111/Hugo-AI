@@ -7,6 +7,7 @@ let id: string;
 test.beforeAll(async () => { id = (await pripravit()).medvidek; });
 
 const navsteva = '01000000-0000-4000-8000-000000000001';
+const revizeVraceni = 'c0'.repeat(32);
 const potvrzeno = { ok: true, zprava: '' };
 const predano = { ...potvrzeno, odlozeno: false };
 
@@ -31,6 +32,7 @@ async function otevrit(page: Page, cesta = '/', vydan = true, faze: Krok | null 
   };
   const vydany: Snapshot = {
     ...volny, navstevy: { [id]: n },
+    revize_vraceni: { [id]: revizeVraceni },
     zarizeni: [{ ...volny.zarizeni[0], CHILD_NAME: n.dite_jmeno, CHILD_AGE: n.dite_vek }],
   };
   // Žádný zkoušený příkaz nepředáváme službě ani medvídkovi.
@@ -86,7 +88,7 @@ test('karta a panel čekají na tentýž poslední krok i při pomalé odpovědi
   await expect.poll(() => pokusy).toEqual([{ faze: 'hotovo', navsteva }]);
   await page.clock.fastForward(7_500);
   await expect(karta).toContainText('Čekám na potvrzení kroku „Hotovo“.');
-  await expect(karta.getByRole('button', { name: 'Odepnout pacienta' })).toHaveCount(1);
+  await expect(karta.getByRole('button', { name: 'Vrátit medvídka' })).toHaveCount(1);
   await karta.getByRole('button', { name: /Celý přepis rozhovoru/ }).click();
   const panel = page.getByRole('dialog', { name: MEDVIDEK.nazev });
   await panel.getByRole('tab', { name: 'Vyšetření' }).click();
@@ -284,15 +286,41 @@ test('vydání čeká na potvrzení i po dvojici živých změn, varování nep�
   await page.screenshot({ path: info.outputPath('karta-320.png'), animations: 'disabled' });
 });
 
+test('při neověřeném vrácení schová údaje a neodešle pokyn ani po návratu původního stavu', async ({ page }) => {
+  const { vydany } = await otevrit(page);
+  const { pokusy, odpovedet } = await podrzet(page, 'vratit');
+  odpovedet({ status: 409, json: { chyba: 'Neplatný výběr.' } });
+  const vratit = page.locator('#medvidek-' + id).getByRole('button', { name: 'Vrátit medvídka' });
+  await vratit.click();
+  const dialog = page.getByRole('dialog');
+  const potvrdit = dialog.getByRole('button', { name: 'Vrátit a smazat údaje' });
+  await expect(potvrdit).toBeEnabled();
+  await dorucitSnimek(page, { ...vydany, revize_vraceni: {} });
+  await expect(potvrdit).toBeDisabled();
+  await expect(dialog).not.toContainText('Týna');
+  await dorucitSnimek(page, vydany);
+  await expect(potvrdit).toBeDisabled();
+  await expect(dialog.getByRole('button', { name: 'Zavřít' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(vratit).toBeFocused();
+  expect(pokusy).toHaveLength(0);
+  await vratit.click();
+  await potvrdit.click();
+  await expect(dialog.getByRole('alert')).toHaveText('Neplatný výběr.');
+  await expect(potvrdit).toBeDisabled();
+  await expect(dialog).not.toContainText('Týna');
+  expect(pokusy).toEqual([{ navsteva, revize_vraceni: revizeVraceni }]);
+});
+
 for (const stav of ['odloženo', 'nejisté', 'potvrzeno']) {
   test('vrácení přes boční panel přežije změnu návštěvy, stav ' + stav, async ({ page }, info) => {
     await page.setViewportSize({ width: 320, height: 820 });
     const { volny, vydany, jina } = await otevrit(page, '/?zarizeni=' + id + '&tab=vysetreni');
     const { pokusy, odpovedet } = await podrzet(page, 'vratit');
     const panel = page.getByRole('dialog', { name: MEDVIDEK.nazev });
-    await panel.getByRole('button', { name: /Odepnout pacienta/ }).first().click();
-    await page.getByRole('button', { name: 'Odepnout a smazat údaje' }).click();
-    await expect.poll(() => pokusy).toEqual([{ navsteva }]);
+    await panel.getByRole('button', { name: /Vrátit medvídka/ }).first().click();
+    await page.getByRole('button', { name: 'Vrátit a smazat údaje' }).click();
+    await expect.poll(() => pokusy).toEqual([{ navsteva, revize_vraceni: revizeVraceni }]);
     await dorucitSnimek(page, { ...volny, navstevy: vydany.navstevy });
     await expect(page.getByText('Medvídek potvrdil smazání údajů.', { exact: false })).toHaveCount(0);
     await dorucitSnimek(page, volny);

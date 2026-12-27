@@ -39,7 +39,7 @@ test('správce: ⚙ vpravo nahoře s Dnes, Historie, Zařízení, Prezentace, Na
   await expect(page.getByRole('link', { name: 'Prezentace', exact: true })).toBeHidden();
 });
 
-test('sestra: Vydat → kroky odběru od přípravy po hotovo → Odepnout pacienta, pořád na obrazovce Medvídci', async ({ page }) => {
+test('sestra: Vydat → kroky odběru od přípravy po hotovo → Vrátit medvídka, pořád na obrazovce Medvídci', async ({ page }) => {
   await prihlasit(page, SESTRA);
   const naMedvidcich = () => expect(page).toHaveURL(url => url.origin === WEB && url.pathname === '/' && !url.hash);
 
@@ -73,8 +73,10 @@ test('sestra: Vydat → kroky odběru od přípravy po hotovo → Odepnout pacie
   await expect(prosba).toBeVisible({ timeout: 60_000 });
   await expect(karta).not.toContainText('což je');
 
-  // velké tlačítko: Začít: Příprava → Další krok: … → Hotovo → Odepnout pacienta
+  // Po posledním kroku se vrácení přesune z nabídky mezi hlavní akce.
   const hlavni = karta.getByRole('button', { name: /^(Začít|Další krok|Hotovo)/ });
+  const vratit = karta.getByRole('button', { name: 'Vrátit medvídka', exact: true });
+  await expect(vratit).toHaveCount(1);
   const videno: string[] = [];
   for (let i = 0; i < 10; i++) {
     if ((await hlavni.count()) === 0) break;
@@ -83,10 +85,10 @@ test('sestra: Vydat → kroky odběru od přípravy po hotovo → Odepnout pacie
     const box = await hlavni.boundingBox();
     expect(box?.height ?? 0, `„${text}“ musí mít aspoň 56 px`).toBeGreaterThanOrEqual(56);
     await hlavni.click();
-    // počkat přes „Posílám…“, až je velké tlačítko na dalším kroku, nebo z něj po Hotovo bylo „Odepnout pacienta“ (pak jsou na kartě dvě)
+    // Po dobu odesílání je vedlejší tlačítko pro vrácení dostupné. Konec musí potvrdit medvídek.
     await expect.poll(async () => {
       if (await hlavni.count()) { const t = (await hlavni.innerText()).trim(); return t !== text ? 'dalsi' : ''; }
-      return (await karta.getByRole('button', { name: 'Odepnout pacienta' }).count()) >= 2 ? 'konec' : '';
+      return await karta.getByText('Vyšetření je hotové', { exact: true }).isVisible() ? 'konec' : '';
     }, { timeout: 20_000 }).not.toBe('');
     await naMedvidcich();
   }
@@ -94,9 +96,17 @@ test('sestra: Vydat → kroky odběru od přípravy po hotovo → Odepnout pacie
   expect(videno.some((t) => t.startsWith('Další krok'))).toBe(true);
   expect(videno.at(-1)).toMatch(/^Hotovo/);
 
-  // Odepnout pacienta → potvrzení → medvídek zase volný
-  await karta.getByRole('button', { name: 'Odepnout pacienta' }).first().click();
-  await page.getByRole('dialog').getByRole('button', { name: /smazat údaje/ }).click();
+  await expect(vratit).toHaveCount(1);
+  expect((await vratit.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(56);
+  await vratit.click();
+  const vraceni = page.getByRole('dialog', { name: 'Vrátit medvídka „' + MEDVIDEK.nazev + '“?' });
+  await expect(vraceni.getByRole('button', { name: 'Nechat u dítěte' })).toBeFocused();
+  await expect(vraceni).toContainText('Ema, 6 let');
+  await page.keyboard.press('Enter');
+  await expect(vraceni).toHaveCount(0);
+  await expect(vratit).toBeFocused();
+  await vratit.click();
+  await vraceni.getByRole('button', { name: 'Vrátit a smazat údaje' }).click();
   await expect(page.getByText('Ema, 6 let', { exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: `Vydat: ${MEDVIDEK.nazev}` })).toBeVisible();
   await naMedvidcich();
@@ -152,7 +162,7 @@ test('sestra: nová návštěva → Pozvat rodiče → Vydat medvídka k čekaj�
 
   // úklid: medvídek zpátky volný
   await menu.getByRole('link', { name: /^Medvídci/ }).click();
-  await karta.getByRole('button', { name: 'Odepnout pacienta' }).first().click();
+  await karta.getByRole('button', { name: 'Vrátit medvídka' }).click();
   await page.getByRole('dialog').getByRole('button', { name: /smazat údaje/ }).click();
   await expect(page.getByRole('button', { name: `Vydat: ${MEDVIDEK.nazev}` })).toBeVisible();
 });

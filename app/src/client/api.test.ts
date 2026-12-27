@@ -175,6 +175,7 @@ describe('uložení nastavení medvídka', () => {
   });
   const pohled = '00000000-0000-4000-8000-000000000001';
   const navsteva = '00000000-0000-4000-8000-000000000002';
+  const revizeVraceni = '4c'.repeat(32);
   const uprava = upravaZarizeni(pred, { umisteni: 'Pokoj 2', DEFAULT_VOLUME: 0 }, navsteva);
   const po = { ...pred, umisteni: uprava.umisteni, DEFAULT_VOLUME: 0, poznamka: 'Nová poznámka' };
 
@@ -266,8 +267,8 @@ describe('uložení nastavení medvídka', () => {
     expect(vydani.zprava).not.toContain('Tajný text');
     expect(JSON.parse(sit.mock.calls[0][1].body)).toEqual({ ...req, cil: { mac: pred.mac, oddeleni: pred.oddeleni } });
     expect(sit.mock.calls[0][1].headers.get('X-Hugo-Pohled')).toBe(pohled);
-    await expect(api.vratit(pred.id, navsteva)).resolves.toEqual({ ok: true, zprava: '', odlozeno: false });
-    await expect(api.vratit(pred.id, navsteva)).resolves.toMatchObject({ odlozeno: true, zprava: expect.stringContaining('Nepředávejte') });
+    await expect(api.vratit(pred.id, navsteva, revizeVraceni)).resolves.toEqual({ ok: true, zprava: '', odlozeno: false });
+    await expect(api.vratit(pred.id, navsteva, revizeVraceni)).resolves.toMatchObject({ odlozeno: true, zprava: expect.stringContaining('Nepředávejte') });
   });
 
   it('neprohlásí vrácení za potvrzené bez výslovného výsledku, 409 zachová', async () => {
@@ -280,14 +281,14 @@ describe('uložení nastavení medvídka', () => {
     ]) {
       const sit = vi.fn().mockResolvedValueOnce(odpoved);
       vi.stubGlobal('fetch', sit);
-      await expect(api.vratit(pred.id, navsteva)).rejects.toMatchObject({
+      await expect(api.vratit(pred.id, navsteva, revizeVraceni)).rejects.toMatchObject({
         status: 0, message: expect.stringMatching(/^Centrum nepotvrdilo vrácení\./),
       });
       expect(sit).toHaveBeenCalledTimes(1);
     }
     const chyba = 'Počkejte, až medvídek potvrdí předchozí příkaz.';
     vi.stubGlobal('fetch', async () => Response.json({ chyba }, { status: 409 }));
-    await expect(api.vratit(pred.id, navsteva)).rejects.toMatchObject({ status: 409, message: chyba });
+    await expect(api.vratit(pred.id, navsteva, revizeVraceni)).rejects.toMatchObject({ status: 409, message: chyba });
   });
 
   it('neopakuje příkaz při pomalé síti ani při nedokončeném těle odpovědi', async () => {
@@ -764,20 +765,25 @@ describe('obnovení účtu na sdíleném zařízení', () => {
 });
 
 describe('česká odezva pro Centrum a mobil', () => {
+  const revize = '3b'.repeat(32);
   it('při vrácení pošle původní návštěvu, i když původně žádná nebyla', async () => {
     nastavitPohled('00000000-0000-4000-8000-000000000001');
     const fetch = vi.fn(async (_url: string, _init: RequestInit) => Response.json({ ok: true, zprava: '', odlozeno: false }));
     vi.stubGlobal('fetch', fetch);
-    await api.vratit('bruno', 'navsteva-1');
-    await api.vratit('bruno', null);
-    expect(fetch.mock.calls.map(([, options]) => options.body)).toEqual([
-      '{"navsteva":"navsteva-1"}', '{"navsteva":null}',
+    const nova = '8d'.repeat(32);
+    await api.vratit('bruno', 'navsteva-1', revize);
+    await api.vratit('bruno', null, nova);
+    await api.noveDite('bruno', 'navsteva-1', revize);
+    expect(fetch.mock.calls.map(([, options]) => JSON.parse(String(options.body)))).toEqual([
+      { navsteva: 'navsteva-1', revize_vraceni: revize },
+      { navsteva: null, revize_vraceni: nova },
+      { navsteva: 'navsteva-1', revize_vraceni: revize },
     ]);
   });
 
   it('nabídne krok při výpadku sítě pro čtení, zápis i soubor', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('Failed to fetch')));
-    for (const volat of [api.stav, () => api.noveDite('bruno', null), () => api.firmwareNahrat(new File(['test'], 'hugo.bin'))]) {
+    for (const volat of [api.stav, () => api.noveDite('bruno', null, revize), () => api.firmwareNahrat(new File(['test'], 'hugo.bin'))]) {
       await expect(volat()).rejects.toMatchObject({ status: 0, message: 'HUGO Centrum neodpovídá. Zkontrolujte připojení a zkuste to znovu.' });
     }
   });
@@ -798,7 +804,7 @@ describe('česká odezva pro Centrum a mobil', () => {
         .mockResolvedValueOnce(Response.json(data, { status: 400 }))
         .mockResolvedValueOnce(new Response('', { status: 423 }))
         .mockResolvedValueOnce(new Response('<html>')));
-      await expect(api.noveDite('bruno', null)).rejects.toMatchObject({ status: 400, message: data.chyba, data });
+      await expect(api.noveDite('bruno', null, revize)).rejects.toMatchObject({ status: 400, message: data.chyba, data });
       await expect(api.stav()).rejects.toMatchObject({ status: 423, message: 'Obrazovka je zamčená.' });
       expect(zmena).toHaveBeenCalledWith(423);
       await expect(api.stav()).rejects.toMatchObject({ message: expect.stringMatching(/^Odpověď HUGO Centra/) });

@@ -4,7 +4,7 @@ import type { PohledZarizeni } from '../lib/zarizeni';
 import type { Device } from '@shared/schema';
 import type { VydatRequest } from '@shared/udalosti';
 
-type Pokyn = { vydat: VydatRequest } | { vratit: string | null };
+type Pokyn = { vydat: VydatRequest } | { vratit: string | null; revize: string };
 type Stav = 'ceka' | 'potvrzeno' | 'odlozeno' | 'nejiste';
 export interface PredaniMedvidka {
   predat: (vybrany: Device, pokyn: Pokyn) => Promise<void>;
@@ -117,7 +117,7 @@ export function usePredani(seznam: PohledZarizeni[]): PredaniMedvidka {
 
   async function predat(vybrany: Device, pokyn: Pokyn) {
     const p = seznam.find((m) => cil(m.device) === cil(vybrany));
-    if (!p || ('vratit' in pokyn && (p.navstevaId ?? null) !== pokyn.vratit)) {
+    if (!p || ('vratit' in pokyn && (!p.revizeVraceni || p.revizeVraceni !== pokyn.revize || (p.navstevaId ?? null) !== pokyn.vratit))) {
       throw new ApiChyba(409, { chyba: 'Zkontrolujte medvídka a návštěvu na oddělení.' });
     }
     const { id } = p.device;
@@ -140,7 +140,7 @@ export function usePredani(seznam: PohledZarizeni[]): PredaniMedvidka {
       setPokusy((s) => s.map((a) => a.pokus === pokus ? { ...a, stav } : a));
     }
     try {
-      const r = 'vydat' in pokyn ? await api.vydat(id, pokyn.vydat, p.device) : await api.vratit(id, pokyn.vratit);
+      const r = 'vydat' in pokyn ? await api.vydat(id, pokyn.vydat, p.device) : await api.vratit(id, pokyn.vratit, pokyn.revize);
       dokoncit(r.odlozeno ? 'odlozeno' : 'potvrzeno');
     } catch (e) {
       if (e instanceof ApiChyba && e.status >= 400 && e.status < 500 && e.status !== 408) {

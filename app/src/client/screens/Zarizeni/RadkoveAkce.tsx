@@ -138,7 +138,7 @@ function VysetreniTlacitko({ pohled, onVysetreni }: { pohled: PohledZarizeni; on
   );
 }
 
-/** Akce na jedno kliknutí v řádku tabulky i na dlaždici: Vydat / Odepnout pacienta, Najít, hlasitost, firmware (technik). */
+/** Akce na jedno kliknutí v řádku tabulky i na dlaždici: Vydat / Vrátit medvídka, Najít, hlasitost, firmware (technik). */
 export function RadkoveAkce({ pohled, pripojeno, technik, onVydat, onVratit, onFirmware, onVysetreni, className }: RadkoveAkceProps) {
   const { device, vydan } = pohled;
   const duvod = duvodBezAktualizace(pohled);
@@ -149,8 +149,8 @@ export function RadkoveAkce({ pohled, pripojeno, technik, onVydat, onVratit, onF
       {pohled.cekaNaPredani ? (
         <span className="text-sm text-warn-ink">{duvodNedostupnosti(pohled, pripojeno)}</span>
       ) : vydan ? (
-        <Button className="min-w-[7.5rem]" icon={<RotateCcw className="h-4 w-4" />} onClick={() => onVratit(pohled)} aria-label={`Odepnout pacienta od medvídka ${device.nazev}`}>
-          Odepnout pacienta
+        <Button className="min-w-[7.5rem]" icon={<RotateCcw className="h-4 w-4" />} onClick={() => onVratit(pohled)} aria-label={`Vrátit medvídka ${device.nazev}`}>
+          Vrátit medvídka
         </Button>
       ) : !pripojeno || !lzeVydat(pohled) ? (
         <span className="text-sm text-text-muted">{duvodNedostupnosti(pohled, pripojeno)}</span>

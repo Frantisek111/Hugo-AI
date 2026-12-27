@@ -9,7 +9,7 @@
  * POST   /api/zarizeni                     body NewDeviceRequest -> Device (201)
  * PUT    /api/zarizeni/:id                 body UpravaZarizeni (změny, původní hodnoty, návštěva) -> Device
  * DELETE /api/zarizeni/:id                 -> { ok: true }
- * POST   /api/zarizeni/:id/nove-dite       body { navsteva: string | null } -> Device (starší vrácení bez čekání na medvídka)
+ * POST   /api/zarizeni/:id/nove-dite       body { navsteva: string | null, revize_vraceni: string } -> Device (bez čekání na medvídka)
  * DELETE /api/zarizeni/:id/pamet/:index    body { navsteva: string | null, revize_pameti: string } -> { ok: true }
  * DELETE /api/zarizeni/:id/pamet           stejná kontrola celého seznamu jako pro jednotlivý údaj -> { ok: true }
  *                                             Aktuální verze je v Snapshot.revize_pameti[id]. Při změně seznamu server vrací 409.
@@ -46,7 +46,9 @@
  * POST   /api/zarizeni/:id/odparovat       body { mac, puvodni: PuvodniZarizeniParovani } -> { ok: true } (správce, zruší přístup)
  * U existujícího ID vyžadují párování i odpárování v provozu přesný původní název, umístění a oddělení v puvodni.
  * POST   /api/zarizeni/:id/vydat           body VydatRequest & { cil: { mac, oddeleni } } -> PrikazVysledek s odlozeno
- * POST   /api/zarizeni/:id/vratit          -> PrikazVysledek                    (smaže dítě, paměť, přepisy, souhrn + prikaz vratit)
+ * POST   /api/zarizeni/:id/vratit          body { navsteva: string | null, revize_vraceni: string } -> PrikazVysledek
+ * Obě vrácení mažou údaje dítěte, paměť, přepisy a souhrn a odesílají příkaz vratit. Při otevření potvrzení
+ * vezměte návštěvu i Snapshot.revize_vraceni[id] ze stejného přehledu. Po 409 je nutné nové potvrzení.
  * POST   /api/zarizeni/:id/prikaz          body PrikazRequest -> PrikazVysledek (najit, zacit, ukoncit, hlasitost; restart = správce)
  * Správa firmwaru je dostupná jen místnímu správci. Bez HUGO_OTA=1 je seznam prázdný a zápis vrací 403.
  * GET    /api/firmware/prehled             -> { povoleno: boolean, soubory: FirmwareSoubor[] }

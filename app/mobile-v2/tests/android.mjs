@@ -1,6 +1,7 @@
 // Spuštění z app/ přes node --test mobile-v2/tests/android.mjs. Všechny údaje jsou smyšlené.
 import { after, before, test } from 'node:test';
 import { strict as assert } from 'node:assert';
+import { createHash } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { chromium, expect } from '@playwright/test';
 import { PORTY } from '../../e2e/porty.mjs';
@@ -181,9 +182,12 @@ const zive = {
   spojeni: { b1: { pripojeno: true, stav: 'klid' }, b2: { pripojeno: true, stav: 'klid' } },
   nastaveni: { oddeleni: ['Odběry', 'Ambulance'] }, upozorneni: [], navstevy: {},
 };
+const revize = popis => createHash('sha256').update(popis).digest('hex');
+const revizeBruna = revize('Bruno na odběrech, pokoj 1');
 const vydano = {
   ...zive, zarizeni: [{ ...zvire, CHILD_NAME: 'Tobiáš', CHILD_AGE: '6', PROCEDURE: 'ekg' }],
   navstevy: { b1: { ...navsteva, stav: 'probiha', zarizeni: 'b1' } },
+  revize_vraceni: { b1: revizeBruna },
 };
 const tlacitko = (stranka, name) => stranka.getByRole('button', { name, exact: true });
 const potvrzeno = { ok: true, zprava: '' };
@@ -735,8 +739,8 @@ test('Detail používá poslední větu ze snapshotu. Předání ani odebrání 
   assert.equal(api.cteni, 1);
 });
 
-const odpojit = 'Odepnout pacienta a smazat údaje';
-const potvrdit = 'Odepnout a smazat';
+const vratit = 'Vrátit medvídka';
+const potvrdit = 'Vrátit a smazat údaje';
 
 function spojeniBruna(stav, zmena) {
   return { ...stav, spojeni: { ...stav.spojeni, b1: { ...stav.spojeni.b1, ...zmena } } };
@@ -746,7 +750,7 @@ async function detail(t, stav = vydano) {
   const ovladani = await oddeleni(t);
   await ovladani.snapshot(stav);
   await ovladani.page.getByRole('link', { name: /Tobiáš/ }).click();
-  await expect(tlacitko(ovladani.page, odpojit)).toBeVisible();
+  await expect(tlacitko(ovladani.page, vratit)).toBeVisible();
   return ovladani;
 }
 
@@ -837,9 +841,132 @@ test('Bez platné odpovědi po vydání se pokyn neopakuje ani nepřenese na jin
   assert.equal(api.vydani.length, 0); // jediný požadavek zachytila pozastavená trasa
 });
 
+test('Vrácení na úzkém telefonu rozliší dva medvídky stejného jména a jako první nabídne bezpečnou volbu', async t => {
+  const umisteni = 'Pokoj 103, lůžko u okna naproti sesterně';
+  const nazev = 'Bruno z dětské ambulance v přízemí';
+  const dite = 'Tobiáš Maxmilián Testovací';
+  const { page, list, api } = await detail(t, {
+    ...vydano,
+    zarizeni: [{ ...vydano.zarizeni[0], CHILD_NAME: dite, nazev, umisteni }, { ...zive.zarizeni[0], nazev }],
+    navstevy: { b1: { ...vydano.navstevy.b1, dite_jmeno: dite, umisteni, nazev_zarizeni: nazev } },
+    revize_vraceni: { b1: revize(umisteni), b2: revize('Druhý Bruno') },
+  });
+  const otevrit = tlacitko(page, vratit);
+  await expect(otevrit).toHaveCount(1);
+  await otevrit.click();
+  await expect(list).toHaveAccessibleName(`Vrátit medvídka „${nazev}“?`);
+  for (const text of [dite, 'Odběry', umisteni, 'b1', 'nejde vzít zpět', 'rodiče k ní ztratí přístup',
+    'dobu uchování', 'přepisy rozhovorů a souhrn dne', 'smazání paměti', 'medvídek potvrdí smazání', 'očistěte']) {
+    await expect(list).toContainText(text);
+  }
+  await expect(list).not.toContainText(/Ambulance|Pokoj 2|b2/);
+  const nechat = tlacitko(list, 'Nechat u dítěte');
+  const smazat = tlacitko(list, potvrdit);
+  await expect(nechat).toBeFocused();
+  await expect(nechat).toBeInViewport({ ratio: 1 });
+  await expect(smazat).toBeInViewport({ ratio: 1 });
+  assert.ok(await list.locator('h2, dl, dd, p, button').evaluateAll(prvky => prvky.every(p => p.scrollWidth <= p.clientWidth + 1)));
+  await obrazovka(page, 'vraceni-kontrola-320', false);
+  await page.keyboard.press('Tab');
+  await expect(smazat).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(nechat).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(list).toHaveCount(0);
+  await expect(otevrit).toBeFocused();
+  assert.deepEqual(api.vraceni, []);
+});
+
+test('Přesun nebo nová revize stejné návštěvy zruší kontrolu a neobnoví ji ani návrat původních údajů', async t => {
+  const { page, list, snapshot, api } = await detail(t);
+  const otevrit = tlacitko(page, vratit);
+  const zprava = page.getByLabel('Text zprávy');
+  await zprava.fill('Vzkaz pro tutéž návštěvu');
+  const nova = revize('Nový snímek téže návštěvy');
+  for (const zmena of [
+    { zarizeni: [{ ...vydano.zarizeni[0], umisteni: 'Pokoj 7' }] },
+    { zarizeni: [{ ...vydano.zarizeni[0], nazev: 'Bruník' }] },
+    { revize_vraceni: { b1: nova } },
+  ]) {
+    await otevrit.click();
+    await expect(list).toContainText('Pokoj 1');
+    await snapshot({ ...vydano, ...zmena });
+    await expect(list).toHaveCount(0);
+    await snapshot(vydano);
+    await expect(page.getByText(potvrdit, { exact: true })).toHaveCount(0);
+    await expect(zprava).toHaveValue('Vzkaz pro tutéž návštěvu');
+  }
+  await otevrit.click();
+  for (const chybi of [undefined, { b2: nova }, { b1: 'x'.repeat(64) }, { b1: nova.slice(1) }]) {
+    await snapshot({ ...vydano, revize_vraceni: chybi });
+    await expect(list).toHaveCount(0);
+    await expect(otevrit).toBeDisabled();
+    await expect(page.getByText(/Chybí údaje pro vrácení/)).toBeVisible();
+  }
+  assert.deepEqual(api.vraceni, []);
+  await snapshot({ ...vydano, revize_vraceni: { b1: nova } });
+  await otevrit.click();
+  await tlacitko(list, potvrdit).click();
+  await expect(list).toHaveCount(0);
+  assert.deepEqual(api.vraceni, [{ cesta: '/api/zarizeni/b1/vratit', telo: { navsteva: navsteva.id, revize_vraceni: nova } }]);
+});
+
+test('Vrácení vyžaduje živý přehled, ne klid medvídka. Aktualizaci ani odpárování nenahradí', async t => {
+  const { page, list, snapshot, api } = await detail(t);
+  await tlacitko(page, vratit).click();
+  const smazat = tlacitko(list, potvrdit);
+  await page.evaluate(() => window.vypadek());
+  await expect(smazat).toBeDisabled();
+  await page.evaluate(() => window.otevritSpojeni());
+  await expect(smazat).toBeDisabled();
+  for (const zmena of [{ stav: 'mluví', v_rozhovoru: true }, { pripojeno: false }, { nepotvrzeno: 'vydat' }]) {
+    await snapshot(spojeniBruna(vydano, zmena));
+    await expect(smazat).toBeEnabled();
+  }
+  for (const nepotvrzeno of ['ota', 'odparovat']) {
+    await snapshot(spojeniBruna(vydano, { nepotvrzeno }));
+    await expect(smazat).toBeDisabled();
+  }
+  await snapshot(vydano);
+  await expect(smazat).toBeEnabled();
+  assert.deepEqual(api.vraceni, []);
+});
+
+test('Dvojí stisk odešle jedinou kontrolu. Ani změna pokoje neumožní další pokus před odpovědí', async t => {
+  const { page, list, snapshot, api } = await detail(t);
+  const otevrit = tlacitko(page, vratit);
+  const odeslane = [];
+  page.on('request', r => { if (r.url().endsWith('/vratit')) odeslane.push(r.postDataJSON()); });
+  await otevrit.click();
+  const smazat = tlacitko(list, potvrdit);
+  const odpoved = await pozastavit(page, '**/api/zarizeni/b1/vratit', () => smazat.evaluate(b => { b.click(); b.click(); }));
+  await expect(smazat).toBeDisabled();
+  await snapshot({ ...vydano, zarizeni: [{ ...vydano.zarizeni[0], umisteni: 'Pokoj 7' }], revize_vraceni: { b1: revize('Pokoj 7') } });
+  await expect(list).toHaveCount(0);
+  await expect(otevrit).toBeDisabled();
+  await odpoved({ status: 409, json: { chyba: 'Stará odpověď' } });
+  await expect(otevrit).toBeEnabled();
+  await expect(page.locator('body')).not.toContainText('Stará odpověď');
+  assert.deepEqual(odeslane, [{ navsteva: navsteva.id, revize_vraceni: revizeBruna }]);
+  assert.deepEqual(api.vraceni, []);
+});
+
+test('Ztracená odpověď bez změny přehledu nedovolí opakovat původní pokyn', async t => {
+  const { page, list, api } = await detail(t);
+  await tlacitko(page, vratit).click();
+  const smazat = tlacitko(list, potvrdit);
+  const odpoved = await pozastavit(page, '**/api/zarizeni/b1/vratit', () => smazat.click());
+  await odpoved({ status: 503, json: {} });
+  await expect(list.getByRole('alert')).toContainText('Smazání údajů není potvrzené.');
+  await expect(smazat).toBeDisabled();
+  await tlacitko(list, 'Zavřít').click();
+  await expect(page.getByRole('status').filter({ hasText: 'Centrum nepotvrdilo vrácení.' })).toBeVisible();
+  assert.deepEqual(api.vraceni, []);
+});
+
 test('Vrácení může přijít v přehledu před odpovědí. Čekání není potvrzené smazání', async t => {
   const { page, list, snapshot } = await detail(t, spojeniBruna(vydano, { nepotvrzeno: 'vydat' }));
-  await tlacitko(page, odpojit).click();
+  await tlacitko(page, vratit).click();
   await expect(list).toContainText('Čeká na potvrzení vydání');
   await expect(list).not.toContainText('není připojený');
   const odpoved = await pozastavit(page, '**/api/zarizeni/b1/vratit', () => tlacitko(list, potvrdit).click());
@@ -866,7 +993,7 @@ test('Vrácení může přijít v přehledu před odpovědí. Čekání není po
 
 test('Potvrzení smazání počká i na uzavření původní návštěvy v přehledu', async t => {
   const { page, list, snapshot } = await detail(t);
-  await tlacitko(page, odpojit).click();
+  await tlacitko(page, vratit).click();
   const odpoved = await pozastavit(page, '**/api/zarizeni/b1/vratit', () => tlacitko(list, potvrdit).click());
   await snapshot({ ...zive, navstevy: vydano.navstevy });
   await expect(list).toHaveCount(0);
@@ -886,7 +1013,7 @@ test('Potvrzené vrácení i ztracená odpověď zůstanou čitelné po zavřen�
   const { page, list, snapshot, api } = await detail(t);
   for (const potvrzeny of [true, false]) {
     await snapshot(vydano);
-    await tlacitko(page, odpojit).click();
+    await tlacitko(page, vratit).click();
     const odpoved = await pozastavit(page, '**/api/zarizeni/b1/vratit', () => tlacitko(list, potvrdit).click());
     await snapshot(potvrzeny ? zive : spojeniBruna(zive, { nepotvrzeno: 'vratit' }));
     await expect(list).toHaveCount(0);
@@ -904,8 +1031,8 @@ test('Potvrzené vrácení i ztracená odpověď zůstanou čitelné po zavřen�
 
 async function pozastaveneVraceni(t) {
   const { page, snapshot, api } = await detail(t);
-  await tlacitko(page, odpojit).click();
-  const list = page.getByRole('dialog', { name: 'Odepnout pacienta od medvídka Bruno?', exact: true });
+  await tlacitko(page, vratit).click();
+  const list = page.getByRole('dialog', { name: 'Vrátit medvídka „Bruno“?', exact: true });
   const smazat = tlacitko(list, potvrdit);
   const odpoved = await pozastavit(page, '**/api/zarizeni/b1/vratit', () => smazat.click());
   await expect(smazat).toBeDisabled();
@@ -937,7 +1064,7 @@ test('Zámek nahradí probíhající vrácení, pozdní potvrzení se neukáže 
   await snapshot({ ...zive, zarizeni: [], spojeni: {}, zamceno: true });
   await expect(zamek).toBeVisible();
   await bezPuvodnihoVraceni();
-  await expect(page.locator('body')).not.toContainText(/Tobiáš|držet|Odepnout pacienta/);
+  await expect(page.locator('body')).not.toContainText(/Tobiáš|držet|Vrátit medvídka/);
   await odpoved({ json: predano });
   await expect(zamek).toBeVisible();
   await bezPuvodnihoVraceni();
@@ -1027,7 +1154,7 @@ test('Najednou mění hlasitost jediný příkaz, platí poslední hlášení i 
 
 test('Při čekajícím příkazu nezamění odmítnutí za změnu návštěvy', async t => {
   const { page, list } = await detail(t);
-  await tlacitko(page, odpojit).click();
+  await tlacitko(page, vratit).click();
   const odpoved = await pozastavit(page, '**/api/zarizeni/b1/vratit', () => tlacitko(list, potvrdit).click());
   await odpoved({ status: 409, json: { chyba: 'Počkejte, až medvídek potvrdí předchozí příkaz.' } });
   await expect(page.locator('.toast')).toContainText('potvrdí předchozí příkaz');
@@ -1038,23 +1165,26 @@ test('Vrácení medvídka ověřuje původní návštěvu, odmítá konflikt a p
   const { page, list, api, snapshot } = await oddeleni(t);
   await snapshot(vydano);
   await page.getByRole('link', { name: /Tobiáš/ }).click();
-  await tlacitko(page, odpojit).click();
-  await expect(list.getByRole('heading')).toBeFocused();
+  await tlacitko(page, vratit).click();
+  await expect(tlacitko(list, 'Nechat u dítěte')).toBeFocused();
   await obrazovka(page, 'vraceni');
   await page.keyboard.press('Escape');
-  await expect(tlacitko(page, odpojit)).toBeFocused();
+  await expect(tlacitko(page, vratit)).toBeFocused();
   await page.keyboard.press('Enter');
   api.konfliktVraceni = true;
   await tlacitko(list, potvrdit).click();
   await expect(list).toHaveCount(0);
   await expect(page.locator('.toast')).toContainText('Návštěva se mezitím změnila');
-  assert.deepEqual(api.vraceni, [{ cesta: '/api/zarizeni/b1/vratit', telo: { navsteva: navsteva.id } }]);
+  assert.deepEqual(api.vraceni, [{ cesta: '/api/zarizeni/b1/vratit', telo: { navsteva: navsteva.id, revize_vraceni: revizeBruna } }]);
   api.konfliktVraceni = false;
-  await snapshot({ ...vydano, navstevy: {} });
-  await tlacitko(page, odpojit).click();
+  const bezNavstevy = revize('Bruno bez návštěvy');
+  await snapshot({ ...vydano, navstevy: {}, revize_vraceni: { b1: bezNavstevy } });
+  await tlacitko(page, vratit).click();
+  await expect(list).toContainText('Medvídek nemá aktivní návštěvu.');
+  await expect(list).not.toContainText(/Návštěva se uzavře|rodiče|Záznam o návštěvě/);
   await tlacitko(list, potvrdit).click();
   await expect(list).toHaveCount(0);
-  assert.deepEqual(api.vraceni[1].telo, { navsteva: null });
+  assert.deepEqual(api.vraceni[1].telo, { navsteva: null, revize_vraceni: bezNavstevy });
 });
 
 test('Při jiné návštěvě, změně role či výměně dítěte bez návštěvy se potvrzení i zpráva zavřou', async t => {
@@ -1069,17 +1199,17 @@ test('Při jiné návštěvě, změně role či výměně dítěte bez návště
   ];
   for (const zmena of zmeny) {
     await zprava.fill('Starý vzkaz');
-    await tlacitko(page, odpojit).click();
+    await tlacitko(page, vratit).click();
     await expect(tlacitko(list, potvrdit)).toBeVisible();
     await snapshot(zmena);
     await expect(list).toHaveCount(0);
     await expect(zprava).toHaveValue('');
   }
-  await tlacitko(page, odpojit).click();
+  await tlacitko(page, vratit).click();
   api.role = 'spravce';
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await expect(list).toHaveCount(0);
-  await expect(tlacitko(page, odpojit)).toBeVisible();
+  await expect(tlacitko(page, vratit)).toBeVisible();
   assert.deepEqual(api.vraceni, []);
 });
 
@@ -1087,14 +1217,14 @@ test('Pozdní konflikt nesmí zavřít potvrzení u dalšího dítěte', async t
   const { page, list, snapshot } = await oddeleni(t);
   await snapshot(vydano);
   await page.getByRole('link', { name: /Tobiáš/ }).click();
-  await tlacitko(page, odpojit).click();
+  await tlacitko(page, vratit).click();
   const odpoved = await pozastavit(page, '**/api/zarizeni/b1/vratit', () => tlacitko(list, potvrdit).click());
   await snapshot({
     ...vydano, zarizeni: [{ ...vydano.zarizeni[0], CHILD_NAME: 'Pavel' }],
     navstevy: { b1: { ...vydano.navstevy.b1, id: 'dalsi', dite_jmeno: 'Pavel', plan: null } },
   });
   await expect(list).toHaveCount(0);
-  await tlacitko(page, odpojit).click();
+  await tlacitko(page, vratit).click();
   await odpoved({ status: 409, json: { chyba: 'Předchozí dítě' } });
   await expect(list).toContainText('Pavel');
   await expect(tlacitko(list, potvrdit)).toBeEnabled();

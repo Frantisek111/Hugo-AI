@@ -23,6 +23,8 @@ export interface PohledZarizeni {
   cekaNaPredani?: boolean;
   /** Návštěva ze stejného snímku jako údaje dítěte pro potvrzení vrácení. */
   navstevaId?: string | null;
+  /** Ověření přístroje, místa a dítěte při otevření okna pro vrácení. */
+  revizeVraceni?: string;
   /** je právě v rozhovoru */
   vRozhovoru: boolean;
 }
@@ -36,7 +38,7 @@ export const CEKA_NA_POTVRZENI = {
 
 /** Při změně návštěvy se nesmí formuláře ani rozepsané zprávy přenést na jiné dítě. */
 export function klicPredani({ device, navstevaId }: PohledZarizeni): string {
-  return JSON.stringify([device.id, device.oddeleni, navstevaId, device.CHILD_NAME, device.CHILD_AGE]);
+  return JSON.stringify([device.id, device.mac, device.oddeleni, navstevaId, device.CHILD_NAME, device.CHILD_AGE]);
 }
 
 function stavPripojeneho(spojeni: SpojeniZarizeni): Pick<PohledZarizeni, 'stavText' | 'tone'> {
@@ -52,8 +54,9 @@ function stavPripojeneho(spojeni: SpojeniZarizeni): Pick<PohledZarizeni, 'stavTe
   }
 }
 
-export function pohledZarizeni(device: Device, snapshot: Pick<Snapshot, 'spojeni' | 'navstevy'>): PohledZarizeni {
+export function pohledZarizeni(device: Device, snapshot: Pick<Snapshot, 'spojeni' | 'navstevy' | 'revize_vraceni'>): PohledZarizeni {
   const spojeni = snapshot.spojeni?.[device.id] ?? null;
+  const revize = snapshot.revize_vraceni?.[device.id];
   const vydan = Boolean(device.CHILD_NAME || device.CHILD_AGE || device.pamet?.length || device.pas || snapshot.navstevy?.[device.id]);
 
   let stav: StavKlic;
@@ -83,6 +86,7 @@ export function pohledZarizeni(device: Device, snapshot: Pick<Snapshot, 'spojeni
   return {
     device, spojeni, stav, stavText, tone, videnoNaposled: spojeni?.posledni_kontakt ?? null, vydan,
     navstevaId: snapshot.navstevy?.[device.id]?.id ?? null,
+    revizeVraceni: typeof revize === 'string' && /^[a-f0-9]{64}$/.test(revize) ? revize : undefined,
     vRozhovoru: Boolean(spojeni?.pripojeno && spojeni.v_rozhovoru),
   };
 }

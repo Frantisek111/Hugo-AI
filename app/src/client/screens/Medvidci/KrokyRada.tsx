@@ -2,10 +2,11 @@ import { ArrowLeft, ArrowRight, Check, Undo2 } from 'lucide-react';
 import type { Krok } from '@shared/protokol';
 import { Button, cn } from '../../ui';
 import { KROK_POPIS, stavKroku } from '../../vysetreni/model';
-import { hlavniAkce, predchoziKrok, textAktualnihoKroku } from './model';
+import { type HlavniAkce, predchoziKrok, textAktualnihoKroku } from './model';
 
 export interface KrokyRadaProps {
   kroky: readonly Krok[];
+  akce: HlavniAkce;
   /** Zobrazený krok potvrzený medvídkem. */
   aktualni: Krok | null;
   /** krok právě odeslaný, ještě nepotvrzený */
@@ -59,8 +60,7 @@ function Krouzky({ kroky, aktualni }: { kroky: readonly Krok[]; aktualni: Krok |
  * Průvodce vyšetřením na kartě: kroužky a jedno velké tlačítko „Další krok: … →“ (nejdůležitější v aplikaci),
  * vedle malé „←“ o krok zpět. Krok posílá stejné api.faze jako Stepper v panelu (přes useKroky).
  */
-export function KrokyRada({ kroky, aktualni, odesilam, dostupny, chyba, onKrok, onVratit }: KrokyRadaProps) {
-  const akce = hlavniAkce(kroky, aktualni);
+export function KrokyRada({ kroky, akce, aktualni, odesilam, dostupny, chyba, onKrok, onVratit }: KrokyRadaProps) {
   const zpet = predchoziKrok(kroky, aktualni);
   const posila = odesilam != null;
 

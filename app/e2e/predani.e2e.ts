@@ -1,5 +1,6 @@
 /** Předání medvídka ve dvou oknech, s izolovanými účty a bez údajů skutečných dětí. */
 import { expect, test } from '@playwright/test';
+import type { Snapshot } from '../src/shared/schema';
 import { MEDVIDEK, SESTRA, SPRAVCE, pripravit, prihlasitUI } from './pomocnici';
 
 let id: string;
@@ -81,7 +82,7 @@ test('zastaralé potvrzení neodpojí nové dítě na stejném medvídkovi', asy
   };
   let aktivni = await vydat('Martina');
   try {
-    await page.locator('article').filter({ hasText: 'Martina' }).getByRole('button', { name: 'Odepnout pacienta' }).first().click();
+    await page.locator('article').filter({ hasText: 'Martina' }).getByRole('button', { name: 'Vrátit medvídka' }).click();
     const dialog = page.getByRole('dialog');
     await expect(dialog).toContainText('Martina');
     const puvodni = aktivni;
@@ -94,6 +95,80 @@ test('zastaralé potvrzení neodpojí nové dítě na stejném medvídkovi', asy
     expect((await (await page.request.get('/api/stav')).json()).navstevy[id].id).toBe(aktivni);
   } finally {
     await page.request.post(url + '/vratit', { data: { navsteva: aktivni } });
+  }
+});
+
+test('přesun do jiného pokoje vyžaduje novou kontrolu i u stejného dítěte', async ({ page, browser }, info) => {
+  await page.setViewportSize({ width: 320, height: 820 });
+  await prihlasitUI(page, SESTRA);
+  const druha = await browser.newPage();
+  const url = '/api/zarizeni/' + id;
+  const stav = async (): Promise<Snapshot> => (await druha.request.get('/api/stav')).json();
+  const pokoj = 'Pokoj 27 u sesterny';
+  let navsteva: string | undefined;
+  let puvodni: string | undefined;
+  try {
+    await prihlasitUI(druha, SPRAVCE);
+    await expect(druha.getByRole('heading', { name: 'Medvídci', level: 1 })).toBeVisible();
+    const r = await druha.request.post(url + '/vydat', { data: { jmeno: 'Tereza', vek: '8', vysetreni: 'odber', zacit: false } });
+    expect(r.status(), await r.text()).toBe(200);
+    const pred = await stav();
+    navsteva = pred.navstevy![id].id;
+    const revize_vraceni = pred.revize_vraceni![id];
+    expect(revize_vraceni).toMatch(/^[a-f0-9]{64}$/);
+    const d = pred.zarizeni.find((d) => d.id === id)!;
+    puvodni = d.umisteni;
+    expect(puvodni).not.toBe(pokoj);
+    await page.bringToFront();
+    const otevrit = page.locator('#medvidek-' + id).getByRole('button', { name: 'Vrátit medvídka' });
+    await otevrit.click();
+    const okno = page.getByRole('dialog');
+    const potvrdit = okno.getByRole('button', { name: 'Vrátit a smazat údaje' });
+    await expect(okno).toContainText('Tereza, 8 let');
+    await expect(okno).toContainText(d.oddeleni);
+    await expect(okno).toContainText(id);
+    await expect(potvrdit).toBeEnabled();
+    const zmena = await druha.request.put(url, { data: {
+      umisteni: pokoj, navsteva, pred_zmenou: { mac: d.mac, oddeleni: d.oddeleni, hodnoty: { umisteni: puvodni } },
+    } });
+    expect(zmena.status(), await zmena.text()).toBe(200);
+    await expect(potvrdit).toBeDisabled();
+    await expect(okno).not.toContainText('Tereza');
+    await expect(okno.getByRole('button', { name: 'Zavřít' })).toBeFocused();
+    expect((await page.request.post(url + '/vratit', { data: { navsteva, revize_vraceni } })).status()).toBe(409);
+    const po = await stav();
+    expect(po.navstevy![id].id).toBe(navsteva);
+    expect(po.revize_vraceni![id]).not.toBe(revize_vraceni);
+    await page.keyboard.press('Escape');
+    await otevrit.click();
+    await expect(okno).toContainText(pokoj);
+    await expect(potvrdit).toBeEnabled();
+    await expect(okno.getByRole('button', { name: 'Nechat u dítěte' })).toBeFocused();
+    expect(await okno.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await page.screenshot({ path: info.outputPath('overeni-vraceni-320.png'), animations: 'disabled' });
+    const odpoved = page.waitForResponse('**/api/zarizeni/*/vratit');
+    await potvrdit.click();
+    const prijato = await odpoved;
+    expect(prijato.request().postDataJSON()).toEqual({ navsteva, revize_vraceni: po.revize_vraceni![id] });
+    expect(prijato.status()).toBe(200);
+    await expect(okno).toHaveCount(0);
+    expect((await stav()).navstevy?.[id]).toBeUndefined();
+  } finally {
+    if (navsteva) {
+      const ted = await stav();
+      if (ted.navstevy?.[id]?.id === navsteva) {
+        await druha.request.post(url + '/vratit', { data: { navsteva, revize_vraceni: ted.revize_vraceni?.[id] } });
+      }
+      const po = await stav();
+      const d = po.zarizeni.find((d) => d.id === id);
+      if (puvodni !== undefined && !po.navstevy?.[id] && d?.umisteni === pokoj) {
+        const obnova = await druha.request.put(url, { data: {
+          umisteni: puvodni, navsteva: null, pred_zmenou: { mac: d.mac, oddeleni: d.oddeleni, hodnoty: { umisteni: pokoj } },
+        } });
+        expect(obnova.status()).toBe(200);
+      }
+    }
+    await druha.close();
   }
 });
 

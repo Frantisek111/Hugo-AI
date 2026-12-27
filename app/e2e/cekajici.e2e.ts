@@ -67,7 +67,7 @@ test('čekárna najde dítě bez diakritiky a při vydání zachová jeho domác
     const stav = await (await page.request.get('/api/stav')).json();
     expect(stav.navstevy[medvidek]).toMatchObject({ id, plan: { text: plan }, rodic: { pripojen: true } });
     expect(await (await page.request.get(rodic + '/navsteva', { headers })).json()).toMatchObject({ jmeno: 'Eliška', plan: { text: plan }, max: { online: true } });
-    await karta.getByRole('button', { name: 'Odepnout pacienta' }).first().click();
+    await karta.getByRole('button', { name: 'Vrátit medvídka' }).click();
     await page.getByRole('dialog').getByRole('button', { name: /smazat údaje/ }).click();
     await expect(page.getByRole('button', { name: 'Vydat: ' + MEDVIDEK.nazev })).toBeVisible();
     expect((await page.request.get(rodic + '/navsteva', { headers })).status()).toBe(401);
@@ -111,11 +111,11 @@ test('návštěva bez vyšetření zachová kontakt s rodičem bez kroků výkon
 
     await mobil.setViewportSize({ width: 320, height: 710 });
     await mobil.goto('/mobile-v2/web/#/medvidek/' + medvidek);
-    await expect(mobil.getByRole('button', { name: /Odepnout pacienta/ })).toBeEnabled();
+    await expect(mobil.getByRole('button', { name: 'Vrátit medvídka' })).toBeEnabled();
     await expect(mobil.getByText(/Bez vyšetření/).first()).toBeVisible();
     await expect(mobil.getByText(/odběr krve|zahájit vyšetření|vyšetření je hotové|vpich/i)).toHaveCount(0);
     expect(await mobil.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
-    await karta.getByRole('button', { name: 'Odepnout pacienta' }).click();
+    await karta.getByRole('button', { name: 'Vrátit medvídka' }).click();
     await page.getByRole('dialog').getByRole('button', { name: /smazat údaje/ }).click();
     await expect(page.getByRole('button', { name: 'Vydat: ' + MEDVIDEK.nazev })).toBeVisible();
     expect((await page.request.get(rodic + '/navsteva', { headers })).status()).toBe(401);

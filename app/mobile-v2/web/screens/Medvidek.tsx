@@ -293,35 +293,45 @@ function Ovladani({ p, pripojeno }: { p: PohledZarizeni; pripojeno: boolean }) {
   );
 }
 
-function VratitList({ p, navsteva, pripojeno, predat, onZavrit }: {
+type KontrolaVraceni = { navsteva: string | null; revize: string; nazev: string; umisteni: string };
+
+function VratitList({ p, kontrola, pripojeno, predat, busy, setBusy, onZavrit }: {
   p: PohledZarizeni;
-  navsteva: string | null;
+  kontrola: KontrolaVraceni;
   pripojeno: boolean;
   predat: PredaniMedvidka['predat'];
+  busy: boolean;
+  setBusy: (busy: boolean) => void;
   onZavrit: () => void;
 }) {
   const oznam = useOznam();
-  const [busy, setBusy] = useState(false);
+  const popis = useId();
+  const nechat = useId();
+  // List nejprve uloží fokus pro návrat. Enter po otevření smí pouze zrušit vrácení.
+  useEffect(() => { document.getElementById(nechat)?.focus({ preventScroll: true }); }, [nechat]);
+  const odesilam = useRef(false);
   const [chyba, setChyba] = useState('');
   const ceka = p.spojeni?.nepotvrzeno;
   // Vrácení může nahradit čekající vydání či smazání, nikoli aktualizaci nebo odpárování.
-  const lzeVratit = pripojeno && (!ceka || ceka === 'vydat' || ceka === 'vratit');
+  const lzeVratit = pripojeno && !chyba && (!ceka || ceka === 'vydat' || ceka === 'vratit');
   async function vratit() {
-    if (busy || !lzeVratit) return;
+    if (odesilam.current || busy || !lzeVratit) return;
+    odesilam.current = true;
     setBusy(true);
     setChyba('');
     try {
       // I původní stav bez návštěvy musí server porovnat s aktuálním přiřazením.
-      await predat(p.device, { vratit: navsteva });
+      await predat(p.device, { vratit: kontrola.navsteva, revize: kontrola.revize });
       onZavrit();
     } catch (e) {
       if (e instanceof ApiChyba && e.status === 409) {
         oznam({ ton: 'danger', text: e.message });
         onZavrit();
       } else {
-        setChyba(e instanceof ApiChyba ? e.message : 'Pacienta se nepodařilo odepnout.');
+        setChyba(e instanceof ApiChyba ? e.message : 'Vrácení není potvrzené. Zkontrolujte stav medvídka.');
       }
     } finally {
+      odesilam.current = false;
       setBusy(false);
     }
   }
@@ -329,20 +339,35 @@ function VratitList({ p, navsteva, pripojeno, predat, onZavrit }: {
     <List
       otevreno
       onZavrit={() => { if (!busy) onZavrit(); }}
-      nadpis={`Odepnout pacienta od medvídka ${p.device.nazev}?`}
-      popis="Návštěva se uzavře. Medvídek dostane pokyn smazat údaje dítěte. Nejde to vzít zpět."
+      nadpis={`Vrátit medvídka „${kontrola.nazev}“?`}
       pata={
-        <>
-          <Tlacitko onClick={onZavrit} disabled={busy}>Nechat u dítěte</Tlacitko>
-          <Tlacitko varianta="nebezpecne plne" nacita={busy} disabled={!lzeVratit} onClick={() => void vratit()}>Odepnout a smazat</Tlacitko>
-        </>
+        <div style={{ display: 'grid', gap: '0.5rem', minWidth: 0 }}>
+          {chyba ? <p className="pruh spojeni" role="alert">{chyba}</p>
+            : !pripojeno ? <p className="pruh spojeni" role="status">Čekám na spojení s Centrem.</p>
+            : busy ? <p role="status">Čekáme na potvrzení smazání.</p>
+            : !dostupny(p) ? <p className="muted" role="status">{duvodNedostupnosti(p, true)}.</p> : null}
+          <Tlacitko id={nechat} onClick={onZavrit} disabled={busy}>{chyba ? 'Zavřít' : 'Nechat u dítěte'}</Tlacitko>
+          <Tlacitko varianta="nebezpecne plne" aria-describedby={popis} nacita={busy} disabled={!lzeVratit} onClick={() => void vratit()}>
+            Vrátit a smazat údaje
+          </Tlacitko>
+        </div>
       }
     >
-      <p>Dítě: <b>{diteText(p.device)}</b></p>
-      <p>Po vrácení medvídka očistěte. Dokud nepotvrdí smazání údajů, nepředávejte ho dalšímu dítěti.</p>
-      {pripojeno && !dostupny(p) ? <p className="muted" role="status">{duvodNedostupnosti(p, true)}.</p> : null}
-      {!pripojeno ? <p className="pruh spojeni" role="status">Čekám na spojení s Centrem.</p> : null}
-      {chyba ? <p className="pruh spojeni" role="alert">{chyba}</p> : null}
+      <div id={popis} style={{ display: 'grid', gap: '0.75rem' }}>
+        <dl style={{ display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr)', gap: '0.25rem 0.75rem' }}>
+          <dt className="muted">Dítě</dt><dd><strong>{diteText(p.device)}</strong></dd>
+          <dt className="muted">Oddělení</dt><dd>{p.device.oddeleni || '—'}</dd>
+          {kontrola.umisteni?.trim() ? <><dt className="muted">Umístění</dt><dd>{kontrola.umisteni}</dd></> : null}
+          <dt className="muted">ID medvídka</dt><dd>{p.device.id}</dd>
+        </dl>
+        <div style={{ display: 'grid', gap: '0.5rem', fontSize: 'var(--t-s)' }}>
+          <p><strong>Vrácení nejde vzít zpět.</strong>{' '}{kontrola.navsteva
+            ? 'Návštěva se uzavře a rodiče k ní ztratí přístup. Záznam o návštěvě zůstane po nastavenou dobu uchování.'
+            : 'Medvídek nemá aktivní návštěvu.'}</p>
+          <p>Centrum smaže přepisy rozhovorů a souhrn dne. Medvídkovi pošle pokyn ke smazání paměti.</p>
+          <p>Počkejte, až medvídek potvrdí smazání. Pak ho očistěte, než ho předáte dalšímu dítěti.</p>
+        </div>
+      </div>
     </List>
   );
 }
@@ -408,7 +433,17 @@ function DetailMedvidka({ p, v, pripojeno, predani }: { p: PohledZarizeni; v: Po
   const faze = v.faze;
   const { odesilam, chyba, poslat } = useKroky(id, faze, v.navsteva?.id ?? null);
   const [vydat, setVydat] = useState(false);
-  const [vratit, setVratit] = useState<{ navsteva: string | null } | null>(null);
+  const [vratit, setVratit] = useState<KontrolaVraceni | null>(null);
+  const [vracim, setVracim] = useState(false);
+  const { nazev, umisteni } = p.device;
+  const revize = p.revizeVraceni;
+  const navsteva = v.navsteva?.id ?? null;
+  // Změna pokoje nebo revize zavře jen potvrzení. Rozpracovaná zpráva patří dál téže návštěvě.
+  const platne = vratit && vratit.revize === revize && vratit.navsteva === navsteva
+    && vratit.nazev === nazev && vratit.umisteni === umisteni;
+  useEffect(() => {
+    if (vratit && !platne) setVratit(null);
+  }, [vratit, platne]);
   const bezi = p.vydan && faze != null;
   const konec = faze != null && faze === v.kroky[v.kroky.length - 1];
   const dalsi = dalsiKrok(v.kroky, faze);
@@ -478,7 +513,13 @@ function DetailMedvidka({ p, v, pripojeno, predani }: { p: PohledZarizeni; v: Po
         <Ovladani p={p} pripojeno={pripojeno} />
 
         {p.vydan ? (
-          <Tlacitko varianta="nebezpecne" cele disabled={!pripojeno} ikona={<RotateCcw aria-hidden />} onClick={() => setVratit({ navsteva: v.navsteva?.id ?? null })}>Odepnout pacienta a smazat údaje</Tlacitko>
+          <div>
+            <Tlacitko varianta="nebezpecne" cele disabled={!pripojeno || !revize || vracim} ikona={<RotateCcw aria-hidden />}
+              onClick={() => { if (revize) setVratit({ navsteva, revize, nazev, umisteni }); }}>
+              Vrátit medvídka
+            </Tlacitko>
+            {pripojeno && !revize ? <p className="muted" role="status">Chybí údaje pro vrácení. Obnovte přehled a zkontrolujte medvídka.</p> : null}
+          </div>
         ) : null}
       </main>
 
@@ -509,7 +550,10 @@ function DetailMedvidka({ p, v, pripojeno, predani }: { p: PohledZarizeni; v: Po
       </div> : null}
 
       <VydatList otevreno={vydat} predani={predani} zarizeniId={id} oddeleni={p.device.oddeleni} onZavrit={() => setVydat(false)} />
-      {vratit ? <VratitList p={p} predat={predani.predat} navsteva={vratit.navsteva} pripojeno={pripojeno} onZavrit={() => setVratit(null)} /> : null}
+      {vratit && platne ? (
+        <VratitList p={p} predat={predani.predat} kontrola={vratit} pripojeno={pripojeno}
+          busy={vracim} setBusy={setVracim} onZavrit={() => setVratit(null)} />
+      ) : null}
     </>
   );
 }

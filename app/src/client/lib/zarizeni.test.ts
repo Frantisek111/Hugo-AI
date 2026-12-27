@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Device } from '@shared/schema';
 import type { SpojeniZarizeni } from '@shared/udalosti';
 import type { Navsteva } from '@shared/vysetreni';
-import { duvodNedostupnosti, lzeVydat, pohledZarizeni, probihaRozhovor } from './zarizeni';
+import { duvodNedostupnosti, klicPredani, lzeVydat, pohledZarizeni, probihaRozhovor } from './zarizeni';
 
 const medvidek = { id: 'm', nazev: 'Běla', CHILD_NAME: '', CHILD_AGE: '' } as Device;
 const klid = { pripojeno: true, stav: 'klid', v_rozhovoru: false } as SpojeniZarizeni;
@@ -10,6 +10,19 @@ const pohled = (zmena: Partial<SpojeniZarizeni>) =>
   pohledZarizeni(medvidek, { spojeni: { m: { ...klid, ...zmena } } });
 
 describe('Vydání medvídka', () => {
+  it('pro vrácení použije jen platné ověření vybraného medvídka ze stejného snímku', () => {
+    const revize = 'ca'.repeat(32);
+    const navstevy = { m: { id: 'puvodni' } as Navsteva };
+    const vybrany = pohledZarizeni(medvidek, { navstevy, revize_vraceni: { m: revize, jiny: '01'.repeat(32) } });
+    expect(vybrany).toMatchObject({ navstevaId: 'puvodni', revizeVraceni: revize });
+    for (const m of ['', revize.toUpperCase(), revize + '1', revize.slice(1)]) {
+      expect(pohledZarizeni(medvidek, { navstevy, revize_vraceni: { m, jiny: revize } }).revizeVraceni).toBeUndefined();
+    }
+    expect(pohledZarizeni(medvidek, { navstevy }).revizeVraceni).toBeUndefined();
+    const novy = pohledZarizeni({ ...medvidek, mac: '02:00:00:00:00:02' }, { navstevy });
+    expect(klicPredani(vybrany)).not.toBe(klicPredani(novy));
+  });
+
   it('vyžaduje potvrzený klid a aktuální spojení medvídka', () => {
     expect(lzeVydat(pohled({}))).toBe(true);
     expect(lzeVydat(pohled({ pripojeno: false }))).toBe(false);
