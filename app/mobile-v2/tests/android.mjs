@@ -887,18 +887,49 @@ test('Potvrzené vrácení i ztracená odpověď zůstanou čitelné po zavřen�
   assert.equal(api.vraceni.length, 0);
 });
 
-test('Po změně párování ani po zamčení se pozdní potvrzení vrácení neukáže', async t => {
-  const { page, list, snapshot, api } = await detail(t);
-  for (const zamek of [false, true]) {
-    await tlacitko(page, odpojit).click();
-    const odpoved = await pozastavit(page, '**/api/zarizeni/b1/vratit', () => tlacitko(list, potvrdit).click());
-    api.zamceno = zamek;
-    await snapshot(zamek ? { ...zive, zarizeni: [], zamceno: true }
-      : { ...vydano, zarizeni: [{ ...vydano.zarizeni[0], mac: '02:00:00:00:00:04' }] });
+async function pozastaveneVraceni(t) {
+  const { page, snapshot, api } = await detail(t);
+  await tlacitko(page, odpojit).click();
+  const list = page.getByRole('dialog', { name: 'Odepnout pacienta od medvídka Bruno?', exact: true });
+  const smazat = tlacitko(list, potvrdit);
+  const odpoved = await pozastavit(page, '**/api/zarizeni/b1/vratit', () => smazat.click());
+  await expect(smazat).toBeDisabled();
+  async function bezPuvodnihoVraceni() {
     await expect(list).toHaveCount(0);
-    await odpoved({ json: predano });
-    await expect(page.locator('body')).not.toContainText('Medvídek potvrdil smazání');
+    // Ani skryté tlačítko nesmí zůstat v DOM. Samotný zámek má rovněž roli dialog.
+    await expect(page.getByText(potvrdit, { exact: true })).toHaveCount(0);
+    await expect(page.locator('body')).not.toContainText(/Medvídek potvrdil smazání|Nyní ho očistěte|Čekáme na aktualizaci přehledu/);
+    assert.equal(api.vraceni.length, 0); // jediný požadavek zachytila pozastavená trasa
   }
+  return { page, snapshot, api, odpoved, bezPuvodnihoVraceni };
+}
+
+test('Změna samotné MAC zavře probíhající vrácení a pozdní potvrzení se nevrátí ani s původním párováním', async t => {
+  const { page, snapshot, odpoved, bezPuvodnihoVraceni } = await pozastaveneVraceni(t);
+  await snapshot({ ...vydano, zarizeni: [{ ...vydano.zarizeni[0], mac: '02:00:00:00:00:04' }] });
+  await bezPuvodnihoVraceni();
+  await odpoved({ json: predano });
+  await bezPuvodnihoVraceni();
+  await snapshot(zive);
+  await expect(page.getByText('Medvídek je volný')).toBeVisible();
+  await bezPuvodnihoVraceni();
+});
+
+test('Zámek nahradí probíhající vrácení, pozdní potvrzení se neukáže ani po odemčení', async t => {
+  const { page, snapshot, api, odpoved, bezPuvodnihoVraceni } = await pozastaveneVraceni(t);
+  const zamek = page.getByRole('dialog', { name: 'Obrazovka je zamčená', exact: true });
+  api.zamceno = true;
+  await snapshot({ ...zive, zarizeni: [], spojeni: {}, zamceno: true });
+  await expect(zamek).toBeVisible();
+  await bezPuvodnihoVraceni();
+  await expect(page.locator('body')).not.toContainText(/Tobiáš|držet|Odepnout pacienta/);
+  await odpoved({ json: predano });
+  await expect(zamek).toBeVisible();
+  await bezPuvodnihoVraceni();
+  await page.evaluate(stav => window.poPripojeni(stav), zive);
+  for (const cislo of '9356') await tlacitko(zamek, cislo).tap();
+  await expect(page.getByText('Medvídek je volný')).toBeVisible();
+  await bezPuvodnihoVraceni();
 });
 
 test('Vyšetření se rozběhne a skončí jen podle nahlášeného kroku', async t => {
