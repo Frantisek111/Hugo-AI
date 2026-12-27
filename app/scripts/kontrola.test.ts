@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { sestavitVydani } from '../src/server/provoz/vydani.js';
 
 const app = fileURLToPath(new URL('../', import.meta.url));
 const vzor = fs.readFileSync(path.join(app, 'data/nastaveni.example.yaml'), 'utf8');
@@ -21,8 +22,12 @@ function priprav(t: TestContext, prvni = false) {
   for (const jmeno of ['node_modules', 'src']) fs.symlinkSync(fs.realpathSync(path.join(app, jmeno)), cesta(jmeno), 'junction');
   vloz('package.json', '{"type":"module"}');
   vloz('scripts/kontrola.ts', fs.readFileSync(path.join(app, 'scripts/kontrola.ts'), 'utf8'));
-  vloz('dist/index.html', '<html></html>');
-  vloz('dist/mobile-v2/web/index.html', '<html></html>');
+  const vystupy = ['index.html', 'mobile-v2/web/index.html', 'assets/web.js', 'assets/web.css', 'assets/pozdeji.js'];
+  for (const soubor of [...vystupy, 'favicon.svg', 'hugo-logo.svg', 'hugo-logo-dark.svg']) {
+    vloz('dist/' + soubor, 'test');
+  }
+  const vydani = sestavitVydani(cesta('dist'), vystupy);
+  vloz('dist/vydani.json', JSON.stringify(vydani));
   vloz('relay/cesty.json', '{}');
   vloz('firmware-ref/config.h.reference', '// vzor');
   vloz('data/nastaveni.example.yaml', vzor);
@@ -40,11 +45,13 @@ function priprav(t: TestContext, prvni = false) {
     const zakaz = () => process.exit(90);
     net.Server.prototype.listen = net.Socket.prototype.connect = globalThis.fetch = zakaz;
     fs.writeFileSync = fs.appendFileSync = fs.renameSync = fs.mkdirSync = fs.unlinkSync = zakaz;
-    const cist = fs.readFileSync;
-    fs.readFileSync = (jmeno, ...args) => {
-      if (/(uzivatele.json|zarizeni.yaml|historie.log|navstevy.jsonl)$/.test(String(jmeno))) zakaz();
-      return cist(jmeno, ...args);
-    };
+    for (const metoda of ['readFileSync', 'openSync']) {
+      const cist = fs[metoda];
+      fs[metoda] = (jmeno, ...args) => {
+        if (/(uzivatele.json|zarizeni.yaml|historie.log|navstevy.jsonl)$/.test(String(jmeno))) zakaz();
+        return cist(jmeno, ...args);
+      };
+    }
     syncBuiltinESMExports();
   `);
   function spust(kod: number, env: Record<string, string> = {}) {
@@ -60,7 +67,7 @@ function priprav(t: TestContext, prvni = false) {
     assert.equal(vysledek.status, kod, vystup);
     return vystup;
   }
-  return { cesta, vloz, spust };
+  return { cesta, vloz, spust, vydani };
 }
 
 test('první instalace načte vzory bez založení dat a účtů', (t) => {
@@ -100,10 +107,29 @@ test('obě chybějící rozhraní a shodné porty ohlásí najednou', (t) => {
   fs.rmSync(cesta('dist'), { recursive: true });
   fs.unlinkSync(cesta('firmware-ref/config.h.reference'));
   const vystup = spust(1, { HUGO_API_PORT: '3001' });
-  assert.match(vystup, /dist\/index.html/);
-  assert.match(vystup, /mobile-v2\/web/);
+  assert.match(vystup, /CHYBA.*počítač nebo telefon.*npm run build/);
   assert.match(vystup, /firmware-ref/);
   assert.match(vystup, /shodují/);
+});
+
+test('odhalí stejně dlouhou změnu odložené stránky a po obnově přijme celé vydání', (t) => {
+  const { spust, vloz, cesta } = priprav(t, true);
+  const soubor = 'dist/assets/pozdeji.js';
+  vloz(soubor, 'jine');
+  assert.match(spust(1), /CHYBA.*npm run build/);
+  assert.equal(fs.readFileSync(cesta(soubor), 'utf8'), 'jine');
+  vloz(soubor, 'test');
+  spust(0);
+  assert.ok(!fs.existsSync(cesta('data/zarizeni.yaml')));
+});
+
+test('nesáhne přes neplatný soupis do účtů a neprozradí obsah ani soukromou cestu', (t) => {
+  const { spust, vloz, vydani } = priprav(t);
+  vydani.soubory[0].cesta = '../data/uzivatele.json';
+  vloz('dist/vydani.json', JSON.stringify(vydani));
+  assert.match(spust(1), /CHYBA.*npm run build/);
+  vloz('dist/vydani.json', '{' + soukrome);
+  assert.match(spust(1), /CHYBA.*npm run build/);
 });
 
 test('služba SQL nevyhrazuje port 47811, ale Centrum a brána jej nesmějí sdílet', (t) => {

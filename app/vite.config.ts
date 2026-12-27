@@ -2,7 +2,9 @@ import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import { parse } from 'dotenv';
 import { fileURLToPath } from 'node:url';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { sestavitVydani } from './src/server/provoz/vydani.js';
 
 function nastaveni() {
   try {
@@ -32,7 +34,15 @@ export function pristupPresProxy(host: string, protistrana: string | undefined, 
 }
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), {
+    name: 'hugo-vydani',
+    apply: 'build',
+    writeBundle({ dir }, bundle) {
+      if (!dir) throw new Error('Chybí výstupní složka webu Centra.');
+      const vydani = sestavitVydani(dir, Object.keys(bundle));
+      writeFileSync(path.join(dir, 'vydani.json'), JSON.stringify(vydani) + '\n', { flag: 'wx' });
+    },
+  }],
   // Vite jinak samo vyhledává .env a .env.local v kořeni aplikace.
   envDir: testy ? cesta('./src/testy') : undefined,
   build: {
