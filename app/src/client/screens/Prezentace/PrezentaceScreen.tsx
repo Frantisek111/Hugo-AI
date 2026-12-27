@@ -14,10 +14,10 @@ import { BEZ_SPOJENI, useLive, vypadek } from '../../hooks/useLive';
 import { useRole } from '../../hooks/useRole';
 import { detiText, pohledZarizeni } from '../../lib/zarizeni';
 import { useUcet } from '../../ucty/ucet';
-import { Button, EmptyState, Select, SkeletonRows } from '../../ui';
+import { Button, EmptyState, Select, SkeletonRows, StatusDot } from '../../ui';
 import { slozitVysetreni } from '../../vysetreni/useVysetreni';
 import { kartaUpozorneni, novaPrivolani } from './model';
-import { Plocha } from './Plocha';
+import { Plocha, stavPrezentace } from './Plocha';
 import { KartaDole, Zablesk } from './Volani';
 
 const PARAM = 'medvidek';
@@ -199,9 +199,11 @@ function Vyber({ snapshot, idcka, onSpustit, onZpet, children }: VyberProps) {
   const moznosti = idcka.map((id) => {
     const d = snapshot!.zarizeni.find((x) => x.id === id)!;
     const p = pohledZarizeni(d, snapshot!);
-    const popis = [d.umisteni, p.vydan ? detiText(d) : '', p.stav === 'offline' ? 'offline' : p.stav === 'neznamy' ? 'nespárovaný' : 'online'].filter(Boolean).join(', ');
-    return { value: id, label: `${d.nazev} (${popis})` };
+    const stav = stavPrezentace(p);
+    const popis = [d.umisteni, p.vydan ? detiText(d) : '', stav.text].filter(Boolean).join(', ');
+    return { value: id, label: `${d.nazev} (${popis})`, stav };
   });
+  const vybranyStav = moznosti.find((m) => m.value === platna)?.stav;
 
   return (
     <main className="flex min-h-dvh flex-col items-center justify-center gap-[1.5rem] bg-bg p-[2rem] text-[1.4rem] text-text">
@@ -220,10 +222,18 @@ function Vyber({ snapshot, idcka, onSpustit, onZpet, children }: VyberProps) {
               if (platna) onSpustit(platna);
             }}
           >
-            <label className="flex flex-col gap-[0.5rem] font-semibold">
-              Medvídek
-              <Select ariaLabel="Medvídek" value={platna} onChange={setVolba} options={moznosti} className="[&_select]:min-h-[3.8rem] [&_select]:text-[1.4rem] [&_select]:font-normal" />
-            </label>
+            <div className="flex min-w-0 flex-col gap-[0.5rem]">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                <label htmlFor="prezentace-medvidek" className="font-semibold">Medvídek</label>
+                {/* Nativní výběr dlouhou volbu zkrátí. Stav se musí vejít i na více řádků. */}
+                {vybranyStav && (
+                  <span role="status" className="min-w-0 max-w-full [overflow-wrap:anywhere]">
+                    <StatusDot tone={vybranyStav.tone} text={vybranyStav.text} />
+                  </span>
+                )}
+              </div>
+              <Select id="prezentace-medvidek" value={platna} onChange={setVolba} options={moznosti} className="min-w-0 [&_select]:min-h-[3.8rem] [&_select]:text-ellipsis [&_select]:text-[1.4rem] [&_select]:font-normal" />
+            </div>
             <div className="flex flex-wrap gap-[1rem]">
               <Button type="submit" variant="primary" icon={<MonitorPlay className="h-[1.6rem] w-[1.6rem]" />} className="min-h-[3.8rem] px-[1.5rem] text-[1.6rem]">
                 Spustit prezentaci
