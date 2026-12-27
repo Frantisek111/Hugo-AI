@@ -10,9 +10,10 @@ import { Device, type HistoryEntry, type Settings, type SettingsPatch, type Snap
 import { z } from 'zod';
 import type { StavUceni, VerzeLekci } from '@shared/uceni';
 import type { HlasOddeleni, SeznamHlasu } from '@shared/hlas';
-import type { AktivaceRodice, NovyUcetRodice, PrehledDomova, UcetRodiceSestra, Zapujcka } from '@shared/domov';
+import type { CilZapujcky, NovyUcetRodice, UcetRodiceSestra, Zapujcka } from '@shared/domov';
 import { hlavickyPohledu, jinyPohled, revizePohledu } from './ucty/pohled';
 import { potvrzenaUprava } from './lib/upravaZarizeni';
+import { aktivaceRodice, potvrzenaZapujcka, prehledDomova, zalozenyUcet } from './lib/potvrzeniDomova';
 import { cekajiciNavstevy, pozvankaRodice, uzavrenaNavsteva, zalozenaNavsteva } from './lib/potvrzeniNavstev';
 
 export class ApiChyba extends Error {
@@ -297,8 +298,10 @@ async function potvrzenyZapis<T>(
     return potvrzeni;
   } catch (error) {
     if (error instanceof ApiChyba && error.status >= 400 && error.status < 500 && error.status !== 408) throw error;
-    if (error instanceof ApiChyba && error.status === 503 && url.endsWith('/rodic')
-      && error.message === 'Přístup pro rodiče není nastavený. Požádejte správce Centra.') throw error;
+    if (error instanceof ApiChyba && error.status === 503 && method === 'POST'
+      && (url.endsWith('/rodic') || url.startsWith('/api/domov/ucty') || url.endsWith('/domov'))
+      && (error.message === 'Přístup pro rodiče není nastavený. Požádejte správce Centra.'
+        || error.message === 'Spojení s aplikací rodičů se přerušilo. Zkuste to po obnovení spojení.')) throw error;
     throw nejiste();
   }
 }
@@ -455,18 +458,40 @@ export const api = {
         (raw) => uzavrenaNavsteva(raw, id), signal),
   },
   domov: {
-    prehled: (signal: AbortSignal) => call<PrehledDomova>('GET', '/api/domov', undefined, signal),
-    vytvorit: (udaje: NovyUcetRodice, signal: AbortSignal) => call<UcetRodiceSestra>('POST', '/api/domov/ucty', udaje, signal),
-    aktivace: ({ id, revize }: UcetRodiceSestra, signal: AbortSignal) =>
-      call<AktivaceRodice>('POST', `/api/domov/ucty/${e(id)}/aktivace`, { revize }, signal),
+    prehled: async (signal: AbortSignal) => {
+      const data = await sLhutou(
+        (s) => call<unknown>('GET', '/api/domov', undefined, s, 200),
+        10_000, () => new ApiChyba(408, { chyba: 'Centrum neodpovědělo včas.' }), signal,
+      );
+      const stav = prehledDomova(data);
+      if (!stav) throw new ApiChyba(200, { chyba: 'Účty rodičů a zápůjčky se nepodařilo ověřit.' });
+      return stav;
+    },
+    vytvorit: (udaje: NovyUcetRodice, signal: AbortSignal) =>
+      potvrzenyZapis('POST', '/api/domov/ucty', udaje, 20_000,
+        'Centrum nepotvrdilo založení účtu. Než založíte další, zkontrolujte seznam účtů rodičů.',
+        (raw) => zalozenyUcet(raw, udaje), signal),
+    aktivace: (u: UcetRodiceSestra, signal: AbortSignal) =>
+      potvrzenyZapis('POST', `/api/domov/ucty/${e(u.id)}/aktivace`, { revize: u.revize }, 20_000,
+        'Centrum nepotvrdilo nový kód. Kód zatím nepředávejte. Zkontrolujte přístup z telefonu rodiče.',
+        (raw) => aktivaceRodice(raw, u), signal),
     odhlasit: ({ id, revize }: UcetRodiceSestra, signal: AbortSignal) =>
-      call<{ ok: true }>('POST', `/api/domov/ucty/${e(id)}/odhlasit`, { revize }, signal),
+      potvrzenyZapis('POST', `/api/domov/ucty/${e(id)}/odhlasit`, { revize }, 20_000,
+        'Centrum nepotvrdilo zrušení přístupu. Zkontrolujte stav telefonu v přehledu.', jenPotvrzeni, signal),
     smazat: ({ id, revize }: UcetRodiceSestra, signal: AbortSignal) =>
-      call<{ ok: true }>('DELETE', `/api/domov/ucty/${e(id)}`, { revize }, signal),
-    pujcit: (id: string, ucet: UcetRodiceSestra, den: string, signal: AbortSignal) =>
-      call<Zapujcka>('POST', `/api/zarizeni/${e(id)}/domov`, { ucet: ucet.id, revize: ucet.revize, do: den }, signal),
+      potvrzenyZapis('DELETE', `/api/domov/ucty/${e(id)}`, { revize }, 20_000,
+        'Centrum nepotvrdilo smazání účtu. Zkontrolujte seznam účtů rodičů.', jenPotvrzeni, signal),
+    pujcit: async ({ id, mac, oddeleni }: CilZapujcky & { id: string }, ucet: UcetRodiceSestra, den: string, signal: AbortSignal) => {
+      if (!mac || !oddeleni || oddeleni !== ucet.oddeleni || ucet.zarizeni || !ucet.pripojen || ucet.zamceno_do) {
+        throw new ApiChyba(409, { chyba: 'Před předáním zkontrolujte účet a vyberte spárovaného medvídka ze stejného oddělení.' });
+      }
+      return potvrzenyZapis('POST', `/api/zarizeni/${e(id)}/domov`, { ucet: ucet.id, revize: ucet.revize, do: den, cil: { mac, oddeleni } }, 20_000,
+        'Centrum nepotvrdilo zápůjčku. Medvídka zatím nepředávejte. Zkontrolujte přehled zápůjček.',
+        (raw) => potvrzenaZapujcka(raw, id, ucet, den), signal);
+    },
     vratit: (id: string, { ucet, od }: Zapujcka, signal: AbortSignal) =>
-      call<{ ok: true }>('POST', `/api/zarizeni/${e(id)}/domov/konec`, { ucet, od }, signal),
+      potvrzenyZapis('POST', `/api/zarizeni/${e(id)}/domov/konec`, { ucet, od }, 20_000,
+        'Centrum nepotvrdilo vrácení. Před dalším použitím medvídka zkontrolujte přehled zápůjček.', jenPotvrzeni, signal),
   },
   /* FÁZE 5 – Výsledky */
   stahnoutCsv,

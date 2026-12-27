@@ -5,11 +5,11 @@
  *   GET    /api/domov                              -> PrehledDomova (oddělení relace, bez kódů)
  *   GET    /api/domov/ucty                         -> UcetRodiceSestra[]
  *   POST   /api/domov/ucty           NovyUcetRodice -> UcetRodiceSestra
- *   POST   /api/domov/ucty/:id/aktivace { revize } -> AktivaceRodice (nový jednorázový kód na 72 h)
+ *   POST   /api/domov/ucty/:id/aktivace { revize } -> PotvrzeniAktivaceRodice (nový jednorázový kód na 72 h)
  *   POST   /api/domov/ucty/:id/odhlasit { revize } -> { ok } (telefon musí znovu aktivovat)
  *   DELETE /api/domov/ucty/:id          { revize } -> { ok } (až po vrácení medvídka)
  *   GET    /api/domov/zapujcky                     -> Record<idZarizeni, Zapujcka>
- *   POST   /api/zarizeni/:id/domov   { ucet, revize, do } -> Zapujcka
+ *   POST   /api/zarizeni/:id/domov   { ucet, revize, do, cil } -> PotvrzeniZapujcky
  *   POST   /api/zarizeni/:id/domov/konec { ucet, od } -> { ok } (až po potvrzení smazání paměti medvídkem)
  *
  * RODIČ (veřejně jen přes bránu 3001 / relay, Authorization: Bearer <token>):
@@ -44,6 +44,12 @@ export interface NovyUcetRodice {
   dite: string;
 }
 
+/** Párování a oddělení v okamžiku výběru medvídka v Centru. */
+export interface CilZapujcky {
+  mac: string;
+  oddeleni: string;
+}
+
 export interface Zapujcka {
   nazev: string;
   oddeleni: string;
@@ -60,6 +66,11 @@ export interface Zapujcka {
   od: string;
   /** ISO, do kdy (konec dne) */
   do: string;
+}
+
+/** Pouze odpověď na předání. V přehledu je ID klíčem seznamu zápůjček. */
+export interface PotvrzeniZapujcky extends Zapujcka {
+  zarizeni: string;
 }
 
 export interface UcetRodiceSestra extends NovyUcetRodice {
@@ -91,6 +102,11 @@ export interface AktivaceRodice {
   vyprsi: string;
   /** obsah QR: adresa centra, kód a typ (aplikace pozná aktivaci od pozvánky k návštěvě) */
   qr: { url: string; kod: string; typ: 'domov' };
+}
+
+/** ID potvrzuje sestře vybraný účet. Do QR pro rodiče nepatří. */
+export interface PotvrzeniAktivaceRodice extends AktivaceRodice {
+  ucet: string;
 }
 
 export interface PrihlaseniDomov {

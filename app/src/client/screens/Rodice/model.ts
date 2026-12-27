@@ -31,6 +31,12 @@ export function popisUctu(u: UcetRodiceSestra, stav: PrehledDomova) {
   return [u.jmeno, u.dite, u.oddeleni, rozliseniUctu(stav.ucty)(u)].filter(Boolean).join(' · ');
 }
 
+/** Stejné číslo samo o sobě nestačí k přiřazení pozdější odpovědi k rodině v otevřeném okně. */
+export function stejnaRodina(puvodni: UcetRodiceSestra, ted: UcetRodiceSestra | undefined) {
+  return ted?.id === puvodni.id && ted.oddeleni === puvodni.oddeleni && ted.jmeno === puvodni.jmeno
+    && ted.dite === puvodni.dite && ted.vytvoreno === puvodni.vytvoreno && ted.zarizeni === puvodni.zarizeni;
+}
+
 export function pristupRodicu(stav: PrehledDomova['pristup']) {
   return stav === 'pripojeno' || stav === 'zkouska';
 }
@@ -63,6 +69,7 @@ export function rozpis(stav: PrehledDomova, oddeleni: string, dotaz: string) {
 }
 
 export function proRodinu(pohledy: PohledZarizeni[], oddeleni: string, stav: PrehledDomova) {
-  return pohledy.filter((p) => p.device.oddeleni === oddeleni && !stav.zapujcky[p.device.id] && lzeVydat(p))
+  return pohledy.filter((p) => oddeleni && p.device.oddeleni === oddeleni && p.device.mac
+    && !Object.hasOwn(stav.zapujcky, p.device.id) && lzeVydat(p))
     .sort((a, b) => a.device.nazev.localeCompare(b.device.nazev, 'cs', { numeric: true }));
 }

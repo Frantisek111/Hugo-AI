@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
-import { disk, klic, uloziste } from './nativni';
+import { disk, klic, klicenka, krok, oznameni, pristupKOznameni, secureStore, uloziste, zpozdeni } from './nativni';
 import { dokoncitKrok, nacist, smazatVse, ulozitLekci, ulozitPlan, ulozitZnovu, ziskat, zmenit } from '../src/store/store';
+import { smazatTelefon } from '../src/net/soukromi';
 
 beforeEach(async () => { await smazatVse(); });
 
@@ -68,27 +69,252 @@ test('selhání čtení nepřepíše data a chybný zápis lze zopakovat', async
   await nacist();
   t.mock.method(uloziste, 'setItem', async () => { throw new Error('disk'); }, { times: 1 });
   zmenit(() => ({ vysetreni: 'odber' }));
-  await nacistPoZapisu();
+  await krok();
   assert.equal(ziskat().chybaUlozeni, 'zapis');
   await ulozitZnovu();
   assert.equal(ziskat().chybaUlozeni, null);
   assert.equal(JSON.parse(disk.get(klic)!).vysetreni, 'odber');
 });
 
-const nacistPoZapisu = () => new Promise<void>((resolve) => setImmediate(resolve));
-
 test('opožděný zápis po smazání znovu nevytvoří stav', async (t) => {
-  let dokoncit!: () => void;
-  const cekani = new Promise<void>((resolve) => { dokoncit = resolve; });
+  const zapis = zpozdeni<void>();
   t.mock.method(uloziste, 'setItem', async (k: string, v: string) => {
-    await cekani;
+    await zapis.ceka;
     disk.set(k, v);
   });
   dokoncitKrok('odber', 'priprava');
-  await nacistPoZapisu();
+  await krok();
   const smazani = smazatVse();
-  dokoncit();
+  zapis.vyresit();
   await smazani;
   assert.equal(disk.has(klic), false);
   assert.deepEqual(ziskat().nalepky, []);
+});
+
+test('dvojí spuštění čte jednou, po 12 s počká na pokyn a pozdní návštěvu už neobnoví', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const pozde = zpozdeni<string>();
+  const ulozeno = JSON.stringify({
+    domov: 'dite', vysetreni: 'ekg', hotovo: { ekg: ['priprava'] },
+    rozdelano: { ekg: { krok: 'nalepky', karta: 'hra' } }, nalepky: ['ekg:priprava'],
+  });
+  disk.set(klic, ulozeno);
+  let pocet = 0;
+  t.mock.method(uloziste, 'getItem', async () => ++pocet === 1 ? pozde.ceka : disk.get(klic) ?? null);
+  const prvni = nacist();
+  assert.equal(nacist(), prvni);
+  await krok();
+  t.mock.timers.tick(11_999);
+  await krok();
+  assert.equal(ziskat().chybaUlozeni, null);
+  t.mock.timers.tick(1);
+  await prvni;
+  assert.equal(ziskat().chybaUlozeni, 'cteni');
+  await ulozitZnovu();
+  assert.equal(pocet, 1);
+  const znovu = nacist();
+  assert.equal(ziskat().nacteno, false);
+  zmenit(() => ({ domov: 'rodic' }));
+  await znovu;
+  assert.equal(pocet, 2);
+  assert.equal(ziskat().chybaUlozeni, null);
+  assert.equal(ziskat().rozdelano.ekg?.karta, 'hra');
+  assert.deepEqual(ziskat().nalepky, ['ekg:priprava']);
+  const aktualni = ziskat();
+  pozde.vyresit(JSON.stringify({
+    navsteva: { jmeno: 'Ema', vysetreni: 'odber' }, sdileni: true, vazba: 'stara', domovCache: {},
+  }));
+  await krok();
+  assert.equal(ziskat(), aktualni);
+  assert.equal(ziskat().navsteva, null);
+  assert.equal(disk.get(klic), ulozeno);
+});
+
+test('opožděné odmítnutí čtení po úspěšném opakování nezamkne uložený postup', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const pozde = zpozdeni<string>();
+  disk.set(klic, JSON.stringify({ hvezdy: 2 }));
+  t.mock.method(uloziste, 'getItem', () => pozde.ceka, { times: 1 });
+  const prvni = nacist();
+  await krok();
+  t.mock.timers.tick(12_000);
+  await prvni;
+  await nacist();
+  pozde.odmitnout(new Error('úložiště'));
+  await krok();
+  assert.equal(ziskat().chybaUlozeni, null);
+  assert.equal(ziskat().hvezdy, 2);
+});
+
+test('odmítnutí čtení neumožní uložit prázdný profil ani sdílet starou návštěvu', async (t) => {
+  const ulozeno = JSON.stringify({
+    navsteva: { jmeno: '', vysetreni: 'odber' }, sdileni: true, vazba: 'navsteva', hvezdy: 1,
+  });
+  disk.set(klic, ulozeno);
+  t.mock.method(uloziste, 'getItem', async () => { throw new Error('úložiště'); }, { times: 1 });
+  await nacist();
+  assert.equal(ziskat().chybaUlozeni, 'cteni');
+  assert.equal(ziskat().sdileni, false);
+  zmenit(() => ({ domov: 'rodic' }));
+  await ulozitZnovu();
+  assert.equal(disk.get(klic), ulozeno);
+  await nacist();
+  assert.equal(ziskat().sdileni, true);
+  assert.equal(ziskat().hvezdy, 1);
+});
+
+test('novější krok a potvrzené smazání mají přednost před probíhajícím čtením', async (t) => {
+  for (const smazat of [false, true]) {
+    const pozde = zpozdeni<string>();
+    t.mock.method(uloziste, 'getItem', () => pozde.ceka, { times: 1 });
+    const pokus = nacist();
+    await krok();
+    if (smazat) await smazatVse();
+    else dokoncitKrok('odber', 'priprava');
+    pozde.vyresit(JSON.stringify({ navsteva: { jmeno: 'Ema', vysetreni: 'ekg' } }));
+    await pokus;
+    await krok();
+    assert.equal(ziskat().navsteva, null);
+    assert.deepEqual(ziskat().hotovo.odber, smazat ? [] : ['priprava']);
+    assert.equal(disk.has(klic), !smazat);
+  }
+});
+
+test('zaseknuté čištění starých jmen nezpřístupní profil a nové čtení nepředběhne zápis', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  disk.set(klic, JSON.stringify({ domovCache: { jmeno: 'Ema' }, hotovo: { odber: ['priprava'] } }));
+  const zapis = zpozdeni<void>();
+  const cteni = t.mock.method(uloziste, 'getItem');
+  t.mock.method(uloziste, 'setItem', async (k: string, v: string) => {
+    await zapis.ceka;
+    disk.set(k, v);
+  });
+  const prvni = nacist();
+  await krok();
+  t.mock.timers.tick(12_000);
+  await prvni;
+  assert.equal(ziskat().chybaUlozeni, 'cteni');
+  assert.deepEqual(ziskat().hotovo.odber, []);
+  const dalsi = nacist();
+  await krok();
+  assert.equal(cteni.mock.callCount(), 1);
+  zapis.vyresit();
+  await dalsi;
+  assert.equal(cteni.mock.callCount(), 2);
+  assert.deepEqual(ziskat().hotovo.odber, ['priprava']);
+  assert.doesNotMatch(disk.get(klic)!, /domovCache|Ema/);
+});
+
+test('čekání na frontu má limit i pro zápis a smazání, ani pozdní dokončení neohlásí úspěch', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const zapis = zpozdeni<void>();
+  const cteni = t.mock.method(uloziste, 'getItem');
+  t.mock.method(uloziste, 'setItem', async (k: string, v: string) => {
+    await zapis.ceka;
+    disk.set(k, v);
+  });
+  dokoncitKrok('odber', 'priprava');
+  await krok();
+  t.mock.timers.tick(12_000);
+  await krok();
+  assert.equal(ziskat().chybaUlozeni, 'zapis');
+  const pokus = nacist();
+  t.mock.timers.tick(12_000);
+  await pokus;
+  assert.equal(ziskat().chybaUlozeni, 'cteni');
+  const mazani = smazatTelefon();
+  t.mock.timers.tick(12_000);
+  assert.equal(await mazani, false);
+  assert.equal(ziskat().nacteno, false);
+  zapis.vyresit();
+  await krok();
+  assert.equal(cteni.mock.callCount(), 0);
+  assert.equal(ziskat().nacteno, false);
+  assert.equal(disk.has(klic), false);
+  assert.equal(await smazatTelefon(), true);
+  assert.equal(ziskat().nacteno, true);
+});
+
+test('při pomalém mazání klíčenky zůstane postup po 12 s zamčený až do výslovného opakování', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const pozde = zpozdeni<void>();
+  const klicDomova = 'hugo_domov_token';
+  klicenka.set(klicDomova, 'puvodni');
+  const mazani = t.mock.method(secureStore, 'deleteItemAsync', async (k: string) => {
+    if (k === klicDomova) await pozde.ceka;
+    klicenka.delete(k);
+  });
+  let vysledek: boolean | undefined;
+  const prvni = smazatTelefon().then((ok) => { vysledek = ok; });
+  await krok();
+  t.mock.timers.tick(11_999);
+  await krok();
+  assert.equal(vysledek, undefined);
+  assert.equal(ziskat().nacteno, false);
+  t.mock.timers.tick(1);
+  await prvni;
+  assert.equal(vysledek, false);
+  assert.equal(klicenka.get(klicDomova), 'puvodni');
+  pozde.vyresit();
+  await krok();
+  assert.equal(mazani.mock.callCount(), 2);
+  assert.equal(klicenka.has(klicDomova), false);
+  await nacist();
+  zmenit(() => ({ domov: 'dite' }));
+  await ulozitZnovu();
+  assert.equal(ziskat().nacteno, false);
+  assert.equal(ziskat().domov, null);
+  assert.equal(disk.has(klic), false);
+  assert.equal(await smazatTelefon(), true);
+  assert.equal(ziskat().nacteno, true);
+});
+
+for (const metoda of ['cancelAllScheduledNotificationsAsync', 'dismissAllNotificationsAsync'] as const) {
+  test(`čekání na ${metoda} lze opakovat bez souběžného mazání nové návštěvy`, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const pozde = zpozdeni<void>();
+    const upozorneni = t.mock.method(pristupKOznameni, metoda, async () => {
+      await pozde.ceka;
+      oznameni.length = 0;
+    });
+    const odstraneni = t.mock.method(uloziste, 'removeItem');
+    const klice = t.mock.method(secureStore, 'deleteItemAsync');
+    const prvni = smazatTelefon();
+    await krok();
+    t.mock.timers.tick(12_000);
+    assert.equal(await prvni, false);
+    assert.equal(ziskat().nacteno, false);
+
+    const dalsi = smazatTelefon();
+    assert.equal(await smazatTelefon(), false);
+    await krok();
+    assert.equal(ziskat().nacteno, false);
+    assert.equal(upozorneni.mock.callCount(), 1);
+    assert.equal(odstraneni.mock.callCount(), 1);
+    assert.equal(klice.mock.callCount(), 2);
+    pozde.vyresit();
+    assert.equal(await dalsi, true);
+    assert.equal(ziskat().nacteno, true);
+
+    klicenka.set('hugo_rodic_token', 'novy');
+    oznameni.push('nové');
+    dokoncitKrok('ekg', 'priprava');
+    await krok();
+    t.mock.timers.tick(12_000);
+    await krok();
+    assert.equal(klicenka.get('hugo_rodic_token'), 'novy');
+    assert.deepEqual(oznameni, ['nové']);
+    assert.deepEqual(JSON.parse(disk.get(klic)!).hotovo.ekg, ['priprava']);
+    assert.equal(upozorneni.mock.callCount(), 1);
+    klicenka.clear();
+    oznameni.length = 0;
+  });
+}
+
+test('po chybě při rušení oznámení zůstane postup zamčený i po dokončení ostatních operací', async (t) => {
+  t.mock.method(pristupKOznameni, 'cancelAllScheduledNotificationsAsync', () => { throw new Error('telefon'); }, { times: 1 });
+  assert.equal(await smazatTelefon(), false);
+  assert.equal(ziskat().nacteno, false);
+  assert.equal(await smazatTelefon(), true);
+  assert.equal(ziskat().nacteno, true);
 });

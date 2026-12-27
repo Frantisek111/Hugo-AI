@@ -5,6 +5,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useSyncExternalStore } from 'react';
 import { textPlanu, type Plan, type Vysetreni } from '../content/procedures';
 import { jeObjekt, jeVysetreni, obnovitStav, type RozdelanaLekce, type RozdelanyPlan } from './obnova';
+import { sLimitem } from './spusteni';
 
 export interface Navsteva {
   jmeno: string;
@@ -79,32 +80,42 @@ let stav: Stav = prazdne();
 const posluchaci = new Set<() => void>();
 let zapis = Promise.resolve();
 let revize = 0;
+let cteni: Promise<void> | undefined;
+let mazani = false;
 const oznamit = () => posluchaci.forEach((p) => p());
+const zamceno = () => mazani || stav.chybaUlozeni === 'cteni' || (!stav.nacteno && !!cteni);
 
 // Zapisujeme ihned po změně karty. Pořadí platí i pro „Smazat vše“ a chyby disku.
-export function ulozitZnovu() {
-  if (stav.chybaUlozeni === 'cteni') return zapis; // nepřepsat nečitelná data prázdným postupem
-  const { nacteno: _n, chybaUlozeni: _ch, navsteva, ...zbytek } = stav;
+function zapsat(s: Stav, cislo: number) {
+  const { nacteno: _n, chybaUlozeni: _ch, navsteva, ...zbytek } = s;
   // Jméno a termín patří k rodičovskému přístupu. Učební postup je k obnovení nepotřebuje.
-  const data = { ...zbytek, navsteva: navsteva && !stav.demo ? { jmeno: '', vysetreni: navsteva.vysetreni } : null };
-  const cislo = ++revize;
-  zapis = zapis.then(async () => {
+  const data = { ...zbytek, navsteva: navsteva && !s.demo ? { jmeno: '', vysetreni: navsteva.vysetreni } : null };
+  const ulozeni = zapis.then(() => {
     if (cislo !== revize) return;
-    let chyba: Stav['chybaUlozeni'] = null;
-    try {
-      await AsyncStorage.setItem(KLIC, JSON.stringify(data));
-    } catch {
-      chyba = 'zapis';
-    }
-    if (cislo === revize && chyba !== stav.chybaUlozeni) {
-      stav = { ...stav, chybaUlozeni: chyba };
-      oznamit();
-    }
+    return AsyncStorage.setItem(KLIC, JSON.stringify(data));
   });
-  return zapis;
+  zapis = ulozeni.catch(() => {});
+  return ulozeni;
+}
+
+export async function ulozitZnovu() {
+  if (zamceno()) return;
+  cteni = undefined;
+  const cislo = ++revize;
+  let chyba: Stav['chybaUlozeni'] = null;
+  try {
+    await sLimitem(zapsat(stav, cislo));
+  } catch {
+    chyba = 'zapis';
+  }
+  if (cislo === revize && stav.chybaUlozeni !== 'cteni' && chyba !== stav.chybaUlozeni) {
+    stav = { ...stav, chybaUlozeni: chyba };
+    oznamit();
+  }
 }
 
 export function zmenit(fn: (s: Stav) => Partial<Stav>) {
+  if (zamceno()) return;
   stav = { ...stav, ...fn(stav) };
   oznamit();
   void ulozitZnovu();
@@ -112,33 +123,73 @@ export function zmenit(fn: (s: Stav) => Partial<Stav>) {
 
 export const ziskat = () => stav;
 
-export async function nacist() {
-  const cislo = revize;
-  try {
-    await zapis;
-    const raw = await AsyncStorage.getItem(KLIC);
-    if (cislo !== revize) return;
-    const data: unknown = raw === null ? {} : JSON.parse(raw);
-    stav = obnovitStav(data, prazdne());
-    // Starší verze ukládala jména a schránku rodiče k dětskému postupu.
-    if (jeObjekt(data) && ('domovCache' in data || (jeObjekt(data.hugoDoma) && 'jmeno' in data.hugoDoma)
-      || (jeObjekt(data.navsteva) && (data.navsteva.jmeno || data.navsteva.cas || data.navsteva.vek)))) {
-      await ulozitZnovu();
+async function precist(aktualni: () => boolean) {
+  await zapis;
+  if (!aktualni()) return;
+  const raw = await AsyncStorage.getItem(KLIC);
+  if (!aktualni()) return;
+  const data: unknown = raw === null ? {} : JSON.parse(raw);
+  const novy = obnovitStav(data, prazdne());
+  // Starší verze ukládala jména a schránku rodiče k dětskému postupu.
+  if (jeObjekt(data) && ('domovCache' in data || (jeObjekt(data.hugoDoma) && 'jmeno' in data.hugoDoma)
+    || (jeObjekt(data.navsteva) && (data.navsteva.jmeno || data.navsteva.cas || data.navsteva.vek)))) {
+    try {
+      await zapsat(novy, revize);
+    } catch {
+      novy.chybaUlozeni = 'zapis';
     }
-  } catch {
-    if (cislo !== revize) return;
-    stav = { ...stav, nacteno: true, chybaUlozeni: 'cteni' };
   }
-  oznamit();
+  return novy;
 }
 
-export async function smazatVse() {
-  ++revize;
-  stav = { ...prazdne(), nacteno: true };
+export function nacist(): Promise<void> {
+  if (mazani) return Promise.resolve();
+  if (cteni) return cteni;
+  // Opakování po vypršení má stejnou revizi disku, ale jiné čtení.
+  const cislo = revize;
+  const aktualni = (): boolean => cteni === pokus && cislo === revize;
+  const pokus: Promise<void> = sLimitem(precist(aktualni)).then(
+    (novy) => {
+      if (aktualni() && novy) stav = novy;
+    },
+    () => {
+      if (aktualni()) stav = { ...stav, nacteno: true, chybaUlozeni: 'cteni' };
+    },
+  ).finally(() => {
+    if (!aktualni()) return;
+    cteni = undefined;
+    oznamit();
+  });
+  cteni = pokus;
+  if (stav.chybaUlozeni === 'cteni') {
+    stav = { ...stav, nacteno: false, chybaUlozeni: null };
+    oznamit();
+  }
+  return pokus;
+}
+
+/** Zamkneme postup ihned. Odemknout ho smí až volající po potvrzení všech částí smazání. */
+export async function zahajitSmazani() {
+  const cislo = ++revize;
+  cteni = undefined;
+  mazani = true;
+  stav = prazdne();
   const smazani = zapis.then(() => AsyncStorage.removeItem(KLIC));
   zapis = smazani.catch(() => {});
   oznamit();
   await smazani;
+  return function potvrdit() {
+    if (!mazani || revize !== cislo) return false;
+    mazani = false;
+    stav = { ...stav, nacteno: true };
+    oznamit();
+    return true;
+  };
+}
+
+export async function smazatVse() {
+  const potvrdit = await sLimitem(zahajitSmazani());
+  if (!potvrdit()) throw new Error('Smazání už není aktuální');
 }
 
 function odebirat(p: () => void) {

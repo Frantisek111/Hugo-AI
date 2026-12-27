@@ -1,29 +1,39 @@
 import { useState } from 'react';
-import type { UcetRodiceSestra, Zapujcka } from '@shared/domov';
+import type { CilZapujcky, UcetRodiceSestra, Zapujcka } from '@shared/domov';
 import { api } from '../../api';
 import { usePohledy } from '../../hooks/usePohledy';
 import { Button, Dialog, Field, Select, TextInput, useToast } from '../../ui';
-import { ceskyDen, popisUctu, pristupRodicu, proRodinu } from './model';
+import { Kontrola } from './Kontrola';
+import { ceskyDen, popisUctu, pristupRodicu, proRodinu, stejnaRodina } from './model';
 import { type OknoDomova, useZapis } from './useDomov';
 
 /** Identita účtu i původní zápůjčky se předává z řádku, ne z poslední aktualizace na pozadí. */
-export function Predani({ ucet, zapujcka, stav, overeno, obnovit, zavrit }: OknoDomova & {
+export function Predani({ ucet, zapujcka, stav, overeno, obnovit, zavrit, kontrola }: OknoDomova & {
   ucet: UcetRodiceSestra;
   zapujcka?: Zapujcka;
 }) {
   const { pohledy } = usePohledy();
   const volni = proRodinu(pohledy, ucet.oddeleni, stav);
-  const [id, setId] = useState('');
+  const [cil, setCil] = useState<CilZapujcky & { id: string }>();
+  const id = cil?.id ?? '';
   const [den, setDen] = useState(stav.vychoziDo);
   const [prevzato, setPrevzato] = useState(false);
   const toast = useToast();
-  const { provest, chyba, ukladam } = useZapis(obnovit);
+  const { provest, chyba, nejiste, ukladam } = useZapis(obnovit);
   const ucetTed = stav.ucty.find((u) => u.id === ucet.id);
   const pujceny = ucet.zarizeni ? stav.zapujcky[ucet.zarizeni] : undefined;
-  const vybrany = volni.find((p) => p.device.id === id);
-  const nesouhlasi = ucetTed?.revize !== ucet.revize || (zapujcka && (pujceny?.od !== zapujcka.od || pujceny.ucet !== ucet.id));
+  const aktualni = pohledy.find((p) => p.device.id === id)?.device;
+  const jinyCil = cil && (aktualni?.mac !== cil.mac || aktualni.oddeleni !== cil.oddeleni);
+  const vybrany = !jinyCil && volni.find((p) => p.device.id === id);
+  const nesouhlasi = !stejnaRodina(ucet, ucetTed) || ucetTed?.revize !== ucet.revize
+    || (zapujcka && (pujceny?.od !== zapujcka.od || pujceny.ucet !== ucet.id || pujceny.do !== zapujcka.do));
+
+  if (nejiste) return <Kontrola text={nejiste} kontrola={kontrola} />;
+  if (!ukladam && nesouhlasi) return <Kontrola zmena kontrola={kontrola}
+    text="Účet nebo zápůjčka se mezitím změnily. Zkontrolujte aktuální údaje v přehledu." />;
+  if (!ukladam && jinyCil) return <Kontrola zmena kontrola={kontrola}
+    text="Párování nebo oddělení se mezitím změnilo. Zkontrolujte medvídka a vyberte ho znovu." />;
   const duvod = !overeno ? 'Stav se nepodařilo ověřit. Počkejte na obnovení spojení s Centrem.'
-    : nesouhlasi ? 'Účet nebo zápůjčka se mezitím změnily. Zavřete okno a zkontrolujte přehled.'
     : zapujcka ? !pujceny?.online ? 'Připojte medvídka k Centru. Bez potvrzení o smazání paměti zůstane zapůjčený.'
       : !pujceny.pripraven ? 'Počkejte, až bude medvídek v klidu.' : ''
     : !pristupRodicu(stav.pristup) ? 'Přístup pro rodiče není dostupný. Počkejte na obnovení spojení.'
@@ -45,8 +55,8 @@ export function Predani({ ucet, zapujcka, stav, overeno, obnovit, zavrit }: Okno
     if (zapujcka && ucet.zarizeni) {
       const zarizeni = ucet.zarizeni;
       void provest((signal) => api.domov.vratit(zarizeni, zapujcka, signal), hotovo);
-    } else if (vybrany && !ucet.zarizeni) {
-      void provest((signal) => api.domov.pujcit(id, ucet, den, signal), hotovo);
+    } else if (cil && vybrany && !ucet.zarizeni) {
+      void provest((signal) => api.domov.pujcit(cil, ucet, den, signal), hotovo);
     }
   }
 
@@ -77,12 +87,18 @@ export function Predani({ ucet, zapujcka, stav, overeno, obnovit, zavrit }: Okno
           <Field label="Medvídek">
             <Select value={vybrany ? id : ''} disabled={ukladam || !volni.length || Boolean(nesouhlasi)}
               options={volni.map(({ device: d }) => ({ value: d.id, label: [d.nazev, d.umisteni, d.id].filter(Boolean).join(' · ') }))}
-              placeholder="Vyberte medvídka" onChange={setId} />
+              placeholder="Vyberte medvídka" onChange={(volba) => {
+                const d = volni.find((p) => p.device.id === volba)?.device;
+                setCil(d && { id: d.id, mac: d.mac, oddeleni: d.oddeleni });
+              }} />
           </Field>
           <Field label="Vrátit do" error={chybaDne}>
             <TextInput className="min-w-0" type="date" lang="cs" min={stav.dnes} value={den} disabled={ukladam} onChange={(e) => setDen(e.target.value)} />
           </Field>
-          <p className="text-sm text-text-muted">Medvídka předejte až po potvrzení. I po uplynutí termínu ho bude nutné vrátit na oddělení.</p>
+          {vybrany && <p className="font-medium [overflow-wrap:anywhere]">
+            {vybrany.device.nazev} · {id}{!chybaDne && <> · vrátit do <time dateTime={den}>{ceskyDen(den)}</time></>}
+          </p>}
+          <p className="text-sm text-text-muted">Počkejte na potvrzení zápůjčky. I po uplynutí termínu bude potřeba medvídka vrátit na oddělení.</p>
         </>
       )}
       {ukladam ? <p role="status">Čekáme, až medvídek potvrdí smazání paměti…</p>
