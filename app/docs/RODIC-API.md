@@ -10,7 +10,7 @@ Přesné dvojice metod a cest uvádí [seznam pro tunel](../relay/cesty.json). N
 
 ## Návštěva na oddělení
 
-Termín není povinný. V okně **Nová návštěva** otevřete **Přidat termín**. Datum i čas zadejte podle hodin na oddělení v Česku. Před uložením zkontrolujte i den v týdnu. Při jarní změně času nelze zadat hodinu, která se přeskočí. Na podzim u opakované hodiny určete, zda jde o první výskyt v letním čase, nebo o druhý v zimním čase.
+Termín není povinný. V okně **Nová návštěva** otevřete **Přidat termín**. Datum vyberte v kalendáři nebo zadejte číselně, například `06052027` pro 6. května 2027. Čas zadejte podle hodin na oddělení v Česku. Před uložením zkontrolujte i den v týdnu. Při jarní změně času nelze zadat hodinu, která se přeskočí. Na podzim u opakované hodiny určete, zda jde o první výskyt v letním čase, nebo o druhý v zimním čase.
 
 Centrum posílá v poli `cas` jednoznačný okamžik v UTC. Například 25. října 2026 ve 2.30 v letním čase odpovídá `2026-10-25T00:30:00.000Z`, v zimním čase `2026-10-25T01:30:00.000Z`. Čekárna, výběr návštěvy při vydání medvídka i přehled pro rodiče používají pásmo `Europe/Prague` bez ohledu na nastavení telefonu.
 

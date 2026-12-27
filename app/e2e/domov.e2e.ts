@@ -7,6 +7,11 @@ import { MEDVIDEK, ODDELENI, SESTRA, dorucitSnimek, pripravit, prihlasitUI, ridi
 let id: string;
 test.beforeAll(async () => { id = (await pripravit()).medvidek; });
 
+const ceskyDen = (iso: string) => {
+  const [rok, mesic, den] = iso.split('-');
+  return Number(den) + '. ' + Number(mesic) + '. ' + rok;
+};
+
 const prehled = async (page: Page): Promise<PrehledDomova> => (await page.request.get('/api/domov')).json();
 const tlacitko = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
 
@@ -66,10 +71,23 @@ test('zápůjčka přes aktivovaný telefon končí až potvrzeným vrácením m
     await okno.getByLabel('Medvídek', { exact: true }).selectOption(id);
     const stav = await prehled(page);
     const termin = okno.getByLabel('Vrátit do');
-    await expect(termin).toHaveValue(stav.vychoziDo);
-    await termin.fill('2020-03-29');
+    await expect(termin).toHaveValue(ceskyDen(stav.vychoziDo));
+    await termin.fill('29. 3. 2020');
     await expect(pujcit).toBeDisabled();
-    await termin.fill(stav.vychoziDo);
+    await termin.fill('31. 4. 2026');
+    await expect(termin).toHaveAccessibleDescription('Doplňte platné datum vrácení.');
+    await expect(pujcit).toBeDisabled();
+    await termin.fill(ceskyDen(stav.dnes));
+    const kalendar = tlacitko(page, 'Kalendář vrácení');
+    await kalendar.click();
+    const volba = page.getByRole('dialog', { name: 'Vyberte datum' });
+    await expect(volba).toBeVisible();
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('Enter');
+    await expect(volba).toHaveCount(0);
+    await expect(termin).toHaveValue(ceskyDen(stav.dnes));
+    await expect(kalendar).toBeFocused();
+    await termin.fill(ceskyDen(stav.vychoziDo));
     expect(await okno.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
     const prikaz = page.waitForRequest((r) => r.url().endsWith('/api/zarizeni/' + id + '/domov'));
     await pujcit.click();

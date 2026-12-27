@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useState } from 'react';
 import { ScrollText } from 'lucide-react';
 import { z } from 'zod';
 import { LIMIT_ZAZNAMU, ZaznamCinnosti, type AkceCinnosti } from '@shared/ucty';
@@ -7,8 +7,10 @@ import { SpravceBrana } from '../../components/SpravceBrana';
 import { StazeniCsv } from '../../components/StazeniCsv';
 import { useLive } from '../../hooks/useLive';
 import { datumCas } from '../../lib/format';
+import { isoDatum } from '../../lib/termin';
+import { Datum } from '../../ui/Datum';
 import { useUcet } from '../../ucty/ucet';
-import { Badge, Banner, Button, EmptyState, Field, Select, SkeletonRows, Table, TextInput, type Column, type Tone } from '../../ui';
+import { Badge, Banner, Button, EmptyState, Field, Select, SkeletonRows, Table, type Column, type Tone } from '../../ui';
 
 const AKCE_POPIS: Record<AkceCinnosti, { text: string; tone: Tone }> = {
   prihlaseni: { text: 'Přihlášení', tone: 'neutral' },
@@ -79,10 +81,11 @@ const Lide = z.array(z.object({
   jmeno: z.string(), osobni_cislo: z.string().min(1),
 })).refine((lide) => new Set(lide.map((u) => u.id)).size === lide.length);
 const oznaceni = (u: { jmeno: string; osobni_cislo: string }) => `${u.jmeno} (${u.osobni_cislo})`;
-const Datum = z.string().date();
+// Jen výslovně prázdné pole zruší hranici. Dokud je datum neúplné, neukážeme ani předchozí řádky.
+const hranice = (text: string) => text === '' ? '' : isoDatum(text);
 const den = (datum: string) => new Date(datum + 'T12:00:00').toLocaleDateString('cs-CZ');
 const limit = LIMIT_ZAZNAMU.toLocaleString('cs-CZ');
-type Vyber = { od: string | null; do: string | null; uzivatel: string };
+type Vyber = { od: string; do: string; uzivatel: string };
 const VSE: Vyber = { od: '', do: '', uzivatel: '' };
 
 function obdobi({ od, do: doD }: FiltrZaznamu) {
@@ -192,26 +195,23 @@ async function nacistLidi(signal: AbortSignal) {
 
 function Filtry({ vyber, zmenit }: { vyber: Vyber; zmenit: (v: Vyber) => void }) {
   const { data: lide, chyba, znovu } = useNacteni(nacistLidi);
-  const { od, do: doD, uzivatel } = vyber;
+  const { uzivatel } = vyber;
+  const od = hranice(vyber.od);
+  const doD = hranice(vyber.do);
   const filtr = useMemo(() => ({ od: od || undefined, do: doD || undefined, uzivatel: uzivatel || undefined }), [od, doD, uzivatel]);
   if (!lide) return <Nacitani co="seznam uživatelů" chyba={chyba} znovu={znovu} />;
   const vybrany = lide.find((u) => u.id === uzivatel);
   const chybi = !!uzivatel && !vybrany;
   const obracene = !!(od && doD && od > doD);
   const popis = `${obdobi(filtr)} · ${vybrany ? oznaceni(vybrany) : 'Všichni uživatelé'}`;
-  const datum = (pole: 'od' | 'do') => (e: FormEvent<HTMLInputElement>) => {
-    const { validity, value } = e.currentTarget;
-    // Rozpracované datum dává stejně jako prázdné pole hodnotu ''. Nesmí odstranit hranici výběru.
-    zmenit({ ...vyber, [pole]: validity.badInput || (value && !Datum.safeParse(value).success) ? null : value });
-  };
   return (
     <>
       <div className="flex flex-wrap items-start gap-3">
-        <Field label="Od data" className="w-full min-w-0 sm:w-44" error={od === null ? 'Doplňte platné datum.' : undefined}>
-          <TextInput type="date" value={od ?? ''} onInput={datum('od')} onChange={datum('od')} />
+        <Field label="Od data" className="w-full min-w-0 sm:w-56" error={od === null ? 'Doplňte platné datum.' : undefined}>
+          <Datum kalendar="Kalendář začátku období" value={vyber.od} onChange={(text) => zmenit({ ...vyber, od: text })} />
         </Field>
-        <Field label="Do data" className="w-full min-w-0 sm:w-44" error={doD === null ? 'Doplňte platné datum.' : obracene ? 'Konec období nesmí být před začátkem.' : undefined}>
-          <TextInput type="date" value={doD ?? ''} onInput={datum('do')} onChange={datum('do')} />
+        <Field label="Do data" className="w-full min-w-0 sm:w-56" error={doD === null ? 'Doplňte platné datum.' : obracene ? 'Konec období nesmí být před začátkem.' : undefined}>
+          <Datum kalendar="Kalendář konce období" value={vyber.do} onChange={(text) => zmenit({ ...vyber, do: text })} />
         </Field>
         <Field label="Uživatel" className="w-full min-w-0 sm:w-64" error={chybi ? 'Uživatel už není v seznamu. Vyberte jiného.' : undefined}>
           <Select value={uzivatel} onChange={(id) => zmenit({ ...vyber, uzivatel: id })} placeholder="Všichni uživatelé"

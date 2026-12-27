@@ -66,6 +66,38 @@ test('neplatný den i přeskočená hodina brání zápisu, termín lze odebrat'
   } finally { await ukliditCekajici(page, n.id); }
 });
 
+test('kalendář se ovládá klávesnicí, Escape zruší jen volbu data a nepřepíše čas', async ({ page }, info) => {
+  const { okno, datum, cas, zapisy } = await zadani(page);
+  await datum.fill('28. 2. 2028');
+  await cas.fill('10:05');
+  const otevrit = okno.getByRole('button', { name: 'Kalendář návštěvy' });
+  await otevrit.press('Enter');
+  const volba = page.getByRole('dialog', { name: 'Vyberte datum' });
+  await expect(volba).toBeVisible();
+  const den = (datum: RegExp) => volba.getByRole('button', { name: datum });
+  await expect(den(/28\. února 2028/)).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(den(/29\. února 2028/)).toBeFocused();
+  await page.keyboard.press('PageDown');
+  await expect(den(/29\. března 2028/)).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(volba).toHaveCount(0);
+  await expect(otevrit).toBeFocused();
+  await expect(datum).toHaveValue('28. 2. 2028');
+  await otevrit.click();
+  await page.keyboard.press('ArrowRight');
+  await expect(den(/29\. února 2028/)).toBeFocused();
+  expect(await volba.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+  await page.screenshot({ path: info.outputPath('kalendar-320.png'), animations: 'disabled' });
+  await page.keyboard.press('Enter');
+  await expect(volba).toHaveCount(0);
+  await expect(otevrit).toBeFocused();
+  await expect(datum).toHaveValue('29. 2. 2028');
+  await expect(cas).toHaveValue('10:05');
+  await expect(okno.locator('time')).toHaveAttribute('datetime', '2028-02-29T09:05:00.000Z');
+  expect(zapisy).toEqual([]);
+});
+
 for (const [poradi, pasmo, iso] of [
   ['Poprvé', 'letní čas', '2026-10-25T00:30:00.000Z'],
   ['Podruhé', 'zimní čas', '2026-10-25T01:30:00.000Z'],
