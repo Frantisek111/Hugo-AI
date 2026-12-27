@@ -69,6 +69,17 @@ U záznamu **Dřívější návštěva** nebo ze zápůjčky použijte **Přebí
 - Na údaje návštěv, výsledky, účty, provozní záznamy, exporty, rodinné telefony a zálohy se vztahují další pravidla. Vrácení přístroje nesmaže všechny kopie. S pracovištěm určete, kdo přístup, uchovávání a odstranění každé skupiny údajů kontroluje.
 - Externí služby vyžadují zvláštní nastavení. Při `HUGO_AI_ALLOWED=0` ověřte také firmware už nahraný do zařízení. Změna v Centru sama dříve uložené klíče z medvídka neodstraní.
 
+### Co se Hugo naučil
+
+V **Nastavení → Co se Hugo naučil** může správce zkontrolovat společné rady pro nemocniční medvídky. Centrum vybírá z předem připravených vět pro dané vyšetření. Lekci nabídne po výskytu alespoň ve dvou různých rozhovorech. Rozhovory označené jako důležité do výběru nezahrne. Rozdíl skóre strachu před vyšetřením a po něm sám o sobě neprokazuje účinek postupu.
+
+1. S odpovědným pracovníkem projděte jednotlivé rady. Přepínače upraví pouze návrh. V náhledu ověřte, které věty se do něj skutečně vešly.
+2. Zvolte **Schválit a poslat** a přečtěte si celý text ještě jednou. **Zpět k návrhu** zavře kontrolu beze změny. Po potvrzení zkontrolujte číslo verze, čas a jméno správce.
+3. Pro odvolání vypněte všechny lekce, zvolte **Odvolat všechny rady** a zkontrolujte původní znění. Teprve potvrzením vznikne v historii záznam o odvolání.
+4. Pokud se návrh mezitím změnil nebo chybí potvrzení, použijte **Obnovit návrh**. Než změnu zopakujete, porovnejte výběr se schválenou verzí a historií. Po aktualizaci Centra znovu načtěte dříve otevřené stránky.
+
+Centrum žádá připojené nemocniční medvídky o použití nebo odstranění rad a žádost opakuje při připojení. Medvídci přijetí nepotvrzují. Chování přístroje proto ověřte při nácviku na pracovišti.
+
 ## 8. Soubory a nastavení
 
 | Umístění | Co chránit |

@@ -37,6 +37,7 @@ Správce porovná zvolenou verzi s [výsledky technického ověření](OVERENI.m
 | Ve výsledcích změňte výběr, otevřete stažení a místo potvrzení zamkněte obrazovku. | Soubor se nestáhne. Po odemčení ověřte období, oddělení a vyšetření znovu. CSV zahrnuje celý výběr ze všech stránek a může obsahovat jména. |
 | Ve zkušební instalaci zvolte u medvídka **Bez profilu** a otevřete [náhled firmwaru](FIRMWARE.md). Potom přiřaďte zkušební síť a v druhém okně ji změňte během potvrzování exportu. | Bez profilu zůstanou název sítě i heslo prázdné. Po změně sítě nesmí staré potvrzení vydat soubor. Před dalším pokusem znovu ověřte ID přístroje, profil i síť. |
 | U zkušebního profilu otevřete v obou oknech správce [Klíče a hesla](SPUSTENI.md#síť-medvídka-a-přístupové-klíče). Zadejte různé smyšlené hodnoty a uložte je postupně. | Druhé okno nesmí přepsat první změnu. Po volbě **Načíst stav** se zobrazí jen informace, zda je hodnota uložená. Zkontrolujte také, že po skrytí okna nezůstane heslo v poli. |
+| Ve zkušebním Centru bez skutečných přístrojů a údajů otevřete na dvou stanicích správců stejný [návrh rad](../README.md#co-se-hugo-naučil). Na první změňte výběr a na druhé zkuste potvrdit původní návrh. | Starý návrh se neschválí. Zvolte **Obnovit návrh** a zkontrolujte výběr. **Zpět k návrhu** nic neodesílá. Po zkušebním schválení vypněte všechny lekce a ověřte, že původní verze dál platí. Teprve po potvrzení volby **Odvolat všechny rady** má historie obsahovat odvolání. Přijetí změny medvídkem tento záznam nedokládá. |
 
 ## Připojte jen to, co pracoviště schválilo
 

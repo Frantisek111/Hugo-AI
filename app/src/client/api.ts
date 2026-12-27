@@ -8,7 +8,6 @@ import type { NovaNavsteva, StavNavstevy } from '@shared/rodic';
 import type { Navsteva, Vysledky } from '@shared/vysetreni';
 import { Device, type HistoryEntry, type Settings, type SettingsPatch, type Snapshot, type StavTajne, type WifiProfil } from '@shared/schema';
 import { z } from 'zod';
-import type { StavUceni, VerzeLekci } from '@shared/uceni';
 import { VOICE_ID_VZOR, type HlasOddeleni, type SeznamHlasu } from '@shared/hlas';
 import { cilPredani, type CilPredani } from '@shared/predani';
 import type { CilZapujcky, NovyUcetRodice, UcetRodiceSestra, Zapujcka } from '@shared/domov';
@@ -285,7 +284,7 @@ async function ulozitZarizeni(id: string, uprava: UpravaZarizeni): Promise<Devic
 }
 
 /** Jediný pokus. Neúplná odpověď po zápisu neříká, jestli se změna provedla. */
-async function potvrzenyZapis<T>(
+export async function potvrzenyZapis<T>(
   method: 'DELETE' | 'POST' | 'PUT', url: string, data: unknown, lhuta: number, hlaska: string,
   overit: (odpoved: unknown) => T | null, zruseni?: AbortSignal, headers?: Record<string, string>,
 ): Promise<T> {
@@ -465,6 +464,13 @@ async function smazatPamet(id: string, navsteva: string | null, revize: string, 
     'Centrum nepotvrdilo smazání. Než budete pokračovat, zkontrolujte aktuální seznam.', jenPotvrzeni);
 }
 
+/** Slovník i kontrola návrhu se načtou až s obrazovkou Co se Hugo naučil. */
+export async function nacistLekce(cislo: number | undefined, signal?: AbortSignal): Promise<unknown> {
+  const url = cislo === undefined ? '/api/uceni' : '/api/uceni/verze/' + cislo;
+  return sLhutou((s) => call<unknown>('GET', url, undefined, s, 200),
+    10_000, () => new ApiChyba(408, { chyba: 'Čtení lekcí trvá příliš dlouho.' }), signal);
+}
+
 export const api = {
   stav: () => call<Snapshot>('GET', '/api/stav'),
   pridat: (req: NewDeviceRequest) => call<Device>('POST', '/api/zarizeni', req),
@@ -626,16 +632,6 @@ export const api = {
   },
   /** Profil pro HUGO (schválený sestrou) medvídkovi jako kontext */
   kontext: (id: string, text: string, navsteva: string | null) => prikazMedvidkovi(id, 'kontext', { text, navsteva }),
-
-  /* FÁZE 10 – Hugo se učí z rozhovorů (viz src/shared/uceni.ts); čte každý, mění a schvaluje jen správce (jinak 403) */
-  uceni: {
-    stav: () => call<StavUceni>('GET', '/api/uceni'),
-    pregenerovat: () => call<StavUceni>('POST', '/api/uceni/pregenerovat'),
-    upravitLekci: (id: string, b: { zapnuto: boolean }) => call<StavUceni>('PUT', `/api/uceni/lekce/${e(id)}`, b),
-    schvalit: (text: string, revize: string) => call<StavUceni>('POST', '/api/uceni/schvalit', { text, revize }),
-    verze: (cislo: number) => call<VerzeLekci>('GET', `/api/uceni/verze/${e(String(cislo))}`),
-    demo: () => call<{ pridano: number }>('POST', '/api/uceni/demo'),
-  },
 
   /* FÁZE 4 – účty (viz src/shared/ucty.ts) */
   ucet: {

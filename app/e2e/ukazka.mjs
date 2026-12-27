@@ -89,6 +89,56 @@ test('vývojové API sdílí rezervaci dat s provozním spouštěčem a zálohou
   }
 });
 
+test('správce v ukázce schválí rady, odmítne starý výběr a výslovně odvolá schválenou verzi', { timeout: 65_000 }, async (t) => {
+  const server = await spustit(t, {}, { ukazka: true });
+  assert.equal(server.kod, null, server.log());
+  const heslo = 'Ukazka-lekci-71';
+  const prihlaseni = await fetch(server.api + '/api/ucet/prvni-spravce', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(10_000),
+    body: JSON.stringify({ jmeno: 'Test návrhu', osobni_cislo: 'lekce', heslo, heslo2: heslo }),
+  });
+  assert.equal(prihlaseni.status, 200);
+  const cookie = prihlaseni.headers.get('set-cookie').split(';')[0];
+  const pohled = (await prihlaseni.json()).revize_pohledu;
+  assert.ok(pohled);
+  const uceni = async (method, cesta, telo, kod = 200) => {
+    const r = await fetch(server.api + '/api/uceni' + cesta, {
+      method, signal: AbortSignal.timeout(10_000),
+      headers: { cookie, 'X-Hugo-Pohled': pohled, ...(telo && { 'Content-Type': 'application/json' }) },
+      body: telo && JSON.stringify(telo),
+    });
+    assert.equal(r.status, kod);
+    return r.json();
+  };
+  assert.ok((await uceni('POST', '/demo')).pridano > 0);
+  const prvni = await uceni('GET', '');
+  assert.equal(prvni.demo, true);
+  assert.ok(prvni.lekce.length && prvni.navrh.length);
+  const schvalit = ({ navrh, revize }, kod) => uceni('POST', '/schvalit', { text: navrh, revize }, kod);
+  const platny = await schvalit(prvni);
+  assert.equal(platny.schvaleno.text, prvni.navrh);
+  assert.equal(platny.schvaleno.cislo, 1);
+  const cesta = '/lekce/' + prvni.lekce[0].id;
+  await uceni('PUT', cesta, { zapnuto: false }, 400);
+  await uceni('PUT', cesta, { zapnuto: false, revize: prvni.revize }, 409);
+  assert.deepEqual(await uceni('GET', ''), platny);
+
+  let vyber = platny;
+  for (const l of platny.lekce) {
+    vyber = await uceni('PUT', '/lekce/' + l.id, { zapnuto: false, revize: vyber.revize });
+    assert.deepEqual(vyber.schvaleno, platny.schvaleno);
+  }
+  assert.equal(vyber.navrh, '');
+  await schvalit({ navrh: '', revize: platny.revize }, 409);
+  const odvolano = await schvalit(vyber);
+  assert.equal(odvolano.schvaleno, null);
+  assert.equal(odvolano.historie[0].odvolano, true);
+  assert.deepEqual(await uceni('GET', '/verze/1'), platny.schvaleno);
+  assert.deepEqual(await uceni('GET', '/verze/2'), { ...odvolano.historie[0], text: '' });
+  await server.ukoncit();
+  assert.ok(!server.log().includes(heslo) && !server.log().includes(cookie) && !server.log().includes(prvni.navrh));
+});
+
 test('rodič uvidí jen svoji ukázku, vrácení i přerušení uvolní téhož medvídka a ukončí přístup', { timeout: 150_000 }, async (t) => {
   const s = await spustit(t, {}, { ukazka: true });
   assert.equal(s.kod, null, s.log());
