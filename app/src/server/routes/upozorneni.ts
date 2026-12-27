@@ -1,6 +1,7 @@
 /** Upozornění: sestra jen svá oddělení a eskalovaná přivolání (viz shared/ucty.ts a udalosti.ts). */
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import type { Upozorneni } from '../../shared/udalosti.js';
 import type { KnihaUpozorneni } from '../alerts/engine.js';
 import { BEZ_OPRAVNENI, requireUzivatel, uzivatelZRelace, vidiUpozorneni, zaznamenatCinnost } from '../ucty/pristup.js';
 
@@ -9,7 +10,9 @@ const Vyreseni = z.object({ poznamka: z.string().max(300).optional() }).default(
 
 const nenalezeno = (reply: FastifyReply) => reply.code(404).send({ chyba: 'Upozornění nebylo nalezeno.' });
 
-const uzVyreseno = (reply: FastifyReply) => reply.code(409).send({ chyba: 'Upozornění už bylo vyřešeno.' });
+const konflikt = (reply: FastifyReply, stav: Upozorneni['stav']) => reply.code(409).send({
+  chyba: stav === 'vyreseno' ? 'Upozornění už bylo vyřešeno.' : 'Upozornění už bylo převzato.',
+});
 
 export const upozorneniRoutes = (
   kniha: KnihaUpozorneni,
@@ -50,6 +53,7 @@ export const upozorneniRoutes = (
   app.post<{ Params: { id: string } }>('/api/upozorneni/:id/prevzit', async (request, reply) => {
     const u = predZmenou(request, reply);
     if (!u) return reply;
+    if (u.stav !== 'nove') return konflikt(reply, u.stav);
     return kniha.prevzit(u.id, request.uzivatel!.jmeno) ?? nenalezeno(reply);
   });
 
@@ -59,10 +63,7 @@ export const upozorneniRoutes = (
     if (!u) return reply;
     if (!u.volat && u.stav === 'nove') return reply.code(409).send({ chyba: 'Tohle upozornění nikoho nepřivolává. Označte ho jako vyřešené.' });
     const r = kniha.jdu(u.id, request.uzivatel!.jmeno)!;
-    if (r.uz) {
-      if (r.u.stav === 'vyreseno') return uzVyreseno(reply);
-      return reply.code(409).send({ chyba: 'Upozornění už bylo převzato.' });
-    }
+    if (r.uz) return konflikt(reply, r.u.stav);
     zaznamenatCinnost(request, { akce: 'jdu_tam', zarizeni: u.zarizeni, reakce_s: r.reakce_s,
       popis: (u.domov
         ? `${u.nazev_zarizeni}: upozornění z domova převzato za ${r.reakce_s} s`
@@ -76,7 +77,7 @@ export const upozorneniRoutes = (
     const u = predZmenou(request, reply);
     if (!u) return reply;
     const r = kniha.vyreseno(u.id, request.uzivatel!.jmeno, telo.data.poznamka)!;
-    if (r.uz) return uzVyreseno(reply);
+    if (r.uz) return konflikt(reply, r.u.stav);
     zaznamenatCinnost(request, { akce: 'vyreseno', zarizeni: u.zarizeni, reakce_s: r.reakce_s,
       popis: `${u.nazev_zarizeni}: ${u.domov ? 'upozornění z domova ' : ''}vyřešeno za ${r.reakce_s} s${telo.data.poznamka?.trim() ? ' (s poznámkou)' : ''}` });
     return r.u;

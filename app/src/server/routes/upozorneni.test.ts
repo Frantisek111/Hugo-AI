@@ -217,6 +217,37 @@ describe('upozornění přes API', () => {
     expect(t.ucty.zaznamy).toHaveLength(1);
   });
 
+  it.each([
+    { prvni: 'jdu', stav: 'jde', chyba: 'Upozornění už bylo převzato.' },
+    { prvni: 'prevzit', stav: 'prevzato', chyba: 'Upozornění už bylo převzato.' },
+    { prvni: 'vyreseno', stav: 'vyreseno', chyba: 'Upozornění už bylo vyřešeno.' },
+  ])('starší „Převzít“ ve stavu $stav nevrátí cizí údaje ani nezopakuje zápis', async ({ prvni, stav, chyba }) => {
+    const t = await server();
+    const { svoje } = naplnit(t);
+    const url = `/api/upozorneni/${svoje}`;
+    const prijato = await t.app.inject({
+      method: 'POST', url: `${url}/${prvni}`, headers: t.hlavicky(),
+      payload: prvni === 'vyreseno' ? { poznamka: 'Soukromá poznámka' } : {},
+    });
+    expect(prijato.statusCode).toBe(200);
+    expect(prijato.json()).toMatchObject({ id: svoje, stav });
+    if (stav === 'vyreseno') expect(prijato.json().poznamka).toBe('Soukromá poznámka');
+    const soubor = path.join(t.dir, 'upozorneni.jsonl');
+    const pred = fs.readFileSync(soubor, 'utf8');
+    const udalosti = t.sse.length;
+    const cinnosti = t.ucty.zaznamy.length;
+
+    const dalsi = await t.app.inject({
+      method: 'POST', url: `${url}/prevzit`, headers: t.ucty.hlavicky('sestra', ['Odběry'], { jmeno: 'Sestra Eva' }),
+    });
+    expect(dalsi.statusCode).toBe(409);
+    expect(dalsi.json()).toEqual({ chyba });
+    expect(t.f2.upozorneni.ziskej(svoje)).toEqual(prijato.json());
+    expect(fs.readFileSync(soubor, 'utf8')).toBe(pred);
+    expect(t.sse).toHaveLength(udalosti);
+    expect(t.ucty.zaznamy).toHaveLength(cinnosti);
+  });
+
   it('starší „Převzít“ použije jméno přihlášeného', async () => {
     const t = await server();
     const { svoje } = naplnit(t);
