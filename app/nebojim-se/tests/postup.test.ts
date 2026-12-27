@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
-import { disk, klic, klicenka, krok, oznameni, pristupKOznameni, secureStore, uloziste, zpozdeni } from './nativni';
+import { disk, klic, klicenka, klicMazani, krok, oznameni, pristupKOznameni, secureStore, studenyStart, uloziste, zpozdeni } from './nativni';
 import { dokoncitKrok, nacist, smazatVse, ulozitLekci, ulozitPlan, ulozitZnovu, ziskat, zmenit } from '../src/store/store';
 import { smazatTelefon } from '../src/net/soukromi';
 
@@ -100,7 +100,7 @@ test('dvojí spuštění čte jednou, po 12 s počká na pokyn a pozdní návšt
   });
   disk.set(klic, ulozeno);
   let pocet = 0;
-  t.mock.method(uloziste, 'getItem', async () => ++pocet === 1 ? pozde.ceka : disk.get(klic) ?? null);
+  t.mock.method(uloziste, 'getItem', async (k: string) => k === klic && ++pocet === 1 ? pozde.ceka : disk.get(k) ?? null);
   const prvni = nacist();
   assert.equal(nacist(), prvni);
   await krok();
@@ -166,7 +166,7 @@ test('odmítnutí čtení neumožní uložit prázdný profil ani sdílet starou
 test('novější krok a potvrzené smazání mají přednost před probíhajícím čtením', async (t) => {
   for (const smazat of [false, true]) {
     const pozde = zpozdeni<string>();
-    t.mock.method(uloziste, 'getItem', () => pozde.ceka, { times: 1 });
+    t.mock.method(uloziste, 'getItem', async (k: string) => k === klic ? pozde.ceka : disk.get(k) ?? null, { times: 2 });
     const pokus = nacist();
     await krok();
     if (smazat) await smazatVse();
@@ -197,10 +197,10 @@ test('zaseknuté čištění starých jmen nezpřístupní profil a nové čten�
   assert.deepEqual(ziskat().hotovo.odber, []);
   const dalsi = nacist();
   await krok();
-  assert.equal(cteni.mock.callCount(), 1);
+  assert.deepEqual(cteni.mock.calls.map((c) => c.arguments[0]), [klicMazani, klic]);
   zapis.vyresit();
   await dalsi;
-  assert.equal(cteni.mock.callCount(), 2);
+  assert.deepEqual(cteni.mock.calls.map((c) => c.arguments[0]), [klicMazani, klic, klicMazani, klic]);
   assert.deepEqual(ziskat().hotovo.odber, ['priprava']);
   assert.doesNotMatch(disk.get(klic)!, /domovCache|Ema/);
 });
@@ -259,6 +259,7 @@ test('při pomalém mazání klíčenky zůstane postup po 12 s zamčený až do
   await krok();
   assert.equal(mazani.mock.callCount(), 2);
   assert.equal(klicenka.has(klicDomova), false);
+  assert.equal(disk.get(klicMazani), '1');
   await nacist();
   zmenit(() => ({ domov: 'dite' }));
   await ulozitZnovu();
@@ -266,6 +267,7 @@ test('při pomalém mazání klíčenky zůstane postup po 12 s zamčený až do
   assert.equal(ziskat().domov, null);
   assert.equal(disk.has(klic), false);
   assert.equal(await smazatTelefon(), true);
+  assert.equal(disk.has(klicMazani), false);
   assert.equal(ziskat().nacteno, true);
 });
 
@@ -317,4 +319,93 @@ test('po chybě při rušení oznámení zůstane postup zamčený i po dokonče
   assert.equal(ziskat().nacteno, false);
   assert.equal(await smazatTelefon(), true);
   assert.equal(ziskat().nacteno, true);
+});
+
+test('při přerušeném mazání má značka přednost před původní návštěvou i její migrací', async (t) => {
+  const puvodni = JSON.stringify({
+    domov: 'rodic', navsteva: { jmeno: 'Ema', vysetreni: 'ekg' }, sdileni: true, vazba: 'puvodni',
+    hugoDoma: { ucet: '1', server: 'https://centrum.test' }, domovCache: {}, hvezdy: 3,
+  });
+  disk.set(klic, puvodni);
+  const cekani = zpozdeni<void>();
+  let znackaPriMazani: string | undefined;
+  const cteni = t.mock.method(uloziste, 'getItem');
+  t.mock.method(uloziste, 'removeItem', async () => {
+    znackaPriMazani = disk.get(klicMazani);
+    await cekani.ceka;
+    throw new Error('disk');
+  }, { times: 1 });
+  const mazani = smazatTelefon();
+  await krok();
+  assert.equal(znackaPriMazani, '1');
+  const telefon = studenyStart();
+  assert.equal(telefon.ziskat().chybaUlozeni, null);
+  await telefon.nacist();
+  assert.equal(telefon.ziskat().chybaUlozeni, 'mazani');
+  assert.equal(telefon.ziskat().nacteno, false);
+  assert.equal(telefon.ziskat().navsteva, null);
+  assert.equal(telefon.ziskat().hugoDoma, null);
+  assert.equal(telefon.ziskat().sdileni, false);
+  assert.equal(telefon.ziskat().hvezdy, 0);
+  telefon.zmenit(() => ({ domov: 'dite' }));
+  await telefon.ulozitZnovu();
+  await telefon.nacist();
+  assert.deepEqual(cteni.mock.calls.map((c) => c.arguments[0]), [klicMazani]);
+  assert.equal(disk.get(klic), puvodni);
+  cekani.vyresit();
+  assert.equal(await mazani, false);
+  assert.equal(disk.get(klicMazani), '1');
+  assert.equal(await telefon.smazatTelefon(), true);
+  assert.equal(disk.size, 0);
+
+  const cisty = studenyStart();
+  await cisty.nacist();
+  assert.equal(cisty.ziskat().nacteno, true);
+  assert.equal(cisty.ziskat().chybaUlozeni, null);
+  assert.equal(cisty.ziskat().domov, null);
+  cisty.dokoncitKrok('ekg', 'priprava');
+  await krok();
+  const dalsi = studenyStart();
+  await dalsi.nacist();
+  assert.deepEqual(dalsi.ziskat().hotovo.ekg, ['priprava']);
+  assert.equal(dalsi.ziskat().hvezdy, 1);
+});
+
+for (const cast of ['klíčenka', 'oznámení', 'značka'] as const) {
+  test(`nedokončené smazání přežije restart bez profilu – ${cast}`, async (t) => {
+    disk.set(klic, JSON.stringify({ hvezdy: 2 }));
+    const selhat = async () => { throw new Error('telefon'); };
+    if (cast === 'klíčenka') t.mock.method(secureStore, 'deleteItemAsync', selhat, { times: 1 });
+    if (cast === 'oznámení') t.mock.method(pristupKOznameni, 'dismissAllNotificationsAsync', selhat, { times: 1 });
+    if (cast === 'značka') t.mock.method(uloziste, 'removeItem', async (k: string) => {
+      if (k === klicMazani) return selhat();
+      disk.delete(k);
+    }, { times: 2 });
+    assert.equal(await smazatTelefon(), false);
+    assert.deepEqual([...disk], [[klicMazani, '1']]);
+    const telefon = studenyStart();
+    await telefon.nacist();
+    assert.equal(telefon.ziskat().chybaUlozeni, 'mazani');
+    assert.equal(telefon.ziskat().nacteno, false);
+    assert.deepEqual([...disk], [[klicMazani, '1']]);
+    assert.equal(await telefon.smazatTelefon(), true);
+    assert.equal(disk.size, 0);
+    const cisty = studenyStart();
+    await cisty.nacist();
+    assert.equal(cisty.ziskat().nacteno, true);
+    assert.equal(cisty.ziskat().chybaUlozeni, null);
+  });
+}
+
+test('bez potvrzeného zápisu značky se profil nesmaže a telefon neohlásí úspěch', async (t) => {
+  const puvodni = JSON.stringify({ hvezdy: 3 });
+  disk.set(klic, puvodni);
+  const odstraneni = t.mock.method(uloziste, 'removeItem');
+  t.mock.method(uloziste, 'setItem', async () => { throw new Error('disk'); }, { times: 1 });
+  assert.equal(await smazatTelefon(), false);
+  assert.equal(odstraneni.mock.callCount(), 0);
+  assert.equal(disk.get(klic), puvodni);
+  assert.equal(ziskat().nacteno, false);
+  assert.equal(await smazatTelefon(), true);
+  assert.equal(disk.size, 0);
 });

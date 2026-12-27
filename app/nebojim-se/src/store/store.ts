@@ -22,7 +22,7 @@ export interface Pripravene {
 
 export interface Stav {
   nacteno: boolean;
-  chybaUlozeni: 'cteni' | 'zapis' | null;
+  chybaUlozeni: 'cteni' | 'zapis' | 'mazani' | null;
   /** null = ještě neproběhla úvodní otázka */
   domov: 'dite' | 'rodic' | null;
   vysetreni: Vysetreni | null;
@@ -52,6 +52,7 @@ export interface Stav {
 }
 
 const KLIC = 'hugo-nebojim-se/v1';
+const MAZANI = 'hugo-nebojim-se/mazani';
 
 const prazdne = (): Stav => ({
   nacteno: false,
@@ -81,9 +82,9 @@ const posluchaci = new Set<() => void>();
 let zapis = Promise.resolve();
 let revize = 0;
 let cteni: Promise<void> | undefined;
-let mazani = false;
 const oznamit = () => posluchaci.forEach((p) => p());
-const zamceno = () => mazani || stav.chybaUlozeni === 'cteni' || (!stav.nacteno && !!cteni);
+const zamceno = () => stav.chybaUlozeni === 'mazani' || stav.chybaUlozeni === 'cteni' || (!stav.nacteno && !!cteni);
+const nedokonceneMazani = (): Stav => ({ ...prazdne(), chybaUlozeni: 'mazani' });
 
 // Zapisujeme ihned po změně karty. Pořadí platí i pro „Smazat vše“ a chyby disku.
 function zapsat(s: Stav, cislo: number) {
@@ -108,7 +109,7 @@ export async function ulozitZnovu() {
   } catch {
     chyba = 'zapis';
   }
-  if (cislo === revize && stav.chybaUlozeni !== 'cteni' && chyba !== stav.chybaUlozeni) {
+  if (cislo === revize && !zamceno() && chyba !== stav.chybaUlozeni) {
     stav = { ...stav, chybaUlozeni: chyba };
     oznamit();
   }
@@ -126,6 +127,10 @@ export const ziskat = () => stav;
 async function precist(aktualni: () => boolean) {
   await zapis;
   if (!aktualni()) return;
+  // Po ukončení aplikace může na disku ještě být celý profil nebo už jen značka.
+  const mazani = await AsyncStorage.getItem(MAZANI);
+  if (!aktualni()) return;
+  if (mazani !== null) return nedokonceneMazani();
   const raw = await AsyncStorage.getItem(KLIC);
   if (!aktualni()) return;
   const data: unknown = raw === null ? {} : JSON.parse(raw);
@@ -143,7 +148,7 @@ async function precist(aktualni: () => boolean) {
 }
 
 export function nacist(): Promise<void> {
-  if (mazani) return Promise.resolve();
+  if (stav.chybaUlozeni === 'mazani') return Promise.resolve();
   if (cteni) return cteni;
   // Opakování po vypršení má stejnou revizi disku, ale jiné čtení.
   const cislo = revize;
@@ -168,27 +173,45 @@ export function nacist(): Promise<void> {
   return pokus;
 }
 
-/** Zamkneme postup ihned. Odemknout ho smí až volající po potvrzení všech částí smazání. */
-export async function zahajitSmazani() {
+/** Značka má svůj klíč, aby i při neúspěšném odstranění profilu zůstala čitelná samostatně. */
+export async function zahajitSmazani(celyTelefon = true) {
   const cislo = ++revize;
   cteni = undefined;
-  mazani = true;
-  stav = prazdne();
-  const smazani = zapis.then(() => AsyncStorage.removeItem(KLIC));
-  zapis = smazani.catch(() => {});
+  stav = nedokonceneMazani();
+  const aktualni = () => cislo === revize && stav.chybaUlozeni === 'mazani';
+  function zaradit(akce: () => Promise<void>) {
+    const prace = zapis.then(() => {
+      if (!aktualni()) throw new Error('Smazání už není aktuální');
+      return akce();
+    });
+    zapis = prace.catch(() => {});
+    return prace;
+  }
+  const zacatek = zaradit(async () => {
+    if (celyTelefon) await AsyncStorage.setItem(MAZANI, '1');
+    else if (await AsyncStorage.getItem(MAZANI) !== null) throw new Error('Nejdřív dokončete smazání telefonu');
+  });
   oznamit();
-  await smazani;
-  return function potvrdit() {
-    if (!mazani || revize !== cislo) return false;
-    mazani = false;
-    stav = { ...stav, nacteno: true };
-    oznamit();
-    return true;
+  await zacatek;
+  await zaradit(() => AsyncStorage.removeItem(KLIC));
+  let cekaNaZnacku = celyTelefon;
+  return {
+    async odstranitZnacku() {
+      if (!cekaNaZnacku) return;
+      await zaradit(() => AsyncStorage.removeItem(MAZANI));
+      cekaNaZnacku = false;
+    },
+    potvrdit() {
+      if (cekaNaZnacku || !aktualni()) return false;
+      stav = { ...prazdne(), nacteno: true };
+      oznamit();
+      return true;
+    },
   };
 }
 
 export async function smazatVse() {
-  const potvrdit = await sLimitem(zahajitSmazani());
+  const { potvrdit } = await sLimitem(zahajitSmazani(false));
   if (!potvrdit()) throw new Error('Smazání už není aktuální');
 }
 
