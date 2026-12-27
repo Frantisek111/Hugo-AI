@@ -25,8 +25,10 @@
  *                                             X-Hugo-Nastaveni je JSON s revizemi ze Snapshot.revize_nastaveni
  *                                             při zahájení úprav. Jen klíče z SettingsPatch, u hlasu jen hlas_oddeleni.
  *                                             Při neshodě server vrátí 409 a neuloží žádnou část změny.
- * GET    /api/tajne                        -> TajnaHodnota[] (pevné klíče + WIFI_PASS_* pro každý Wi-Fi profil)
- * PUT    /api/tajne/:klic                  body { hodnota: string } -> TajnaHodnota  (zapíše .env)
+ * GET    /api/tajne                        -> StavTajne[] (pevné klíče a jednoznačné profily Wi-Fi)
+ * PUT    /api/tajne/:klic                  body { hodnota: string } -> StavTajne
+ *                                             X-Hugo-Tajne obsahuje revizi právě upravovaného klíče z GET.
+ *                                             Změna profilu nebo hodnoty vrátí 409. Mezery na obou koncích se zachovají.
  * GET    /api/historie?zarizeni=<id>       -> HistoryEntry[] (nejnovější první, max 500)
  * POST   /api/system/otevrit-slozku        -> { ok: true }  (otevře složku data v Průzkumníku)
  *
