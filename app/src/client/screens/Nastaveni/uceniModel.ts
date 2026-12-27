@@ -5,8 +5,8 @@ import type { Tone } from '../../ui';
 import { sklonuj } from '../../lib/format';
 
 export const DRUH_POPIS: Record<DruhLekce, { text: string; tone: Tone }> = {
-  fungovalo: { text: 'Fungovalo', tone: 'ok' },
-  nefungovalo: { text: 'Nefungovalo', tone: 'warn' },
+  fungovalo: { text: 'Co nabídnout', tone: 'info' },
+  nefungovalo: { text: 'Čemu se vyhnout', tone: 'warn' },
   chyba: { text: 'Chyba Huga', tone: 'danger' },
 };
 
@@ -51,12 +51,48 @@ export function akceNavrhu(stav: Pick<StavUceni, 'navrh' | 'schvaleno' | 'lekce'
   return null;
 }
 
-const desetinne = (n: number) => n.toLocaleString('cs-CZ', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+export interface KontrolaRad {
+  readonly stav: StavUceni;
+  readonly revize: string;
+  readonly druh: 'schvalit' | 'odvolat';
+  readonly text: string;
+}
 
-/** „pokles strachu s postupem 2,3 bodu, bez něj 1,0 bodu“; když chybí jedna strana, porovnání nedává smysl. */
-export function popisEfektu(efekt: Lekce['efekt']): string {
-  if (efekt.s == null || efekt.bez == null) return 'pokles strachu zatím nelze porovnat';
-  return `pokles strachu s postupem ${desetinne(efekt.s)} bodu, bez něj ${desetinne(efekt.bez)} bodu`;
+/** Ověřený stav patří přihlášenému správci. Předáváme ho dál beze změny i při odvolání. */
+export function pripravitKontrolu(stav: StavUceni): KontrolaRad | null {
+  const druh = akceNavrhu(stav);
+  if (!druh || !stav.revize) return null;
+  if (druh === 'odvolat') {
+    return stav.schvaleno ? { stav, revize: stav.revize, druh, text: stav.schvaleno.text } : null;
+  }
+  if (stav.navrh === stav.schvaleno?.text || !stav.lekce.some((l) => l.zapnuto) || zkontrolovatNavrh(stav.navrh).chyba) return null;
+  return { stav, revize: stav.revize, druh, text: stav.navrh };
+}
+
+export function lzePotvrdit(kontrola: KontrolaRad, stav: StavUceni, spravce: boolean): boolean {
+  if (!spravce || kontrola.stav !== stav || kontrola.revize !== stav.revize) return false;
+  const aktualni = pripravitKontrolu(stav);
+  return aktualni?.druh === kontrola.druh && aktualni.text === kontrola.text;
+}
+
+export const popisLekce = (text: string) => text === 'řekl nebolí to' ? 'slib, že to nebude bolet' : text;
+
+export function nazevPrepinace(lekce: Lekce): string {
+  const skupina = SKUPINY.find((s) => s.id === lekce.skupina)!;
+  return skupina.nazev + ' – ' + popisLekce(lekce.text);
+}
+
+const body = (n: number) => (n === 0 ? 0 : n).toLocaleString('cs-CZ', {
+  minimumFractionDigits: 1, maximumFractionDigits: 1,
+}).replace(/^-/, '−') + ' bodu';
+
+/** Rozdíl skóre před a po vyšetření může být i záporný. Chybějící měření nemá hodnotu nula. */
+export function popisEfektu({ s, bez }: Lekce['efekt']): string {
+  if (s == null) return bez == null
+    ? 'Pro porovnání chybí skóre před a po vyšetření.'
+    : `Bez postupu ${body(bez)}. Pro srovnání chybí údaje s postupem.`;
+  if (bez == null) return `S postupem ${body(s)}. Pro srovnání chybí údaje bez postupu.`;
+  return `S postupem ${body(s)}, bez něj ${body(bez)}.`;
 }
 
 /** „v 1 rozhovoru“, „v 3 rozhovorech“ */

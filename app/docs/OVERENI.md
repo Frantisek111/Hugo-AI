@@ -17,7 +17,12 @@ Zkoušky proběhly na Windows se smyšlenými údaji v oddělené pracovní kopi
 | `c1888800` | Adresa Centra, předání přivolání a příprava vydání pro obě edice Androidu | 18 z 18 zkoušek s JDK 21 a 10 z 10 s náhradami sestavovacích nástrojů prošlo. |
 | `c49953f2` | Nebojím se, dvě rodiny, zkušební server a export pro Android | Kontrola typů a stylu kódu prošla. Úspěšných bylo 100 zkoušek aplikace, 2 spojení s Centrem a 6 zkoušek místního serveru. Expo dokončilo export pro Android s 12 doprovodnými soubory. |
 
-**Na společné ověření čekají** změny přihlášení personálu, zadávání kódu rodičem, schránky rodiče, ovládání medvídka, práce s klávesnicí a zobrazení záložek na úzkých obrazovkách. Nové jsou i zkoušky odkazů ve Windows a verze spouštěče. V `e2e/provoz.mjs` ověřte, že spuštěné Centrum zabrání druhému spuštění i záloze stejných dat, po vypnutí záloha i obnova projdou a správce se přihlásí k obnovené kopii. Soubor `e2e/ukazka.mjs` ověřuje i obsazenou složku a zákaz spuštění vývojového API v provozním režimu. Zkontrolujte také shodu časů přepisu mezi telefonem a počítačem v `e2e/prepis.e2e.ts` a upozornění na odlišné časové pásmo služby v `scripts/kontrola.test.ts`. Před předáním zopakujte dotčené zkoušky společně na stejné revizi.
+**Před předáním zopakujte dotčené zkoušky na stejné revizi.** Na společné ověření čekají tyto změny.
+
+- Zkontrolujte přihlášení personálu, zadávání kódu rodičem, schránku rodiče, ovládání medvídka, práci s klávesnicí a záložky na úzkých obrazovkách.
+- Ověřte novou verzi spouštěče a chování odkazů ve Windows. V `e2e/provoz.mjs` ověřte, že spuštěné Centrum zabrání druhému spuštění i záloze stejných dat, po vypnutí záloha i obnova projdou a správce se přihlásí k obnovené kopii. Soubor `e2e/ukazka.mjs` ověřuje i obsazenou složku a zákaz spuštění vývojového API v provozním režimu.
+- Zkontrolujte shodu časů přepisu mezi telefonem a počítačem v `e2e/prepis.e2e.ts` a upozornění na odlišné časové pásmo služby v `scripts/kontrola.test.ts`.
+- Na smyšleném příkladu v `e2e/uceni.e2e.ts` ověřte návrat z kontroly bez odeslání, změnu výběru, samostatné schválení a odvolání, kolizi dvou změn, neúplné potvrzení a přístup sestry pouze ke čtení. V `e2e/ukazka.mjs` proveďte změny i se skutečným zkušebním serverem.
 
 ## Jak kontrolu zopakovat
 

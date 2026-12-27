@@ -3,10 +3,12 @@ import os from 'node:os';
 import path from 'node:path';
 import Fastify from 'fastify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as soubory from '../events/soubory.js';
 import * as secrets from '../secrets.js';
 import { testovaciUcty } from '../ucty/testovaci.js';
 import * as hodnoceni from './hodnoceni.js';
-import type { UlozeneHodnoceni } from '../../shared/uceni.js';
+import { platnaPolozka, platnaVerze, RADY } from '../../shared/rady.js';
+import { MAX_ODRAZEK, type StavUceni, type UlozeneHodnoceni } from '../../shared/uceni.js';
 import type { SpojeniZarizeni, UlozenaUdalost, Upozorneni } from '../../shared/udalosti.js';
 import type { Navsteva } from '../../shared/vysetreni.js';
 import { vekovaSkupina, vycistit, vyhodnotit, type Podklad } from './hodnoceni.js';
@@ -79,6 +81,44 @@ describe('FÁZE 10b: lekce', () => {
     expect(textSablonou(spocitatLekce(vstup, new Set()))).toBe('- Při EKG nabídni hru na sochu.');
   });
 
+  it('pro náhled i historii vyžaduje přesnou položku, druh a odpovídající vyšetření', () => {
+    const text = 'nálepky nejdřív medvídkovi';
+    const [lekce] = spocitatLekce(['a', 'b'].map(id => h(id, { vysetreni: 'ekg', fungovalo: [text] })), new Set());
+    const veta = '- Při EKG nabídni, že si nálepky nejdřív vyzkoušíš ty.';
+    expect(platnaPolozka(lekce)).toBe(true);
+    expect(textSablonou([lekce])).toBe(veta);
+    expect(platnaVerze(veta, [{ ...lekce, zapnuto: false }])).toBe(true);
+    expect(platnaVerze(veta + ' TEST', [lekce])).toBe(false);
+    expect(platnaPolozka({ ...lekce, text: text + '.' })).toBe(false);
+    expect(platnaPolozka({ ...lekce, druh: 'chyba' })).toBe(false);
+    const jina = { ...lekce, skupina: 'uzv' as const };
+    expect(platnaPolozka(jina)).toBe(false);
+    expect(textSablonou([jina])).toBe('');
+    expect(platnaVerze(veta.replace('EKG', 'ultrazvuku'), [jina])).toBe(false);
+  });
+
+  it('zachová omezení jednotlivých položek a horní mez počtu řádků', () => {
+    const omezeni = [
+      ['počítání nahlas při vpichu', 'odber'], ['pochvala po vpichu', 'odber'],
+      ['nálepky nejdřív medvídkovi', 'ekg'], ['upozornit předem na studený gel', 'uzv'],
+      ['hledat obrázek na obrazovce', 'uzv'],
+    ] as const;
+    for (const [text, urcenoPro] of omezeni) {
+      for (const skupina of ['odber', 'ekg', 'uzv', 'obecne'] as const) {
+        expect(platnaPolozka({ druh: 'fungovalo', skupina, text })).toBe(skupina === urcenoPro);
+      }
+    }
+    const fungovalo = [...RADY.fungovalo.keys()].filter(text => platnaPolozka({ druh: 'fungovalo', skupina: 'obecne', text }));
+    const zaznamy = (['odber', 'ekg', 'uzv', 'jine'] as const).flatMap(vysetreni =>
+      ['a', 'b'].map(id => h(vysetreni + id, { vysetreni, fungovalo })));
+    const lekce = spocitatLekce(zaznamy, new Set());
+    const navrh = textSablonou(lekce);
+    expect(lekce.length).toBeGreaterThan(MAX_ODRAZEK);
+    expect(navrh.split('\n')).toHaveLength(MAX_ODRAZEK);
+    expect(platnaVerze(navrh, lekce)).toBe(true);
+    expect(platnaVerze(navrh + '\n' + textSablonou(lekce.slice(-1)), lekce)).toBe(false);
+  });
+
   it('cizí text se nikdy neslučuje se známým tématem, ani při opakování', () => {
     const vstup = ['a', 'b'].map((id) => h(id, { fungovalo: ['počítání nahlas při vpichu TEST'], chyby_huga: ['řekl nebolí to'] }));
     expect(spocitatLekce(vstup, new Set())).toHaveLength(1);
@@ -110,6 +150,12 @@ describe('FÁZE 10: modul učení', () => {
       posliConfig: (id, z) => { stav.config.push({ id, ...z }); return true; }, apiKey: () => '',
     });
     return { u, stav };
+  }
+
+  function vypnoutVse(u: Uceni, stav: StavUceni) {
+    let aktualni = stav;
+    for (const l of stav.lekce) aktualni = u.upravit(l.id, { zapnuto: false, revize: aktualni.revize });
+    return aktualni;
   }
 
   it('demo data → 4–6 lekcí, podruhé nic nepřidá; schválení jde připojeným a pak každému, kdo se připojí', async () => {
@@ -198,7 +244,7 @@ describe('FÁZE 10: modul učení', () => {
     t.u.naplnitDemo();
     const s = t.u.stavUceni();
     const sch = t.u.schvalit(s.navrh, 'Správce', s.revize);
-    t.u.upravit(s.lekce[0].id, { zapnuto: false });
+    t.u.upravit(s.lekce[0].id, { zapnuto: false, revize: sch.revize });
     const poRestartu = sestava();
     expect(poRestartu.u.stavUceni().navrh).not.toBe(s.navrh);
     expect(poRestartu.u.stavUceni().schvaleno).toEqual(sch.schvaleno);
@@ -219,7 +265,7 @@ describe('FÁZE 10: modul učení', () => {
     poskozeny.stav.pripojeno.add('hugo-02');
     poskozeny.u.zmeneno();
     expect(poskozeny.stav.config).toEqual([{ id: 'hugo-02', lekce: '' }]);
-    poskozeny.u.upravit(s.lekce[0].id, { zapnuto: false });
+    poskozeny.u.upravit(s.lekce[0].id, { zapnuto: false, revize: poskozeny.u.stavUceni().revize });
     const znova = sestava();
     znova.stav.pripojeno.add('hugo-02');
     znova.u.zmeneno();
@@ -243,13 +289,12 @@ describe('FÁZE 10: modul učení', () => {
     t.stav.pripojeno.add('hugo-01');
     const platne = t.u.schvalit(s.navrh, 'Správce', s.revize);
     expect(() => t.u.schvalit('', 'Správce', platne.revize)).toThrow();
-    for (const l of s.lekce) t.u.upravit(l.id, { zapnuto: false });
-    const prazdny = t.u.stavUceni();
+    const prazdny = vypnoutVse(t.u, platne);
     expect(prazdny.navrh).toBe('');
     expect(prazdny.schvaleno).toEqual(platne.schvaleno);
     expect(t.stav.config).toEqual([{ id: 'hugo-01', lekce: s.navrh }]);
-    t.u.upravit(s.lekce[0].id, { zapnuto: true });
-    const aktualni = t.u.upravit(s.lekce[0].id, { zapnuto: false });
+    const zapnuty = t.u.upravit(s.lekce[0].id, { zapnuto: true, revize: prazdny.revize });
+    const aktualni = t.u.upravit(s.lekce[0].id, { zapnuto: false, revize: zapnuty.revize });
     expect(() => t.u.schvalit('', 'Správce', prazdny.revize)).toThrow();
     expect(t.stav.config).toHaveLength(1);
     const odvolano = t.u.schvalit('', 'Správce', aktualni.revize);
@@ -271,9 +316,73 @@ describe('FÁZE 10: modul učení', () => {
     znovu.u.zmeneno();
     expect(znovu.stav.config).toHaveLength(2);
     expect(znovu.stav.config[1].lekce).toBe('');
-    const novy = znovu.u.upravit(s.lekce[0].id, { zapnuto: true });
+    const novy = znovu.u.upravit(s.lekce[0].id, { zapnuto: true, revize: znovu.u.stavUceni().revize });
     znovu.u.schvalit(novy.navrh, 'Správce', novy.revize);
     expect(sestava().u.stavUceni().schvaleno).toMatchObject({ cislo: 3, text: novy.navrh });
+  });
+
+  it('stejnou revizi smí změnit jen jeden správce a původní revize neplatí ani po vrácení výběru', async () => {
+    const { u, stav } = sestava();
+    u.naplnitDemo();
+    const navrh = u.stavUceni();
+    const puvodni = u.schvalit(navrh.navrh, 'Správce', navrh.revize);
+    stav.pripojeno.add('hugo-01');
+    const app = Fastify();
+    const ucty = testovaciUcty();
+    const prvni = ucty.hlavicky();
+    const druhy = ucty.hlavicky();
+    const sestra = ucty.hlavicky('sestra', ['Odběry']);
+    const zapis = vi.spyOn(soubory, 'zapisAtomicky');
+    try {
+      await app.register(u.routes());
+      const id = puvodni.lekce[0].id;
+      const url = '/api/uceni/lekce/' + id;
+      const upravit = (headers: typeof prvni, payload: Record<string, unknown>) =>
+        app.inject({ method: 'PUT', url, headers, payload });
+      const zmena = { zapnuto: false, revize: puvodni.revize };
+      for (const telo of [
+        { zapnuto: false }, { revize: puvodni.revize }, { ...zmena, zapnuto: 'false' },
+        { ...zmena, revize: 'TEST' }, { ...zmena, text: 'TEST' },
+      ]) {
+        const r = await upravit(prvni, telo);
+        expect(r.statusCode).toBe(400);
+        expect(r.json().chyba).toBe('Zkontrolujte zadané hodnoty.');
+        expect(r.body).not.toContain('TEST');
+      }
+      expect((await upravit(sestra, zmena)).statusCode).toBe(403);
+      expect(zapis).not.toHaveBeenCalled();
+      expect(ucty.zaznamy).toEqual([]);
+      expect(u.stavUceni()).toEqual(puvodni);
+
+      const konflikt = 'Návrh se mezitím změnil. Obnovte seznam a znovu zkontrolujte rady.';
+      const vysledky = await Promise.all([upravit(prvni, zmena), upravit(druhy, zmena)]);
+      const [uspech, zamitnuti] = vysledky.sort((a, b) => a.statusCode - b.statusCode);
+      expect(uspech.statusCode).toBe(200);
+      expect(zamitnuti.statusCode).toBe(409);
+      expect(zamitnuti.json()).toEqual({ chyba: konflikt });
+      const vypnuto: StavUceni = uspech.json();
+      expect(vypnuto).toEqual(u.stavUceni());
+      expect(vypnuto.revize).not.toBe(puvodni.revize);
+      expect(vypnuto.lekce[0]).toMatchObject({ id, zapnuto: false });
+      expect(vypnuto.navrh).not.toBe(puvodni.navrh);
+      expect(vypnuto.schvaleno).toEqual(puvodni.schvaleno);
+      expect(zapis).toHaveBeenCalledTimes(1);
+
+      const vratit = await upravit(druhy, { zapnuto: true, revize: vypnuto.revize });
+      expect(vratit.statusCode).toBe(200);
+      const aktualni: StavUceni = vratit.json();
+      expect(aktualni).toEqual({ ...puvodni, revize: expect.any(String) });
+      expect([puvodni.revize, vypnuto.revize]).not.toContain(aktualni.revize);
+      expect((await upravit(prvni, zmena)).statusCode).toBe(409);
+      expect(() => u.upravit(id, zmena)).toThrow(konflikt);
+      expect(u.stavUceni()).toEqual(aktualni);
+      expect(zapis).toHaveBeenCalledTimes(2);
+      expect(ucty.zaznamy.map(z => z.akce)).toEqual(['lekce_upraveny', 'lekce_upraveny']);
+      expect(stav.config).toEqual([]);
+    } finally {
+      await app.close();
+      fs.rmSync(path.dirname(ucty.soubor), { recursive: true, force: true });
+    }
   });
 
   it('API odmítá ruční text, staré klienty a souběžné schválení i po návratu ke stejnému výběru', async () => {
@@ -288,13 +397,14 @@ describe('FÁZE 10: modul učení', () => {
       const s = t.u.stavUceni();
       const url = '/api/uceni/lekce/' + s.lekce[0].id;
       const schvalit = (text: string, revize?: string) => app.inject({ method: 'POST', url: '/api/uceni/schvalit', headers, payload: { text, revize } });
-      expect((await app.inject({ method: 'PUT', url, headers, payload: { zapnuto: true, text: 'TEST' } })).statusCode).toBe(400);
       expect((await schvalit(s.navrh)).statusCode).toBe(400);
       expect((await schvalit(s.navrh + ' ', s.revize)).statusCode).toBe(409);
+      let stejny = s;
       for (const zapnuto of [false, true]) {
-        expect((await app.inject({ method: 'PUT', url, headers: druhy, payload: { zapnuto } })).statusCode).toBe(200);
+        const r = await app.inject({ method: 'PUT', url, headers: druhy, payload: { zapnuto, revize: stejny.revize } });
+        expect(r.statusCode).toBe(200);
+        stejny = r.json();
       }
-      const stejny = t.u.stavUceni();
       expect(stejny.navrh).toBe(s.navrh);
       expect((await schvalit(s.navrh, s.revize)).statusCode).toBe(409);
       expect(t.u.stavUceni().schvaleno).toBeNull();
@@ -302,9 +412,9 @@ describe('FÁZE 10: modul učení', () => {
       expect(vysledky.map((v) => v.statusCode).sort()).toEqual([200, 409]);
       expect(t.u.stavUceni().historie).toHaveLength(1);
       const platne = t.u.stavUceni();
-      for (const l of platne.lekce) t.u.upravit(l.id, { zapnuto: false });
+      const prazdny = vypnoutVse(t.u, platne);
       expect((await schvalit('', platne.revize)).statusCode).toBe(409);
-      const odvolano = await schvalit('', t.u.stavUceni().revize);
+      const odvolano = await schvalit('', prazdny.revize);
       expect(odvolano.statusCode).toBe(200);
       expect(odvolano.json().historie[0]).toMatchObject({ cislo: 2, odvolano: true });
       expect(ucty.zaznamy.at(-1)?.popis).toContain('odvolány');
