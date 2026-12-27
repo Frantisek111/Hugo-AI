@@ -554,3 +554,59 @@ describe('potvrzení upozornění', () => {
     }
   });
 });
+
+describe('odebrání údaje z aktuální paměti v Centru', () => {
+  const pohled = '00000000-0000-4000-8000-000000000001';
+  const navsteva = '00000000-0000-4000-8000-000000000002';
+  const revize = 'b7'.repeat(32);
+
+  it('odešle jen vybranou návštěvu a verzi, ani jeden údaj se nevrací do žádosti', async () => {
+    const sit = vi.fn().mockImplementation(() => Promise.resolve(Response.json({ ok: true })));
+    vi.stubGlobal('fetch', sit);
+    await expect(api.smazatPamet('bruno', navsteva, revize, 0)).rejects.toMatchObject({ status: 401 });
+    nastavitPohled(pohled);
+    await expect(api.smazatPamet('bruno', navsteva, '', 0)).rejects.toMatchObject({ status: 409 });
+    await expect(api.smazatPamet('bruno', navsteva, revize, -1)).rejects.toMatchObject({ status: 409 });
+    expect(sit).not.toHaveBeenCalled();
+    await api.smazatPamet('bruno', navsteva, revize, 0);
+    await api.smazatPamet('bruno', null, revize);
+    expect(sit.mock.calls.map(([url]) => url)).toEqual(['/api/zarizeni/bruno/pamet/0', '/api/zarizeni/bruno/pamet']);
+    for (const [i, [, init]] of sit.mock.calls.entries()) {
+      expect(init.method).toBe('DELETE');
+      expect(new Headers(init.headers).get('X-Hugo-Pohled')).toBe(pohled);
+      expect(JSON.parse(init.body)).toEqual({ navsteva: i === 0 ? navsteva : null, revize_pameti: revize });
+    }
+  });
+
+  it('nepovažuje přijetí ani prázdnou či poškozenou odpověď za důkaz smazání', async () => {
+    nastavitPohled(pohled);
+    const odpovedi = [
+      new Response(null, { status: 204 }), Response.json({ ok: true }, { status: 202 }),
+      Response.json({ ok: true, pamet: ['Soukromý údaj'] }), Response.json({ ok: 'true' }),
+      Response.json({ ok: false }), Response.json({ chyba: 'Soukromý údaj' }, { status: 500 }),
+    ];
+    const sit = vi.fn();
+    vi.stubGlobal('fetch', sit);
+    for (const odpoved of odpovedi) {
+      sit.mockResolvedValueOnce(odpoved);
+      await expect(api.smazatPamet('bruno', navsteva, revize)).rejects.toThrow(/^Centrum nepotvrdilo smazání\./);
+    }
+    expect(sit).toHaveBeenCalledTimes(odpovedi.length);
+  });
+
+  it('rozliší změnu seznamu od výpadku při čtení odpovědi a neopakuje mazání', async () => {
+    vi.useFakeTimers();
+    nastavitPohled(pohled);
+    const chyba = 'Paměť se mezitím změnila. Zkontrolujte aktuální seznam.';
+    const sit = vi.fn().mockResolvedValueOnce(Response.json({ chyba }, { status: 409 }))
+      .mockResolvedValueOnce({ status: 200, ok: true, json: () => new Promise(() => {}) });
+    vi.stubGlobal('fetch', sit);
+    await expect(api.smazatPamet('bruno', navsteva, revize)).rejects.toMatchObject({ status: 409, message: chyba });
+    const vysledek = expect(api.smazatPamet('bruno', navsteva, revize, 0)).rejects.toMatchObject({ status: 0 });
+    await vi.advanceTimersByTimeAsync(10_000);
+    await vysledek;
+    expect(sit.mock.calls[1][1].signal.aborted).toBe(true);
+    expect(sit).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});

@@ -5,7 +5,7 @@ import { hlaseniAktualizace } from '@shared/diagnostika';
 import { FIRMWARE_KEYS, type Device, type Settings } from '@shared/schema';
 import { api, ApiChyba } from '../../api';
 import { useLive } from '../../hooks/useLive';
-import { Button, ConfirmDialog } from '../../ui';
+import { Button, ConfirmDialog, Dialog } from '../../ui';
 
 const CHYBI = '—';
 const serviceKeys = new Set(['ANTHROPIC_API_KEY', 'SONIOX_API_KEY', 'ELEVENLABS_API_KEY']);
@@ -55,52 +55,125 @@ function LoadStatus({ error, retry }: { error?: string; retry: () => void }) {
   return <div className="space-y-3"><p role="alert" className="text-danger-ink">{error}</p><Button onClick={retry}>Zkusit znovu</Button></div>;
 }
 
-export function MemoryPanel({ device, navsteva }: { device: Device; navsteva: string | null }) {
-  const [saved, setSaved] = useState<{ before: string[]; after: string[] }>();
-  const [confirmation, setConfirmation] = useState<{ facts: string[]; index?: number }>();
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState('');
-  const facts = saved?.before === device.pamet ? saved.after : device.pamet;
+type VolbaPameti = { revize: string; index?: number; blokace?: string };
 
-  async function remove() {
-    if (!confirmation || pending) return;
-    const { index } = confirmation;
-    if (JSON.stringify(confirmation.facts) !== JSON.stringify(facts)) {
-      setConfirmation(undefined);
-      setError('Paměť se mezitím změnila. Zkontrolujte údaje a zkuste to znovu.');
+export function MemoryPanel({ device, navsteva }: { device: Device; navsteva: string | null }) {
+  const { snapshot, spojeni } = useLive();
+  const [volba, setVolba] = useState<VolbaPameti>();
+  const [odesilam, setOdesilam] = useState(false);
+  const [chyba, setChyba] = useState('');
+  const [smazano, setSmazano] = useState(false);
+  const [puvodniRevize, setPuvodniRevize] = useState('');
+  const [zpozdeni, setZpozdeni] = useState(false);
+  const probiha = useRef(false);
+  const zavrit = useRef<HTMLButtonElement>(null);
+  const zprava = useRef<HTMLParagraphElement>(null);
+  const seznam = useId();
+  const fakta = device.pamet;
+  const revize = snapshot?.revize_pameti?.[device.id];
+  const cekam = !!puvodniRevize && revize === puvodniRevize;
+  const aktualni = snapshot?.zarizeni.find((d) => d.id === device.id);
+  const shoda = !!aktualni && aktualni.mac === device.mac && aktualni.oddeleni === device.oddeleni
+    && (snapshot?.navstevy?.[device.id]?.id ?? null) === navsteva
+    && aktualni.pamet.length === fakta.length && fakta.every((fakt, i) => aktualni.pamet[i] === fakt);
+  const blokace = spojeni !== 'pripojeno' || snapshot?.zamceno ? 'Počkejte na spojení s Centrem.'
+    : snapshot?.spojeni?.[device.id]?.nepotvrzeno ? 'Počkejte na potvrzení předchozího příkazu.'
+    : !shoda || (fakta.length && (!revize || !/^[a-f0-9]{64}$/.test(revize)))
+      ? 'Centrum nepotvrdilo aktuální seznam. Obnovte stránku.' : '';
+  const zmena = volba?.blokace || blokace || (volba && volba.revize !== revize
+    ? 'Paměť se mezitím změnila. Zkontrolujte aktuální seznam.' : '');
+
+  useLayoutEffect(() => {
+    // Po výpadku zůstane nutná nová volba, i kdyby se stejný seznam vrátil.
+    if (!volba || odesilam || !zmena || volba.blokace) return;
+    setVolba({ ...volba, blokace: zmena });
+    zavrit.current?.focus();
+  }, [volba, odesilam, zmena]);
+  useLayoutEffect(() => {
+    if (!volba && (smazano || chyba)) zprava.current?.focus();
+  }, [volba, smazano, chyba]);
+  useEffect(() => {
+    if (!cekam) {
+      // I původní seznam může později vzniknout znovu. Pak už ho nesmíme schovat jako starý.
+      if (puvodniRevize) setPuvodniRevize('');
       return;
     }
-    setPending(true);
-    setError('');
+    const timer = window.setTimeout(() => setZpozdeni(true), 10_000);
+    return () => window.clearTimeout(timer);
+  }, [cekam, puvodniRevize]);
+
+  function vybrat(index?: number) {
+    if (blokace || !revize || cekam || probiha.current) return;
+    setChyba('');
+    setSmazano(false);
+    setZpozdeni(false);
+    setVolba({ revize, index });
+  }
+
+  async function smazat() {
+    if (!volba || zmena || probiha.current) return;
+    probiha.current = true;
+    setOdesilam(true);
     try {
-      const updated = index === undefined ? await api.smazatPamet(device.id, navsteva) : await api.smazatFakt(device.id, index, navsteva);
-      setSaved({ before: device.pamet, after: updated.pamet });
-    } catch (cause) {
-      setError(errorMessage(cause, 'Údaje se nepodařilo smazat.'));
+      await api.smazatPamet(device.id, navsteva, volba.revize, volba.index);
+      setPuvodniRevize(volba.revize);
+      setSmazano(true);
+    } catch (e) {
+      setChyba(errorMessage(e, 'Centrum nepotvrdilo smazání. Zkontrolujte aktuální seznam.'));
     } finally {
-      setPending(false);
-      setConfirmation(undefined);
+      probiha.current = false;
+      setOdesilam(false);
+      setVolba(undefined);
     }
   }
 
+  const zrusit = () => { if (!probiha.current) setVolba(undefined); };
+  const vse = volba?.index === undefined;
   return (
-    <div className="space-y-4">
-      <p className="text-sm text-text-muted">Při vrácení medvídka Centrum smaže celou paměť. Nepotřebné údaje můžete odebrat i jednotlivě.</p>
-      {error && <p role="alert" className="text-danger-ink">{error}</p>}
-      {facts.length ? (
+    <div className="max-w-prose space-y-4">
+      <p className="text-text-muted">Tady upravujete paměť v Centru. Při vrácení medvídka počkejte také na jeho potvrzení, že údaje smazal.</p>
+      {blokace && <p role="status">{blokace}</p>}
+      {chyba && <p ref={zprava} tabIndex={-1} role="alert" className="text-danger-ink">{chyba}</p>}
+      {smazano && (
+        <p ref={zprava} tabIndex={-1} role="status">
+          Centrum potvrdilo smazání.{cekam && (zpozdeni
+            ? ' Nový seznam zatím nepřišel. Obnovte stránku.'
+            : ' Čekám na nový seznam…')}
+        </p>
+      )}
+      {!cekam && (fakta.length ? (
         <>
           <ul className="divide-y divide-border">
-            {facts.map((fact, index) => (
-              <li key={index} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                <span className="min-w-0 break-words">{fact}</span>
-                <Button aria-label={`Smazat údaj ${index + 1}`} disabled={pending} onClick={() => setConfirmation({ facts, index })}>Smazat</Button>
+            {fakta.map((fakt, i) => (
+              <li key={i} className="flex items-start justify-between gap-3 py-2">
+                <span id={seznam + '-' + i} className="min-w-0 pt-2 [overflow-wrap:anywhere]">{fakt}</span>
+                <Button aria-label={`Smazat údaj ${i + 1}`} aria-describedby={seznam + '-' + i} className="min-h-11 shrink-0" disabled={odesilam || !!blokace} onClick={() => vybrat(i)}>Smazat</Button>
               </li>
             ))}
           </ul>
-          <Button disabled={pending} onClick={() => setConfirmation({ facts })}>Smazat paměť</Button>
+          <Button className="min-h-11" disabled={odesilam || !!blokace} onClick={() => vybrat()}>Smazat celou paměť v Centru</Button>
         </>
-      ) : <p role="status">Medvídek zatím nemá žádné zapamatované údaje.</p>}
-      <ConfirmDialog open={Boolean(confirmation)} title={confirmation?.index === undefined ? 'Smazat paměť?' : 'Smazat údaj?'} text={confirmation?.index === undefined ? 'Smažou se všechny údaje, které si medvídek zapamatoval.' : 'Vybraný údaj se smaže z paměti medvídka.'} confirmLabel="Smazat" danger busy={pending} onConfirm={() => void remove()} onCancel={() => { if (!pending) setConfirmation(undefined); }} />
+      ) : <p role="status">V Centru nejsou uložené žádné údaje z rozhovorů.</p>)}
+      <Dialog
+        open={!!volba}
+        title={vse ? 'Smazat celou paměť v Centru?' : 'Smazat údaj z Centra?'}
+        onClose={zrusit}
+        size="sm"
+        footer={<>
+          <Button autoFocus ref={zavrit} disabled={odesilam} onClick={zrusit}>{zmena && !odesilam ? 'Zpět k seznamu' : 'Zrušit'}</Button>
+          {(!zmena || odesilam) && <Button variant="danger" loading={odesilam} onClick={() => void smazat()}>{vse ? 'Smazat vše' : 'Smazat údaj'}</Button>}
+        </>}
+      >
+        {odesilam ? <p role="status">Čekám na potvrzení z Centra…</p>
+          : zmena ? <p role="alert" className="text-warn-ink">{zmena}</p> : (
+            <>
+              <p className="font-medium [overflow-wrap:anywhere]">{volba?.index === undefined
+                ? `Smažete všechny uložené údaje (${fakta.length}) pro medvídka ${device.nazev}.`
+                : fakta[volba.index]}</p>
+              <p className="text-text-muted">Tuto změnu nelze vrátit.</p>
+            </>
+          )}
+      </Dialog>
     </div>
   );
 }

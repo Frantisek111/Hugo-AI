@@ -9,9 +9,10 @@
  * POST   /api/zarizeni                     body NewDeviceRequest -> Device (201)
  * PUT    /api/zarizeni/:id                 body UpravaZarizeni (změny, původní hodnoty, návštěva) -> Device
  * DELETE /api/zarizeni/:id                 -> { ok: true }
- * POST   /api/zarizeni/:id/nove-dite       -> Device   (CHILD_NAME="", CHILD_AGE="", pamet=[]; PROCEDURE zůstává)
- * DELETE /api/zarizeni/:id/pamet/:index    -> Device   (smaže jeden fakt)
- * DELETE /api/zarizeni/:id/pamet           -> Device   (smaže všechny fakty)
+ * POST   /api/zarizeni/:id/nove-dite       body { navsteva: string | null } -> Device (starší vrácení bez čekání na medvídka)
+ * DELETE /api/zarizeni/:id/pamet/:index    body { navsteva: string | null, revize_pameti: string } -> { ok: true }
+ * DELETE /api/zarizeni/:id/pamet           stejná kontrola celého seznamu jako pro jednotlivý údaj -> { ok: true }
+ *                                             Aktuální verze je v Snapshot.revize_pameti[id]. Při změně seznamu server vrací 409.
  * GET    /api/zarizeni/:id/diagnostika     -> Diagnostika (jen skutečné údaje, neznámé = null)
  * GET    /api/zarizeni/:id/export          -> ExportNahled (náhled s maskovanými tajemstvími)
  * GET    /api/zarizeni/:id/config.h        -> text/plain s maskovanými tajnými hodnotami.

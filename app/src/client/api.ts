@@ -47,7 +47,7 @@ function overitRelaciOdpovedi(res: Response, url: string, pohled?: string): void
 
 const MISTNI = { mode: 'same-origin', credentials: 'same-origin', cache: 'no-store', redirect: 'error' } as const;
 
-async function pozadavek<T>(url: string, init: RequestInit): Promise<T> {
+async function pozadavek<T>(url: string, init: RequestInit, ocekavanyStav?: number): Promise<T> {
   const pohled = revizePohledu();
   const hlavicky = BEZ_POHLEDU.test(url) ? init.headers : hlavickyPohledu(init.headers);
   let res: Response;
@@ -56,8 +56,11 @@ async function pozadavek<T>(url: string, init: RequestInit): Promise<T> {
   } catch {
     throw new ApiChyba(0, { chyba: NEDOSTUPNE });
   }
-  if (res.status === 204) return undefined as T;
   if (!init.signal?.aborted) overitRelaciOdpovedi(res, url, pohled);
+  if (res.ok && ocekavanyStav !== undefined && res.status !== ocekavanyStav) {
+    throw new ApiChyba(res.status, { chyba: NEPLATNA_ODPOVED });
+  }
+  if (res.status === 204) return undefined as T;
   const data = await res.json().catch(() => undefined);
   if (!res.ok) {
     // Chybové stránky prostředníka ani interní texty Fastify do rozhraní nepatří.
@@ -76,12 +79,12 @@ async function pozadavek<T>(url: string, init: RequestInit): Promise<T> {
   return data as T;
 }
 
-async function call<T>(method: string, url: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+async function call<T>(method: string, url: string, body?: unknown, signal?: AbortSignal, ocekavanyStav?: number): Promise<T> {
   return pozadavek<T>(url, {
     method, signal,
     headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  }, ocekavanyStav);
 }
 
 function overitUcet(data: unknown): UcetStav {
@@ -274,14 +277,48 @@ async function ulozitZarizeni(id: string, uprava: UpravaZarizeni): Promise<Devic
   return potvrzeni;
 }
 
+/** Jediný pokus. Neúplná odpověď po zápisu neříká, jestli se změna provedla. */
+async function potvrzenyZapis<T>(
+  method: 'DELETE' | 'POST', url: string, data: unknown, lhuta: number, hlaska: string,
+  overit: (odpoved: unknown) => T | null,
+): Promise<T> {
+  if (!revizePohledu()) throw new ApiChyba(401, { chyba: 'Přihlaste se znovu.' });
+  const nejiste = () => new ApiChyba(0, { chyba: hlaska });
+  try {
+    const odpoved = await sLhutou(
+      (signal) => call<unknown>(method, url, data, signal, 200),
+      lhuta, nejiste,
+    );
+    const potvrzeni = overit(odpoved);
+    if (potvrzeni === null) throw nejiste();
+    return potvrzeni;
+  } catch (error) {
+    if (error instanceof ApiChyba && error.status >= 400 && error.status < 500 && error.status !== 408) throw error;
+    throw nejiste();
+  }
+}
+
+function jenPotvrzeni(odpoved: unknown) {
+  return odpoved && typeof odpoved === 'object' && 'ok' in odpoved && odpoved.ok === true
+    && Object.keys(odpoved).length === 1 ? true : null;
+}
+
+async function smazatPamet(id: string, navsteva: string | null, revize: string, index?: number): Promise<void> {
+  if (!/^[a-f0-9]{64}$/.test(revize) || (index !== undefined && (!Number.isSafeInteger(index) || index < 0))) {
+    throw new ApiChyba(409, { chyba: 'Paměť se mezitím změnila. Zkontrolujte aktuální seznam.' });
+  }
+  const url = `/api/zarizeni/${e(id)}/pamet` + (index === undefined ? '' : '/' + index);
+  await potvrzenyZapis('DELETE', url, { navsteva, revize_pameti: revize }, 10_000,
+    'Centrum nepotvrdilo smazání. Než budete pokračovat, zkontrolujte aktuální seznam.', jenPotvrzeni);
+}
+
 export const api = {
   stav: () => call<Snapshot>('GET', '/api/stav'),
   pridat: (req: NewDeviceRequest) => call<Device>('POST', '/api/zarizeni', req),
   ulozit: ulozitZarizeni,
   smazat: (id: string) => call<{ ok: true }>('DELETE', `/api/zarizeni/${e(id)}`),
   noveDite: (id: string, navsteva: string | null) => call<Device>('POST', `/api/zarizeni/${e(id)}/nove-dite`, { navsteva }),
-  smazatFakt: (id: string, index: number, navsteva: string | null) => call<Device>('DELETE', `/api/zarizeni/${e(id)}/pamet/${index}`, { navsteva }),
-  smazatPamet: (id: string, navsteva: string | null) => call<Device>('DELETE', `/api/zarizeni/${e(id)}/pamet`, { navsteva }),
+  smazatPamet,
   diagnostika: async (id: string, signal?: AbortSignal): Promise<Diagnostika> => {
     const data = await call<unknown>('GET', `/api/zarizeni/${e(id)}/diagnostika`, undefined, signal).catch((e: unknown) => {
       const status = e instanceof ApiChyba ? e.status : 0;
