@@ -3,7 +3,7 @@ import { ArrowLeftRight, Maximize, Volume2, VolumeX, X } from 'lucide-react';
 import { KROK_POPIS, JAZYK_POPIS } from '@shared/protokol';
 import type { UlozenaUdalost } from '@shared/udalosti';
 import { useAlerts } from '../../alerts/AlertsProvider';
-import { useLive } from '../../hooks/useLive';
+import { BEZ_SPOJENI, useLive, vypadek } from '../../hooks/useLive';
 import { usePrepisNavstevy } from '../../hooks/usePrepisNavstevy';
 import { detiText } from '../../lib/zarizeni';
 import { Button, StatusDot, cn } from '../../ui';
@@ -154,7 +154,7 @@ export function Plocha({ pohled, celaObrazovka, onCelaObrazovka, onZmenit, onUko
           {hlasitost === 0 ? <VolumeX className="h-[1.5rem] w-[1.5rem]" aria-hidden /> : <Volume2 className="h-[1.5rem] w-[1.5rem]" aria-hidden />}
           Hlasitost {hlasitost} %
         </span>
-        {server === 'odpojeno' ? <span role="alert" className="font-semibold text-danger-ink">Spojení se serverem vypadlo</span> : null}
+        {vypadek({ snapshot, spojeni: server }) ? <span role="alert" className="font-semibold text-danger-ink">{BEZ_SPOJENI}</span> : null}
         {zvuk !== 'pripraven' ? (
           <span role="status" className="font-semibold text-warn-ink">
             {zvuk === 'nepodporovano' ? 'Zvuk přivolání není dostupný' : 'Zvuk je pozastavený. Zkuste klepnout na obrazovku.'}

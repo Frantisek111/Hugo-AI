@@ -168,6 +168,10 @@ const sestra = {
   vytvoreno: '2025-01-01T10:00:00Z', posledni_prihlaseni: null,
 };
 const zvire = { id: 'b1', nazev: 'Bruno', oddeleni: 'Odběry', umisteni: 'Pokoj 1', CHILD_NAME: '', CHILD_AGE: '', PROCEDURE: '', DEFAULT_VOLUME: 40 };
+const zkusebniVolani = id => ({
+  id, stav: 'nove', volat: true, uroven: 'nalehave', zarizeni: 'b1', nazev_zarizeni: 'Bruno', cas: new Date().toISOString(),
+  umisteni: 'Pokoj 1', popis: '', citace: '', zdroj: 'medvidek', eskalovano: false, ponechat: false,
+});
 const zive = {
   zarizeni: [{ ...zvire, id: 'b2', nazev: 'Běla', umisteni: 'Pokoj 2', oddeleni: 'Ambulance' }, zvire],
   spojeni: { b1: { pripojeno: true, stav: 'klid' }, b2: { pripojeno: true, stav: 'klid' } },
@@ -319,7 +323,7 @@ test('Hledání nebrání přivolání a skončí při změně oddělení, účt
   await pole.fill('Neshoda');
   await expect(page.getByText('Nalezeno 0 z 2')).toBeVisible();
   await expect(page.getByRole('heading', { name: /Žádný medvídek/ })).toBeVisible();
-  const upozorneni = [{ id: 'a', stav: 'nove', volat: true, uroven: 'nalehave', zarizeni: 'b1', nazev_zarizeni: 'Bruno', cas: new Date().toISOString() }];
+  const upozorneni = [zkusebniVolani('a')];
   await snapshot({ ...zive, upozorneni });
   await expect(page.getByRole('alertdialog')).toBeVisible();
   await snapshot(zive);
@@ -555,7 +559,7 @@ test('Přivolání má přednost, zámek odstraňuje údaje z otevřeného listu
   const { page, list, api, otevrit, snapshot } = await oddeleni(t);
   await otevrit.click();
   await list.getByRole('button', { name: /Tobiáš/ }).click();
-  const upozorneni = [{ id: 'p', stav: 'nove', volat: true, uroven: 'nalehave', zarizeni: 'b1', nazev_zarizeni: 'Bruno', cas: new Date().toISOString() }];
+  const upozorneni = [zkusebniVolani('p')];
   await snapshot({ ...zive, upozorneni });
   await expect(page.getByRole('alertdialog')).toBeVisible();
   await expect(list).toBeHidden();
@@ -574,7 +578,7 @@ test('Zamčené přivolání po zablokování PINu nabídne heslo bez zobrazení
   await page.route('**/api/ucet/odemknout', route => route.fulfill({
     status: 429, json: { chyba: 'PIN je vypnutý. Zadejte heslo.' },
   }));
-  const upozorneni = [{ id: 'a', stav: 'nove', volat: true, uroven: 'nalehave', zarizeni: 'b1', nazev_zarizeni: 'Bruno', cas: new Date().toISOString() }];
+  const upozorneni = [zkusebniVolani('a')];
   await snapshot({ ...zive, zamceno: true, upozorneni });
   const vyzva = page.getByRole('alertdialog');
   await expect(vyzva.getByText('Podrobnosti se zobrazí po odemknutí.')).toBeVisible();
@@ -709,7 +713,7 @@ test('Zámek odstraní i staré oznámení a pozdní odpověď, přivolání jde
   await page.getByLabel('Text zprávy').fill('Soukromá zpráva');
   const odpoved = await pozastavit(page, '**/api/zarizeni/b1/rict', () => tlacitko(page, 'Poslat medvídkovi').click());
   api.zamceno = true;
-  const upozorneni = [{ id: 'a', stav: 'nove', volat: true, uroven: 'nalehave', zarizeni: 'b1', nazev_zarizeni: 'Bruno', cas: new Date().toISOString() }];
+  const upozorneni = [zkusebniVolani('a')];
   await snapshot({ ...zive, zarizeni: [], zamceno: true, upozorneni });
   const vyzva = page.getByRole('alertdialog');
   await expect(vyzva.getByText('Podrobnosti se zobrazí po odemknutí.')).toBeVisible();

@@ -4,7 +4,7 @@ import { BarChart3, Bell, CalendarClock, CalendarDays, Cpu, History, LayoutDashb
 import { useAlerts } from '../alerts/AlertsProvider';
 import { BEZ_ZVUKU } from '../alerts/zvuk';
 import { useCekajiciNavstevy } from '../hooks/useCekajiciNavstevy';
-import { useLive } from '../hooks/useLive';
+import { BEZ_SPOJENI, useLive, vypadek } from '../hooks/useLive';
 import { useOddeleni } from '../hooks/useOddeleni';
 import { useRole } from '../hooks/useRole';
 import { useTheme } from '../hooks/useTheme';
@@ -261,6 +261,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         </header>
         <main id="obsah" tabIndex={-1} className="mx-auto flex w-full max-w-page flex-col gap-5 px-4 pb-[calc(5rem+env(safe-area-inset-bottom))] pt-6 outline-none sm:px-6 md:pb-20">
+          {vypadek({ snapshot, spojeni }) && <Banner tone="warn">{BEZ_SPOJENI}</Banner>}
           {zvuk === 'nepodporovano' && <Banner tone="warn">{BEZ_ZVUKU}</Banner>}
           {children}
         </main>

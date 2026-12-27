@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ArrowLeftRight, LockKeyhole, LockKeyholeOpen } from 'lucide-react';
 import { PrihlasovaciCislo, ROLE_POPIS } from '@shared/ucty';
-import { Button, Field, TextInput } from '../ui';
+import { BEZ_SPOJENI, useLive, vypadek } from '../hooks/useLive';
+import { Banner, Button, Field, TextInput } from '../ui';
 import { blokovatAplikaci } from '../ui/overlay';
 import { HesloPole, Stranka } from './prvky';
 import { textChyby, ucet, ulozeneCislo, useUcet } from './ucet';
@@ -12,6 +13,7 @@ import { textChyby, ucet, ulozeneCislo, useUcet } from './ucet';
  * Přivolání sestry se nad zámkem ukazuje a zvoní dál (PrivolaniOverlay leží nad ním, bez údajů o dítěti).
  */
 export function ZamekObrazovky() {
+  const zive = useLive();
   const { uzivatel } = useUcet();
   const [rezim, setRezim] = useState<'odemknout' | 'prepnout'>('odemknout');
   const koren = useRef<HTMLDivElement>(null);
@@ -39,6 +41,7 @@ export function ZamekObrazovky() {
         popis={rezim === 'odemknout' ? 'Po 15 minutách bez používání se obrazovka zamkne, ať údaje o dětech nevidí cizí lidé.' : 'Přihlaste se svým osobním číslem a heslem. Předchozí uživatel bude odhlášen.'}
       >
         <span id="zamek-nadpis" className="sr-only">Obrazovka je zamčená</span>
+        {vypadek(zive) && <Banner tone="warn">{BEZ_SPOJENI}</Banner>}
         {rezim === 'odemknout' ? <Odemknout onPrepnout={() => setRezim('prepnout')} /> : <Prepnout onZpet={() => setRezim('odemknout')} />}
       </Stranka>
     </div>
