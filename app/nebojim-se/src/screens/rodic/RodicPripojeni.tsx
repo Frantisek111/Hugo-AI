@@ -1,6 +1,6 @@
 /** Pozvánka na návštěvu, aktivace domácího účtu a místní nastavení. */
 import { useEffect, useRef, useState } from 'react';
-import { Alert, AppState, Modal, Pressable, ScrollView, TextInput, View } from 'react-native';
+import { Alert, AppState, Modal, Pressable, ScrollView, TextInput, View, type TextInputInstance } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { Karta, Nadpis, Telo, Tlacitko } from '../../components/prvky';
 import { cs } from '../../i18n/cs';
@@ -69,14 +69,14 @@ interface Vstup {
 export function PripojovaciKod({ druh, adresa, kod, chyba, busy, onZmena, onPokracovat }: Vstup) {
   const [sken, setSken] = useState(false);
   const [kontrola, setKontrola] = useState<ReturnType<typeof keKontrole>>(null);
-  const adresaRef = useRef<TextInput>(null);
+  const adresaRef = useRef<TextInputInstance>(null);
   const doma = druh === 'domov';
   const platny = /^[A-Z0-9]{6}$/.test(kod);
   const rozepsano = !!(kod || adresa);
   // Nová rodina nesmí při návratu převzít ani samotnou adresu z rozepsané pozvánky.
   useEffect(() => {
     if (!rozepsano) return;
-    const smazatPriOdchodu = (stav: string | null) => {
+    const smazatPriOdchodu = (stav: typeof AppState.currentState) => {
       if (stav === 'active') return;
       setKontrola(null);
       onZmena('', '');
