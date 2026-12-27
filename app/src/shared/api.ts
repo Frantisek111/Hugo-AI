@@ -38,7 +38,7 @@
  * POST   /api/parovani                     body ParovaniRequest -> Device       (správce; pošle 'sparovano' + config)
  * DELETE /api/parovani/:mac                body { od } -> { ok: true }                      (správce; odmítne čekajícího: 'odmitnuto')
  * POST   /api/zarizeni/:id/odparovat       body { mac } -> { ok: true }                      (správce; prikaz odparovat, smaže token)
- * POST   /api/zarizeni/:id/vydat           body VydatRequest -> PrikazVysledek  (uloží dítě do yaml + prikaz vydat)
+ * POST   /api/zarizeni/:id/vydat           body VydatRequest & { cil: { mac, oddeleni } } -> PrikazVysledek s odlozeno
  * POST   /api/zarizeni/:id/vratit          -> PrikazVysledek                    (smaže dítě, paměť, přepisy, souhrn + prikaz vratit)
  * POST   /api/zarizeni/:id/prikaz          body PrikazRequest -> PrikazVysledek (najit, zacit, ukoncit, hlasitost; restart = správce)
  * Správa firmwaru je dostupná jen místnímu správci. Bez HUGO_OTA=1 je seznam prázdný a zápis vrací 403.

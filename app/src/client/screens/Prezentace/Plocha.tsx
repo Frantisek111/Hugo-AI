@@ -94,8 +94,8 @@ export function Plocha({ pohled, celaObrazovka, onCelaObrazovka, onZmenit, onUko
 
   const jmeno = jmenoVNavsteve || device.CHILD_NAME;
   const stav = stavPrezentace(pohled);
-  const hlasitost = spojeni?.hlasitost ?? device.DEFAULT_VOLUME;
-  const dalsi = dalsiKrok(kroky, prikazy.odesilam ?? faze);
+  const hlasitost = server === 'pripojeno' && spojeni?.pripojeno ? spojeni.hlasitost : null;
+  const dalsi = dalsiKrok(kroky, faze);
   const nazev = /^medv[ií]dek(\s|$)/i.test(device.nazev.trim()) ? device.nazev : `Medvídek ${device.nazev}`;
 
   return (
@@ -140,6 +140,8 @@ export function Plocha({ pohled, celaObrazovka, onCelaObrazovka, onZmenit, onUko
               </div>
               {prikazy.chyba ? (
                 <Hlaseni chyba>{prikazy.chyba}</Hlaseni>
+              ) : prikazy.odesilam ? (
+                <Hlaseni>{`Čekám na potvrzení kroku „${KROK_POPIS[prikazy.odesilam]}“.`}</Hlaseni>
               ) : !dostupny ? (
                 <Hlaseni>Medvídek zatím není připravený. Počkejte na potvrzení spojení a vydání.</Hlaseni>
               ) : (
@@ -168,7 +170,7 @@ export function Plocha({ pohled, celaObrazovka, onCelaObrazovka, onZmenit, onUko
         </span>
         <span className="num inline-flex items-center gap-[0.5rem]">
           {hlasitost === 0 ? <VolumeX className="h-[1.5rem] w-[1.5rem]" aria-hidden /> : <Volume2 className="h-[1.5rem] w-[1.5rem]" aria-hidden />}
-          Hlasitost {hlasitost} %
+          {hlasitost == null ? 'Hlasitost neznámá' : `Hlasitost ${hlasitost} %`}
         </span>
         {vypadek({ snapshot, spojeni: server }) ? <span role="alert" className="font-semibold text-danger-ink">{BEZ_SPOJENI}</span> : null}
         {zvuk !== 'pripraven' ? (

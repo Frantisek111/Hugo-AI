@@ -16,6 +16,7 @@ export interface ToastInput {
   durationMs?: number;
   /** tlačítko v oznámení, typicky „Vrátit zpět“ */
   action?: ToastAction;
+  priZavreni?: () => void;
 }
 
 interface ToastItem {
@@ -23,6 +24,7 @@ interface ToastItem {
   tone: Tone;
   text: string;
   action?: ToastAction;
+  priZavreni?: () => void;
 }
 
 interface ToastApi {
@@ -89,11 +91,11 @@ export function ToastProvider({ children, pristup = '', vPanelu = false }: { chi
   }, []);
 
   const show = useCallback(
-    ({ tone = 'neutral', text, durationMs, action }: ToastInput) => {
+    ({ tone = 'neutral', text, durationMs, action, priZavreni }: ToastInput) => {
       if (platna.current !== relace) return 0;
       const id = nextId.current++;
       const trvani = durationMs ?? (action ? UNDO_MS : 5000);
-      setItems((l) => [...(vPanelu ? [] : l.slice(-3)), { id, tone, text, action }]);
+      setItems((l) => [...(vPanelu ? [] : l.slice(-3)), { id, tone, text, action, priZavreni }]);
       if (trvani > 0) lhuty.current.set(id, window.setTimeout(() => dismiss(id), trvani));
       return id;
     },
@@ -160,7 +162,7 @@ export function ToastProvider({ children, pristup = '', vPanelu = false }: { chi
           <button
             type="button"
             aria-label="Zavřít oznámení"
-            onClick={() => dismiss(t.id)}
+            onClick={() => { dismiss(t.id); t.priZavreni?.(); }}
             className={cn(
               'inline-flex h-9 w-9 shrink-0 items-center justify-center rounded text-text-muted hover:bg-surface-2 hover:text-text coarse:h-11 coarse:w-11',
               uvnitr && 'col-start-3 row-start-1 h-11 w-11 sm:col-start-4',

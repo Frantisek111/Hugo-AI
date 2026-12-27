@@ -6,7 +6,8 @@ import type { Jazyk, Krok } from '@shared/protokol';
 import { SpravovanyUcet, UcetSHeslem, UcetStav, type NovyUzivatel, type PrvniSpravce, type UpravaUzivatele, type UzivatelVerejny, type ZaznamCinnosti } from '@shared/ucty';
 import type { NovaNavsteva, PozvankaRodice, StavNavstevy } from '@shared/rodic';
 import type { Navsteva, Vysledky } from '@shared/vysetreni';
-import type { Device, HistoryEntry, Settings, SettingsPatch, Snapshot, TajnaHodnota } from '@shared/schema';
+import { Device, type HistoryEntry, type Settings, type SettingsPatch, type Snapshot, type TajnaHodnota } from '@shared/schema';
+import { z } from 'zod';
 import type { StavUceni, VerzeLekci } from '@shared/uceni';
 import type { HlasOddeleni, SeznamHlasu } from '@shared/hlas';
 import type { AktivaceRodice, NovyUcetRodice, PrehledDomova, UcetRodiceSestra, Zapujcka } from '@shared/domov';
@@ -298,6 +299,52 @@ async function potvrzenyZapis<T>(
   }
 }
 
+const VYSLEDEK_PRIKAZU = z.object({ ok: z.boolean(), zprava: z.string().max(300) }).strict();
+const VYSLEDEK_PREDANI = VYSLEDEK_PRIKAZU.extend({ ok: z.literal(true), odlozeno: z.boolean() });
+const NEPOTVRZENO = {
+  vydat: 'Centrum nepotvrdilo vydání. Medvídka zatím nepředávejte dítěti. Zkontrolujte aktuální návštěvu a stav medvídka.',
+  vratit: 'Centrum nepotvrdilo vrácení. Než medvídka předáte dalšímu dítěti, ověřte smazání údajů.',
+  faze: 'Centrum nepotvrdilo krok vyšetření. Před dalším krokem zkontrolujte, co medvídek hlásí.',
+  souhrn: 'Centrum nepotvrdilo žádost o souhrn. Zkontrolujte, zda už souhrn nepřišel.',
+  rict: 'Centrum nepotvrdilo odeslání zprávy. Než ji pošlete znovu, ověřte, zda ji medvídek už neřekl.',
+  'zkusit-hlas': 'Centrum nepotvrdilo zkoušku hlasu. Zkontrolujte medvídka.',
+  kontext: 'Centrum nepotvrdilo odeslání profilu. Zkontrolujte připojení medvídka.',
+  prikaz: 'Centrum nepotvrdilo příkaz. Než ho zopakujete, zkontrolujte stav medvídka.',
+};
+const ZNAME_ODMITNUTI = new Set([
+  'Medvídek je odpojený.', 'Medvídek neodpověděl.', 'Medvídek příkaz odmítl.',
+  'Medvídek už je v rozhovoru.', 'Po aktualizaci počkejte na nové připojení medvídka.',
+]);
+
+/** Server čeká na potvrzení až 8 s. Pouze vydání a vrácení mohou zůstat uložené k pozdějšímu doručení. */
+function prikazMedvidkovi(id: string, cesta: keyof typeof NEPOTVRZENO, data: unknown): Promise<PrikazVysledek> {
+  const predani = cesta === 'vydat' || cesta === 'vratit';
+  return potvrzenyZapis<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/${cesta}`, data, 15_000, NEPOTVRZENO[cesta], (raw) => {
+    if (predani) {
+      const r = VYSLEDEK_PREDANI.safeParse(raw);
+      if (!r.success) return null;
+      const zprava = cesta === 'vydat'
+        ? 'Vydání je uložené v Centru. Než medvídka předáte dítěti, počkejte na jeho potvrzení.'
+        : 'Vrácení je uložené v Centru. Medvídek zatím nepotvrdil smazání údajů. Nepředávejte ho dalšímu dítěti.';
+      return { ok: true, odlozeno: r.data.odlozeno, zprava: r.data.odlozeno ? zprava : '' };
+    }
+    const r = VYSLEDEK_PRIKAZU.safeParse(raw);
+    if (!r.success || (cesta === 'kontext' && !r.data.ok)) return null;
+    if (r.data.ok) return { ok: true, zprava: '' };
+    const zprava = ZNAME_ODMITNUTI.has(r.data.zprava) ? r.data.zprava : 'Medvídek příkaz nepotvrdil.';
+    return { ok: false, zprava };
+  });
+}
+
+function zmenitJazyk(id: string, jazyk: Jazyk, navsteva: string | null): Promise<Device> {
+  return potvrzenyZapis('POST', `/api/zarizeni/${e(id)}/jazyk`, { jazyk, navsteva }, 15_000,
+    'Centrum nepotvrdilo změnu jazyka. Zkontrolujte jazyk u aktuální návštěvy.', (raw) => {
+      const d = Device.safeParse(raw);
+      return d.success && d.data.id === id && d.data.jazyk === jazyk
+        && raw && typeof raw === 'object' && 'jazyk' in raw && raw.jazyk === jazyk ? d.data : null;
+    });
+}
+
 function jenPotvrzeni(odpoved: unknown) {
   return odpoved && typeof odpoved === 'object' && 'ok' in odpoved && odpoved.ok === true
     && Object.keys(odpoved).length === 1 ? true : null;
@@ -360,22 +407,23 @@ export const api = {
   odmitnout: (mac: string, od: string) => call<{ ok: true }>('DELETE', `/api/parovani/${e(mac)}`, { od }),
   odparovat: (id: string, mac: string) => call<{ ok: true }>('POST', `/api/zarizeni/${e(id)}/odparovat`, { mac }),
   /** FÁZE 5: jazyk dítěte jde ve „vydat“ (výchozí cs) */
-  vydat: (id: string, req: VydatRequest & { jazyk?: Jazyk; navsteva?: string }) => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/vydat`, req),
+  vydat: (id: string, req: VydatRequest, { mac, oddeleni }: Pick<Device, 'mac' | 'oddeleni'>) =>
+    prikazMedvidkovi(id, 'vydat', { ...req, cil: { mac, oddeleni } }),
   /** null znamená, že při otevření potvrzení neměl medvídek přiřazenou návštěvu. */
   vratit: (id: string, navsteva: string | null) =>
-    call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/vratit`, { navsteva }),
-  prikaz: (id: string, req: PrikazRequest, navsteva: string | null) => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/prikaz`, { ...req, navsteva }),
+    prikazMedvidkovi(id, 'vratit', { navsteva }),
+  prikaz: (id: string, req: PrikazRequest, navsteva: string | null) => prikazMedvidkovi(id, 'prikaz', { ...req, navsteva }),
   /* FÁZE 5 – vyšetření (viz src/shared/vysetreni.ts) */
-  faze: (id: string, faze: Krok, navsteva: string | null) => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/faze`, { faze, navsteva }),
+  faze: (id: string, faze: Krok, navsteva: string | null) => prikazMedvidkovi(id, 'faze', { faze, navsteva }),
   /** požádá medvídka o nový souhrn pro sestru; souhrn přijde ve snapshotu (Navsteva.souhrn) */
-  souhrn: (id: string, navsteva: string | null) => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/souhrn`, { navsteva }),
-  rict: (id: string, text: string, hlas: 'sestra' | 'hugo', navsteva: string | null) => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/rict`, { text, hlas, navsteva }),
+  souhrn: (id: string, navsteva: string | null) => prikazMedvidkovi(id, 'souhrn', { navsteva }),
+  rict: (id: string, text: string, hlas: 'sestra' | 'hugo', navsteva: string | null) => prikazMedvidkovi(id, 'rict', { text, hlas, navsteva }),
   hlasy: () => call<SeznamHlasu>('GET', '/api/hlasy'),
   ukazkaHlasuUrl: (voiceId: string) => `/api/hlasy/${e(voiceId)}/ukazka-cs`,
   ulozitHlasOddeleni: (nastaveni: HlasOddeleni) => call<Settings>('PUT', '/api/nastaveni/hlas-oddeleni', nastaveni),
   hlasStav: (id: string) => call<{ hlasChybi: boolean | null; hlasNazev?: string | null }>('GET', `/api/zarizeni/${e(id)}/hlas-stav`),
-  zkusitHlas: (id: string, navsteva: string | null) => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/zkusit-hlas`, { navsteva }),
-  jazyk: (id: string, jazyk: Jazyk, navsteva: string | null) => call<Device>('POST', `/api/zarizeni/${e(id)}/jazyk`, { jazyk, navsteva }),
+  zkusitHlas: (id: string, navsteva: string | null) => prikazMedvidkovi(id, 'zkusit-hlas', { navsteva }),
+  jazyk: zmenitJazyk,
   navstevy: {
     seznam: (stav: StavNavstevy, signal?: AbortSignal) => call<Navsteva[]>('GET', `/api/navstevy?stav=${e(stav)}`, undefined, signal),
     nova: (req: NovaNavsteva) => call<Navsteva>('POST', '/api/navstevy', req),
@@ -423,7 +471,7 @@ export const api = {
     ucinek: (signal?: AbortSignal) => call<UcinekHuga>('GET', '/api/iris/ucinek', undefined, signal),
   },
   /** Profil pro HUGO (schválený sestrou) medvídkovi jako kontext */
-  kontext: (id: string, text: string, navsteva: string | null) => call<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/kontext`, { text, navsteva }),
+  kontext: (id: string, text: string, navsteva: string | null) => prikazMedvidkovi(id, 'kontext', { text, navsteva }),
 
   /* FÁZE 10 – Hugo se učí z rozhovorů (viz src/shared/uceni.ts); čte každý, mění a schvaluje jen správce (jinak 403) */
   uceni: {

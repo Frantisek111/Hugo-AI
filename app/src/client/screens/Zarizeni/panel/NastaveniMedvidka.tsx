@@ -162,7 +162,7 @@ export function NastaveniMedvidka({ pohled, now, settings, draft, upravaHlasu, t
   async function zkusit() {
     setZkousim(true);
     try {
-      toast.show(vyhodnotit(await api.rict(device.id, ZKUSEBNI_VETA, 'hugo', navstevaId), 'Medvídek řekl zkušební větu.'));
+      toast.show(vyhodnotit(await api.rict(device.id, ZKUSEBNI_VETA, 'hugo', navstevaId), 'Medvídek potvrdil přijetí zkušební věty.'));
     } catch (e) {
       toast.show({ tone: 'danger', text: textChyby(e, 'Zkušební větu se nepodařilo poslat.') });
     } finally {
@@ -173,7 +173,7 @@ export function NastaveniMedvidka({ pohled, now, settings, draft, upravaHlasu, t
   async function najit() {
     setHledam(true);
     try {
-      toast.show(vyhodnotit(await api.prikaz(device.id, { prikaz: 'najit' }, navstevaId), 'Medvídek bliká a pípá.'));
+      toast.show(vyhodnotit(await api.prikaz(device.id, { prikaz: 'najit' }, navstevaId), 'Medvídek potvrdil pokyn k vyhledání.'));
     } catch (e) {
       toast.show({ tone: 'danger', text: textChyby(e, 'Medvídka se nepodařilo vyhledat.') });
     } finally {

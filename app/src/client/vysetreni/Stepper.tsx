@@ -43,8 +43,7 @@ export function Stepper({ kroky, aktualni, osa, odesilam = null, onKrok, zakazan
   const koren = useRef<HTMLOListElement>(null);
   const tlacitka = useRef(new Map<Krok, HTMLButtonElement>());
   const posledniMezernik = useRef(0);
-  const zobrazeny = odesilam ?? aktualni;
-  const dalsi = dalsiKrok(kroky, zobrazeny);
+  const dalsi = dalsiKrok(kroky, aktualni);
   const xl = velikost === 'xl';
 
   const stav = useRef({ dalsi, zakazano, odesilam, onKrok });
@@ -54,9 +53,9 @@ export function Stepper({ kroky, aktualni, osa, odesilam = null, onKrok, zakazan
   useEffect(() => {
     const el = koren.current;
     if (!el || !el.contains(document.activeElement)) return;
-    const cil = dalsiKrok(kroky, zobrazeny);
+    const cil = dalsiKrok(kroky, aktualni);
     (cil ? tlacitka.current.get(cil) : null)?.focus({ preventScroll: true });
-  }, [zobrazeny, kroky]);
+  }, [aktualni, kroky]);
 
   useEffect(() => {
     if (!mezernik) return;
@@ -95,10 +94,10 @@ export function Stepper({ kroky, aktualni, osa, odesilam = null, onKrok, zakazan
     <div data-hugo-vysetreni={!xl && aktualni !== kroky.at(-1) ? '' : undefined} className={cn('flex flex-col', xl ? 'gap-5' : 'gap-3')}>
     <ol ref={koren} aria-label={ariaLabel} className={cn('m-0 list-none p-0', xl ? 'flex flex-wrap gap-4' : 'grid grid-cols-2 gap-2 sm:grid-cols-[repeat(auto-fit,minmax(7.25rem,1fr))]')}>
       {kroky.map((krok, i) => {
-        const s = stavKroku(kroky, krok, zobrazeny);
+        const s = stavKroku(kroky, krok, aktualni);
         const cekam = odesilam === krok;
         const cas = casSekundy(casKroku(osa, krok));
-        const jeAktualni = s === 'aktualni' || (s === 'hotovo' && zobrazeny === krok);
+        const jeAktualni = s === 'aktualni' || (s === 'hotovo' && aktualni === krok);
         return (
           <li key={krok} className={cn('min-w-0', xl ? 'flex-1 basis-56' : 'max-sm:last:odd:col-span-2')}>
             <button
@@ -112,7 +111,7 @@ export function Stepper({ kroky, aktualni, osa, odesilam = null, onKrok, zakazan
               aria-current={jeAktualni ? 'step' : undefined}
               aria-busy={cekam || undefined}
               // během odesílání zůstává tlačítko stisknutelné jen naoko: fokus se tak neztratí, ale druhý příkaz neodejde
-              onClick={() => { if (zobrazeny !== krok && odesilam == null) onKrok(krok); }}
+              onClick={() => { if (aktualni !== krok && odesilam == null) onKrok(krok); }}
               className={cn(
                 'flex w-full flex-col items-start justify-between gap-2 rounded border-2 text-left font-semibold transition-colors duration-150',
                 'disabled:cursor-not-allowed disabled:opacity-60',
@@ -134,7 +133,7 @@ export function Stepper({ kroky, aktualni, osa, odesilam = null, onKrok, zakazan
                 <span>{KROK_POPIS[krok]}</span>
               </span>
               <span className={cn('num font-normal', xl ? 'text-2xl' : 'text-sm')}>
-                {cekam ? 'Posílám…' : !xl && s === 'aktualni' ? 'Právě probíhá' : !xl && s === 'dalsi' ? 'Další krok' : cas || (s === 'dalsi' ? 'Další' : '')}
+                {cekam ? 'Čekám…' : !xl && s === 'aktualni' ? 'Právě probíhá' : !xl && s === 'dalsi' ? 'Další krok' : cas || (s === 'dalsi' ? 'Další' : '')}
                 <span className="sr-only">
                   {s === 'hotovo' && !jeAktualni ? ', hotovo' : xl && jeAktualni ? ', právě probíhá' : xl && s === 'dalsi' ? ', další krok' : ''}
                 </span>
@@ -144,9 +143,9 @@ export function Stepper({ kroky, aktualni, osa, odesilam = null, onKrok, zakazan
         );
       })}
     </ol>
-    {podAktualnim && zobrazeny ? (
+    {podAktualnim && aktualni ? (
       <div className={cn('min-w-0 break-words text-text-muted', xl ? 'text-3xl' : 'rounded border border-border bg-surface-2 px-3 py-2 text-sm')}>
-        {xl && <><span className="font-semibold text-text">{KROK_POPIS[zobrazeny]}:</span>{' '}</>}{podAktualnim}
+        {xl && <><span className="font-semibold text-text">{KROK_POPIS[aktualni]}:</span>{' '}</>}{podAktualnim}
       </div>
     ) : null}
     </div>

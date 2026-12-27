@@ -145,7 +145,7 @@ export function HlasZalozka({ pohled, settings, upravaHlasu }: HlasZalozkaProps)
     setChybaZkousky('');
     try {
       const result = await api.zkusitHlas(device.id, navstevaId);
-      toast.show({ tone: result.ok ? 'ok' : 'warn', text: result.ok ? 'Medvídek přehrál zkušební větu.' : (result.zprava || 'Příkaz se nepodařilo potvrdit.') });
+      toast.show({ tone: result.ok ? 'ok' : 'warn', text: result.ok ? 'Medvídek potvrdil přijetí zkušební věty.' : (result.zprava || 'Příkaz se nepodařilo potvrdit.') });
     } catch (e) {
       setChybaZkousky(e instanceof ApiChyba ? e.message : 'Hlas se na medvídkovi nepodařilo vyzkoušet.');
     } finally {

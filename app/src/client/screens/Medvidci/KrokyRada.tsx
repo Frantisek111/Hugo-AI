@@ -67,7 +67,7 @@ export function KrokyRada({ kroky, aktualni, odesilam, dostupny, chyba, onKrok, 
   return (
     <div className="flex flex-col gap-3">
       <p role="status" aria-live="polite" className="text-sm font-medium text-text-muted">
-        {posila ? `Posílám krok ${KROK_POPIS[odesilam]}…` : textAktualnihoKroku(kroky, aktualni)}
+        {posila ? `Čekám na potvrzení kroku „${KROK_POPIS[odesilam]}“.` : textAktualnihoKroku(kroky, aktualni)}
       </p>
       <Krouzky kroky={kroky} aktualni={aktualni} />
       <div className="flex items-stretch gap-2">
@@ -89,11 +89,11 @@ export function KrokyRada({ kroky, aktualni, odesilam, dostupny, chyba, onKrok, 
             loading={posila}
             onClick={() => onKrok(akce.krok)}
           >
-            <span className="min-w-0 truncate">{posila ? 'Posílám…' : akce.text}</span>
+            <span className="min-w-0 truncate">{posila ? 'Čekám…' : akce.text}</span>
             {posila ? null : akce.posledni ? <Check aria-hidden className="h-5 w-5 shrink-0" /> : <ArrowRight aria-hidden className="h-5 w-5 shrink-0" />}
           </Button>
         ) : (
-          <Button variant="primary" className="!min-h-14 min-w-0 flex-1 !justify-between !px-5 text-lg font-semibold" onClick={onVratit}>
+          <Button variant="primary" className="!min-h-14 min-w-0 flex-1 !justify-between !px-5 text-lg font-semibold" disabled={posila} onClick={onVratit}>
             <span className="min-w-0 truncate">{akce.text}</span>
             <Undo2 aria-hidden className="h-5 w-5 shrink-0" />
           </Button>

@@ -160,15 +160,15 @@ export interface Skupiny {
 const podleNazvu = (a: PohledZarizeni, b: PohledZarizeni) => a.device.nazev.localeCompare(b.device.nazev, 'cs');
 
 export function rozdelit(pohledy: readonly PohledZarizeni[]): Skupiny {
-  const uDiteti = pohledy.filter((p) => p.vydan).sort(podleNazvu);
+  const uDiteti = pohledy.filter((p) => p.vydan && !p.cekaNaPredani).sort(podleNazvu);
   const volni = pohledy.filter(lzeVydat).sort(podleNazvu);
-  const ostatni = pohledy.filter((p) => !p.vydan && !lzeVydat(p)).sort(podleNazvu);
+  const ostatni = pohledy.filter((p) => p.cekaNaPredani || (!p.vydan && !lzeVydat(p))).sort(podleNazvu);
   return { uDiteti, volni, ostatni };
 }
 
 /** „2 odpojení, 1 nespárovaný, 1 s chybou“ */
 export function souhrnOstatnich(ostatni: readonly PohledZarizeni[]): string {
-  const bezPrikazu = ostatni.filter((p) => !p.spojeni?.nepotvrzeno);
+  const bezPrikazu = ostatni.filter((p) => !p.cekaNaPredani && !p.spojeni?.nepotvrzeno);
   const cekaNaPrikaz = ostatni.length - bezPrikazu.length;
   const n = (s: PohledZarizeni['stav']) => bezPrikazu.filter((p) => p.stav === s).length;
   const casti: string[] = [];

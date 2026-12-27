@@ -346,7 +346,7 @@ export interface ParovaniRequest {
   umisteni: string;
 }
 
-/** POST /api/zarizeni/:id/vydat – „Vydat dítěti“ */
+/** Údaje z formuláře „Vydat dítěti“. Při odeslání API přidá cil: { mac, oddeleni } z původního výběru. */
 export interface VydatRequest {
   jmeno: string;
   vek: string;
@@ -378,7 +378,7 @@ export interface PrikazVysledek {
   /** true = medvídek potvrdil (nebo je změna uložená a odložená); false = odmítl (zprava) */
   ok: boolean;
   zprava: string;
-  /** true = medvídek je offline; změna (vydat/vrátit) se uložila a pošle se po připojení */
+  /** Vydání a vrácení vždy obsahují tento příznak. True znamená uložené v Centru, dosud bez potvrzení medvídka. */
   odlozeno?: boolean;
 }
 

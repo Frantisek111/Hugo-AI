@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { pohledZarizeni } from '../lib/zarizeni';
+import { usePredaniMedvidka } from '../components/PredaniProvider';
 import { useLive } from './useLive';
 import { useOddeleni } from './useOddeleni';
 
@@ -17,7 +17,7 @@ export function usePohledy() {
     return () => window.clearInterval(t);
   }, []);
 
-  const vse = useMemo(() => (snapshot ? snapshot.zarizeni.map((d) => pohledZarizeni(d, snapshot)) : []), [snapshot]);
+  const { vse } = usePredaniMedvidka();
   const pohledy = useMemo(() => (oddeleni ? vse.filter((p) => p.device.oddeleni === oddeleni) : vse), [vse, oddeleni]);
 
   return { nacteno: snapshot != null, vse, pohledy, now, snapshot };

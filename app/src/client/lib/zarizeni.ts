@@ -19,6 +19,8 @@ export interface PohledZarizeni {
   videnoNaposled: string | null;
   /** Aktivní návštěvu i zbylé údaje dítěte je nutné před dalším vydáním vymazat vrácením. */
   vydan: boolean;
+  /** Lokální pokyn čeká na potvrzení a odpovídající snímek návštěvy. */
+  cekaNaPredani?: boolean;
   /** Návštěva ze stejného snímku jako údaje dítěte pro potvrzení vrácení. */
   navstevaId?: string | null;
   /** je právě v rozhovoru */
@@ -87,7 +89,7 @@ export function pohledZarizeni(device: Device, snapshot: Pick<Snapshot, 'spojeni
 
 /** Spojení s Centrem hlídá obrazovka. Připojený medvídek musí sám potvrdit klid. */
 export function lzeVydat(p: PohledZarizeni): boolean {
-  return !p.vydan && !p.spojeni?.nepotvrzeno && p.stav === 'online' && p.spojeni?.stav === 'klid' && !p.vRozhovoru;
+  return !p.vydan && !p.cekaNaPredani && !p.spojeni?.nepotvrzeno && p.stav === 'online' && p.spojeni?.stav === 'klid' && !p.vRozhovoru;
 }
 
 export function probihaRozhovor(p: PohledZarizeni): boolean {
@@ -97,6 +99,7 @@ export function probihaRozhovor(p: PohledZarizeni): boolean {
 /** Proč se právě nedá použít nepřidělený medvídek. */
 export function duvodNedostupnosti(p: PohledZarizeni, pripojeno: boolean): string {
   if (!pripojeno) return 'Čekám na spojení s Centrem';
+  if (p.cekaNaPredani) return 'Čeká na potvrzení předání';
   if (p.spojeni?.nepotvrzeno) return CEKA_NA_POTVRZENI[p.spojeni.nepotvrzeno];
   if (p.stav === 'neznamy') return 'Nespárovaný';
   if (p.stav === 'offline') return 'Odpojený';

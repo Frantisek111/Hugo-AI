@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { Device, Snapshot } from '../src/shared/schema';
-import { MEDVIDEK, SESTRA, SPRAVCE, pripravit, prihlasitUI } from './pomocnici';
+import { MEDVIDEK, SESTRA, SPRAVCE, dorucitSnimek, pripravit, prihlasitUI, riditSnimky } from './pomocnici';
 
 let id: string;
 test.beforeAll(async () => { id = (await pripravit()).medvidek; });
@@ -181,32 +181,10 @@ test('snímek před ztracenou odpovědí neumlčí upozornění na nejasný výs
   }
 });
 
-// Přihlášení i PUT jsou skutečné. Čas doručení snímku do prohlížeče řídíme odděleně.
-async function riditSnimky(page: Page) {
-  const prvni: Snapshot = await (await page.request.get('/api/stav')).json();
-  await page.addInitScript((prvni) => {
-    window.EventSource = class extends EventTarget {
-      static CLOSED = 2;
-      readyState = 1;
-      onerror?: () => void;
-      constructor() {
-        super();
-        window.addEventListener('zkusebni-snimek', (e) => this.poslat((e as CustomEvent).detail));
-        window.addEventListener('zkusebni-vypadek', () => this.onerror?.());
-        setTimeout(() => this.poslat(prvni), 10);
-      }
-      poslat(stav: Snapshot) {
-        if (this.readyState === 1) this.dispatchEvent(new MessageEvent('snapshot', { data: JSON.stringify(stav) }));
-      }
-      close() { this.readyState = 2; }
-    } as unknown as typeof EventSource;
-  }, prvni);
-}
-
 async function dorucit(page: Page, ceka = false) {
   const s: Snapshot = await (await page.request.get('/api/stav')).json();
   if (ceka) s.spojeni![id].nepotvrzeno = 'vratit';
-  await page.evaluate((detail) => window.dispatchEvent(new CustomEvent('zkusebni-snimek', { detail })), s);
+  await dorucitSnimek(page, s);
 }
 
 test('nedostupné Centrum ani nepotvrzený příkaz nespotřebují akci Vrátit zpět', async ({ page }) => {
