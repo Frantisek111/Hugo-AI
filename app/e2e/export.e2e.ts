@@ -235,14 +235,38 @@ test('po pěti minutách zavře potvrzení a nabídne nový náhled', async ({ p
   const s = await otevrit(page);
   await s.stahnout.click();
   await expect(s.dialog).toBeVisible();
-  await page.clock.fastForward(5 * 60_000);
+  const pred = s.revize.length;
+  // Živý server se ozývá po 15 sekundách. Pět minut ticha by testovalo obnovení spojení.
+  for (let i = 0; i < 20; i++) {
+    await page.clock.fastForward(15_000);
+    await dorucitSnimek(page, s.stav);
+  }
+  expect(s.revize).toHaveLength(pred);
   await expect(s.dialog).toHaveCount(0);
   await expect(page.getByText(/Platnost náhledu vypršela/)).toBeVisible();
   await expect(s.stahnout).toBeDisabled();
   await expect(s.zapsat).toBeDisabled();
   await page.getByRole('button', { name: 'Obnovit náhled' }).click();
+  await s.novyNahled(pred);
   await expect(s.stahnout).toBeEnabled();
   expect(await page.locator('html').getAttribute('data-odkaz')).toBeNull();
+  expect(s.primeCteni).toEqual([]);
+  expect(s.zapisy).toEqual([]);
+});
+
+test('při výpadku spojení zahodí potvrzení a před novým výběrem načte další náhled', async ({ page }) => {
+  const s = await otevrit(page);
+  await s.zapsat.click();
+  await expect(s.dialog).toBeVisible();
+  const pred = s.revize.length;
+  await page.evaluate(() => window.dispatchEvent(new Event('zkusebni-vypadek')));
+  await expect(s.dialog).toHaveCount(0);
+  await expect(s.nahled).toHaveCount(0);
+  await expect(page.getByText('Před exportem počkejte na spojení s Centrem.')).toBeVisible();
+  await dorucitSnimek(page, s.stav);
+  await s.novyNahled(pred);
+  await expect(s.zapsat).toBeEnabled();
+  await expect(s.dialog).toHaveCount(0);
   expect(s.primeCteni).toEqual([]);
   expect(s.zapisy).toEqual([]);
 });
