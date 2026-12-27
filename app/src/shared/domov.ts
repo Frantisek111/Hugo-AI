@@ -22,7 +22,10 @@
  *   POST /api/rodic/medvidek/najit      { od }          -> { ok, online }
  *   od je přesná hodnota zapujcka.od načtená pro daného medvídka. Po změně zápůjčky server vrátí 409.
  *   GET  /api/rodic/upozorneni                        -> PolozkaDomov[] (nejnovější první, max 100)
- *   POST /api/rodic/upozorneni/precteno { id? }       -> { ok }  (bez id = všechno)
+ *   POST /api/rodic/upozorneni/precteno { id: UUID }  -> { ok: true }
+ *   POST /api/rodic/upozorneni/precteno { zpravy: UUID[] } -> { ok: true, zpravy: UUID[] } ve stejném pořadí.
+ *   Hromadně lze označit 1–100 různých zpráv rodiče.
+ *   Bez výběru 400. Pokud některá zpráva ve schránce chybí, 409 a žádná změna.
  *   WS   /ws/rodic?token=…  → { typ:'stav', medvidek } hned a při změně; { typ:'upozorneni'|'souhrn'|'strach', polozka }
  *
  * SMĚROVÁNÍ: medvídek v režimu domov posílá prosby, upozornění, souhrn a strach RODIČI (schránka + WS), ne na obrazovku sester.
