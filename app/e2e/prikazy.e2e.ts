@@ -104,6 +104,10 @@ test('karta a panel čekají na tentýž poslední krok i při pomalé odpovědi
   const zprava = panel.getByText('Čekám na potvrzení kroku „Hotovo“.');
   await zprava.evaluate((el) => el.scrollIntoView({ block: 'start' }));
   await expect(zprava).toBeInViewport({ ratio: 1 });
+  await expect.poll(() => zprava.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + 1));
+  })).toBe(true);
   await expect(hotovo).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: info.outputPath('krok-320.png'), animations: 'disabled' });
   const prijato = page.waitForResponse('**/api/zarizeni/*/faze');

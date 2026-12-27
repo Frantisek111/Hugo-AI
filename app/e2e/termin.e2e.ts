@@ -55,6 +55,9 @@ test('neplatný den i přeskočená hodina brání zápisu, termín lze odebrat'
   await ulozit.click();
   await expect(cas).toBeFocused();
   await expect(cas).toHaveAccessibleDescription(/letní čas neexistuje/);
+  await expect(okno).not.toContainText('Můžete psát i bez oddělovačů');
+  await expect(cas).toBeInViewport({ ratio: 1 });
+  await expect(ulozit).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: info.outputPath('jarni-zmena-320.png'), animations: 'disabled' });
   await cas.fill('330');
   await expect(okno.locator('time')).toHaveAttribute('datetime', '2026-03-29T01:30:00.000Z');
@@ -113,6 +116,7 @@ for (const [poradi, pasmo, iso] of [
     await cas.fill('02:30');
     const volby = okno.getByRole('radio');
     await expect(volby).toHaveCount(2);
+    await expect(okno).not.toContainText('Můžete psát i bez oddělovačů');
     await ulozit.click();
     await expect(volby.first()).toBeFocused();
     await expect(volby.first()).toHaveAccessibleDescription(/Vyberte/);

@@ -248,7 +248,7 @@ export function VysetreniPanel({ id }: { id: string }) {
             <>
               <div className="flex flex-wrap items-end justify-between gap-x-5 gap-y-2">
                 <div>
-                  <p className="text-sm font-medium text-text-muted" role="status">{odesilam ? `Čekám na potvrzení kroku „${KROK_POPIS[odesilam]}“.` : konec ? 'Všechny kroky jsou hotové' : 'Aktuální krok'}</p>
+                  <p className="scroll-mt-3 text-sm font-medium text-text-muted" role="status">{odesilam ? `Čekám na potvrzení kroku „${KROK_POPIS[odesilam]}“.` : konec ? 'Všechny kroky jsou hotové' : 'Aktuální krok'}</p>
                   <h3 className="text-xl font-semibold">{konec ? 'Vyšetření je hotové' : faze ? KROK_POPIS[faze] : 'Čekáme na zahájení'}</h3>
                 </div>
                 {dalsi && !zakazano ? <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-text-muted">Další krok <span className="font-semibold text-text">{KROK_POPIS[dalsi]}</span><kbd className="rounded border border-border px-2 py-0.5 font-sans">Mezerník</kbd></p> : null}
