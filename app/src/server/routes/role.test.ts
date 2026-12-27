@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { revizePameti } from '../ucty/pamet.js';
+import { uceniHook } from '../uceni/hooks.js';
 import { testovaciServer, type TestovaciServer } from './testovaci-server.js';
 
 const env = vi.hoisted(() => ({ FIRMWARE_DIR: '', DEVICE_TOKEN: 'synthetic-role-token' }));
@@ -110,6 +111,83 @@ describe('jen správce', () => {
 });
 
 describe('sestra a oddělení', () => {
+  it.each(['vydat', 'vratit', 'nove-dite', 'jazyk'])('%s zastaví přesun oddělení uvnitř zápisu ještě před úklidem', async (cesta) => {
+    const s = await testovaciServer({ volny: cesta === 'vydat' });
+    servery.push(s);
+    const pred = s.zarizeni();
+    const { id, mac, oddeleni } = pred;
+    s.link.pripojene.add(id);
+    const headers = s.ucty.hlavicky('sestra', [oddeleni]);
+    const payload = cesta === 'vydat' ? { jmeno: 'Ola', vek: '7', vysetreni: 'uzv', zacit: false, cil: { mac, oddeleni } }
+      : cesta === 'jazyk' ? { navsteva: null, jazyk: 'uk' } : { navsteva: null };
+    const presun = fs.readFileSync(s.soubory.devices, 'utf8').replace('oddeleni: Odběry', 'oddeleni: EKG');
+    const patch = s.store.patch.bind(s.store);
+    vi.spyOn(s.store, 'patch').mockImplementationOnce((klic, zmena) => {
+      fs.writeFileSync(s.soubory.devices, presun);
+      return patch(klic, zmena);
+    });
+    const zachytit = vi.spyOn(uceniHook, 'zachytit');
+    const pripravit = vi.spyOn(s.link, 'pripravitVraceni');
+    try {
+      const r = await s.app.inject({ method: 'POST', url: '/api/zarizeni/' + id + '/' + cesta, headers, payload });
+      expect(r.statusCode).toBe(403);
+      expect(s.zarizeni()).toEqual({ ...pred, oddeleni: 'EKG' });
+      expect(fs.readFileSync(s.soubory.devices, 'utf8')).toBe(presun);
+      expect(zachytit).not.toHaveBeenCalled();
+      expect(pripravit).not.toHaveBeenCalled();
+      expect(s.navstevy.vse()).toEqual([]);
+      expect(s.volaniFaze2).toEqual([]);
+      expect(s.link.prikazy).toEqual([]);
+      expect(s.link.configy).toEqual([]);
+      expect(s.ucty.zaznamy).toEqual([]);
+    } finally { zachytit.mockRestore(); }
+  });
+
+  const pokyny: [string, object][] = [
+    ['prikaz', { prikaz: 'zacit' }], ['faze', { faze: 'priprava' }], ['souhrn', {}],
+    ['rict', { text: 'Zkušební zpráva', hlas: 'sestra' }], ['kontext', { text: 'Zkušební profil' }],
+  ];
+  it.each(pokyny)('po načtení těla %s neodešle pokyn do jiného oddělení', async (cesta, telo) => {
+    const s = await server();
+    const { id, oddeleni } = s.zarizeni();
+    s.link.pripojene.add(id);
+    const headers = s.ucty.hlavicky('sestra', [oddeleni]);
+    const presun = fs.readFileSync(s.soubory.devices, 'utf8').replace('oddeleni: Odběry', 'oddeleni: EKG');
+    const puvodni = s.store.getDevice.bind(s.store);
+    // Po první kontrole onRequest, před zpracováním JSON a odesláním příkazu.
+    vi.spyOn(s.store, 'getDevice').mockImplementationOnce((klic) => {
+      const d = puvodni(klic);
+      queueMicrotask(() => fs.writeFileSync(s.soubory.devices, presun));
+      return d;
+    });
+    const r = await s.app.inject({
+      method: 'POST', url: '/api/zarizeni/' + id + '/' + cesta, headers, payload: { ...telo, navsteva: null },
+    });
+    expect(r.statusCode).toBe(403);
+    expect(s.link.prikazy).toEqual([]);
+    expect(s.link.configy).toEqual([]);
+    expect(s.ucty.zaznamy).toEqual([]);
+  });
+
+  it('správce po změně role nemůže odeslat rozpracovaný restart', async () => {
+    const s = await server();
+    const { id, oddeleni } = s.zarizeni();
+    s.link.pripojene.add(id);
+    const ucet = s.ucty.uzivatel('spravce');
+    const puvodni = s.store.getDevice.bind(s.store);
+    vi.spyOn(s.store, 'getDevice').mockImplementationOnce((klic) => {
+      queueMicrotask(() => s.ucty.sluzba.uloziste.upravit(ucet.id, { role: 'sestra', oddeleni: [oddeleni] }));
+      return puvodni(klic);
+    });
+    const r = await s.app.inject({
+      method: 'POST', url: '/api/zarizeni/' + id + '/prikaz', headers: s.ucty.relaceZa(ucet),
+      payload: { prikaz: 'restart', navsteva: null },
+    });
+    expect(r.statusCode).toBe(403);
+    expect(s.link.prikazy).toEqual([]);
+    expect(s.ucty.zaznamy).toEqual([]);
+  });
+
   it.each(['', '/0'])('DELETE /pamet%s odmítne i platnou revizi, když sestra přišla o oddělení', async (cesta) => {
     const s = await server();
     const pred = s.zarizeni();
