@@ -18,14 +18,23 @@ import { kartaUpozorneni, stavMedvidka, vetyPrepisu } from './model';
 import { Prepis } from './Prepis';
 import { KartaDole } from './Volani';
 
-/**
- * Sdílené části jsou v rem; tady se jen skládají pro plátno (pět kroků v jedné řadě, menší rámečky strachu
- * s číslem 140 px na 1920×1080). Soubory v client/vysetreni/ se tím nemění.
- */
-const STEPPER_NA_PLATNE =
-  '[&_ol]:flex-nowrap [&_ol]:gap-[0.5rem] [&_li]:basis-0 [&_button]:min-h-[7rem] [&_button]:items-center [&_button]:justify-center [&_button]:gap-[0.2rem] [&_button]:px-[0.2rem] [&_button]:py-[0.4rem] [&_button]:text-center [&_button]:text-[1.45rem] [&_button]:leading-tight [&_button>span:first-child]:flex-col [&_button>span:first-child]:gap-[0.3rem] [&_button>span:first-child>span:first-child]:h-[2.4rem] [&_button>span:first-child>span:first-child]:w-[2.4rem] [&_button>span:first-child>span:first-child]:text-[1.4rem] [&_button>span:last-child]:text-[1.4rem] [&_button>span:last-child]:leading-tight';
-const STRACH_NA_PLATNE =
-  '[&_section]:gap-[0.6rem] [&_section>div]:gap-[1rem] [&_section>div>div]:min-w-[11rem] [&_section>div>div]:px-[1rem] [&_section>div>div]:py-[0.6rem] [&_section>div>div>span:first-child]:text-[7rem] [&_section>div>div>span:last-child]:text-[1.5rem] [&_section>div>div>span:last-child]:leading-tight [&_section>div>svg]:h-[4rem] [&_section>div>svg]:w-[4rem] [&_section>p]:text-center [&_section>p]:text-[1.5rem] [&_section>p]:leading-snug';
+// Pět kroků se vejde do sloupce 52 rem i s mezerami. V užším prostoru je Stepper zalomí v pořadí vyšetření.
+const STEPPER_NA_PLATNE = cn(
+  '[&_ol]:gap-[0.5rem] [&_li]:basis-[9.5rem]',
+  '[&_button]:h-full [&_button]:min-h-[7rem] [&_button]:items-center [&_button]:justify-center [&_button]:gap-[0.2rem]',
+  '[&_button]:px-[0.2rem] [&_button]:py-[0.4rem] [&_button]:text-center [&_button]:text-[1.45rem] [&_button]:leading-tight',
+  '[&_button>span]:max-w-full [&_button>span]:[overflow-wrap:anywhere] [&_button>span:first-child]:flex-col [&_button>span:first-child]:gap-[0.3rem]',
+  '[&_button>span:first-child>span:first-child]:h-[2.4rem] [&_button>span:first-child>span:first-child]:w-[2.4rem] [&_button>span:first-child>span:first-child]:text-[1.4rem]',
+  '[&_button>span:last-child]:text-[1.4rem] [&_button>span:last-child]:leading-tight',
+);
+
+// Šipka má pevnou šířku, políčka před a po si rozdělí zbytek. Na plátně zůstanou široká 11 rem.
+const STRACH_NA_PLATNE = cn(
+  'w-full [&_section]:gap-[0.6rem] [&_section>div]:w-full [&_section>div]:max-w-[28rem] [&_section>div]:gap-[1rem]',
+  '[&_section>div>div]:min-w-0 [&_section>div>div]:flex-1 [&_section>div>div]:px-[0.5rem] [&_section>div>div]:py-[0.6rem]',
+  '[&_section>div>div>span:first-child]:text-[length:min(7rem,20vw)] [&_section>div>div>span:last-child]:text-[1.5rem] [&_section>div>div>span:last-child]:leading-tight',
+  '[&_section>div>svg]:h-[4rem] [&_section>div>svg]:w-[4rem] [&_section>p]:text-center [&_section>p]:text-[1.5rem] [&_section>p]:leading-snug',
+);
 const KRUH_NA_PLATNE = 'gap-[0.4rem] [&>div]:h-[12rem] [&>div]:w-[12rem] [&>div>span]:text-[1.5rem] [&>figcaption]:text-[1.4rem] [&>figcaption]:leading-tight';
 
 /** Po kliknutí myší se tlačítko dolní lišty pustí, aby mezerník dál posouval vyšetření. */
@@ -113,7 +122,7 @@ export function Plocha({ pohled, celaObrazovka, onCelaObrazovka, onZmenit, onUko
           {prepis.chyba ? <Hlaseni chyba>{prepis.chyba}</Hlaseni> : null}
         </section>
 
-        <div className="flex min-h-0 flex-col gap-[0.8rem] overflow-y-auto">
+        <div className="flex min-h-0 min-w-0 flex-col gap-[0.8rem] overflow-y-auto max-[899px]:overflow-visible">
           {kroky.length > 0 ? (
             <section aria-label="Vyšetření" className="flex shrink-0 flex-col gap-[0.3rem]">
               <div className={STEPPER_NA_PLATNE}>
@@ -138,9 +147,9 @@ export function Plocha({ pohled, celaObrazovka, onCelaObrazovka, onZmenit, onUko
             </section>
           ) : null}
 
-          <section aria-label="Strach dítěte" className="flex shrink-0 items-center justify-center gap-[2rem] rounded-lg border border-border bg-surface-1 px-[1rem] py-[0.5rem]">
+          <section aria-label="Strach dítěte" className="flex shrink-0 flex-wrap items-center justify-center gap-x-[2rem] gap-y-[0.8rem] rounded-lg border border-border bg-surface-1 px-[1rem] py-[0.5rem]">
             {dychani ? <DychaciKruh aktivni velikost="xl" className={KRUH_NA_PLATNE} /> : null}
-            <div className="flex flex-col items-center gap-[0.2rem]">
+            <div className="flex min-w-0 flex-[1_1_28rem] flex-col items-center gap-[0.2rem]">
               <h2 className="text-[1.5rem]">Strach (0–5)</h2>
               <div className={STRACH_NA_PLATNE}>
                 <StrachPredPo pred={pred} po={po} velikost="obri" konec={navsteva?.konec != null} />
@@ -166,7 +175,7 @@ export function Plocha({ pohled, celaObrazovka, onCelaObrazovka, onZmenit, onUko
             {zvuk === 'nepodporovano' ? 'Zvuk přivolání není dostupný' : 'Zvuk je pozastavený. Zkuste klepnout na obrazovku.'}
           </span>
         ) : null}
-        <div className="ml-auto flex flex-wrap items-center gap-[0.8rem]">
+        <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center gap-[0.8rem] [&_button]:max-w-full">
           {!celaObrazovka ? (
             <Button variant="ghost" icon={<Maximize className="h-[1.4rem] w-[1.4rem]" />} className="min-h-[3rem] px-[1rem]" onClick={pustit(onCelaObrazovka)}>
               Celá obrazovka
