@@ -615,6 +615,41 @@ describe('pohled přihlášeného účtu', () => {
     expect(s.zaznamy.map((z) => z.akce)).toEqual(akce === 'vytvoření' ? ['uzivatel_upraven'] : []);
   });
 
+  it('souběžný reset nepřepíše první dokončenou změnu a nevyžádá obnovu účtu správce', async () => {
+    const s = testovaciUcty();
+    const prvni = s.hlavicky();
+    const druhy = s.uzivatel();
+    const cil = s.uzivatel('sestra', ['EKG']);
+    const app = Fastify();
+    apps.push(app);
+    await spustitUcty(app, s.sluzba);
+    const url = `/api/uzivatele/${cil.id}/reset-hesla`;
+    const hesla = await import('./hesla.js');
+    const hashovat = hesla.hashovat;
+    let uspesneHeslo = '';
+    let ulozeno: Buffer | undefined;
+    // Druhý správce dokončí reset, zatímco první ještě čeká na výsledek výpočtu.
+    const spy = vi.spyOn(hesla, 'hashovat').mockImplementationOnce(async (vstup, cena) => {
+      const vysledek = await hashovat(vstup, cena);
+      const hotovo = await app.inject({ method: 'POST', url, headers: s.relaceZa(druhy) });
+      expect(hotovo.statusCode).toBe(200);
+      uspesneHeslo = hotovo.json().docasne_heslo;
+      ulozeno = fs.readFileSync(s.soubor);
+      return vysledek;
+    });
+    onTestFinished(() => { spy.mockRestore(); });
+    const r = await app.inject({ method: 'POST', url, headers: prvni });
+    expect(r.statusCode).toBe(409);
+    expect(r.headers['x-hugo-obnovit-ucet']).toBeUndefined();
+    expect(r.json()).toEqual({ chyba: 'Účet se mezitím změnil. Před dalším pokusem zkontrolujte jeho stav.' });
+    expect(s.zaznamy).toHaveLength(1);
+    expect(s.zaznamy).toMatchObject([{ akce: 'heslo_reset', uzivatel: { id: druhy.id } }]);
+    expect(ulozeno?.equals(fs.readFileSync(s.soubor))).toBe(true);
+    expect(uspesneHeslo).toHaveLength(12);
+    const prihlaseni = await s.sluzba.prihlasit(cil.osobni_cislo, uspesneHeslo);
+    expect(prihlaseni.stav.uzivatel).toMatchObject({ id: cil.id, musi_zmenit_heslo: true });
+  });
+
   it('po změně pohledu během ověření hesla zůstane zamčeno', async () => {
     const s = testovaciUcty();
     const { token, relace } = s.sluzba.relace.vytvorit(s.uzivatel().id);

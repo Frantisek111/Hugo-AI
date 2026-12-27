@@ -352,10 +352,14 @@ export class SluzbaUctu {
     const predZapisem = this.kontrolaSpravce(spravce);
     // jinak by se jediný správce mohl odhlásit dřív, než si nové heslo opíše
     if (id === spravce.uzivatel.id) throw new ChybaUctu(409, 'Své heslo změníte v nabídce Změnit heslo.');
-    this.najit(id);
+    const puvodni = this.najit(id);
     const docasne_heslo = docasneHeslo();
     const heslo_hash = await hashovat(docasne_heslo, this.cost);
     const autor = predZapisem();
+    // Úložiště při zápisu nahradí právě měněný záznam. Nepřepsat mezitím dokončený reset ani jinou úpravu účtu.
+    if (this.uloziste.podleId(id) !== puvodni) {
+      throw new ChybaUctu(409, 'Účet se mezitím změnil. Před dalším pokusem zkontrolujte jeho stav.');
+    }
     const u = this.uloziste.upravit(id, { heslo_hash, pin_hash: null, musi_zmenit_heslo: true });
     this.relace.ukoncitUzivatele(id);
     this.pokusy.smazat(klicLoginu(u.osobni_cislo));
