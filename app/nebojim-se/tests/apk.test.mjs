@@ -5,7 +5,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symli
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
-import { bezPodpisu, overOkno, pripravExpo, vydani, zpravaChyby } from '../scripts/apk.mjs';
+import { bezPodpisu, hledaniBalickuWindows, overOkno, pripravExpo, vydani, zpravaChyby } from '../scripts/apk.mjs';
 import ochrana from '../plugins/withSecureWindow.cjs';
 
 const projekt = resolve(import.meta.dirname, '..');
@@ -98,6 +98,7 @@ function priprav(t) {
       assert.deepEqual(readFileSync(join(cwd, plugin)), readFileSync(join(projekt, plugin)));
       if (stav.chybaExpo) {
         zapis(join(cwd, 'android/app/src/main/AndroidManifest.xml'), stav.manifest);
+        for (const krok of stav.kroky ?? []) zapis(join(nastaveni.env.TEMP, 'hugo-' + krok), tajne);
         return stav.chybaExpo;
       }
       if (stav.aktivita !== null) zapis(join(cwd, cestaAktivity), stav.aktivita);
@@ -149,6 +150,25 @@ test('místní Expo vytvoří chráněnou aktivitu ještě před úvodní obrazo
   assert.ok(!/DETECT_SCREEN_CAPTURE|DETECT_SCREEN_RECORDING|android:debuggable="true"/.test(manifest));
 });
 
+test('ve Windows se jen hledání zdrojů debug a release převede na vzory od kořene projektu', () => {
+  const cwd = 'D:\\Příprava [test]\\hugo-okno';
+  const kroky = [];
+  const hledat = hledaniBalickuWindows(cwd, (...args) => args, (krok) => kroky.push(krok));
+  for (const typ of ['debug', 'release']) {
+    const vzor = `android/app/src/${typ}/java/**/*.@(java|kt)`;
+    const cesta = cwd + '\\' + vzor.replaceAll('/', '\\');
+    assert.deepEqual(hledat(cesta), [vzor, { cwd, absolute: true, followSymbolicLinks: false }]);
+    assert.deepEqual(hledat(cesta, { dot: true }), [cesta, { dot: true }]);
+    assert.deepEqual(hledat(vzor), [vzor]);
+    const jinde = cesta.replace('hugo-okno', 'jiny-projekt');
+    assert.deepEqual(hledat(jinde), [jinde]);
+  }
+  const hlavni = 'android/app/src/main/java/**/MainApplication.@(java|kt)';
+  const volby = { cwd, absolute: true };
+  assert.deepEqual(hledat(hlavni, volby), [hlavni, volby]);
+  assert.deepEqual(kroky, ['varianty', 'varianty', 'hlavni']);
+});
+
 test('příprava spouští pouze místní Expo s časovým limitem a odděleným profilem', (t) => {
   const { proved, volani, env } = priprav(t);
   Object.assign(env, { Path: tajne, USERPROFILE: tajne, NODE_OPTIONS: tajne, NODE_PATH: tajne });
@@ -157,8 +177,12 @@ test('příprava spouští pouze místní Expo s časovým limitem a odděleným
   assert.equal(spusteni.length, 1);
   const [{ program, args, nastaveni }] = spusteni;
   assert.ok(program === process.execPath);
-  assert.ok(args[1] === join(nastaveni.cwd, 'node_modules/expo/bin/cli'));
-  assert.deepEqual([args[0], ...args.slice(2)], [
+  const indexCli = process.platform === 'win32' ? 2 : 1;
+  if (process.platform === 'win32') {
+    assert.ok(args[1] === '--import=' + new URL('../scripts/apk.mjs#expo-windows', import.meta.url).href);
+  }
+  assert.ok(args[indexCli] === join(nastaveni.cwd, 'node_modules/expo/bin/cli'));
+  assert.deepEqual([args[0], ...args.slice(indexCli + 1)], [
     '--no-global-search-paths', 'prebuild', '-p', 'android', '--no-install', '--template', './node_modules/expo/template.tgz',
   ]);
   assert.equal(nastaveni.timeout, 120_000);
@@ -200,6 +224,19 @@ test('po chybě Expo se pokus neopakuje a hlášení obsahuje jen bezpečnou fá
     assert.ok(!volani.some(({ args }) => args.includes(':app:assembleRelease') || args.includes('sign')));
     assert.ok(!existsSync(stav.docasny) && !existsSync(cil));
   }
+});
+
+test('při zastavení Expo se hlásí poslední známý krok bez obsahu značek a cest', (t) => {
+  const { proved, stav, volani } = priprav(t);
+  stav.chybaExpo = { status: null, error: { code: 'ETIMEDOUT', message: tajne } };
+  stav.kroky = ['moduly', 'doplnky', 'varianty', 'hlavni', 'neocekavana'];
+  assert.throws(() => proved(), (chyba) => {
+    const text = zpravaChyby(chyba);
+    return text.includes('ETIMEDOUT') && text.includes('hlavní třídu') && !text.includes('neocekavana')
+      && !text.includes(tajne) && !text.includes(stav.docasny);
+  });
+  const [expo] = volani.filter(({ args }) => args.includes('prebuild'));
+  assert.ok(!existsSync(expo.nastaveni.env.TEMP));
 });
 
 test('ochrana se přidá jednou, zachová konce řádků a odmítne neznámou šablonu', () => {

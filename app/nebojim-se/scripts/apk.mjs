@@ -1,12 +1,14 @@
 /** Oddělené vydání pro správce nemocnice. Expo ani Gradle nedostanou přístupové údaje k podpisu. */
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { channel } from 'node:diagnostics_channel';
 import {
   constants, copyFileSync, cpSync, existsSync, lstatSync, mkdtempSync, readFileSync, realpathSync,
   rmSync, writeFileSync,
 } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { isAbsolute, join, relative, resolve, sep, win32 } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const projekt = resolve(import.meta.dirname, '..');
@@ -173,10 +175,52 @@ export function overOkno(aktivita) {
 const sablonaExpo = './node_modules/expo/template.tgz';
 const limitExpo = 120_000;
 
-function fazeExpo(cwd) {
+// @expo/config-plugins 58.0.14 používá v android/Package.js pro debug a release
+// path.join i pro vzor. Tinyglobby 0.2.17 bere zpětná lomítka jako uvození znaků.
+// Stejně jako android/Paths.js hledáme od kořene projektu se vzorem s lomítky.
+export function hledaniBalickuWindows(cwd, globSync, oznacit) {
+  const vzory = new Map(['debug', 'release'].map((typ) => {
+    const vzor = `android/app/src/${typ}/java/**/*.@(java|kt)`;
+    return [win32.join(cwd, vzor), vzor];
+  }));
+  return (vzor, ...volby) => {
+    const relativni = vzory.get(vzor);
+    if (relativni && !volby.length) {
+      oznacit('varianty');
+      return globSync(relativni, { cwd, absolute: true, followSymbolicLinks: false });
+    }
+    if (vzor === 'android/app/src/main/java/**/MainApplication.@(java|kt)') oznacit('hlavni');
+    return globSync(vzor, ...volby);
+  };
+}
+
+// Pouze v procesu místního Expo. Na disku se žádná závislost neupravuje.
+const doplnekWindows = '#expo-windows';
+if (process.platform === 'win32' && import.meta.url.endsWith(doplnekWindows)) {
+  const cwd = process.cwd();
+  const mistni = createRequire(join(cwd, 'package.json'));
+  const tinyglobby = mistni('./node_modules/tinyglobby');
+  const oznacit = (krok) => {
+    try { writeFileSync(join(tmpdir(), 'hugo-' + krok), '', { flag: 'wx' }); }
+    catch { /* Nepovinná značka nesmí ovlivnit přípravu. */ }
+  };
+  // Pevné značky v dočasném profilu, bez ukládání jmen souborů či výstupu procesu.
+  channel('tracing:module.require:start').subscribe((udalost) => {
+    if (udalost?.id === 'expo-modules-autolinking/exports') oznacit('moduly');
+    if (udalost?.id === '@expo/config' && typeof udalost.parentFilename === 'string'
+      && udalost.parentFilename.endsWith('getPrebuildConfig.js')) oznacit('doplnky');
+  });
+  tinyglobby.globSync = hledaniBalickuWindows(cwd, tinyglobby.globSync, oznacit);
+}
+
+function fazeExpo(cwd, profil) {
   const hlavni = join(cwd, 'android/app/src/main');
   if (existsSync(join(hlavni, 'java', ...balicek.split('.'), 'MainActivity.kt'))) return 'Aktivita aplikace už vznikla.';
   if (!existsSync(join(hlavni, 'AndroidManifest.xml'))) return 'Manifest zatím chybí.';
+  if (existsSync(join(profil, 'hugo-hlavni'))) return 'Expo začalo hledat hlavní třídu aplikace.';
+  if (existsSync(join(profil, 'hugo-varianty'))) return 'Expo začalo hledat zdroje pro varianty Androidu.';
+  if (existsSync(join(profil, 'hugo-doplnky'))) return 'Expo načetlo seznam modulů a připravuje doplňky.';
+  if (existsSync(join(profil, 'hugo-moduly'))) return 'Expo začalo vyhledávat místní moduly.';
   // Expo po kopírování šablony nahrazuje výchozí název. Obsah souboru nikdy nevypisujeme.
   const nazev = join(hlavni, 'res/values/strings.xml');
   try {
@@ -188,14 +232,14 @@ function fazeExpo(cwd) {
   return 'Manifest už vznikl, ale aktivita aplikace ještě chybí.';
 }
 
-function chybaExpo(cwd, vysledek) {
+function chybaExpo(cwd, profil, vysledek) {
   // Pouze předem známé mezníky. Chyba procesu může obsahovat příkaz, argumenty i místní cesty.
   const kod = vysledek.error?.code;
   const duvod = kod === 'ETIMEDOUT' ? `Příprava překročila limit ${limitExpo / 1000} s (ETIMEDOUT).`
     : ['ENOENT', 'EACCES', 'EPERM', 'EAGAIN', 'EINVAL', 'ENOMEM', 'ENOSPC'].includes(kod) ? `Chyba procesu (${kod}).`
     : Number.isInteger(vysledek.status) && vysledek.status > 0 && vysledek.status <= 255
       ? `Proces skončil s kódem ${vysledek.status}.` : 'Proces se nedokončil.';
-  return new ChybaVydani(`Expo nepřipravilo projekt. ${duvod} ${fazeExpo(cwd)} Zkontrolujte místní závislosti a šablonu Expo.`);
+  return new ChybaVydani(`Expo nepřipravilo projekt. ${duvod} ${fazeExpo(cwd, profil)} Zkontrolujte místní závislosti a šablonu Expo.`);
 }
 
 /** Test i vydání používají stejný místní příkaz. Dočasný profil nečte nastavení správce. */
@@ -219,13 +263,14 @@ export function pripravExpo(cwd, { env = process.env, spustit = spawnSync } = {}
     };
     let vysledek;
     try {
+      const volby = process.platform === 'win32' ? ['--import=' + import.meta.url + doplnekWindows] : [];
       vysledek = spustit(process.execPath, [
-        '--no-global-search-paths', cli, 'prebuild', '-p', 'android', '--no-install', '--template', sablonaExpo,
+        '--no-global-search-paths', ...volby, cli, 'prebuild', '-p', 'android', '--no-install', '--template', sablonaExpo,
       ], nastaveni);
     } catch (error) {
-      throw chybaExpo(cwd, { error });
+      throw chybaExpo(cwd, profil, { error });
     }
-    if (vysledek.error || vysledek.status !== 0) throw chybaExpo(cwd, vysledek);
+    if (vysledek.error || vysledek.status !== 0) throw chybaExpo(cwd, profil, vysledek);
   } finally {
     rmSync(profil, { recursive: true, force: true });
   }

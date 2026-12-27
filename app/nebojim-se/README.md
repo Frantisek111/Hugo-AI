@@ -147,6 +147,8 @@ Test použije nainstalované závislosti a místní šablonu Expo. V dočasné s
 
 Příprava projektu v Expo má limit **120 sekund**. Používá dočasný profil a šablonu z nainstalovaného balíčku Expo. Nic nedoinstaluje. Pokud se zastaví, zkontrolujte místní závislosti a volné místo. Správci předejte jen krátké hlášení s důvodem a posledním rozpoznaným krokem. Samotný manifest ještě nepotvrzuje ochranu okna. Dokud kontrola neprojde, ve vydání nepokračujte.
 
+Ve Windows skript při hledání zdrojů Androidu pro varianty `debug` a `release` předává knihovně `tinyglobby` složku projektu odděleně od vyhledávacího vzoru. Zpětná lomítka v cestě se tak nedostanou do vzoru. Úprava platí jen v procesu Expo. Nainstalované soubory se nemění. Při aktualizaci Expo znovu ověřte příkazem `npm run test:apk` vyhledání zdrojů i ochranu okna.
+
 #### Příprava na zabezpečeném počítači správce
 
 1. Obnovte ze zabezpečené zálohy původní úložiště `max-nebojim-se.p12` s aliasem `max`. **Pokud chybí, vydání zastavte.** Nový klíč by znemožnil běžnou [aktualizaci původní instalace](https://developer.android.com/studio/publish/app-signing). Při neshodě aplikaci z telefonu neodinstalovávejte.
