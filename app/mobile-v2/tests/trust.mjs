@@ -217,13 +217,24 @@ for (const edice of ['mobile', 'mobile-v2']) {
     assert.match(sluzba, /"Čekám na spojení s Centrem\."/);
     assert.match(sluzba, /postDelayed\(monitor\.initialTimeout, 15_000\)/);
     assert.match(sluzba, /initialTimeout = this::close/);
-    assert.match(sluzba, /void close\(\) \{[^]*?closed = true;[^]*?current\.disconnect\(\)/);
     assert.match(sluzba, /ServerAddress\.request\(origin, ServerAddress\.EVENTS, 35_000\)/);
     const pripojeni = sluzba.split('private final class Monitor')[1].split('private PendingIntent')[0];
     assert.match(pripojeni, /status == 200 [^]*?text\/event-stream[^]*?new AlertStream\(\)\.listen/);
     assert.doesNotMatch(pripojeni, /spojeni\(true\)|pause = 800|clearSession\(\)/);
     assert.match(sluzba, /void publish\([^\n]*\{\s*if \(monitor == null \|\| monitor\.closed\) return;[^]*?removeCallbacks\(monitor\.initialTimeout\);\s*pause = 800;\s*spojeni\(true\)/);
     assert.match(sluzba, /finally \{[^]*?postUpdate\(\(\) -> \{[^]*?spojeni\(false\)[^]*?postDelayed\(reconnect, pause\)/);
+  });
+
+  test(edice + ' • zrušení spojení nečeká na síť v hlavním vlákně', () => {
+    const sluzba = precist('java/VolaniService.java');
+    const zavreni = sluzba.split('void close() {')[1].split('@Override public void run()')[0];
+    assert.match(sluzba, /static final Executor CLEANUP = Executors\.newSingleThreadExecutor\(/);
+    assert.match(zavreni, /closed = true;\s*interrupt\(\);[^]*?connection\.getAndSet\(null\)/);
+    assert.match(zavreni, /CLEANUP\.execute\(\(\) -> disconnect\(current\)\)/);
+    assert.doesNotMatch(zavreni, /\.disconnect\(|new Thread\(|\.join\(/);
+    assert.match(sluzba, /connection\.set\(current\);\s*if \(closed \|\| isInterrupted\(\)\) return;/);
+    assert.match(sluzba, /try \{\s*current\.disconnect\(\);\s*\} catch \(RuntimeException/);
+    assert.match(sluzba, /finally \{\s*boolean denied[^]*?postUpdate\([^]*?postDelayed\(reconnect, pause\)[^]*?\}\);\s*disconnect\(connection\.getAndSet\(null\)\)/);
   });
 
   test(edice + ' • oznámení platí pro oddělení i domácí zápůjčku', () => {

@@ -21,12 +21,17 @@ import java.net.HttpURLConnection;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.Map;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicReference;
 
 public final class VolaniService extends Service {
     private static final String LINK = "hugo-spojeni";
     private static final String NORMAL = "hugo-privolani";
     private static final String URGENT = "hugo-nalehave";
     private static final int LINK_ID = 3501, CALL_ID = 3502;
+    private static final Executor CLEANUP = Executors.newSingleThreadExecutor(
+        task -> new Thread(task, "hugo-nurse-calls-close"));
     static volatile boolean running;
     private static VolaniService instance;
     private boolean webReady;
@@ -158,12 +163,21 @@ public final class VolaniService extends Service {
         monitor.start();
     }
 
+    private static void disconnect(HttpURLConnection current) {
+        if (current == null) return;
+        try {
+            current.disconnect();
+        } catch (RuntimeException ignored) {
+            // Chyba při uzavření starého spojení nesmí zastavit hlídání.
+        }
+    }
+
     // Každý pokus vlastní jen své spojení. Zprávy předchozího účtu se ve frontě zahodí.
     private final class Monitor extends Thread {
         private final Session source;
-        private volatile HttpURLConnection connection;
+        private final AtomicReference<HttpURLConnection> connection = new AtomicReference<>();
         private final Runnable initialTimeout = this::close;
-        private boolean closed; // jen hlavní vlákno
+        private volatile boolean closed;
 
         Monitor(Session source) {
             super("hugo-nurse-calls");
@@ -178,19 +192,20 @@ public final class VolaniService extends Service {
             main.removeCallbacks(initialTimeout);
             closed = true;
             interrupt();
-            HttpURLConnection current = connection;
-            if (current != null) current.disconnect();
+            // Spojení převezme buď úklidové vlákno, nebo samotný Monitor ve finally.
+            HttpURLConnection current = connection.getAndSet(null);
+            if (current != null) CLEANUP.execute(() -> disconnect(current));
         }
 
         @Override public void run() {
             int status = 0;
             try {
                 String origin = source.origin;
-                if (isInterrupted() || !origin.equals(ServerAddress.read(VolaniService.this))
+                if (closed || isInterrupted() || !origin.equals(ServerAddress.read(VolaniService.this))
                     || !source.matches(origin, ServerAddress.sessionCookie(origin))) return;
                 HttpURLConnection current = ServerAddress.request(origin, ServerAddress.EVENTS, 35_000);
-                connection = current;
-                if (isInterrupted()) return;
+                connection.set(current);
+                if (closed || isInterrupted()) return;
                 current.setRequestProperty("Accept", "text/event-stream");
                 current.setRequestProperty("Cookie", source.cookie);
                 status = current.getResponseCode();
@@ -203,7 +218,6 @@ public final class VolaniService extends Service {
             } catch (Exception networkChanged) {
                 // Při výpadku stejné relace zachováme připomínky do nového snímku.
             } finally {
-                if (connection != null) connection.disconnect();
                 boolean denied = status == 401 || status == 403;
                 postUpdate(() -> {
                     main.removeCallbacks(initialTimeout);
@@ -217,6 +231,7 @@ public final class VolaniService extends Service {
                     main.postDelayed(reconnect, pause);
                     pause = Math.min(10_000, pause * 2);
                 });
+                disconnect(connection.getAndSet(null));
             }
         }
     }
