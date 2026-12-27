@@ -3,9 +3,12 @@
  * Izolovaná složka, dva náhodné porty na zpětné smyčce, žádné skutečné klíče, jména ani síťové služby.
  */
 import assert from 'node:assert/strict';
-import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
+import { mkdir, mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { spustit } from './spustit-centrum.mjs';
 
 test('spuštění Centra bez síťových integrací, přihlášení, vypnuté ukázky, zámek a ukončení', { timeout: 65_000 }, async (t) => {
@@ -114,6 +117,66 @@ test('spuštění Centra bez síťových integrací, přihlášení, vypnuté uk
   const stavUctu = await fetch(znovu.api + '/api/ucet/stav');
   assert.equal((await stavUctu.json()).prvniSpusteni, false);
   await znovu.ukoncit();
+});
+
+test('běžící Centrum odmítne další spuštění i zálohu stejných dat, po vypnutí lze účet obnovit', { timeout: 100_000 }, async (t) => {
+  const server = await spustit(t);
+  assert.equal(server.kod, null, server.log());
+  const prihlaseni = { osobni_cislo: 'obnova', heslo: 'Zkouska-obnovy-42' };
+  const ucet = async (centrum, cesta, telo) => {
+    const odpoved = await fetch(centrum.api + '/api/ucet/' + cesta, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(telo), signal: AbortSignal.timeout(10_000),
+    });
+    assert.equal(odpoved.status, 200);
+    assert.ok(odpoved.headers.has('set-cookie'));
+    await odpoved.body?.cancel();
+  };
+  await ucet(server, 'prvni-spravce', { ...prihlaseni, heslo2: prihlaseni.heslo, jmeno: 'Test obnovy' });
+
+  const data = await realpath(server.data);
+  const dalsi = await spustit(t, {}, { restart: server });
+  assert.notEqual(dalsi.api, server.api);
+  assert.equal(dalsi.kod, 1);
+  const overOdmitnuti = (zprava) => {
+    assert.match(zprava, /Složku dat se nepodařilo rezervovat/);
+    assert.doesNotMatch(zprava, /Zkouska-obnovy|Test obnovy|hugo_relace|hugo-provoz-/);
+  };
+  overOdmitnuti(dalsi.log());
+
+  const zaklad = await realpath(await mkdtemp(path.join(tmpdir(), 'hugo-obnova-')));
+  t.after(() => rm(zaklad, { recursive: true, force: true }));
+  const zaloha = path.join(zaklad, 'zaloha');
+  const novaData = path.join(zaklad, 'obnoveno');
+  const skript = fileURLToPath(new URL('../scripts/zaloha.mjs', import.meta.url));
+  const prikaz = (...args) => spawnSync(process.execPath, [skript, ...args], {
+    timeout: 10_000, encoding: 'utf8',
+    env: Object.fromEntries(Object.entries(process.env).filter(([k]) =>
+      /^(path|home|userprofile|systemroot|windir|temp|tmp|tmpdir|lang|tz)$/i.test(k))),
+  });
+  const vytvor = () => prikaz('vytvor', '--offline', data, zaloha);
+  const predcasna = vytvor();
+  assert.equal(predcasna.status, 1);
+  overOdmitnuti(predcasna.stderr);
+  assert.equal(predcasna.stdout, '');
+  assert.deepEqual(await readdir(zaklad), []);
+  const stav = await fetch(server.api + '/api/ucet/stav', { signal: AbortSignal.timeout(10_000) });
+  assert.equal(stav.status, 200);
+  assert.equal((await stav.json()).prvniSpusteni, false);
+  await server.ukoncit();
+
+  const kopie = vytvor();
+  assert.equal(kopie.status, 0, kopie.stderr);
+  const otisk = kopie.stdout.trim().split('\n').at(-1);
+  assert.match(otisk, /^[a-f0-9]{64}$/);
+  const obnova = prikaz('obnov', '--offline', zaloha, novaData, otisk);
+  assert.equal(obnova.status, 0, obnova.stderr);
+  // Soubor s nastavením služby se do zálohy nekopíruje. Připravíme ho zvlášť.
+  await writeFile(path.join(novaData, '.env'), 'HUGO_LOCAL_ONLY=1\n', { flag: 'wx' });
+  const obnovene = await spustit(t, {}, { restart: { ...server, data: novaData } });
+  assert.equal(obnovene.kod, null, obnovene.log());
+  await ucet(obnovene, 'prihlasit', prihlaseni);
+  await obnovene.ukoncit();
 });
 
 test('neúplné nastavení tunelu odmítne bez vypsání klíče', { timeout: 45_000 }, async (t) => {

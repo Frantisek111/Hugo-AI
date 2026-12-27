@@ -18,6 +18,8 @@ npm run kontrola
 
 Po úspěšném sestavení a posouzení [výsledků kontroly](docs/KONTROLA.md) spusťte `npm start` nebo ve Windows `start.bat`. Otevřete [Centrum na tomto počítači](http://127.0.0.1:8787/). Při změně portu použijte adresu z výpisu. Okno ponechte otevřené. Příkaz `npm run dev` patří do samostatné vývojové instalace se smyšlenými daty.
 
+Pro jednu složku dat spusťte jen jedno Centrum. Pokud se [rezervace složky nezdaří](docs/KONTROLA.md#když-se-centrum-zastaví-před-spuštěním), zkontrolujte, zda už Centrum neběží nebo zda neprobíhá záloha či obnova.
+
 ## 2. Osobní účty a služba
 
 Prvního správce vytvořte u počítače Centra. V **Nastavení → Obecné → Oddělení** zkontrolujte názvy oddělení. V části **Uživatelé** založte osobní účty. Každý pracovník se přihlašuje vlastním osobním číslem a heslem.
