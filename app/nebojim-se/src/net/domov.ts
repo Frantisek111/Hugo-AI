@@ -208,6 +208,14 @@ function jeMedvidek(m: unknown): m is StavMedvidkaDomov {
     && typeof m.nazev === 'string' && typeof m.online === 'boolean';
 }
 
+function precistMedvidka(m: unknown): StavMedvidkaDomov | undefined {
+  if (!jeMedvidek(m)) return undefined;
+  const { den } = m.zapujcka;
+  if (den === undefined || typeof den === 'string') return m;
+  // Chybný den nesmí zrušit ovládání ani povolit náhradní datum ze starého pole „do“.
+  return { ...m, zapujcka: { ...m.zapujcka, den: '' } };
+}
+
 function jeNastaveni(n: unknown): n is NastaveniDomov {
   return jeObjekt(n) && typeof n.hlasitost === 'number' && typeof n.jas === 'number'
     && typeof n.hlas === 'string' && typeof n.jazyk === 'string' && Array.isArray(n.hlasy)
@@ -227,8 +235,9 @@ export async function obnovit() {
       pozadavek<unknown>(r, '/upozorneni'),
     ]);
     if (relace !== r || poradi !== r.nacteni) return;
-    const medvidek = pred.medvidek !== stav.medvidek ? stav.medvidek : jeObjekt(m) && m.zapujcka === null ? null : m;
-    if ((medvidek !== null && !jeMedvidek(medvidek)) || !Array.isArray(polozky)) throw new ApiChyba(-2, 'Neplatná odpověď.');
+    const medvidek = pred.medvidek !== stav.medvidek ? stav.medvidek
+      : jeObjekt(m) && m.zapujcka === null ? null : precistMedvidka(m);
+    if (medvidek === undefined || !Array.isArray(polozky)) throw new ApiChyba(-2, 'Neplatná odpověď.');
     const zpravy = polozky.filter(jePolozka);
     const nove = stav.schranka.filter((p) => !pred.schranka.includes(p));
     const schranka = [...nove, ...zpravy.filter((p) => !nove.some((x) => p.id === x.id))].slice(0, 100);
@@ -282,8 +291,9 @@ export async function precteno(id?: string) {
 
 function prijato(data: unknown) {
   if (!jeObjekt(data)) return;
-  if (data.typ === 'stav' && (data.medvidek === null || jeMedvidek(data.medvidek))) {
-    const medvidek = data.medvidek;
+  if (data.typ === 'stav') {
+    const medvidek = data.medvidek === null ? null : precistMedvidka(data.medvidek);
+    if (medvidek === undefined) return;
     const zmena = medvidek?.zapujcka.od !== stav.medvidek?.zapujcka.od;
     nastavit({ medvidek, spojeni: 'ano', aktualni: new Date().toISOString(), ...(zmena ? { nastaveni: null } : {}) });
     if (zmena) void obnovit();
