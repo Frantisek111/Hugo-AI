@@ -68,7 +68,7 @@ test('ruční kód ani neúplná pozvánka nemají výchozí cíl', async () => 
   assert.equal(ziskat().server, '');
   assert.equal(keKontrole('', 'ABC234'), null);
   assert.equal(keKontrole(server, 'ABC'), null);
-  for (const adresa of ['https://.', 'https://a..test', 'https://-vadna.test', 'https://jmeno@centrum.test']) {
+  for (const adresa of ['https://.', 'https://a..test', 'https://a.test..', 'https://-vadna.test', 'https://jmeno@centrum.test']) {
     assert.equal(keKontrole(adresa, 'ABC234'), null);
   }
   assert.deepEqual(keKontrole('https://Centrum.Test/', 'abc-234'), { url: server, kod: 'ABC234' });
@@ -79,6 +79,43 @@ test('ruční kód ani neúplná pozvánka nemají výchozí cíl', async () => 
   const pocet = dotazy.length;
   await assert.rejects(pripojitKodem(ziskat().server, 'DEF567'), /adresu centra/);
   assert.equal(dotazy.length, pocet);
+});
+
+test('úplné jméno serveru s koncovou tečkou platí i při obnově téže návštěvy', async () => {
+  const url = 'https://rodice.nemocnice.test.';
+  const kod = 'ABC234';
+  assert.deepEqual(precistQr(JSON.stringify({ url, kod }), 'navsteva'), { url, kod });
+  assert.deepEqual(keKontrole(url + '/', kod), { url, kod });
+  await pripojitKodem(url, kod);
+  await krok();
+  const puvodni = posledni();
+  assert.equal(puvodni.url, 'wss://rodice.nemocnice.test./ws/rodic?token=test-Ema');
+  zastavit();
+  await nacist();
+  spustit();
+  await krok();
+  assert.equal(ziskat().server, url);
+  assert.notEqual(posledni(), puvodni);
+  assert.equal(posledni().url, puvodni.url);
+  assert.ok(dotazy.every((d) => d.url.startsWith(url + '/')));
+});
+
+test('přepnutí aplikace během připojování zruší pokus i po rychlém návratu', async () => {
+  const pozde = zpozdeni();
+  sit(() => pozde.ceka);
+  const ceka = pripojitKodem(server, 'ABC234');
+  assert.equal(dotazy.length, 1);
+  appState.zmenit('background');
+  assert.equal(dotazy[0].init.signal?.aborted, true);
+  await pripojitKodem(server, 'DEF567');
+  assert.equal(dotazy.length, 1);
+  appState.zmenit('active');
+  pozde.vyresit(par());
+  assert.equal(await ceka, undefined);
+  assert.equal(ziskat().navsteva, null);
+  assert.equal(klicenka.has('hugo_rodic_token'), false);
+  assert.equal(TestSocket.vsechny.length, 0);
+  assert.equal(pozadi.size, 0);
 });
 
 test('při obnově návštěvy bez původní adresy se starý token nikam nepošle', async () => {
@@ -97,6 +134,28 @@ test('při obnově návštěvy bez původní adresy se starý token nikam nepoš
   assert.equal(ziskat().fronta, null);
   assert.equal(stavNavstevy().chyba, 'vyprselo');
   assert.deepEqual(ziskat().hugoDoma, { ucet: 'rodina', server: 'https://doma.test' });
+});
+
+test('bez adresy zahodí i připravenou frontu s platnou vazbou a ponechá domácí účet', async () => {
+  const vazba = 'vazba-navstevy';
+  const hugoDoma = { ucet: 'rodina', server: 'https://doma.test' };
+  const fronta = { pripraveno: ['priprava'] };
+  disk.set(klic, JSON.stringify({
+    navsteva, vazba, sdileni: true, hotovo: { odber: ['priprava'] }, fronta, hugoDoma,
+  }));
+  klicenka.set('hugo_rodic_token', JSON.stringify({ token: 'puvodni', server, vazba }));
+  await nacist();
+  assert.deepEqual(ziskat().fronta, fronta);
+  assert.equal(ziskat().sdileni, true);
+  spustit();
+  await krok();
+  assert.equal(dotazy.length, 0);
+  assert.equal(TestSocket.vsechny.length, 0);
+  assert.equal(klicenka.has('hugo_rodic_token'), false);
+  assert.equal(ziskat().fronta, null);
+  assert.equal(ziskat().sdileni, false);
+  assert.deepEqual(ziskat().hotovo.odber, ['priprava']);
+  assert.deepEqual(ziskat().hugoDoma, hugoDoma);
 });
 
 test('sledování funguje bez sdílení, souhlas posílá jen uloženou přípravu tohoto vyšetření', async () => {

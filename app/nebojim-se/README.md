@@ -23,6 +23,8 @@ V záložce **Příprava** najdete postup vyšetření, tipy pro rodiče, seznam
 3. Při výpadku aplikace označí poslední známé údaje a neodeslané změny ponechá ve frontě. Po obnovení spojení přenos zopakuje. Můžete také zvolit **Zkusit znovu** nebo **Zkusit odeslat znovu**.
 4. **Zastavit sdílení** zruší čekající změny. Už přijaté údaje v nemocnici zůstanou. Po dokončení vyšetření se sdílení zastaví, výsledek si můžete přečíst až do uzavření návštěvy. V **Nastavení** lze návštěvu odpojit. Další návštěva vyžaduje nový souhlas.
 
+Když při kontrole kódu přepnete do jiné aplikace nebo zamknete telefon, celou pozvánku zadejte znovu. Platí to i pro aktivační kód k domácímu účtu. Již připojená návštěva v telefonu zůstává.
+
 ## Můj Hugo a Zprávy
 
 Pokud nemocnice nabízí zápůjčku domů, vyžádejte si samostatný aktivační kód. V záložce **Můj Hugo** načtěte aktivační QR kód nebo zadejte kód a adresu ručně. Porovnejte obojí s údaji od personálu. Teprve poté zvolte **Pokračovat k PINu** a dvakrát zadejte šestimístný PIN. Pro další odemčení potřebujete PIN i spojení s centrem. Při ztrátě přístupu vyžádejte nový kód a zvolte **Aktivovat znovu**.

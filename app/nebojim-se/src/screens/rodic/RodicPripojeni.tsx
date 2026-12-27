@@ -1,6 +1,6 @@
 /** Pozvánka na návštěvu, aktivace domácího účtu a místní nastavení. */
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Modal, Pressable, ScrollView, TextInput, View } from 'react-native';
+import { Alert, AppState, Modal, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { Karta, Nadpis, Telo, Tlacitko } from '../../components/prvky';
 import { cs } from '../../i18n/cs';
@@ -41,7 +41,7 @@ function Skener({ onKod, onZavrit }: { onKod: (data: string) => void; onZavrit: 
                 barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
                 onMountError={() => setChyba(true)}
                 onBarcodeScanned={({ data }) => {
-                  if (hotovo.current) return;
+                  if (hotovo.current || AppState.currentState !== 'active') return;
                   hotovo.current = true;
                   onKod(data);
                 }}
@@ -72,6 +72,19 @@ export function PripojovaciKod({ druh, adresa, kod, chyba, busy, onZmena, onPokr
   const adresaRef = useRef<TextInput>(null);
   const doma = druh === 'domov';
   const platny = /^[A-Z0-9]{6}$/.test(kod);
+  // Na sdíleném telefonu nesmí po návratu zůstat kód připravený k odeslání.
+  useEffect(() => {
+    if (!platny) return;
+    const smazatPriOdchodu = (stav: string | null) => {
+      if (stav === 'active') return;
+      setKontrola(null);
+      onZmena('', '');
+    };
+    const odber = AppState.addEventListener('change', smazatPriOdchodu);
+    smazatPriOdchodu(AppState.currentState);
+    return () => odber.remove();
+  }, [platny, onZmena]);
+
   const overit = () => {
     if (busy) return;
     if (!platny) return onZmena(adresa, kod, c.chybaKod);
@@ -96,7 +109,7 @@ export function PripojovaciKod({ druh, adresa, kod, chyba, busy, onZmena, onPokr
         </Karta>
         {chyba ? <View accessibilityLiveRegion="polite"><Telo velikost={15} barva={barvy.chyba}>{chyba}</Telo></View> : null}
         <Tlacitko text={busy ? 'Připojuji…' : doma ? cs.domov.dalsi : c.pripojit}
-          disabled={busy} onPress={() => { if (!busy) onPokracovat(kontrola.url); }} />
+          disabled={busy} onPress={() => { if (!busy && AppState.currentState === 'active') onPokracovat(kontrola.url); }} />
         <Tlacitko text={c.upravit} varianta="bila" disabled={busy}
           onPress={() => { setKontrola(null); onZmena(adresa, kod); }} />
       </View>
@@ -104,7 +117,16 @@ export function PripojovaciKod({ druh, adresa, kod, chyba, busy, onZmena, onPokr
   }
   return (
     <View style={{ gap: 12 }}>
-      <Tlacitko text={doma ? cs.domov.skenovat : c.skenovat} varianta={platny ? 'bila' : 'lav'} disabled={busy} onPress={() => setSken(true)} />
+      <Tlacitko
+        text={doma ? cs.domov.skenovat : c.skenovat}
+        varianta={platny ? 'bila' : 'lav'}
+        disabled={busy}
+        onPress={() => {
+          setKontrola(null);
+          onZmena('', '');
+          setSken(true);
+        }}
+      />
       <Telo velikost={16} tucne style={{ marginTop: 6 }}>{doma ? 'Nebo zadejte aktivační kód' : 'Nebo zadejte kód z pozvánky'}</Telo>
       <TextInput
         value={kod}

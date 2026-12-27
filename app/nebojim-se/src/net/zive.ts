@@ -136,9 +136,14 @@ export async function odpojit(vyprselo = false): Promise<boolean> {
 export async function pripojitKodem(adresa: string, kod: string) {
   const server = api.adresaCentra(adresa);
   if (!server) throw new api.ApiChyba(-1, 'Zkontrolujte adresu centra. Použijte HTTPS.');
+  if (AppState.currentState !== 'active') return;
   zastavit();
   const pokus = new AbortController();
   parovani = pokus;
+  // Pozdní odpověď po zhasnutí telefonu nesmí připojit ani uložit novou návštěvu.
+  const odber = AppState.addEventListener('change', (stav) => {
+    if (stav !== 'active' && parovani === pokus) zrusitParovani();
+  });
   nastavit(zacatek());
   try {
     if (ziskat().navsteva) {
@@ -159,7 +164,10 @@ export async function pripojitKodem(adresa: string, kod: string) {
     void povolitOznameni();
     spustit();
     return true;
+  } catch (e) {
+    if (!pokus.signal.aborted) throw e;
   } finally {
+    odber.remove();
     if (parovani === pokus) parovani = null;
   }
 }
