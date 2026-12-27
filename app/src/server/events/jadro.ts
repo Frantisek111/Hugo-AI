@@ -9,7 +9,8 @@ export interface Jadro {
   seznamZarizeni(): Device[];
   /** nové zařízení s výchozím nastavením */
   pridejZarizeni(zadani: { nazev: string; oddeleni: string }): Device;
-  upravZarizeni(id: string, zmena: DevicePatch): Device;
+  /** Funkce dostane aktuální záznam po načtení YAML, ještě před zápisem změny. */
+  upravZarizeni(id: string, zmena: DevicePatch | ((zarizeni: Device) => DevicePatch)): Device;
   pridatFakt(id: string, fakt: string): void;
   smazatPamet(id: string): void;
   /** po každé změně yaml i po notifyChange(); vrací odhlášení */

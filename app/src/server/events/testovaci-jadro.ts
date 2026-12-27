@@ -59,7 +59,8 @@ export function testovaciFaze2(volby: {
       return d;
     },
     upravZarizeni: (id, zmena) => {
-      const d = Device.parse({ ...zarizeni.get(id)!, ...zmena });
+      const pred = zarizeni.get(id)!;
+      const d = Device.parse({ ...pred, ...(typeof zmena === 'function' ? zmena(pred) : zmena) });
       zarizeni.set(id, d);
       jadro.notifyChange();
       return d;

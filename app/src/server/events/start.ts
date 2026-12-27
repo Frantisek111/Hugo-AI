@@ -38,7 +38,11 @@ import type { Jadro } from './jadro.js';
 const jadro: Jadro = {
   getDevice, getSettings, pridatFakt, notifyChange, onChange, publishSse, appendHistory, getSecret,
   seznamZarizeni: () => storage.getSnapshot().zarizeni,
-  pridejZarizeni: (zadani) => storage.add(zadani),
+  pridejZarizeni: (zadani) => {
+    storage.reload();
+    if (!getSettings().oddeleni.includes(zadani.oddeleni)) throw new StorageError(409, 'Vyberte oddělení z aktuálního seznamu.');
+    return storage.add(zadani);
+  },
   upravZarizeni: (id, zmena) => storage.patch(id, zmena),
   smazatPamet: (id) => { if (getDevice(id)) storage.patch(id, { pamet: [] }); },
 };
