@@ -1,7 +1,8 @@
 /** Jedno smazání pro oba druhy připojení. Obrazovky znovu zpřístupníme až po dokončení. */
 import * as Notifications from 'expo-notifications';
 import { useSyncExternalStore } from 'react';
-import { smazatVse } from '../store/store';
+import { zahajitSmazani } from '../store/store';
+import { sLimitem } from '../store/spusteni';
 import { zapomenout } from './domov';
 import { odpojit } from './zive';
 
@@ -19,15 +20,27 @@ export function useMazani() {
   );
 }
 
+async function vycistitTelefon() {
+  // Nejdřív zamknout postup a synchronně zrušit obě připojení. Počkat i na poslední nativní operaci.
+  const [disk, ...ostatni] = await Promise.allSettled([
+    zahajitSmazani(), odpojit(), zapomenout(),
+    Promise.resolve().then(() => Notifications.cancelAllScheduledNotificationsAsync()),
+    Promise.resolve().then(() => Notifications.dismissAllNotificationsAsync()),
+  ]);
+  if (disk.status !== 'fulfilled' || ostatni.some((r) => r.status !== 'fulfilled' || r.value === false)) return null;
+  return disk.value;
+}
+
+let uklid: ReturnType<typeof vycistitTelefon> | undefined;
+
 export async function smazatTelefon() {
   if (stav === 'mazani') return false;
   zmenit('mazani');
-  // Obě odpojení ruší běžící požadavky, odběry a opakování synchronně před prvním await.
-  const vysledky = await Promise.allSettled([
-    odpojit(), zapomenout(), smazatVse(),
-    Notifications.cancelAllScheduledNotificationsAsync(), Notifications.dismissAllNotificationsAsync(),
-  ]);
-  const uspech = vysledky.every((r) => r.status === 'fulfilled' && r.value !== false);
+  // Limit ukončí jen čekání. Opakování se přidá k běžícímu mazání, aby pozdější
+  // smazání klíčenky nebo oznámení nemohlo zasáhnout novou návštěvu.
+  uklid ??= vycistitTelefon().finally(() => { uklid = undefined; });
+  const potvrdit = await sLimitem(uklid).catch(() => null);
+  const uspech = potvrdit?.() ?? false;
   zmenit(uspech ? null : 'selhalo');
   return uspech;
 }

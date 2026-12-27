@@ -74,8 +74,12 @@ export function sit(handler: (url: string, init: RequestInit) => Promise<Respons
 }
 
 export const krok = () => new Promise<void>((resolve) => setImmediate(resolve));
-export function zpozdeni() {
-  let vyresit!: (r: Response) => void;
-  const ceka = new Promise<Response>((resolve) => { vyresit = resolve; });
-  return { ceka, vyresit };
+export function zpozdeni<T = Response>() {
+  let vyresit!: (r: T) => void;
+  let odmitnout!: (e: Error) => void;
+  const ceka = new Promise<T>((resolve, reject) => {
+    vyresit = resolve;
+    odmitnout = reject;
+  });
+  return { ceka, vyresit, odmitnout };
 }
