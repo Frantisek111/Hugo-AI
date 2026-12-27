@@ -10,6 +10,7 @@ import { cs } from '../../../i18n/cs';
 import { obnovit, zamknout, zavritNalehave, useDomov } from '../../../net/domov';
 import { PIN_DELKA } from '../../../net/domovTypy';
 import { barvy, pismo } from '../../../theme';
+import { casNedostupny, terminNavstevy } from '../termin';
 
 /* ------------------------------------------------------------------ PIN */
 
@@ -109,11 +110,12 @@ export function Posuvnik({ hodnota, onZmena, label, barva = barvy.lav }: { hodno
 export function HlavickaDomova({ nadpis }: { nadpis: string }) {
   const { chyba, spojeni, aktualni, nacita } = useDomov((d) => d);
   const odpojeno = spojeni === 'obnovuji';
+  const cas = odpojeno && aktualni ? terminNavstevy(aktualni) : null;
   return (
     <View style={{ gap: 8 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
         <Nadpis velikost={25} style={{ flex: 1 }}>{nadpis}</Nadpis>
-        <Pressable accessibilityRole="button" onPress={() => zamknout()} style={{ minHeight: 46, justifyContent: 'center' }}>
+        <Pressable accessibilityRole="button" onPress={() => zamknout()} style={{ minHeight: 46, minWidth: 44, maxWidth: '40%', justifyContent: 'center' }}>
           <Telo velikost={16} tucne barva={barvy.lavText}>{cs.domov.odhlasit}</Telo>
         </Pressable>
       </View>
@@ -121,7 +123,7 @@ export function HlavickaDomova({ nadpis }: { nadpis: string }) {
         <View accessibilityLiveRegion="polite" style={{ backgroundColor: barvy.peachLight, padding: 14, gap: 10, borderRadius: 16 }}>
           <Telo velikost={16}>{chyba || 'Obnovuji spojení s centrem…'}</Telo>
           {aktualni && odpojeno ? (
-            <Telo velikost={15}>{cs.domov.offlineData(new Date(aktualni).toLocaleTimeString('cs-CZ', { hour: '2-digit', minute: '2-digit' }))}</Telo>
+            <Telo velikost={15}>{cas && cas !== casNedostupny ? cs.domov.offlineData(cas) : cs.domov.offlineBezCasu}</Telo>
           ) : null}
           <Tlacitko text={cs.obecne.zkusitZnovu} varianta="bila" vyska={46} disabled={nacita} onPress={() => void obnovit()} />
         </View>

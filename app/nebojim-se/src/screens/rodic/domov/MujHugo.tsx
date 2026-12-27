@@ -23,7 +23,8 @@ function Volby<T extends string>({ moznosti, hodnota, onVyber }: { moznosti: { i
   return (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
       {moznosti.map((m) => (
-        <Tlacitko key={m.id} varianta={m.id === hodnota ? 'lav' : 'bila'} vybrane={m.id === hodnota} vyska={48} velikostTextu={15} text={m.text} onPress={() => onVyber(m.id)} />
+        <Tlacitko key={m.id} varianta={m.id === hodnota ? 'lav' : 'bila'} vybrane={m.id === hodnota}
+          style={{ minWidth: 44, maxWidth: '100%' }} vyska={48} velikostTextu={15} text={m.text} onPress={() => onVyber(m.id)} />
       ))}
     </View>
   );
@@ -62,7 +63,7 @@ function Nastaveni({ n, onZpet }: { n: NastaveniDomov; onZpet: () => void }) {
       </Pressable>
       <HlavickaDomova nadpis={cs.domov.nastaveni} />
       <Karta style={{ gap: 8 }}>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'space-between' }}>
           <Telo tucne>{cs.domov.hlasitost}</Telo>
           <Mono velikost={14}>{`${hodnoty.hlasitost} %`}</Mono>
         </View>
@@ -70,7 +71,7 @@ function Nastaveni({ n, onZpet }: { n: NastaveniDomov; onZpet: () => void }) {
           onZmena={(v) => zmenit({ hlasitost: v })} />
       </Karta>
       <Karta style={{ gap: 8 }}>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'space-between' }}>
           <Telo tucne>{cs.domov.jas}</Telo>
           <Mono velikost={14}>{`${hodnoty.jas} %`}</Mono>
         </View>
@@ -148,7 +149,7 @@ function Prehled({ m, skoncila }: { m: StavMedvidkaDomov | null | undefined; sko
             <Nadpis velikost={28} center>{m.nazev}</Nadpis>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               <View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: online ? barvy.mint : barvy.greyLip }} />
-              <Telo tucne velikost={16}>{!spojeno ? cs.domov.neznamyStav : m.online ? (m.mluvi ? cs.domov.mluvi : cs.domov.online) : cs.domov.offline}</Telo>
+              <Telo tucne velikost={16} style={{ flexShrink: 1 }}>{!spojeno ? cs.domov.neznamyStav : m.online ? (m.mluvi ? cs.domov.mluvi : cs.domov.online) : cs.domov.offline}</Telo>
             </View>
             {!vraceni ? (
               <Telo center velikost={15} barva={barvy.fg2} style={{ alignSelf: 'stretch' }}>{cs.domov.overitVraceni}</Telo>
@@ -185,7 +186,11 @@ function Hledani({ spojeno }: { spojeno: boolean }) {
   return (
     <>
       <Tlacitko text={hleda ? 'Hledám medvídka…' : cs.domov.najit} varianta="pink" vyska={60} disabled={!spojeno || hleda} onPress={hledat} />
-      {hlaska ? <Telo center velikost={15} barva={barvy.fg2}>{hlaska}</Telo> : null}
+      {hlaska ? (
+        <View accessibilityLiveRegion="polite">
+          <Telo center velikost={15} barva={barvy.fg2}>{hlaska}</Telo>
+        </View>
+      ) : null}
     </>
   );
 }

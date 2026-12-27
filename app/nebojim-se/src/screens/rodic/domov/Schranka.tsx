@@ -6,7 +6,7 @@ import { Maskot } from '../../../components/Maskot';
 import { PixelArt } from '../../../components/PixelArt';
 import type { SpriteId } from '../../../components/sprites';
 import { cs } from '../../../i18n/cs';
-import { neprectene, obnovit, precteno, useDomov } from '../../../net/domov';
+import { obnovit, precteno, useDomov } from '../../../net/domov';
 import type { PolozkaDomov } from '../../../net/domovTypy';
 import { barvy, pismo } from '../../../theme';
 import { HlavickaDomova, Kostra } from './prvky';
@@ -28,28 +28,38 @@ function Prsty({ h, barva }: { h: number | null; barva: string }) {
   );
 }
 
-function Polozka({ p }: { p: PolozkaDomov }) {
+function Polozka({ p, oznacuje }: { p: PolozkaDomov; oznacuje: boolean }) {
   const barva = p.nalehave ? barvy.pinkLight : p.typ === 'prosba' ? barvy.peachLight : p.typ === 'souhrn' ? barvy.skyLight : barvy.white;
+  const mereni = p.strach ? [
+    { kdy: 'Před', hodnota: p.strach.pred, barva: barvy.peach },
+    { kdy: 'Po', hodnota: p.strach.po, barva: barvy.mint },
+  ] : [];
+  // Centrum posílá skóre také jako větu pro starší telefony. Další text zprávy zachováme.
+  const veta = mereni.map(({ hodnota }, i) => hodnota === null ? '' : (i ? 'Teď ' : 'Před ') + hodnota + ' z 5.').filter(Boolean).join(' ');
+  const text = p.text === veta ? '' : p.text;
+  const popis = [p.nadpis, text, ...mereni.map((m) => m.kdy + ' ' + cs.domov.skoreStrachu(m.hodnota)),
+    cas(p.cas), p.precteno ? '' : cs.domov.oznacit].filter(Boolean).join('. ');
   return (
-    <Pressable disabled={p.precteno} onPress={() => void precteno(p.id)} accessibilityRole={p.precteno ? 'text' : 'button'} accessibilityLabel={`${p.nadpis}. ${p.text}. ${cas(p.cas)}${p.precteno ? '' : ', označit jako přečtené'}`}>
+    <Pressable disabled={p.precteno || oznacuje} onPress={() => void precteno(p.id)}
+      accessibilityRole={p.precteno ? 'text' : 'button'} accessibilityLabel={popis}
+      accessibilityState={{ disabled: !p.precteno && oznacuje }}>
       <Karta barva={barva} style={{ flexDirection: 'row', gap: 12, padding: 14, borderColor: p.nalehave ? barvy.pinkDark : barvy.line }}>
         <View style={{ width: 48, height: 48, borderRadius: 14, backgroundColor: barvy.white, alignItems: 'center', justifyContent: 'center' }}>
           <PixelArt sprite={ikona[p.typ]} velikost={30} />
         </View>
         <View style={{ flex: 1, gap: 4 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             {!p.precteno ? <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: barvy.pinkDark }} /> : null}
             <Text style={{ flex: 1, fontFamily: pismo.nadpis, fontSize: 16, color: barvy.ink }}>{p.nadpis}</Text>
-            <Mono>{cas(p.cas)}</Mono>
           </View>
-          <Telo velikost={15}>{p.text}</Telo>
-          {p.strach ? (
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 4 }}>
-              <Prsty h={p.strach.pred} barva={barvy.peach} />
-              <PixelArt sprite="sipka" velikost={20} />
-              <Prsty h={p.strach.po} barva={barvy.mint} />
+          <Mono>{cas(p.cas)}</Mono>
+          {text ? <Telo velikost={15}>{text}</Telo> : null}
+          {mereni.map((m) => (
+            <View key={m.kdy} style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 4 }}>
+              <Telo velikost={15}>{m.kdy} {cs.domov.skoreStrachu(m.hodnota)}</Telo>
+              <Prsty h={m.hodnota} barva={m.barva} />
             </View>
-          ) : null}
+          ))}
         </View>
       </Karta>
     </Pressable>
@@ -58,7 +68,8 @@ function Polozka({ p }: { p: PolozkaDomov }) {
 
 export function Schranka() {
   const schranka = useDomov((d) => d.schranka);
-  const pocet = useDomov(neprectene);
+  const neprectene = schranka.filter((p) => !p.precteno).map((p) => p.id);
+  const oznacuje = useDomov((d) => d.oznacuje);
   const nacita = useDomov((d) => d.nacita);
   const nacteno = useDomov((d) => d.aktualni !== null);
   const chyba = useDomov((d) => d.chyba);
@@ -67,9 +78,12 @@ export function Schranka() {
     <ScrollView contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 40 }} refreshControl={<RefreshControl refreshing={nacita} onRefresh={() => void obnovit()} />}>
       <HlavickaDomova nadpis={cs.domov.tabUpozorneni} />
       <Telo velikost={15} barva={barvy.fg2}>{cs.domov.schrankaPristup}</Telo>
-      {pocet > 0 ? (
-        <Pressable accessibilityRole="button" onPress={() => void precteno()} style={{ minHeight: 46, justifyContent: 'center' }}>
-          <Text style={{ fontFamily: pismo.teloTucne, fontSize: 16, color: barvy.lavText }}>{cs.domov.precistVse}</Text>
+      {neprectene.length > 0 ? (
+        <Pressable accessibilityRole="button" disabled={oznacuje} accessibilityState={{ busy: oznacuje, disabled: oznacuje }}
+          onPress={() => void precteno(undefined, neprectene)} style={{ minHeight: 46, justifyContent: 'center' }}>
+          <Text accessibilityLiveRegion="polite" style={{ fontFamily: pismo.teloTucne, fontSize: 16, color: barvy.lavText }}>
+            {oznacuje ? cs.domov.oznacuji : cs.domov.precistVse}
+          </Text>
         </Pressable>
       ) : null}
       {chyba && !schranka.length ? null : !nacteno && !schranka.length ? (
@@ -84,7 +98,7 @@ export function Schranka() {
           <Telo center barva={barvy.fg2}>{cs.domov.schrankaPrazdnaPopis}</Telo>
         </View>
       ) : (
-        schranka.map((p) => <Polozka key={p.id} p={p} />)
+        schranka.map((p) => <Polozka key={p.id} p={p} oznacuje={oznacuje} />)
       )}
     </ScrollView>
   );
