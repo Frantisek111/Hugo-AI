@@ -44,11 +44,8 @@ export interface NovyUcetRodice {
   dite: string;
 }
 
-/** Párování a oddělení v okamžiku výběru medvídka v Centru. */
-export interface CilZapujcky {
-  mac: string;
-  oddeleni: string;
-}
+/** Původní označení a umístění medvídka, párování a oddělení v Centru. */
+export type CilZapujcky = import('./predani.js').CilPredani;
 
 export interface Zapujcka {
   nazev: string;

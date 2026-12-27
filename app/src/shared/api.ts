@@ -45,7 +45,9 @@
  * DELETE /api/parovani/:mac                body { od } -> { ok: true }                      (správce; odmítne čekajícího: 'odmitnuto')
  * POST   /api/zarizeni/:id/odparovat       body { mac, puvodni: PuvodniZarizeniParovani } -> { ok: true } (správce, zruší přístup)
  * U existujícího ID vyžadují párování i odpárování v provozu přesný původní název, umístění a oddělení v puvodni.
- * POST   /api/zarizeni/:id/vydat           body VydatRequest & { cil: { mac, oddeleni } } -> PrikazVysledek s odlozeno
+ * POST   /api/zarizeni/:id/vydat           body VydatRequest & { cil: CilPredani } -> PrikazVysledek s odlozeno
+ * V poli cil odešlete původní hodnoty mac, oddeleni, nazev a umisteni. Nová místnost patří do umisteni mimo cil.
+ * Při změně původních údajů zvolte medvídka znovu. Předání bez potvrzení neopakujte.
  * POST   /api/zarizeni/:id/vratit          body { navsteva: string | null, revize_vraceni: string } -> PrikazVysledek
  * Obě vrácení mažou údaje dítěte, paměť, přepisy a souhrn a odesílají příkaz vratit. Při otevření potvrzení
  * vezměte návštěvu i Snapshot.revize_vraceni[id] ze stejného přehledu. Po 409 je nutné nové potvrzení.

@@ -114,7 +114,7 @@ test('při údržbě jen vybraný medvídek stáhne ukázková data a po novém 
   const prvni = await pripojit('2.3.0');
   const oddeleni = (await volat('stav')).nastaveni.oddeleni[0];
   const zadost = await vyckat(async () => (await volat('stav')).cekajiciNaParovani.find((c) => c.mac === mac));
-  const { id } = await volat('parovani', {
+  const { id, nazev, umisteni } = await volat('parovani', {
     mac, puvodni_mac: '', ceka_od: zadost.od, nazev: 'Medvídek Bruno', oddeleni, umisteni: 'Přípravna',
   });
   const cesta = 'zarizeni/' + id + '/';
@@ -123,7 +123,7 @@ test('při údržbě jen vybraný medvídek stáhne ukázková data a po novém 
   assert.ok(token);
   const stahnout = async () => fetch(server.brana + '/ota/Hugo-2.4.0.bin', { headers: { 'X-Hugo-Token': token } });
   const cil = { mac, ota_revize, soubor, sha256 };
-  const vydani = { jmeno: 'Ema', vek: '6', vysetreni: 'odber', zacit: false, cil: { mac, oddeleni } };
+  const vydani = { jmeno: 'Ema', vek: '6', vysetreni: 'odber', zacit: false, cil: { mac, oddeleni, nazev, umisteni } };
   if (process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH) {
     const tep = setInterval(() => prvni.send(JSON.stringify({ typ: 'stav', stav: 'klid', v_rozhovoru: false, fw: '2.3.0' })), 5000);
     try { await potvrditVProhlizeci(server, cil, data, stahnout); }
@@ -152,9 +152,16 @@ test('při údržbě jen vybraný medvídek stáhne ukázková data a po novém 
   const novaRevize = await klid();
   assert.notEqual(novaRevize, ota_revize);
   await volat(cesta + 'ota', cil, 409);
-  assert.equal((await volat(cesta + 'vydat', vydani)).odlozeno, false);
+  await volat(cesta + 'vydat', { ...vydani, cil: { mac, oddeleni } }, 400);
+  for (const zmena of [{ umisteni: 'Pokoj 7' }, { nazev: 'Medvídek Eda' }]) {
+    await volat(cesta + 'vydat', { ...vydani, cil: { ...vydani.cil, ...zmena } }, 409);
+  }
+  assert.ok(!(await volat('stav')).navstevy?.[id]);
+  assert.deepEqual(prikazy.map((p) => p.prikaz), ['ota']);
+  assert.equal((await volat(cesta + 'vydat', { ...vydani, umisteni: 'Pokoj 3' })).odlozeno, false);
   await volat(cesta + 'ota', { ...cil, ota_revize: novaRevize }, 409);
   const kontrola = await volat('stav');
+  assert.equal(kontrola.navstevy[id].umisteni, 'Pokoj 3');
   const navsteva = kontrola.navstevy[id].id;
   const revize_vraceni = kontrola.revize_vraceni[id];
   assert.match(revize_vraceni, /^[a-f0-9]{64}$/);

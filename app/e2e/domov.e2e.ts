@@ -93,7 +93,7 @@ test('zápůjčka přes aktivovaný telefon končí až potvrzeným vrácením m
     await pujcit.click();
     expect((await prikaz).postDataJSON()).toEqual({
       ucet: stav.ucty[0].id, revize: stav.ucty[0].revize, do: stav.vychoziDo,
-      cil: { mac: MEDVIDEK.mac, oddeleni: ODDELENI },
+      cil: { ...MEDVIDEK, oddeleni: ODDELENI },
     });
     await expect(okno).toHaveCount(0);
     await expect(tlacitko(page, /^Převzít zpět/)).toBeVisible();

@@ -253,8 +253,8 @@ describe('uložení nastavení medvídka', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('při vydání pošle jen vybranou adresu a oddělení, cizí údaje z odpovědi nezobrazí', async () => {
-    const req = { jmeno: 'Týna', vek: '7', vysetreni: 'odber', zacit: false } as const;
+  it('při vydání rozliší původní místnost od nové a cizí údaje z odpovědi nezobrazí', async () => {
+    const req = { jmeno: 'Týna', vek: '7', vysetreni: 'odber', zacit: false, umisteni: 'Pokoj 7' } as const;
     const sit = vi.fn().mockResolvedValueOnce(Response.json({ ok: true, zprava: 'Tajný text', odlozeno: true }))
       .mockResolvedValueOnce(Response.json({ ok: true, zprava: '', odlozeno: false }))
       .mockResolvedValueOnce(Response.json({ ok: true, zprava: '', odlozeno: true }));
@@ -265,7 +265,7 @@ describe('uložení nastavení medvídka', () => {
     const vydani = await api.vydat(pred.id, req, pred);
     expect(vydani).toEqual({ ok: true, zprava: expect.stringMatching(/^Vydání je uložené v Centru/), odlozeno: true });
     expect(vydani.zprava).not.toContain('Tajný text');
-    expect(JSON.parse(sit.mock.calls[0][1].body)).toEqual({ ...req, cil: { mac: pred.mac, oddeleni: pred.oddeleni } });
+    expect(JSON.parse(sit.mock.calls[0][1].body)).toEqual({ ...req, cil: { mac: pred.mac, ...puvodni } });
     expect(sit.mock.calls[0][1].headers.get('X-Hugo-Pohled')).toBe(pohled);
     await expect(api.vratit(pred.id, navsteva, revizeVraceni)).resolves.toEqual({ ok: true, zprava: '', odlozeno: false });
     await expect(api.vratit(pred.id, navsteva, revizeVraceni)).resolves.toMatchObject({ odlozeno: true, zprava: expect.stringContaining('Nepředávejte') });

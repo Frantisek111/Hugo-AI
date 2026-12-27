@@ -110,12 +110,14 @@ export function KrokDite({ zarizeni, volni, f, chyby, polozky, nemocnice, hledat
         volni.length === 0 ? (
           <p role="alert" className="font-medium text-warn-ink">Na tomto oddělení teď není žádný volný a připojený medvídek.</p>
         ) : (
-          <Field label="Medvídek" error={chyby.medvidek} help={vybrany ? [vybrany.umisteni, !zCekarny && vybrany.oddeleni].filter(Boolean).join(' · ') : undefined}>
+          <Field label="Medvídek" error={chyby.medvidek}>
             <Select
               value={vybrany?.id ?? ''}
               placeholder="Vyberte medvídka"
               onChange={onMedvidek}
-              options={volni.map(({ device: d }) => ({ value: d.id, label: [d.nazev, volni.length > 1 && d.umisteni, !zCekarny && volni.length > 1 && d.oddeleni].filter(Boolean).join(' · ') }))}
+              options={volni.map(({ device: d }) => ({
+                value: d.id, label: [d.nazev, d.id, d.umisteni, !zCekarny && d.oddeleni].filter(Boolean).join(' · '),
+              }))}
             />
           </Field>
         )
@@ -256,7 +258,7 @@ export function KrokVysetreni({ f, onVysetreni, onJazyk, onUmisteni, onPas }: Kr
         <Field label="Jazyk dítěte" help={f.jazyk === 'cs' ? undefined : f.jazyk === 'auto' ? 'Hugo pozná jazyk dítěte z jeho řeči. Přepis uvidíte česky.' : 'Hugo bude s dítětem mluvit jeho jazykem. Přepis uvidíte česky.'}>
           <Select value={f.jazyk} onChange={(v) => onJazyk(JAZYKY.find((j) => j === v) ?? 'cs')} options={JAZYKY.map((j) => ({ value: j, label: JAZYK_POPIS[j] }))} />
         </Field>
-        <Field label="Místnost" help="Nepovinné.">
+        <Field label="Místnost" help="Prázdné pole ponechá původní místnost.">
           <TextInput value={f.umisteni} onChange={(e) => onUmisteni(e.target.value)} maxLength={80} autoComplete="off" />
         </Field>
       </div>
@@ -276,22 +278,29 @@ export function KrokVysetreni({ f, onVysetreni, onJazyk, onUmisteni, onPas }: Kr
 export interface KrokProfilProps {
   f: Formular;
   chyby: Chyby;
-  /** název vybraného medvídka a místnost, do rekapitulace */
-  medvidek: string;
-  zarizeniId?: string;
+  /** Původní místo porovnáme s místem, které sestra zadala v předchozím kroku. */
+  medvidek?: Pick<Device, 'id' | 'nazev' | 'oddeleni' | 'umisteni'>;
   onProfil: (text: string) => void;
   onSchvaleni: (schvaleno: boolean) => void;
   onZacit: (zacit: boolean) => void;
 }
 
-export function KrokProfil({ f, chyby, medvidek, zarizeniId, onProfil, onSchvaleni, onZacit }: KrokProfilProps) {
+export function KrokProfil({ f, chyby, medvidek, onProfil, onSchvaleni, onZacit }: KrokProfilProps) {
   const id = useId();
   const pacient = pacientIris(f.zdroj);
+  const zarizeniId = medvidek?.id;
+  const noveMisto = f.umisteni.trim();
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <p className="min-w-0 rounded-lg border border-border bg-surface-2 px-3 py-2 [overflow-wrap:anywhere]">
         <span className="font-medium">{rekapitulace(f)}.</span>
-        {medvidek ? <span className="text-text-muted"> {medvidek}.</span> : null}
+        {medvidek && <>
+          <span className="mt-1 block">{medvidek.nazev} · {medvidek.id}</span>
+          <span className="block text-text-muted">{[medvidek.oddeleni, medvidek.umisteni || 'Místnost neuvedena'].filter(Boolean).join(' · ')}</span>
+          {noveMisto && noveMisto !== medvidek.umisteni && (
+            <span className="mt-1 block font-medium">Po vydání bude medvídek v místnosti „{noveMisto}“.</span>
+          )}
+        </>}
       </p>
 
       {pacient ? (

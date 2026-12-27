@@ -225,7 +225,7 @@ async function celePopisky(seznam: Locator) {
   }
 }
 
-async function predVydanim(page: Page) {
+async function predVydanim(page: Page, misto?: string) {
   await page.getByRole('button', { name: 'Vydat: ' + MEDVIDEK.nazev }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Křestní jméno dítěte').fill('Týna');
@@ -233,6 +233,7 @@ async function predVydanim(page: Page) {
   const dale = dialog.getByRole('button', { name: 'Další' });
   await dale.click();
   await dialog.getByRole('radio', { name: 'Odběr krve' }).click();
+  if (misto !== undefined) await dialog.getByLabel('Místnost', { exact: true }).fill(misto);
   await dale.click();
   return dialog.getByRole('button', { name: 'Vydat a začít' });
 }
@@ -254,6 +255,51 @@ test('výměna párování při vyplňování schová dítě a zabrání vydán�
   expect(pokusy).toHaveLength(0);
 });
 
+for (const zmena of [{ nazev: 'Medvídek Eda' }, { umisteni: 'Přípravna 7' }]) {
+  test('totožné párování neobnoví starý výběr po změně údaje ' + Object.keys(zmena)[0], async ({ page }) => {
+    const { volny } = await otevrit(page, '/', false);
+    const { pokusy, odpovedet } = await podrzet(page, 'vydat');
+    odpovedet({ status: 409, json: { chyba: 'Neplatný výběr.' } });
+    const vydat = await predVydanim(page);
+    await expect(vydat).toBeEnabled();
+    await dorucitSnimek(page, { ...volny, zarizeni: [{ ...volny.zarizeni[0], ...zmena }] });
+    const dialog = page.getByRole('dialog', { name: 'Zkontrolujte výběr' });
+    await expect(dialog).toContainText('Vybraný medvídek se mezitím změnil');
+    await dorucitSnimek(page, volny);
+    await expect(dialog).toBeVisible();
+    await expect(dialog).not.toContainText('Týna');
+    await expect(page.getByRole('button', { name: 'Vydat a začít' })).toHaveCount(0);
+    await expect(dialog.getByRole('button', { name: 'Zavřít', exact: true })).toBeFocused();
+    expect(pokusy).toHaveLength(0);
+  });
+}
+
+test('při přesunu do jiné místnosti potvrdí sestra původní i nové místo', async ({ page }, info) => {
+  await page.setViewportSize({ width: 320, height: 820 });
+  const { volny, vydany, n } = await otevrit(page, '/', false);
+  const { pokusy, odpovedet } = await podrzet(page, 'vydat');
+  const { mac, nazev, oddeleni, umisteni } = volny.zarizeni[0];
+  const misto = 'Přípravna 7';
+  const vydat = await predVydanim(page, misto);
+  const dialog = page.getByRole('dialog');
+  const souhrn = dialog.locator('p').filter({ hasText: 'Po vydání bude medvídek' });
+  for (const udaj of [id, nazev, umisteni, oddeleni, misto]) await expect(souhrn).toContainText(udaj);
+  await souhrn.scrollIntoViewIfNeeded();
+  expect(await souhrn.evaluate((e) => e.scrollWidth <= e.clientWidth && e.scrollHeight <= e.clientHeight)).toBe(true);
+  await page.screenshot({ path: info.outputPath('vydani-mistnost-320.png'), animations: 'disabled' });
+  await vydat.click();
+  await expect.poll(() => pokusy).toHaveLength(1);
+  expect(pokusy[0]).toMatchObject({ cil: { mac, nazev, oddeleni, umisteni }, umisteni: misto });
+  await dorucitSnimek(page, {
+    ...vydany, navstevy: { [id]: { ...n, umisteni: misto } },
+    zarizeni: [{ ...vydany.zarizeni[0], umisteni: misto }],
+  });
+  await expect(dialog).toContainText('Čekáme na potvrzení vydání');
+  odpovedet({ json: predano });
+  await expect(page.getByRole('status').filter({ hasText: 'Medvídek potvrdil vydání.' })).toBeVisible();
+  expect(pokusy).toHaveLength(1);
+});
+
 test('vydání čeká na potvrzení i po dvojici živých změn, varování nepřejde na jinou návštěvu', async ({ page }, info) => {
   await page.setViewportSize({ width: 320, height: 820 });
   const { volny, vydany, jina } = await otevrit(page, '/', false);
@@ -261,7 +307,7 @@ test('vydání čeká na potvrzení i po dvojici živých změn, varování nep�
   await (await predVydanim(page)).click();
   await expect.poll(() => pokusy).toHaveLength(1);
   expect(pokusy[0]).toMatchObject({
-    cil: { mac: MEDVIDEK.mac, oddeleni: volny.zarizeni[0].oddeleni }, jmeno: 'Týna', vek: '7',
+    cil: { ...MEDVIDEK, oddeleni: volny.zarizeni[0].oddeleni }, jmeno: 'Týna', vek: '7',
   });
   await dorucitSnimek(page, { ...vydany, navstevy: {} });
   await expect(page.getByRole('dialog')).toContainText('Čekáme na potvrzení vydání');
