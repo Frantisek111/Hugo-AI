@@ -33,11 +33,13 @@ Při upozornění **Zkontrolujte časové pásmo služby** požádejte správce,
 
 ## Když web Centra není úplný nebo se změnil
 
-Před prvním spuštěním této verze připravte nové sestavení. Starší složce `dist` chybí soupis `vydani.json`. Příkazy `npm run kontrola` i `npm start` ověřují podle soupisu obě stránky pro personál, obrázky, písma, styly a skripty včetně částí, které se načítají až při otevření příslušné obrazovky. Kontrolují seznam souborů, jejich velikosti a otisky SHA-256. Tak se pozná i neúplná aktualizace, při které by se úvodní stránka ještě otevřela.
+Před prvním spuštěním této verze připravte nové sestavení. Centrum potřebuje ve složce `dist` soupis `vydani.json` ve verzi 2. Starší sestavení mají jinou verzi soupisu nebo jim soupis chybí. Příkazy `npm run kontrola` i `npm start` ověřují podle soupisu obě stránky pro personál, obrázky, písma, styly a skripty včetně částí, které se načítají až při otevření příslušné obrazovky. Kontrolují seznam souborů, jejich velikosti a otisky SHA-256. Tak se pozná i neúplná aktualizace, při které by se úvodní stránka ještě otevřela.
 
 1. Na schváleném počítači ve složce `app` připravené z důvěryhodného vydání spusťte `npm run build`. Pracujte v čisté kopii mimo běžící instalaci. Při chybě sestavení výsledek nepoužívejte.
 2. Při odstávce Centra nahraďte celou složku `dist` z téhož vydání včetně `vydani.json`. Nekombinujte jednotlivé soubory z různých verzí. Nepoužívejte odkazy ani připojené složky. Data a nastavení ponechte beze změny.
 3. Pod účtem služby zopakujte `npm run kontrola`. Pokud chyba trvá, ověřte, že má tento účet oprávnění číst všechny soubory vydání. Centrum spusťte až po úspěšné kontrole.
+
+Při spuštění si Centrum ponechá ověřené soubory v paměti. Stejné vydání poskytuje počítačům i telefonům až do vypnutí. Změny na disku se za provozu neprojeví. Po aktualizaci a úspěšném spuštění otevřete Centrum znovu na počítačích i telefonech.
 
 Centrum soupis neposkytuje přes web. Neupravujte ho ručně. Zachytí změny oproti sestavení, ale sám nepotvrzuje původ vydání. Při pochybnostech o zdroji použijte ověřenou kopii od správce pracoviště.
 

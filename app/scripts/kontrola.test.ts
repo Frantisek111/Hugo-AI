@@ -124,6 +124,15 @@ test('obě chybějící rozhraní a shodné porty ohlásí najednou', (t) => {
   assert.match(vystup, /shodují/);
 });
 
+test('odmítne i kompletní web určený pro starší server a po sestavení přijme oba vstupy', (t) => {
+  const { spust, vloz, vydani } = priprav(t);
+  assert.equal(vydani.verze, 2);
+  vloz('dist/vydani.json', JSON.stringify({ ...vydani, verze: 1 }));
+  assert.match(spust(1), /CHYBA.*neodpovídá verzi serveru.*npm run build/);
+  vloz('dist/vydani.json', JSON.stringify(vydani));
+  spust(0);
+});
+
 test('odhalí stejně dlouhou změnu odložené stránky a po obnově přijme celé vydání', (t) => {
   const { spust, vloz, cesta } = priprav(t, true);
   const soubor = 'dist/assets/pozdeji.js';

@@ -1,8 +1,41 @@
 /** Kontrola sestavených stránek proti dočasnému Centru bez přístupu k oddělení. */
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { chromium, expect } from '@playwright/test';
 import { spustit } from './spustit-centrum.mjs';
+
+test('Centrum poskytuje obě stránky i všechny části ověřeného sestavení beze změny', { timeout: 75_000 }, async (t) => {
+  const server = await spustit(t);
+  assert.equal(server.kod, null, server.log());
+  const vydani = JSON.parse(await readFile(new URL('../dist/vydani.json', import.meta.url), 'utf8'));
+  assert.equal(vydani.verze, 2);
+  const cesty = new Set();
+  // Soupis smí odkazovat jen na místní webové soubory. Přesměrování by zde bylo chybou.
+  const povolena = /^(?:(?:mobile-v2\/web\/)?index\.html|(?:favicon|hugo-logo(?:-dark)?)\.svg|assets\/[a-zA-Z0-9_-]+\.(?:js|css|woff2?|svg))$/;
+  for (const { cesta, bajtu, sha256 } of vydani.soubory) {
+    assert.ok(typeof cesta === 'string' && povolena.test(cesta) && !cesty.has(cesta), 'Neplatná cesta v soupisu webu.');
+    cesty.add(cesta);
+    const url = server.api + '/' + cesta.replace(/index\.html$/, '');
+    const r = await fetch(url, { signal: AbortSignal.timeout(6000), redirect: 'error' });
+    assert.equal(r.status, 200, cesta);
+    const data = Buffer.from(await r.arrayBuffer());
+    assert.equal(data.length, bajtu, cesta);
+    assert.equal(createHash('sha256').update(data).digest('hex'), sha256, cesta);
+    if (cesta.endsWith('.html')) {
+      assert.equal(r.headers.get('cache-control'), 'no-store');
+      assert.match(r.headers.get('content-security-policy'), /frame-ancestors 'none'/);
+    }
+  }
+  for (const vstup of ['index.html', 'mobile-v2/web/index.html']) assert.ok(cesty.has(vstup));
+  assert.ok([...cesty].some(cesta => cesta.endsWith('.js')));
+  for (const cesta of ['/vydani.json', '/assets/chybejici-cast.js']) {
+    const r = await fetch(server.api + cesta, { signal: AbortSignal.timeout(6000), redirect: 'error' });
+    assert.equal(r.status, 404, cesta);
+    assert.deepEqual(await r.json(), { chyba: 'Cesta neexistuje.' });
+  }
+});
 
 test('přehled funguje i při zpoždění nebo výpadku další stránky', { timeout: 75_000 }, async (t) => {
   const server = await spustit(t);
@@ -30,7 +63,6 @@ test('přehled funguje i při zpoždění nebo výpadku další stránky', { tim
     await expect(medvidci).toBeVisible();
     assert.ok(skripty.size > 0);
     assert.ok(![...skripty].some((x) => /(?:VysledkyScreen|NastaveniScreen|RodiceScreen)-/.test(x)));
-    assert.equal((await page.request.get(server.api + '/vydani.json')).status(), 404);
 
     // Po otevření přehledu pozdržíme pouze další skripty, nikoli síťové zprávy.
     const vstupni = new Set(skripty);
@@ -86,7 +118,7 @@ test('přehled funguje i při zpoždění nebo výpadku další stránky', { tim
     await page.goto(server.api);
     await expect(medvidci).toBeVisible();
 
-    // Simulace chybějícího souboru při aktualizaci. Rám aplikace musí jít dál zamknout.
+    // Simulace výpadku sítě při načítání odložené části. Rám aplikace musí jít dál zamknout.
     await page.route('**/assets/*.js', (route) => route.abort('failed'));
     await odkaz.click();
     await expect(page.getByRole('heading', { name: 'Tuto obrazovku se nepodařilo zobrazit' })).toBeVisible();

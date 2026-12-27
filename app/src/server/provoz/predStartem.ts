@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ChybaProvozu } from '../podminky.js';
 import { CHYBA_REZERVACE, rezervovatData, umisteni } from './rezervaceDat.mjs';
-import { platneVydani } from './vydani.js';
+import { nacistVydani, type OverenyWeb } from './vydani.js';
 
 /** Oba spouštěče předají skutečnou cestu. Samotná kontrola instalace nic nerezervuje. */
 export async function rezervovatProCentrum(data: string): Promise<void> {
@@ -35,15 +35,16 @@ function soubor(cesta: string): boolean {
   return true;
 }
 
-export function chybyVydani(app: string, dist: string): string[] {
+export function zkontrolovatVydani(app: string, dist: string): { chyby: string[]; web: OverenyWeb | null } {
   const chyby: string[] = [];
   for (const soucast of ['relay/cesty.json', 'firmware-ref/config.h.reference']) {
     if (!soubor(path.join(app, soucast))) chyby.push(`Z vydání aplikace doplňte ${soucast}. Centrum jej načítá při spuštění.`);
   }
-  if (!platneVydani(dist)) {
-    chyby.push('Web Centra pro počítač nebo telefon je neúplný nebo se změnil. Na schváleném počítači ve složce app spusťte npm run build a nahraďte celou složku dist.');
+  const web = nacistVydani(dist);
+  if (!web) {
+    chyby.push('Web Centra pro počítač nebo telefon je neúplný, změněný nebo neodpovídá verzi serveru. Na schváleném počítači ve složce app spusťte npm run build a nahraďte celou složku dist.');
   }
-  return chyby;
+  return { chyby, web: chyby.length ? null : web };
 }
 
 function overEnv(dist: string, cesta: string) {

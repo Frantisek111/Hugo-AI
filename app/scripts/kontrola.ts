@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'dotenv';
 import YAML from 'yaml';
-import { chybyVydani, overInstalaci, pripravProvoz } from '../src/server/provoz/predStartem.js';
+import { overInstalaci, pripravProvoz, zkontrolovatVydani } from '../src/server/provoz/predStartem.js';
 import { Settings } from '../src/shared/schema.js';
 import { adresaRodicu, ChybaProvozu, jenMistniBrana, povolenaOta, proSluzby, type Prostredi } from '../src/server/podminky.js';
 import { adresaOddeleni } from '../src/server/mobil.js';
@@ -112,7 +112,7 @@ async function kontrola() {
   if (!odpovidaCasOddeleni()) {
     pozor.push('Zkontrolujte časové pásmo služby. Ověřte shodu s časem v Praze v zimě i v létě.');
   }
-  chyby.push(...chybyVydani(app, dist));
+  chyby.push(...zkontrolovatVydani(app, dist).chyby);
   if (chybiEnv) pozor.push('Chybí soubor .env. Ověřte cestu a volby služby. Bez souboru platí proměnné prostředí a výchozí hodnoty.');
   if (dvaSoubory) pozor.push('Centrum načítá dvě různá nastavení. Sjednoťte HUGO_ENV_FILE v prostředí služby.');
   // readSecrets() dává přednost obsahu souboru před prostředím procesu.
