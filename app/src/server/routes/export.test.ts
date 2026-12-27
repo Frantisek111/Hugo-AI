@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, linkSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import Fastify from 'fastify';
@@ -41,13 +41,25 @@ async function setup() {
   writeFileSync(settings, YAML.stringify(config));
   const store = new YamlStorage({ devices, settings }, () => {});
   const app = Fastify();
-  const accounts = testovaciUcty();
-  const admin = accounts.hlavicky();
+  const accounts = testovaciUcty({ now: () => 1_000 });
+  const user = accounts.uzivatel();
+  const admin = accounts.relaceZa(user);
   await app.register(exportRoutes, { store });
   const call = (route: string, headers: Record<string, string> = admin) => app.inject({
     method: route === 'zapsat-firmware' ? 'POST' : 'GET', url: base + route, headers, remoteAddress: '127.0.0.1',
   });
-  return { app, store, accounts, call, folder, target: path.join(folder, 'config.h') };
+  const revision = async () => {
+    const preview = await call('export');
+    expect(preview.statusCode).toBe(200);
+    const rev = preview.json().revize_exportu;
+    expect(rev).toMatch(/^[a-f0-9-]{36}$/);
+    return rev as string;
+  };
+  const download = (rev: string, headers = admin) => call('config.h?stahnout=1&revize_exportu=' + rev, headers);
+  const write = (rev: unknown, headers = admin) => app.inject({
+    method: 'POST', url: base + 'zapsat-firmware', headers, remoteAddress: '127.0.0.1', payload: { revize_exportu: rev },
+  });
+  return { app, store, accounts, user, admin, call, revision, download, write, devices, settings, folder, target: path.join(folder, 'config.h') };
 }
 
 function checkHeader(text: string) {
@@ -68,9 +80,148 @@ describe('produkční export firmwaru', () => {
     s = await setup();
   });
   afterEach(async () => {
+    vi.restoreAllMocks();
     vi.unstubAllEnvs();
     await s.app.close();
     for (const dir of [s.folder, path.dirname(s.accounts.soubor)]) rmSync(dir, { recursive: true, force: true });
+  });
+
+  function rejected(response: Awaited<ReturnType<typeof s.call>>) {
+    expect(response.statusCode).toBe(409);
+    expect(response.json()).toEqual({ chyba: 'Náhled už neplatí. Načtěte ho znovu a zkontrolujte nastavení.' });
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(response.headers['content-disposition']).toBeUndefined();
+    expect(response.headers['x-hugo-obnovit-ucet']).toBeUndefined();
+  }
+
+  function noExport() {
+    expect(appendHistory).not.toHaveBeenCalled();
+    expect(s.accounts.zaznamy.filter((entry) => entry.akce === 'nastaveni_zmeneno')).toEqual([]);
+    expect(readdirSync(s.folder).filter((file) => file.startsWith('config.h.'))).toEqual([]);
+  }
+
+  it('bez jedné platné revize nevydá přílohu ani nezapíše soubor', async () => {
+    rejected(await s.call('config.h?stahnout=1'));
+    rejected(await s.call('zapsat-firmware'));
+    rejected(await s.download('neplatna'));
+    const rev = await s.revision();
+    rejected(await s.download(rev + '&revize_exportu=' + rev));
+    for (const invalid of [null, 1, '', [rev], { rev }]) rejected(await s.write(invalid));
+    expect(readdirSync(s.folder)).not.toContain('config.h');
+    noExport();
+  });
+
+  it('HEAD nespotřebuje náhled ani nezaznamená stažení, GET a POST sdílejí jeden pokus', async () => {
+    const rev = await s.revision();
+    const url = base + 'config.h?stahnout=1&revize_exportu=' + rev;
+    const head = await s.app.inject({ method: 'HEAD', url, headers: s.admin, remoteAddress: '127.0.0.1' });
+    expect(head.statusCode).toBe(405);
+    expect(head.headers['content-disposition']).toBeUndefined();
+    noExport();
+    expect((await s.download(rev)).statusCode).toBe(200);
+    rejected(await s.download(rev));
+    rejected(await s.write(rev));
+    expect(readdirSync(s.folder)).not.toContain('config.h');
+    expect(s.accounts.zaznamy).toHaveLength(1);
+    expect(JSON.stringify(s.accounts.zaznamy)).not.toContain(rev);
+    const next = await s.revision();
+    expect((await s.write(next)).statusCode).toBe(200);
+    rejected(await s.download(next));
+    rejected(await s.write(next));
+    expect(appendHistory).toHaveBeenCalledTimes(1);
+    expect(s.accounts.zaznamy).toHaveLength(2);
+  });
+
+  it('bez povinného záznamu nevydá soubor a pokus nejde opakovat', async () => {
+    const rev = await s.revision();
+    vi.spyOn(s.accounts.sluzba, 'zaznamPovinny').mockImplementationOnce(() => { throw new Error(env.DEVICE_TOKEN); });
+    const result = await s.download(rev);
+    expect(result.statusCode).toBe(500);
+    expect(result.headers['content-disposition']).toBeUndefined();
+    expect(result.body).not.toContain(env.DEVICE_TOKEN);
+    rejected(await s.download(rev));
+    noExport();
+  });
+
+  it('drží se původního správce, odemčení, pohledu a zařízení', async () => {
+    const rev = await s.revision();
+    rejected(await s.download(rev, s.accounts.hlavicky()));
+    rejected(await s.download(rev));
+    rejected(await s.write(await s.revision(), s.accounts.relaceZa(s.user)));
+    const other = '/api/zarizeni/hugo-99/config.h?stahnout=1&revize_exportu=' + await s.revision();
+    rejected(await s.app.inject({ method: 'GET', url: other, headers: s.admin, remoteAddress: '127.0.0.1' }));
+    const sessions = s.accounts.sluzba.relace;
+    const session = sessions.najit(s.admin.cookie.split('=')[1])!;
+    const beforeLock = await s.revision();
+    sessions.zamknout(session);
+    expect((await s.download(beforeLock)).statusCode).toBe(423);
+    sessions.odemknout(session);
+    rejected(await s.download(beforeLock));
+    const beforeChange = await s.revision();
+    sessions.obnovitUzivatele(s.user.id);
+    rejected(await s.write(beforeChange));
+    expect(readdirSync(s.folder)).not.toContain('config.h');
+    noExport();
+  });
+
+  it('přesně po pěti minutách odmítne náhled, i pokud je správce stále aktivní', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(10_000);
+    const rev = await s.revision();
+    clock.mockReturnValue(10_000 + 5 * 60_000);
+    rejected(await s.write(rev));
+    noExport();
+  });
+
+  it('ponechá nejvýše 256 výběrů a odstraní nejstarší', async () => {
+    const first = await s.revision();
+    const second = await s.revision();
+    for (let i = 0; i < 255; i++) await s.revision();
+    rejected(await s.download(first));
+    noExport();
+    expect((await s.download(second)).statusCode).toBe(200);
+  });
+
+  it('porovná uložené vstupy i před reakcí hlídače YAML, odmítne také nečitelnou změnu', async () => {
+    const before = await s.revision();
+    const data = YAML.parse(readFileSync(s.devices, 'utf8'));
+    data.zarizeni[0].DEFAULT_VOLUME = 47;
+    writeFileSync(s.devices, YAML.stringify(data));
+    rejected(await s.download(before));
+    const current = await s.revision();
+    writeFileSync(s.settings, 'brana: [');
+    rejected(await s.write(current));
+    expect(readdirSync(s.folder)).not.toContain('config.h');
+    noExport();
+  });
+
+  it('změna klíče, povolení služeb nebo přesměrování složky zruší výběr', async () => {
+    const before = (await s.call('export')).json();
+    const token = env.DEVICE_TOKEN;
+    try {
+      env.DEVICE_TOKEN = 'synthetic-rotated-token';
+      expect((await s.call('export')).json().nahled).toBe(before.nahled);
+      rejected(await s.download(before.revize_exportu));
+    } finally { env.DEVICE_TOKEN = token; }
+    const next = await s.revision();
+    env.HUGO_AI_ALLOWED = '1';
+    rejected(await s.write(next));
+    const target = await s.revision();
+    env.FIRMWARE_DIR = path.join(s.folder, 'jina');
+    rejected(await s.write(target));
+    expect(readdirSync(s.folder)).not.toContain('config.h');
+    noExport();
+  });
+
+  it('kontroluje i původní bajty config.h při stejném maskovaném náhledu', async () => {
+    const empty = await s.revision();
+    writeFileSync(s.target, '// verze A\n');
+    rejected(await s.download(empty));
+    const before = await s.call('export');
+    writeFileSync(s.target, '// verze B\n');
+    expect((await s.call('export')).json().nahled).toBe(before.json().nahled);
+    rejected(await s.write(before.json().revize_exportu));
+    expect(readFileSync(s.target, 'utf8')).toBe('// verze B\n');
+    noExport();
   });
 
   it('nevezme profil ani komentáře staré šablony do JSON, náhledu či staženého souboru', async () => {
@@ -78,7 +229,7 @@ describe('produkční export firmwaru', () => {
     const config = await s.call('config');
     const preview = await s.call('export');
     const inline = await s.call('config.h');
-    const download = await s.call('config.h?stahnout=1');
+    const download = await s.download(preview.json().revize_exportu);
     for (const response of [config, preview, inline, download]) {
       expect(response.statusCode).toBe(200);
       expect(response.headers['cache-control']).toBe('no-store');
@@ -87,8 +238,13 @@ describe('produkční export firmwaru', () => {
     }
     expect(config.json()).toMatchObject({ CHILD_NAME: '', CHILD_AGE: '', DEFAULT_VOLUME: 42 });
     expect(config.json()).not.toHaveProperty('nazev');
+    expect(Object.keys(preview.json()).sort()).toEqual([
+      'chybejiciTajne', 'cilExistuje', 'cilovaCesta', 'nahled', 'prepsanaPole', 'revize_exportu', 'sluzbyPovoleny',
+    ]);
+    expect(preview.body).not.toContain(env.DEVICE_TOKEN);
     expect(preview.json().nahled).toBe(inline.body);
-    expect(preview.json().chybejiciTajne).toContain('SONIOX_API_KEY');
+    expect(preview.json().sluzbyPovoleny).toBe(false);
+    expect(preview.json().chybejiciTajne).toEqual(['ANTHROPIC_API_KEY', 'SONIOX_API_KEY', 'ELEVENLABS_API_KEY']);
     expect(inline.headers['content-disposition']).toBeUndefined();
     expect(inline.body).not.toMatch(/synthetic-|wifi/);
     expect(download.headers['content-disposition']).toBe('attachment; filename="config.h"');
@@ -104,19 +260,20 @@ describe('produkční export firmwaru', () => {
   it('pouze po povolení vloží klíče služeb, zapisuje bez dítěte a zálohuje přesně', async () => {
     env.HUGO_AI_ALLOWED = '1';
     const preview = (await s.call('export')).json();
+    expect(preview.sluzbyPovoleny).toBe(true);
     expect(preview.chybejiciTajne).toEqual([]);
-    const download = (await s.call('config.h?stahnout=1')).body;
+    const download = (await s.download(preview.revize_exportu)).body;
     for (const secret of cloud) {
       expect(preview.nahled).not.toContain(secret);
       expect(download).toContain(secret);
     }
-    const first = await s.call('zapsat-firmware');
+    const first = await s.write(await s.revision());
     expect(first.headers['cache-control']).toBe('no-store');
     expect(first.json().zaloha).toBeNull();
     expect(readFileSync(s.target, 'utf8')).toBe(download);
     checkHeader(download);
     env.HUGO_AI_ALLOWED = '';
-    const next = await s.call('zapsat-firmware');
+    const next = await s.write(await s.revision());
     expect(next.statusCode).toBe(200);
     expect(readFileSync(next.json().zaloha, 'utf8')).toBe(download);
     const current = readFileSync(s.target, 'utf8');
@@ -128,10 +285,64 @@ describe('produkční export firmwaru', () => {
     expect(JSON.stringify([s.accounts.zaznamy, vi.mocked(appendHistory).mock.calls])).not.toMatch(/TEST-DITE|synthetic-/);
   });
 
+  it('mimo produkci dovolí klíče služeb i bez produkčního přepínače', async () => {
+    vi.stubEnv('NODE_ENV', 'development');
+    const preview = await s.call('export');
+    expect(preview.json()).toMatchObject({ sluzbyPovoleny: true, chybejiciTajne: [] });
+    for (const secret of cloud) expect(preview.body).not.toContain(secret);
+  });
+
+  async function refusedFile(reason: string, downloadRev: string, writeRev: string) {
+    for (const route of ['export', 'config.h']) {
+      const result = await s.call(route);
+      expect(result.statusCode).toBe(409);
+      expect(result.json().chyba).toContain(reason);
+      expect(result.headers['content-disposition']).toBeUndefined();
+      expect(result.body).not.toContain(env.DEVICE_TOKEN);
+    }
+    rejected(await s.download(downloadRev));
+    rejected(await s.write(writeRev));
+    noExport();
+  }
+
+  it('přijme přesně 1 MiB a odmítne větší soubor i po předchozím náhledu', async () => {
+    const limit = 1024 * 1024;
+    writeFileSync(s.target, Buffer.alloc(limit, 65));
+    const download = await s.revision();
+    const write = await s.revision();
+    appendFileSync(s.target, 'B');
+    await refusedFile('přesahuje 1 MiB', download, write);
+    expect(statSync(s.target).size).toBe(limit + 1);
+  });
+
+  it('odmítne i příliš velký výsledný config.h před vydáním náhledu', async () => {
+    const token = env.DEVICE_TOKEN;
+    try {
+      env.DEVICE_TOKEN = 'x'.repeat(1024 * 1024);
+      const preview = await s.call('export');
+      expect(preview.statusCode).toBe(409);
+      expect(preview.json().chyba).toContain('Výsledný soubor config.h přesahuje 1 MiB');
+    } finally { env.DEVICE_TOKEN = token; }
+    expect(readdirSync(s.folder)).not.toContain('config.h');
+    noExport();
+  });
+
+  it('odmítne soubor s dalším pevným odkazem i při totožném obsahu', async () => {
+    const other = path.join(s.folder, 'druhy.h');
+    writeFileSync(s.target, old);
+    const download = await s.revision();
+    const write = await s.revision();
+    linkSync(s.target, other);
+    await refusedFile('více pevných odkazů', download, write);
+    expect(readFileSync(s.target, 'utf8')).toBe(old);
+    expect(readFileSync(other, 'utf8')).toBe(old);
+    expect(statSync(s.target).nlink).toBe(2);
+  });
+
   it('nevyrobí zálohu neověřené předlohy ani ji nepřepíše', async () => {
     for (const text of [old, '#define CHILD_AGE "13"', '#define CHILD_NAME "" // TEST-DITE', '/* TEST-DITE */']) {
       writeFileSync(s.target, text);
-      const write = await s.call('zapsat-firmware');
+      const write = await s.write(await s.revision());
       expect(write.statusCode).toBe(409);
       expect(write.json().chyba).toContain('chráněného úložiště');
       expect(write.body).not.toContain(profile.CHILD_NAME);

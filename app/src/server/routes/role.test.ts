@@ -1,11 +1,19 @@
 /** Co smí sestra a co jen správce: kontrola na serveru, ne schovaná tlačítka. */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { testovaciServer, type TestovaciServer } from './testovaci-server.js';
+
+const env = vi.hoisted(() => ({ FIRMWARE_DIR: '', DEVICE_TOKEN: 'synthetic-role-token' }));
+vi.mock('../secrets.js', async (original) => ({
+  ...await original<typeof import('../secrets.js')>(),
+  readSecrets: () => env,
+  writeSecret: () => { throw new Error('Zápis do skutečného prostředí není povolen.'); },
+}));
 
 const servery: TestovaciServer[] = [];
 afterEach(async () => { await Promise.all(servery.splice(0).map((s) => s.app.close())); });
 async function server() {
   const s = await testovaciServer();
+  env.FIRMWARE_DIR = s.dir;
   servery.push(s);
   return s;
 }
@@ -89,8 +97,10 @@ describe('jen správce', () => {
     expect((await s.app.inject({ method: 'PUT', url: '/api/nastaveni', headers, payload: { oddeleni: ['Nové'] } })).statusCode).toBe(200);
     const r = await s.app.inject({ method: 'PUT', url: '/api/zarizeni/hugo-01', headers, payload: { MIC_GAIN_DB: 30 } });
     expect(r.json().MIC_GAIN_DB).toBe(30);
-    expect((await s.app.inject({ method: 'GET', url: '/api/zarizeni/hugo-01/export', headers })).statusCode).toBe(200);
-    expect((await s.app.inject({ method: 'GET', url: '/api/zarizeni/hugo-01/config.h?stahnout=1', headers })).statusCode).toBe(200);
+    const preview = await s.app.inject({ method: 'GET', url: '/api/zarizeni/hugo-01/export', headers });
+    expect(preview.statusCode).toBe(200);
+    const url = '/api/zarizeni/hugo-01/config.h?stahnout=1&revize_exportu=' + preview.json().revize_exportu;
+    expect((await s.app.inject({ method: 'GET', url, headers })).statusCode).toBe(200);
     expect((await s.app.inject({ method: 'DELETE', url: '/api/zarizeni/hugo-02', headers })).statusCode).toBe(200);
     expect(s.volaniFaze2).toEqual([['smazano', 'hugo-02', 0]]);
     expect(s.ucty.zaznamy.map((z) => z.akce)).toEqual(['nastaveni_zmeneno', 'nastaveni_zmeneno', 'nastaveni_zmeneno', 'nastaveni_zmeneno']);

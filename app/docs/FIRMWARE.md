@@ -7,18 +7,23 @@ Export připraví soubor `config.h` pro sestavení firmwaru. Samotné stažení 
 1. Spusťte Centrum v produkčním režimu (`npm start`). Vývojový režim umí zachovat obsah místní šablony i profil dítěte. Používejte v něm jen smyšlené údaje.
 2. Ověřte ID medvídka, profil Wi-Fi, typ vyšetření, hlas, hlasitost a adresu brány. Změny nejdřív uložte. Do názvů, cest, ID, modelů ani dalších nastavení nepište údaje o pacientech.
 3. V detailu medvídka zkontrolujte náhled. Řádky `CHILD_NAME` a `CHILD_AGE` musí mít každý jen jednu definici s hodnotou `""` bez komentáře. Stejně prázdné jsou tyto dvě položky v exportu JSON, i když má medvídka právě přidělené dítě. Export návštěvu neukončuje.
-4. Zkontrolujte chybějící hodnoty. Bez `HUGO_AI_ALLOWED=1` zůstanou v produkčním exportu klíče pro Anthropic, Soniox a ElevenLabs prázdné. Povolení vyžaduje souhlas pracoviště. U medvídka, který tyto služby používá přímo, ověřte jeho chování také bez nich.
+4. Zkontrolujte **Chybějící tajné hodnoty**. Bez `HUGO_AI_ALLOWED=1` zůstanou v produkčním exportu klíče pro Anthropic, Soniox a ElevenLabs záměrně prázdné. Náhled vysvětlí, že jsou cloudové služby vypnuté. V seznamu se dál zobrazí například chybějící heslo Wi-Fi. Po povolení služeb v něm uvidíte také chybějící klíče služeb. Povolení vyžaduje souhlas pracoviště. U medvídka, který tyto služby používá přímo, ověřte jeho chování také bez nich.
 
 ## Stažení nebo zápis
 
-- **Zkopírovat** vloží do schránky maskovaný náhled. Pro sestavení použijte **Stáhnout config.h** nebo **Zapsat do firmware**. Obě možnosti mohou obsahovat skutečné heslo Wi-Fi, token brány a povolené klíče služeb. Zkontrolujte také složku pro stahování prohlížeče.
-- **Zapsat do firmware** vytvoří soubor na počítači Centra ve složce projektu pro Arduino. Cestu určuje `FIRMWARE_DIR`, případně `firmware_slozka` v nastavení. Relativní cesta začíná ve složce `app`. Vyberte soukromou složku mimo web a synchronizovaná úložiště. Omezte přístup ke složce i souborům na pověřené osoby.
+Na kartě **Export** nejprve zkontrolujte uložené nastavení. Neuložené změny před stažením nebo zápisem uložte nebo zahoďte. **Zkopírovat** vloží do schránky jen maskovaný náhled. Stažený i zapsaný soubor může obsahovat skutečné heslo Wi-Fi, token brány a povolené klíče služeb.
+
+- **Stáhnout config.h** otevře potvrzení s názvem a ID medvídka. Nejprve je vybráno **Zrušit**. Po potvrzení zkontrolujte seznam stažených souborů v prohlížeči a složku, kam se soubor uložil. Pokud soubor chybí, zvolte **Obnovit náhled**, zkontrolujte hodnoty a stažení znovu potvrďte.
+- **Zapsat do firmware** vytvoří soubor na počítači Centra ve složce projektu pro Arduino. Před potvrzením ověřte medvídka a celou cílovou cestu. Cestu určuje `FIRMWARE_DIR`, případně `firmware_slozka` v nastavení. Relativní cesta začíná ve složce `app`. Vyberte soukromou složku mimo web a synchronizovaná úložiště. Omezte přístup ke složce i souborům na pověřené osoby.
+- V produkci smí mít stávající i výsledný `config.h` nejvýše 1 MiB (1 048 576 bajtů). Původní soubor musí být běžný soubor bez symbolického odkazu a bez dalších pevných odkazů. Pokud Centrum náhled odmítne, ověřte cestu a původ souboru se správcem. Použijte samostatný soubor v chráněné složce. Původní soubor nezkracujte ani nemažte.
 - Produkční export vychází z dodané předlohy a uložených nastavení. Ručně přidaná makra a komentáře ze starého souboru nepřenáší. Zkontrolujte, zda váš konkrétní projekt potřebuje vlastní úpravy pro zapojení desky. Před sestavením je nechte samostatně ověřit.
 - Při přepisu ověřitelného souboru vznikne přesná záloha `config.h.bak-…`. Pokud Centrum nedokáže obsah bezpečně zálohovat, zápis odmítne. **Přesuňte původní soubor do chráněného úložiště**, ověřte uchovanou kopii a zápis opakujte. U symbolického odkazu nejprve ověřte skutečnou cestu se správcem. Starší zálohy mohou obsahovat původní údaje i klíče.
 
+Každý náhled platí pro jediný pokus po dobu nejvýše pěti minut. Přepnutí na jinou kartu prohlížeče zavře potvrzení. Po odemčení, změně účtu, nastavení, přístupových údajů nebo původního souboru znovu zkontrolujte nový náhled. Po každém pokusu ho Centrum načte automaticky. Pokud Centrum zápis nepotvrdí, nejdřív zkontrolujte cílový soubor a případnou zálohu.
+
 ## Ověření před vydáním
 
-Zkontrolujte výsledný soubor včetně komentářů. Se schválenou verzí projektu sestavte firmware a nahrajte ho podle pokynů výrobce. Na vyhrazeném testovacím zařízení bez skutečného pacienta ověřte po restartu správnou identitu medvídka, připojení k zamýšlenému Centru a prázdný profil před vydáním. Projděte vydání a vrácení se smyšlenými údaji a po dalším restartu ověřte, že medvídek předchozí dítě neosloví.
+Zápis uloží soubor na počítači. Firmware v medvídkovi se nezmění. Zkontrolujte výsledný soubor včetně komentářů. Se schválenou verzí projektu sestavte firmware. Před nahráním do desky zkontrolujte sestavení a zapojení. Při nahrávání postupujte podle pokynů výrobce. Na vyhrazeném testovacím zařízení bez skutečného pacienta ověřte po restartu správnou identitu medvídka, připojení k zamýšlenému Centru a prázdný profil před vydáním. Projděte vydání a vrácení se smyšlenými údaji a po dalším restartu ověřte, že medvídek předchozí dítě neosloví.
 
 Zdrojový soubor, zálohy i sestavený obraz chraňte jako přístupové údaje. Nepřikládejte je k hlášení chyby ani je neukládejte do Gitu. Změna nastavení Centra sama neodvolá klíče v dříve sestavených obrazech. Při úniku klíče zneplatněte, připravte nový obraz a ověřte jeho nasazení na všech dotčených zařízeních.
 
