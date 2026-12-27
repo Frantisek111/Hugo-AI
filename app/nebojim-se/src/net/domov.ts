@@ -11,6 +11,7 @@ const pristup = ulozisteTokenu('hugo_domov_token');
 export interface Domov {
   odemceno: boolean;
   nacita: boolean;
+  oznacuje: boolean;
   spojeni: 'ne' | 'pripojuji' | 'ano' | 'obnovuji';
   /** undefined = zatím nevíme, null = žádná zápůjčka */
   medvidek: StavMedvidkaDomov | null | undefined;
@@ -22,7 +23,7 @@ export interface Domov {
 }
 
 const zacatek = (): Domov => ({
-  odemceno: false, nacita: false, spojeni: 'ne', medvidek: undefined,
+  odemceno: false, nacita: false, oznacuje: false, spojeni: 'ne', medvidek: undefined,
   nastaveni: null, schranka: [], nalehave: null, aktualni: null, chyba: null,
 });
 let stav = zacatek();
@@ -40,7 +41,10 @@ export function useDomov<T>(vyber: (d: Domov) => T): T {
   );
 }
 export const neprectene = (d: Domov) => d.odemceno ? d.schranka.filter((p) => !p.precteno).length : 0;
-export const zavritNalehave = () => nastavit({ nalehave: null });
+export function zavritNalehave(zobrazena: PolozkaDomov) {
+  // Mezi dotykem a jeho uvolněním může přijít další naléhavá zpráva.
+  if (stav.odemceno && stav.nalehave === zobrazena) nastavit({ nalehave: null });
+}
 
 export function popisChyby(e: unknown) {
   const kod = e instanceof ApiChyba ? e.status : null;
@@ -50,7 +54,9 @@ export function popisChyby(e: unknown) {
   if (kod === 409) return 'Zápůjčka se změnila. Zkontrolujte aktuální stav medvídka.';
   if (kod === 401 || kod === 403 || kod === 410) return 'Ověřte PIN nebo požádejte sestřičku o nový aktivační kód.';
   if (kod === -1) return 'Zkontrolujte adresu centra. Použijte HTTPS.';
+  if (kod === -2) return 'Odpověď centra se nepodařilo ověřit. Obnovte údaje.';
   if (kod === -3) return 'Telefon nemá přístup k uloženému přihlášení. Zkuste to znovu nebo telefon znovu aktivujte.';
+  if (kod === -4) return 'Čekáme na odpověď centra.';
   return 'Nepodařilo se spojit s centrem. Zkuste to znovu.';
 }
 
@@ -61,6 +67,7 @@ interface Relace {
   ws: WebSocket | null;
   pokus: number;
   nacteni: number;
+  prikazy: Set<string>;
   dalsi?: ReturnType<typeof setTimeout>;
   kontrola?: ReturnType<typeof setTimeout>;
 }
@@ -139,7 +146,7 @@ async function prihlasit(adresa: string, pin: string, udaje: { kod: string } | {
     if (pokus.signal.aborted) return;
     prihlaseni = null;
     zmenit(() => ({ hugoDoma: { ucet: data.ucet.id, server } }));
-    const r: Relace = { server, token: data.token, ctrl: pokus, ws: null, pokus: 0, nacteni: 0 };
+    const r: Relace = { server, token: data.token, ctrl: pokus, ws: null, pokus: 0, nacteni: 0, prikazy: new Set() };
     relace = r;
     nastavit({ odemceno: true, spojeni: 'pripojuji' });
     void obnovit();
@@ -175,16 +182,24 @@ async function pozadavek<T>(r: Relace, cesta: string, method = 'GET', telo?: unk
   }
 }
 
-/** Odpověď na příkaz patří pouze zápůjčce, pro kterou byl vydán. */
-async function proMedvidka<T>(r: Relace, cesta: string, method: 'GET' | 'PUT' | 'POST', zmeny?: Partial<ZmenaNastaveni>) {
-  const od = stav.medvidek?.zapujcka.od;
-  if (!od) throw new ApiChyba(409, 'Bez zápůjčky.');
+/** Příkaz i odpověď patří zápůjčce na obrazovce, ze které rodič příkaz odeslal. */
+async function proMedvidka(r: Relace, od: string | undefined, cesta: 'nastaveni' | 'najit',
+  method: 'GET' | 'PUT' | 'POST', zmeny?: Partial<ZmenaNastaveni>) {
+  const spojeni = r.ws;
+  if (!od || stav.medvidek?.zapujcka.od !== od) throw new ApiChyba(409, 'Zápůjčka se změnila.');
   if (method !== 'GET' && stav.spojeni !== 'ano') throw new ApiChyba(0, 'Bez spojení.');
+  if (method === 'PUT' && (!stav.nastaveni || !jeNastaveni({ ...stav.nastaveni, ...zmeny }))) {
+    throw new ApiChyba(-2, 'Neplatné nastavení.');
+  }
+  const prikaz = method === 'GET' ? null : od + '/' + cesta;
+  if (prikaz && r.prikazy.has(prikaz)) throw new ApiChyba(-4, 'Příkaz už byl odeslán.');
+  if (prikaz) r.prikazy.add(prikaz);
   try {
     // Stejný účet může později dostat další zápůjčku. Centrum ověří začátek i při zpoždění příkazu.
     const telo = method === 'GET' ? undefined : { ...zmeny, od };
-    const data = await pozadavek<T>(r, '/medvidek/' + cesta, method, telo);
+    const data = await pozadavek<unknown>(r, '/medvidek/' + cesta, method, telo);
     if (stav.medvidek?.zapujcka.od !== od) throw new ApiChyba(409, 'Zápůjčka se změnila.');
+    if (method !== 'GET' && (r.ws !== spojeni || stav.spojeni !== 'ano')) throw new ApiChyba(0, 'Bez spojení.');
     return data;
   } catch (e) {
     // Termín může uplynout dřív, než Centrum pošle další živý stav. Účet i schránka zůstávají.
@@ -193,19 +208,36 @@ async function proMedvidka<T>(r: Relace, cesta: string, method: 'GET' | 'PUT' | 
       if (method !== 'GET') void obnovit();
     }
     throw e;
+  } finally {
+    if (prikaz) r.prikazy.delete(prikaz);
   }
 }
 
+const jeId = (id: unknown): id is string => typeof id === 'string'
+  && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id);
+const cele = (v: unknown, max: number) => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= max;
+const skore = (v: unknown) => v === null || cele(v, 5);
+
+/** Datum bez času přijímáme jen u staršího termínu vrácení. Date.parse samo opraví i 31. duben. */
+function jeCas(v: unknown, iDen = false): v is string {
+  if (typeof v !== 'string' || !/^(?!0000)\d{4}-\d{2}-\d{2}/.test(v)) return false;
+  if (!(iDen && v.length === 10) && !/^T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-](?:[01]\d|2[0-3]):?[0-5]\d)$/.test(v.slice(10))) return false;
+  return Number.isFinite(Date.parse(v)) && new Date(v.slice(0, 10)).getUTCDate() === Number(v.slice(8, 10));
+}
+
 function jePolozka(p: unknown): p is PolozkaDomov {
-  return jeObjekt(p) && typeof p.id === 'string' && typeof p.cas === 'string' && typeof p.nadpis === 'string'
+  return jeObjekt(p) && jeId(p.id) && jeCas(p.cas) && typeof p.nadpis === 'string' && p.nadpis.trim().length > 0
     && typeof p.text === 'string' && typeof p.nalehave === 'boolean' && typeof p.precteno === 'boolean'
+    && (p.strach === undefined || (jeObjekt(p.strach) && skore(p.strach.pred) && skore(p.strach.po)))
     && ['prosba', 'upozorneni', 'souhrn', 'strach', 'zapujcka'].some((typ) => typ === p.typ);
 }
 
 function jeMedvidek(m: unknown): m is StavMedvidkaDomov {
-  return jeObjekt(m) && jeObjekt(m.zapujcka) && typeof m.zapujcka.do === 'string'
-    && typeof m.zapujcka.od === 'string' && m.zapujcka.od.length > 0
-    && typeof m.nazev === 'string' && typeof m.online === 'boolean';
+  return jeObjekt(m) && jeObjekt(m.zapujcka) && jeCas(m.zapujcka.od) && jeCas(m.zapujcka.do, true)
+    && typeof m.nazev === 'string' && m.nazev.trim().length > 0
+    && typeof m.online === 'boolean' && typeof m.mluvi === 'boolean'
+    && (m.baterie === null || cele(m.baterie, 100))
+    && (m.posledni_rozhovor === null || jeCas(m.posledni_rozhovor));
 }
 
 function precistMedvidka(m: unknown): StavMedvidkaDomov | undefined {
@@ -217,9 +249,36 @@ function precistMedvidka(m: unknown): StavMedvidkaDomov | undefined {
 }
 
 function jeNastaveni(n: unknown): n is NastaveniDomov {
-  return jeObjekt(n) && typeof n.hlasitost === 'number' && typeof n.jas === 'number'
-    && typeof n.hlas === 'string' && typeof n.jazyk === 'string' && Array.isArray(n.hlasy)
-    && n.hlasy.every((h) => jeObjekt(h) && typeof h.id === 'string' && typeof h.nazev === 'string');
+  if (!jeObjekt(n) || !cele(n.hlasitost, 100) || !cele(n.jas, 100) || typeof n.online !== 'boolean'
+    || !['cs', 'uk', 'en', 'sk'].some((j) => j === n.jazyk) || typeof n.hlas !== 'string' || !Array.isArray(n.hlasy)) return false;
+  const hlasy = new Set<string>();
+  for (const h of n.hlasy) {
+    if (!jeObjekt(h) || typeof h.id !== 'string' || !/^[A-Za-z0-9]{15,40}$/.test(h.id)
+      || hlasy.has(h.id) || typeof h.nazev !== 'string' || !h.nazev.trim()) return false;
+    hlasy.add(h.id);
+  }
+  return n.hlas === '' || hlasy.has(n.hlas);
+}
+
+/** Starší snímek ani opožděné nastavení nesmí znovu povolit neověřené ovládání. */
+function neplatnyStav(r: Relace) {
+  ++r.nacteni;
+  zavritSocket(r);
+  nastavit({ medvidek: undefined, nastaveni: null, nacita: false, spojeni: 'obnovuji',
+    chyba: 'Stav medvídka se nepodařilo ověřit. Obnovte údaje.' });
+  naplanovat(r);
+}
+
+function spojitZpravy(pred: PolozkaDomov[], polozky: unknown): PolozkaDomov[] | null {
+  if (!Array.isArray(polozky) || polozky.length > 100 || !polozky.every(jePolozka)
+    || new Set(polozky.map((p) => p.id)).size !== polozky.length) return null;
+  // Nové zprávy ponecháme nahoře. Potvrzené přečtení nesmí starší snímek odvolat ani změnit pořadí.
+  const puvodni = new Set(pred.map((p) => p.id));
+  const nove = stav.schranka.filter((p) => !puvodni.has(p.id));
+  const zname = new Set(nove.map((p) => p.id));
+  const prectene = new Set(stav.schranka.filter((p) => p.precteno).map((p) => p.id));
+  const zpravy = polozky.filter((p) => !zname.has(p.id)).map((p) => prectene.has(p.id) ? { ...p, precteno: true } : p);
+  return [...nove, ...zpravy].slice(0, 100);
 }
 
 /** Při souběhu má čerstvá živá zpráva přednost před dříve vyžádaným snímkem. */
@@ -237,19 +296,21 @@ export async function obnovit() {
     if (relace !== r || poradi !== r.nacteni) return;
     const medvidek = pred.medvidek !== stav.medvidek ? stav.medvidek
       : jeObjekt(m) && m.zapujcka === null ? null : precistMedvidka(m);
-    if (medvidek === undefined || !Array.isArray(polozky)) throw new ApiChyba(-2, 'Neplatná odpověď.');
-    const zpravy = polozky.filter(jePolozka);
-    const nove = stav.schranka.filter((p) => !pred.schranka.includes(p));
-    const schranka = [...nove, ...zpravy.filter((p) => !nove.some((x) => p.id === x.id))].slice(0, 100);
+    if (medvidek === undefined) return neplatnyStav(r);
+    const schranka = spojitZpravy(pred.schranka, polozky);
     const stejna = medvidek && medvidek.zapujcka.od === stav.medvidek?.zapujcka.od;
-    nastavit({ medvidek, schranka, chyba: null, aktualni: new Date().toISOString(),
+    nastavit({ medvidek, schranka: schranka ?? stav.schranka, aktualni: new Date().toISOString(),
+      chyba: schranka ? null : 'Zprávy se nepodařilo ověřit. Obnovte schránku.',
       nastaveni: stejna ? stav.nastaveni : null });
     if (!r.ws) otevrit(r);
     if (medvidek) {
       const predNastaveni = stav.nastaveni;
-      const n = await proMedvidka<unknown>(r, 'nastaveni', 'GET');
+      const n = await proMedvidka(r, medvidek.zapujcka.od, 'nastaveni', 'GET');
       if (relace !== r || poradi !== r.nacteni || !stav.medvidek || predNastaveni !== stav.nastaveni) return;
-      if (!jeNastaveni(n)) throw new ApiChyba(-2, 'Neplatná odpověď.');
+      if (!jeNastaveni(n)) {
+        nastavit({ nastaveni: null });
+        throw new ApiChyba(-2, 'Neplatné nastavení.');
+      }
       nastavit({ nastaveni: n });
     }
   } catch (e) {
@@ -262,48 +323,89 @@ export async function obnovit() {
   }
 }
 
-export async function ulozitNastaveni(z: Partial<ZmenaNastaveni>) {
+export async function ulozitNastaveni(z: Partial<ZmenaNastaveni>, od = stav.medvidek?.zapujcka.od) {
   const r = odemcenaRelace();
-  const n = await proMedvidka<unknown>(r, 'nastaveni', 'PUT', z);
-  if (relace !== r || !stav.medvidek || !jeNastaveni(n)) throw new ApiChyba(-2, 'Nastavení se nepodařilo uložit.');
+  const zmeny = { ...z };
+  const n = await proMedvidka(r, od, 'nastaveni', 'PUT', zmeny);
+  if (relace !== r || stav.medvidek?.zapujcka.od !== od) throw new ApiChyba(409, 'Přístup skončil.');
+  if (!jeNastaveni(n) || (Object.keys(zmeny) as (keyof ZmenaNastaveni)[]).some((k) => n[k] !== zmeny[k])) {
+    nastavit({ nastaveni: null, chyba: 'Uložení nastavení se nepodařilo ověřit. Obnovte údaje.' });
+    throw new ApiChyba(-2, 'Neplatné nastavení.');
+  }
   nastavit({ nastaveni: n });
   return n;
 }
 
-export async function najit() {
-  return proMedvidka<{ ok: boolean; online: boolean }>(odemcenaRelace(), 'najit', 'POST');
+export async function najit(od = stav.medvidek?.zapujcka.od) {
+  const r = odemcenaRelace();
+  const data = await proMedvidka(r, od, 'najit', 'POST');
+  if (relace !== r || stav.medvidek?.zapujcka.od !== od) throw new ApiChyba(409, 'Přístup skončil.');
+  if (!jeObjekt(data) || typeof data.ok !== 'boolean' || typeof data.online !== 'boolean' || (data.ok && !data.online)) {
+    throw new ApiChyba(-2, 'Hledání nelze ověřit.');
+  }
+  return { ok: data.ok, online: data.online };
 }
 
-export async function precteno(id?: string) {
+const chybaOznaceni = 'Označení se možná neuložilo. Obnovte zprávy a zkontrolujte, které zbývá přečíst.';
+
+/** Výběr patří k zobrazené schránce. Novější zprávy nejsou součástí tohoto potvrzení. */
+export async function precteno(id?: string, vyber?: readonly string[]): Promise<void> {
   const r = relace;
-  if (!r) return;
-  const pred = stav.schranka;
+  if (!r || stav.oznacuje) return;
+  if (vyber !== undefined && !Array.isArray(vyber)) {
+    nastavit({ chyba: chybaOznaceni });
+    return;
+  }
+  const neprecteneIds = new Set(stav.schranka.filter((p) => !p.precteno).map((p) => p.id));
+  const zpravy = id === undefined ? [...(vyber ?? neprecteneIds)] : [id];
+  if (!zpravy.length) return;
+  const vybrane = new Set(zpravy);
+  if ((id !== undefined && vyber !== undefined) || zpravy.length > 100 || vybrane.size !== zpravy.length
+    || !zpravy.every((z) => jeId(z) && neprecteneIds.has(z))) {
+    nastavit({ chyba: chybaOznaceni });
+    return;
+  }
+  nastavit({ oznacuje: true });
   try {
-    const data = await pozadavek<{ ok: boolean }>(r, '/upozorneni/precteno', 'POST', id ? { id } : {});
+    const data = await pozadavek<unknown>(r, '/upozorneni/precteno', 'POST', id === undefined ? { zpravy } : { id });
     if (relace !== r) return;
-    if (!data?.ok) throw new ApiChyba(-2, 'Neplatná odpověď.');
-    nastavit({ chyba: null, schranka: stav.schranka.map((p) =>
-      (id ? p.id === id : pred.some((x) => p.id === x.id)) ? { ...p, precteno: true } : p) });
+    if (!jeObjekt(data) || data.ok !== true) throw new ApiChyba(-2, 'Chybí potvrzení.');
+    const prijate = data.zpravy;
+    const shoda = id === undefined
+      ? Object.keys(data).length === 2 && Array.isArray(prijate) && prijate.length === zpravy.length
+        && zpravy.every((z, i) => prijate[i] === z)
+      : Object.keys(data).length === 1;
+    if (!shoda) throw new ApiChyba(-2, 'Výběr se neshoduje.');
+    nastavit({ chyba: stav.chyba === chybaOznaceni ? null : stav.chyba,
+      schranka: stav.schranka.map((p) => vybrane.has(p.id) ? { ...p, precteno: true } : p) });
   } catch {
-    if (relace === r) nastavit({ chyba: 'Označení se neuložilo. Zkuste zprávu označit znovu.' });
+    if (relace === r) nastavit({ chyba: chybaOznaceni });
+  } finally {
+    if (relace === r) nastavit({ oznacuje: false });
   }
 }
 
-function prijato(data: unknown) {
-  if (!jeObjekt(data)) return;
+function prijato(r: Relace, data: unknown): boolean {
+  if (!jeObjekt(data)) return false;
   if (data.typ === 'stav') {
     const medvidek = data.medvidek === null ? null : precistMedvidka(data.medvidek);
-    if (medvidek === undefined) return;
+    if (medvidek === undefined) {
+      neplatnyStav(r);
+      return false;
+    }
     const zmena = medvidek?.zapujcka.od !== stav.medvidek?.zapujcka.od;
     nastavit({ medvidek, spojeni: 'ano', aktualni: new Date().toISOString(), ...(zmena ? { nastaveni: null } : {}) });
     if (zmena) void obnovit();
-    return;
+    return true;
   }
-  if (stav.spojeni !== 'ano') return;
-  if (data.typ !== 'upozorneni' && data.typ !== 'souhrn' && data.typ !== 'strach') return;
+  if (stav.spojeni !== 'ano') return false;
+  if (data.typ === 'ping') return typeof data.ts === 'number' && Number.isSafeInteger(data.ts) && data.ts > 0;
+  if (data.typ !== 'upozorneni' && data.typ !== 'souhrn' && data.typ !== 'strach') return false;
   const p = data.polozka;
-  if (!jePolozka(p) || stav.schranka.some((x) => x.id === p.id)) return;
+  if (!jePolozka(p) || stav.schranka.some((x) => x.id === p.id)) return false;
+  if (data.typ !== (p.typ === 'strach' || p.typ === 'souhrn' ? p.typ : 'upozorneni')) return false;
   nastavit({ schranka: [p, ...stav.schranka].slice(0, 100), ...(p.nalehave ? { nalehave: p } : {}) });
+  return true;
 }
 
 function naplanovat(r: Relace) {
@@ -336,8 +438,7 @@ function otevrit(r: Relace) {
       if (!aktivni()) return;
       let data: unknown;
       try { data = JSON.parse(String(e.data)); } catch { return; }
-      prijato(data);
-      if (aktivni() && stav.spojeni === 'ano') {
+      if (prijato(r, data) && aktivni()) {
         r.pokus = 0;
         hlidat(50000);
       }

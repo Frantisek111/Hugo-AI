@@ -7,9 +7,10 @@ import { Maskot } from '../../../components/Maskot';
 import { Nadpis, Telo, Tlacitko } from '../../../components/prvky';
 import { hmat } from '../../../audio/zvuk';
 import { cs } from '../../../i18n/cs';
-import { obnovit, zamknout, zavritNalehave, useDomov } from '../../../net/domov';
+import { obnovit, stavDomova, zamknout, zavritNalehave, useDomov } from '../../../net/domov';
 import { PIN_DELKA } from '../../../net/domovTypy';
 import { barvy, pismo } from '../../../theme';
+import { casNedostupny, terminNavstevy } from '../termin';
 
 /* ------------------------------------------------------------------ PIN */
 
@@ -106,14 +107,21 @@ export function Posuvnik({ hodnota, onZmena, label, barva = barvy.lav }: { hodno
   );
 }
 
+/** Zprávy, rozhovory i poslední platný stav mají společné hodiny oddělení. */
+export function casDomova(iso: string) {
+  const cas = terminNavstevy(iso);
+  return cas === casNedostupny ? null : cas;
+}
+
 export function HlavickaDomova({ nadpis }: { nadpis: string }) {
   const { chyba, spojeni, aktualni, nacita } = useDomov((d) => d);
   const odpojeno = spojeni === 'obnovuji';
+  const cas = odpojeno && aktualni ? casDomova(aktualni) : null;
   return (
     <View style={{ gap: 8 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
         <Nadpis velikost={25} style={{ flex: 1 }}>{nadpis}</Nadpis>
-        <Pressable accessibilityRole="button" onPress={() => zamknout()} style={{ minHeight: 46, justifyContent: 'center' }}>
+        <Pressable accessibilityRole="button" onPress={() => zamknout()} style={{ minHeight: 46, minWidth: 44, maxWidth: '40%', justifyContent: 'center' }}>
           <Telo velikost={16} tucne barva={barvy.lavText}>{cs.domov.odhlasit}</Telo>
         </Pressable>
       </View>
@@ -121,7 +129,7 @@ export function HlavickaDomova({ nadpis }: { nadpis: string }) {
         <View accessibilityLiveRegion="polite" style={{ backgroundColor: barvy.peachLight, padding: 14, gap: 10, borderRadius: 16 }}>
           <Telo velikost={16}>{chyba || 'Obnovuji spojení s centrem…'}</Telo>
           {aktualni && odpojeno ? (
-            <Telo velikost={15}>{cs.domov.offlineData(new Date(aktualni).toLocaleTimeString('cs-CZ', { hour: '2-digit', minute: '2-digit' }))}</Telo>
+            <Telo velikost={15}>{cas ? cs.domov.offlineData(cas) : cs.domov.offlineBezCasu}</Telo>
           ) : null}
           <Tlacitko text={cs.obecne.zkusitZnovu} varianta="bila" vyska={46} disabled={nacita} onPress={() => void obnovit()} />
         </View>
@@ -148,11 +156,15 @@ export function Kostra({ vyska = 120 }: { vyska?: number }) {
 export function NalehaveKarta() {
   const p = useDomov((d) => d.odemceno ? d.nalehave : null);
   if (!p) return null;
+  const zavrit = () => zavritNalehave(p);
   const volat = (cislo: string) => {
-    void Linking.openURL('tel:' + cislo).catch(() => Alert.alert('Telefonní aplikaci nelze otevřít.', 'Zavolejte prosím přímo na číslo ' + cislo + '.'));
+    if (stavDomova().nalehave !== p) return;
+    void Linking.openURL('tel:' + cislo).catch(() => {
+      if (stavDomova().nalehave === p) Alert.alert('Telefonní aplikaci nelze otevřít.', 'Zavolejte prosím přímo na číslo ' + cislo + '.');
+    });
   };
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={zavritNalehave} statusBarTranslucent>
+    <Modal key={p.id} visible transparent animationType="fade" onRequestClose={zavrit} statusBarTranslucent>
       <ScrollView style={{ flex: 1, backgroundColor: barvy.cream }} contentContainerStyle={{ flexGrow: 1, padding: 24, paddingVertical: 48, justifyContent: 'center', gap: 18 }} accessibilityViewIsModal>
         <View style={{ alignItems: 'center' }}>
           <Maskot nalada="klid" velikost={110} />
@@ -160,11 +172,12 @@ export function NalehaveKarta() {
         <Nadpis velikost={28} center>{cs.domov.nalehaveNadpis}</Nadpis>
         <View style={{ backgroundColor: barvy.peachLight, borderRadius: 20, padding: 16, gap: 6 }}>
           <Telo tucne velikost={18}>{p.text}</Telo>
+          <Telo velikost={15} barva={barvy.fg2}>{cs.domov.casZpravy(casDomova(p.cas))}</Telo>
           <Telo velikost={15} barva={barvy.fg2}>{cs.domov.nalehavePopis}</Telo>
         </View>
         <Tlacitko text={cs.domov.zachranka} varianta="pink" vyska={64} onPress={() => volat('155')} />
         <Tlacitko text={cs.domov.linka} varianta="sky" vyska={64} onPress={() => volat('116111')} />
-        <Tlacitko text={cs.domov.rozumim} varianta="bila" onPress={zavritNalehave} />
+        <Tlacitko text={cs.domov.rozumim} varianta="bila" onPress={zavrit} />
       </ScrollView>
     </Modal>
   );
