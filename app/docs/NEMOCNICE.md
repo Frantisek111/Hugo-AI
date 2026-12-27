@@ -22,6 +22,7 @@ Začněte na jednom oddělení s jedním medvídkem. Celou zkoušku proveďte v 
 | Založte dva jmenovce s různými osobními čísly. Na počítači Centra otevřete seznam ve dvou oknech vedle sebe. V prvním změňte účet. Ve druhém zkuste z původního seznamu [vystavit heslo](SPUSTENI.md#předání-účtu-zaměstnanci) pro stejnou osobu. | Staré okno heslo nezobrazí. Správce musí znovu zkontrolovat příjemce. |
 | Zamkněte sdílený počítač s rozepsanou zprávou. Z jiného okna prohlížeče přepněte účet. | Po návratu se neobjeví rozpracovaná zpráva ani údaje původního oddělení. Při výpadku ověření zůstávají údaje skryté. |
 | Ve dvojici zkuste převzít stejnou zkušební prosbu. Pak při další prosbě přerušte spojení před potvrzením. | Centrum eviduje prvního pracovníka. Bez potvrzení se domluvte přímo na oddělení, kdo se dítěti věnuje. Vyzkoušejte i postup při vypnutém zvuku. |
+| Během ukládání nové návštěvy přerušte spojení prohlížeče s Centrem. | Pokud odpověď nedorazí, použijte **Zkontrolovat čekárnu**. Po obnovení spojení vyhledejte dítě na správném oddělení. Stejnou návštěvu nezakládejte podruhé. |
 | Rozpracujte vydání na zkušebním počítači. Na druhé stanici změňte přiřazení volného medvídka a vraťte se k původnímu výběru. | Původní formulář skryje údaje dítěte a vyžádá nový výběr. Před předáním musí medvídek potvrdit vydání. Při ztrátě odpovědi porovnejte návštěvu v Centru se stavem přístroje. |
 | Vyzkoušejte poslední krok vyšetření při pomalém připojení. Potom během vrácení medvídka přerušte spojení. | Konec vyšetření se ukáže až po hlášení kroku **Hotovo**. Uložení vrácení v Centru samo o sobě nepotvrzuje smazání z přístroje. Do potvrzení smazání medvídka nepředávejte. Před dalším použitím ho očistěte podle postupu pracoviště. |
 | Na dvou stanicích otevřete u stejného medvídka **Údaje**. Na první upravte místnost i poznámku, na druhé uložte jinou místnost. | První stanice upozorní na změnu místnosti. Volba **Načíst aktuální hodnoty** zachová rozepsanou poznámku. Po uložení poznámky ji změňte i na druhé stanici. Volba **Vrátit zpět** na první stanici nesmí přepsat novější poznámku. |
@@ -36,6 +37,15 @@ Při prvním spuštění ponechte výchozí místní nastavení. Každou další
 - **Rodina.** Prověřte [rodičovský tunel](../relay/README.md) a schválené vydání [Nebojím se](../nebojim-se/README.md). Zkontrolujte adresu zobrazenou v telefonu. Vyzkoušejte výměnu pozvánky, odpojení původního telefonu a oddělenou aktivaci účtu pro zápůjčku. Při výpadku tunelu nacvičte převzetí zapůjčeného medvídka zpět na oddělení.
 - **Nemocniční systém.** S vyhrazeným účtem pouze ke čtení proveďte [zkoušku FHIR](SPUSTENI.md#nemocniční-systém). Zkuste i dva jmenovce a změnu záznamu. Ověření dostupnosti služby samo přístup k pacientovi nepotvrzuje.
 - **Hlasové služby, AI a oznámení.** Ponechte `HUGO_AI_ALLOWED=0` a `HUGO_NTFY=0`, dokud pracoviště neověří rozsah přenosu a příjemce. Dříve nahraný firmware zkontrolujte zvlášť. Bezdrátovou aktualizaci `HUGO_OTA` ponechte mimo servisní zásah vypnutou.
+
+### Nácvik s telefonem rodiče
+
+Proveďte jen u služeb, které budete rodinám nabízet. Použijte dvě pracovní stanice, zkušební telefon a smyšlené údaje. Kódy nikam neukládejte.
+
+1. U čekající návštěvy zvolte **Pozvat rodiče**. Na druhé stanici pozvánku nahraďte. Po aktualizaci musí první kód zmizet. Ověřte, že se s ním telefon nepřipojí. S novým kódem zkontrolujte adresu a průběh návštěvy v telefonu.
+2. V části **Zápůjčky domů** vyzkoušejte dvě rodiny se stejnými jmény. Účty rozlište podle čísla a času založení. Ověřte příjemce postupem pracoviště. Vystavte samostatný aktivační kód a zkontrolujte připojení v části **Můj Hugo**. Čtečka zde musí odmítnout QR kód k návštěvě.
+3. Zvolte **Půjčit domů**. Porovnejte označení medvídka a termín vrácení. Při ztrátě odpovědi zvolte **Zkontrolovat přehled**. Před předáním ověřte v Centru i v telefonu správného medvídka a stejný termín. Při rozporu přístroj nepředávejte.
+4. Vezměte medvídka zpět na oddělení a teprve poté potvrďte vrácení. Ověřte smazání paměti. Po obnovení spojení už telefon nesmí medvídka ovládat. Zprávy o zápůjčce zůstávají ve správném účtu za PINem.
 
 ## Při výpadku nebo nesrovnalosti
 

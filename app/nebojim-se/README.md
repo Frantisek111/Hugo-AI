@@ -41,7 +41,17 @@ Telefon ukládá postup, plán, nálepky, volby aplikace, údaje potřebné k ob
 
 Systémová oznámení se týkají jen návštěvy v nemocnici. Neobsahují jména ani texty zpráv. Doručení závisí na uděleném oprávnění a na tom, zda Android nechá spojení běžet na pozadí. Po návratu aplikace stav návštěvy obnoví.
 
-**Návštěva → Nastavení → Smazat vše** odstraní z telefonu postup, plán, frontu, zprávy, oznámení i oba přístupy. Potvrzené smazání je nevratné. Data v nemocnici zůstanou. K novému připojení si vyžádejte nové kódy. Při chybě úložiště použijte **Zkusit znovu**.
+### Když se lekce neotevře
+
+- **Postup se nenačetl.** Zvolte **Zkusit znovu**. Aplikace se znovu pokusí načíst uložené lekce a nálepky. Nic tím nesmažete.
+- **Postup se neuložil.** Než aplikaci zavřete, klepněte na **Zkusit znovu**. Neuložené změny by se po zavření mohly ztratit.
+- **Tuhle stránku se nepodařilo otevřít.** Volbou **Zpátky k Hugovi** znovu otevřete aplikaci. Uložený postup zůstane v telefonu. K domácím zprávám budete znovu potřebovat PIN.
+
+### Smazání všech údajů z telefonu
+
+V části **Návštěva → Nastavení** zvolte **Smazat vše** jen tehdy, když chcete odstranit postup, plán, nálepky, neodeslané změny, místní zprávy, oznámení i oba přístupy. Stejná možnost se nabízí při chybě načítání. Po potvrzení nelze smazání vrátit. Data v nemocnici zůstanou. K novému připojení si vyžádejte nové kódy.
+
+Při hlášení **Smazání se nepodařilo potvrdit** mohou některé údaje v telefonu zůstat. Zvolte **Zkusit smazat znovu**. Do potvrzení smazání telefon nepředávejte další rodině. Při opakované chybě se obraťte na pracoviště.
 
 ### Snímky obrazovky a přepínání aplikací
 
@@ -113,6 +123,8 @@ Pro ověření ochrany okna použijte nainstalovanou verzi sestavenou bez laděn
 3. Na vyhrazeném zařízení se zkušebními údaji vyzkoušejte i záznam obrazovky a přenos na nezabezpečený displej. Zkontrolujte výsledek na přijímači. Pokud je vidět soukromý obsah, poznamenejte si model telefonu, verzi Androidu a postup. Před nasazením výsledek proberte se správcem nemocnice.
 
 Na zkušebním účtu rozepište PIN a přepněte aplikaci do pozadí. Po návratu mají být všechna políčka prázdná. Po odemčení přerušte spojení s centrem. Ověřte čas posledního stavu a nedostupnost hledání a ukládání. Po návratu spojení zkuste nastavení změnit. Po ukončení zápůjčky otevřete **Zprávy** a ověřte potvrzení o vrácení.
+
+Na vyhrazeném zkušebním telefonu uložte lekci a aktivujte oba přístupy. Klepněte na **Smazat vše**. V potvrzovacím okně zvolte **Zpět** a ověřte, že všechna data zůstala. Poté smazání potvrďte a vyzkoušejte i spuštění aplikace po přerušení mazání systémem. Při nedokončeném mazání se má nabídnout jeho opakování. Po úspěšném smazání telefon nesmí obnovit lekci, návštěvu, zprávy ani původní oznámení.
 
 Před vydáním ověřte na fyzickém telefonu přechod ze starší verze, ukončení procesu během lekce, režim letadlo, obnovení po návratu z pozadí, odebrání přístupu a smazání obou přihlášení. Vyzkoušejte TalkBack, velké písmo, omezení pohybu, kameru i její zamítnutí, senzory, český hlas bez sítě, ztlumení, oznámení na zamčené obrazovce a skutečného zapůjčeného medvídka.
 
