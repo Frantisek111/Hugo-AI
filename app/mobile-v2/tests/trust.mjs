@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { runInNewContext } from 'node:vm';
 import { fileURLToPath } from 'node:url';
 
 // Jen rozhraní používaná třídou ServerAddress. Při zkoušce se nečtou žádné soubory ani cookies telefonu.
@@ -50,6 +51,60 @@ const makety = {
     }`,
 };
 
+// JDK neobsahuje androidí org.json. Tato náhrada předá podle klíče připravený strom hodnot.
+// Skutečný AlertStream čte řádky SSE a ověřuje celý snímek i změny. Parser JSON vyžaduje telefon.
+const maketyJson = {
+  'JSONException.java': `package org.json;
+    public class JSONException extends Exception {}`,
+  'JSONObject.java': `package org.json;
+    import java.util.HashMap;
+    import java.util.Map;
+    public class JSONObject {
+      private static final Map<String, JSONObject> fixtures = new HashMap<>();
+      private final Map<String, Object> values;
+      public JSONObject() { values = new HashMap<>(); }
+      public JSONObject(String key) throws JSONException {
+        JSONObject fixture = fixtures.get(key.trim());
+        if (fixture == null) throw new JSONException();
+        values = fixture.values;
+      }
+      public String register() {
+        String key = "test-" + fixtures.size();
+        fixtures.put(key, this);
+        return key;
+      }
+      public JSONObject put(String name, Object value) { values.put(name, value); return this; }
+      public Object opt(String name) { return values.get(name); }
+      public boolean has(String name) { return values.containsKey(name); }
+      public JSONObject getJSONObject(String name) throws JSONException {
+        if (opt(name) instanceof JSONObject object) return object;
+        throw new JSONException();
+      }
+      public JSONArray getJSONArray(String name) throws JSONException {
+        if (opt(name) instanceof JSONArray array) return array;
+        throw new JSONException();
+      }
+    }`,
+  'JSONArray.java': `package org.json;
+    public class JSONArray {
+      private final Object[] values;
+      public JSONArray(Object... values) { this.values = values; }
+      public int length() { return values.length; }
+      public JSONObject getJSONObject(int i) throws JSONException {
+        if (values[i] instanceof JSONObject object) return object;
+        throw new JSONException();
+      }
+    }`,
+};
+
+function ulozitMakety(tmp, tridy) {
+  return Object.entries(tridy).map(([nazev, zdroj]) => {
+    const soubor = join(tmp, nazev);
+    writeFileSync(soubor, zdroj);
+    return soubor;
+  });
+}
+
 for (const edice of ['mobile', 'mobile-v2']) {
   const cesta = soubor => fileURLToPath(new URL('../../' + edice + '/' + soubor, import.meta.url));
   const precist = soubor => readFileSync(cesta('native/' + soubor), 'utf8');
@@ -74,17 +129,112 @@ for (const edice of ['mobile', 'mobile-v2']) {
   test(edice + ' • Java ověřuje adresu, uloženou relaci, přesměrování a čtení cookie', () => {
     const tmp = mkdtempSync(join(tmpdir(), 'hugo-test-'));
     try {
-      const soubory = Object.entries(makety).map(([nazev, zdroj]) => {
-        const soubor = join(tmp, nazev);
-        writeFileSync(soubor, zdroj);
-        return soubor;
-      });
+      const soubory = ulozitMakety(tmp, makety);
       execFileSync('javac', ['-encoding', 'UTF-8', '-d', tmp, ...soubory, cesta('native/java/ServerAddress.java'),
         fileURLToPath(new URL('ServerAddressTest.java', import.meta.url))]);
       execFileSync('java', ['-ea', '-cp', tmp, 'cz.hugo.centrum.ServerAddressTest', edice]);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
+  });
+
+  test(edice + ' • Java ověřuje platnost stránky, snímek přivolání a změnu účtu', () => {
+    const tmp = mkdtempSync(join(tmpdir(), 'hugo-volani-'));
+    try {
+      const soubory = ulozitMakety(tmp, maketyJson);
+      execFileSync('javac', ['-encoding', 'UTF-8', '-d', tmp, ...soubory, cesta('native/java/WebCallState.java'),
+        cesta('native/java/AlertStream.java'),
+        fileURLToPath(new URL('WebCallStateTest.java', import.meta.url))]);
+      const probe = execFileSync('java', ['-ea', '-cp', tmp, 'cz.hugo.centrum.WebCallStateTest', edice], { encoding: 'utf8' });
+      for (const visibilityState of ['visible', 'hidden', 'prerender']) {
+        for (const flags of [0, 1, 2, 3]) {
+          const document = {
+            visibilityState,
+            querySelector(selector) {
+              assert.ok(['[data-hugo-volani]', '[data-hugo-vysetreni]'].includes(selector));
+              return (flags & (selector === '[data-hugo-volani]' ? 1 : 2)) ? {} : null;
+            },
+          };
+          assert.equal(runInNewContext(probe, { document }), visibilityState === 'visible' ? flags : 0);
+        }
+      }
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test(edice + ' • návrat do popředí, ztráta stránky a opakování přivolání', () => {
+    const okno = precist('java/CentrumActivity.java');
+    const sluzba = precist('java/VolaniService.java');
+    assert.match(okno, /evaluateJavascript\(WebCallState\.PROBE,/);
+    assert.match(okno, /postDelayed\(this, WebCallState\.POLL_MS\)/);
+    assert.match(okno, /postDelayed\(expireWebState, remaining\)/);
+    assert.match(okno, /checkedSession\.equals\(ServerAddress\.sessionCookie\(origin\)\)/);
+    assert.match(okno, /ServerAddress\.sameOrigin\(origin, web\.getUrl\(\)\)/);
+    assert.match(okno, /onPageStarted[^}]*leavePage\(\)/);
+    assert.match(okno, /onResume\(\)[^]*?visible = true;\s*resetWebState\(\)/);
+    assert.match(okno, /onPause\(\)[^]*?visible = false;\s*resetWebState\(\)/);
+    assert.match(okno, /onRenderProcessGone[^]*?web = null;[^]*?removeView\(view\);[^]*?view\.destroy\(\);[^]*?showConnectionError\(\)/);
+    assert.match(okno, /setCancelable\(false\)[^]*?Zkusit znovu[^]*?Odhlásit/);
+    assert.match(okno, /VolaniService\.setWebReady\(origin, checkedSession, callState\.handlesCalls\(\)\)/);
+    assert.doesNotMatch(okno, /VolaniService\.set(?:WebReady|Visible)\(true\)/);
+    // Beze změny stavu nesmí každé měření odstranit a přeplánovat vibrace.
+    assert.match(sluzba, /setWebReady\([^)]*\) \{[^]*?s\.syncSession\(\)[^]*?current\.matches\(origin, cookie\)[^]*?if \(s\.webReady == ready\) return;[^]*?removeCallbacks\(s\.repeat\)/);
+    assert.match(sluzba, /postDelayed\(this, 12_000\)/);
+    if (edice === 'mobile-v2') {
+      assert.match(okno, /if \(!mobilni\) awake\(visible && callState\.keepAwake\(\)\)/);
+      assert.match(okno, /@JavascriptInterface public void keepAwake\(boolean on\)/);
+      assert.match(sluzba, /if \(!s\.prosby\.isEmpty\(\)\) s\.notifyProsba\(\)/);
+    } else {
+      assert.match(okno, /web\.setVisibility\(View\.INVISIBLE\)/);
+    }
+  });
+
+  test(edice + ' • po změně účtu zahodí připomínky i události původní relace', () => {
+    const sluzba = precist('java/VolaniService.java');
+    const vymazani = sluzba.split('private void clearSession()')[1].split('\n    }')[0];
+    assert.match(vymazani, /main\.removeCallbacks\(repeat\)/);
+    assert.match(vymazani, /previous = Collections\.emptyMap\(\)/);
+    assert.match(vymazani, /notifications\.cancel\(CALL_ID\)/);
+    assert.match(vymazani, /monitor\.close\(\)/);
+    if (edice === 'mobile-v2') {
+      assert.match(vymazani, /prosby = Collections\.emptyMap\(\)/);
+      assert.match(vymazani, /zobrazenePrivolani = ""/);
+      assert.match(vymazani, /notifications\.cancel\(PROSBA_ID\)/);
+    }
+    assert.match(sluzba, /syncSession\(\) \{[^]*?ServerAddress\.read\(this\)[^]*?ServerAddress\.sessionCookie\(origin\)[^]*?Session\.select\(session, origin, cookie\)/);
+    assert.match(sluzba, /if \(current != session\) \{\s*clearSession\(\);[^]*?connect\(current\)/);
+    assert.match(sluzba, /syncSession\(\) != expected [^]*?return;\s*vibrate\(isUrgent\(\)\)/);
+    assert.match(sluzba, /origin\.equals\(ServerAddress\.read\(VolaniService\.this\)\)[^]*?source\.matches\(origin, ServerAddress\.sessionCookie\(origin\)\)[^]*?ServerAddress\.request\(origin,/);
+    assert.match(sluzba, /setRequestProperty\("Cookie", source\.cookie\)/);
+    assert.match(sluzba, /main\.post\(\(\) -> source\.deliver\(syncSession\(\), update\)\)/);
+    assert.match(sluzba, /postUpdate\(\(\) -> publish\(calls/);
+  });
+
+  test(edice + ' • služba běží v popředí, spojení potvrdí až úplný snímek', () => {
+    const sluzba = precist('java/VolaniService.java');
+    assert.match(sluzba, /int onStartCommand\([^)]*\) \{\s*startForeground\(LINK_ID, persistent\(pripojeno\)\);\s*syncSession\(\)/);
+    assert.match(sluzba, /"Čekám na spojení s Centrem\."/);
+    assert.match(sluzba, /postDelayed\(monitor\.initialTimeout, 15_000\)/);
+    assert.match(sluzba, /initialTimeout = this::close/);
+    assert.match(sluzba, /ServerAddress\.request\(origin, ServerAddress\.EVENTS, 35_000\)/);
+    const pripojeni = sluzba.split('private final class Monitor')[1].split('private PendingIntent')[0];
+    assert.match(pripojeni, /status == 200 [^]*?text\/event-stream[^]*?new AlertStream\(\)\.listen/);
+    assert.doesNotMatch(pripojeni, /spojeni\(true\)|pause = 800|clearSession\(\)/);
+    assert.match(sluzba, /void publish\([^\n]*\{\s*if \(monitor == null \|\| monitor\.closed\) return;[^]*?removeCallbacks\(monitor\.initialTimeout\);\s*pause = 800;\s*spojeni\(true\)/);
+    assert.match(sluzba, /finally \{[^]*?postUpdate\(\(\) -> \{[^]*?spojeni\(false\)[^]*?postDelayed\(reconnect, pause\)/);
+  });
+
+  test(edice + ' • zrušení spojení nečeká na síť v hlavním vlákně', () => {
+    const sluzba = precist('java/VolaniService.java');
+    const zavreni = sluzba.split('void close() {')[1].split('@Override public void run()')[0];
+    assert.match(sluzba, /static final Executor CLEANUP = Executors\.newSingleThreadExecutor\(/);
+    assert.match(zavreni, /closed = true;\s*interrupt\(\);[^]*?connection\.getAndSet\(null\)/);
+    assert.match(zavreni, /CLEANUP\.execute\(\(\) -> disconnect\(current\)\)/);
+    assert.doesNotMatch(zavreni, /\.disconnect\(|new Thread\(|\.join\(/);
+    assert.match(sluzba, /connection\.set\(current\);\s*if \(closed \|\| isInterrupted\(\)\) return;/);
+    assert.match(sluzba, /try \{\s*current\.disconnect\(\);\s*\} catch \(RuntimeException/);
+    assert.match(sluzba, /finally \{\s*boolean denied[^]*?postUpdate\([^]*?postDelayed\(reconnect, pause\)[^]*?\}\);\s*disconnect\(connection\.getAndSet\(null\)\)/);
   });
 
   test(edice + ' • oznámení platí pro oddělení i domácí zápůjčku', () => {
