@@ -96,6 +96,7 @@ export function NastaveniMedvidka({ pohled, now, settings, draft, technik, onUlo
   const toast = useToast();
   const uid = useId();
   const pripojeny = pohled.stav === 'online' || pohled.stav === 'chyba';
+  const bezPripojeni = pohled.stav === 'neznamy' ? 'Medvídek není spárovaný.' : 'Medvídek je odpojený.';
 
   const hlasitost = useZivePole(pohled, 'DEFAULT_VOLUME');
   const jas = useZivePole(pohled, 'LED_BRIGHTNESS');
@@ -165,7 +166,7 @@ export function NastaveniMedvidka({ pohled, now, settings, draft, technik, onUlo
         <p role="status" className="text-text-muted">{!spojeno ? 'Čekám na spojení s Centrem.' : pohled.stavText}</p>
       ) : !pripojeny ? (
         <p className="rounded border border-border bg-surface-2 px-3 py-2 text-text-muted">
-          Medvídek je offline. Změny se uloží a použijí, až se připojí.
+          {bezPripojeni} Změny se uloží a použijí, až se připojí.
         </p>
       ) : null}
 
@@ -224,12 +225,12 @@ export function NastaveniMedvidka({ pohled, now, settings, draft, technik, onUlo
               icon={<LocateFixed className="h-4 w-4" />}
               loading={hledam}
               disabled={!pripojeny}
-              title={pripojeny ? 'Medvídek zabliká a zapípá' : 'Medvídek je offline'}
+              title={pripojeny ? 'Medvídek zabliká a zapípá' : bezPripojeni}
               onClick={() => void najit()}
             >
               Najít medvídka
             </Button>
-            <span className="text-sm text-text-muted">{pripojeny ? 'Zabliká a zapípá.' : 'Medvídek je offline.'}</span>
+            <span className="text-sm text-text-muted">{pripojeny ? 'Zabliká a zapípá.' : bezPripojeni}</span>
           </div>
         </Card>
       </Sekce>
@@ -284,7 +285,7 @@ export function NastaveniMedvidka({ pohled, now, settings, draft, technik, onUlo
           <div className="min-w-0 flex-1 basis-60">
             <p className="font-medium">Restartovat</p>
             <p id={duvodRestartuId} className="text-sm text-text-muted">
-              {pripojeny ? 'Medvídek se vypne a znovu zapne.' : 'Medvídek je offline, restart teď nejde poslat.'}
+              {pripojeny ? 'Medvídek se vypne a znovu zapne.' : `${bezPripojeni} Teď ho nelze restartovat.`}
             </p>
           </div>
           <Button icon={<RotateCcw className="h-4 w-4" />} disabled={!pripojeny} aria-describedby={duvodRestartuId} onClick={() => setRestart(true)}>

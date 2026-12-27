@@ -56,7 +56,7 @@ async function server(fetch: typeof globalThis.fetch, now: () => number = Date.n
     pripravitVraceni: () => {},
     pripojeno: (id) => online.has(id),
     spojeni: () => undefined,
-    prikaz: async (id, p) => { prikazy.push([id, p]); return online.has(id) ? { ok: true, zprava: '' } : { ok: false, zprava: 'Medvídek je offline.' }; },
+    prikaz: async (id, p) => { prikazy.push([id, p]); return online.has(id) ? { ok: true, zprava: '' } : { ok: false, zprava: 'Medvídek je odpojený.' }; },
     posliConfig: () => false,
     overToken: () => null,
   };
@@ -143,7 +143,8 @@ describe('hlasové API', () => {
     expect(test.statusCode).toBe(200);
     expect(s.prikazy.at(-1)).toEqual(['hugo-01', { prikaz: 'rict', text: 'Ahoj, tohle je můj nový hlas.', hlas: 'hugo' }]);
     expect(s.zaznamy.at(-1)).toMatchObject({ akce: 'hlas_zkouska', zarizeni: 'hugo-01' });
-    expect((await s.app.inject({ method: 'POST', url: '/api/zarizeni/hugo-02/zkusit-hlas', headers: s.sestra })).statusCode).toBe(409);
+    const odpojeny = await s.app.inject({ method: 'POST', url: '/api/zarizeni/hugo-02/zkusit-hlas', headers: s.sestra });
+    expect([odpojeny.statusCode, odpojeny.json().chyba]).toEqual([409, 'Medvídek je odpojený.']);
   });
 
   it('nepřehraje zkoušku hlasu jiné návštěvě ani při čekání na potvrzení smazání', async () => {

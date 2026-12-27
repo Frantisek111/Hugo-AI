@@ -27,7 +27,7 @@ export function duvodBezAktualizace(p: PohledZarizeni): string | null {
   if (s?.nepotvrzeno) return CEKA_NA_POTVRZENI[s.nepotvrzeno] ?? 'Čeká na potvrzení příkazu';
   if (!/^([a-f0-9]{2}:){5}[a-f0-9]{2}$/i.test(p.device.mac)) return 'Zkontrolujte párování';
   if (p.vydan || p.navstevaId) return 'Nejdřív vraťte medvídka';
-  if (s?.pripojeno !== true) return 'Medvídek je offline';
+  if (s?.pripojeno !== true) return 'Medvídek je odpojený';
   if (p.stav === 'chyba' || s.stav === 'chyba') return 'Chyba medvídka';
   if (probihaRozhovor(p) || s.v_rozhovoru) return 'Medvídek je v rozhovoru';
   if (p.stav !== 'online' || s.stav !== 'klid' || s.v_rozhovoru !== false) return 'Čeká na klidový stav';

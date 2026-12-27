@@ -2,7 +2,7 @@ import type { FastifyPluginAsync, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { RYCHLOST_KROK, RYCHLOST_MAX, RYCHLOST_MIN, VOICE_ID_VZOR, ZKOUSKA_NA_MEDVIDKOVI } from '../../shared/hlas.js';
 import { efektivniHlas } from '../../shared/protokol.js';
-import { type Link, link as defaultLink } from '../link/index.js';
+import { MEDVIDEK_ODPOJEN, type Link, link as defaultLink } from '../link/index.js';
 import { navstevy } from '../vysetreni/hooks.js';
 import { overitNavstevu, pouzeNavsteva } from '../vysetreni/prikazy.js';
 import { produkce } from '../podminky.js';
@@ -105,7 +105,7 @@ export const hlasRoutes: FastifyPluginAsync<Partial<HlasRoutesVolby>> = async (a
     if (!vidiOddeleni(request.uzivatel!, zarizeni.oddeleni)) throw new StorageError(403, BEZ_OPRAVNENI);
     overitNavstevu(navstevy.aktivni(zarizeni.id)?.id, pouzeNavsteva(request.body));
     const spojeni = link.spojeni(zarizeni.id);
-    if (!link.pripojeno(zarizeni.id)) throw new StorageError(409, 'Medvídek je offline.');
+    if (!link.pripojeno(zarizeni.id)) throw new StorageError(409, MEDVIDEK_ODPOJEN);
     if (spojeni?.nepotvrzeno || spojeni?.v_rozhovoru || (produkce() && spojeni?.stav !== 'klid')) {
       throw new StorageError(409, 'Před zkouškou hlasu počkejte, až bude medvídek v klidu.');
     }

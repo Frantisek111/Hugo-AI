@@ -12,7 +12,7 @@ export interface PohledZarizeni {
   device: Device;
   spojeni: SpojeniZarizeni | null;
   stav: StavKlic;
-  /** české slovo ke stavu, např. „Online, mluví“ */
+  /** český popis stavu, např. „Připojený, mluví“ */
   stavText: string;
   tone: DotTone;
   /** ISO čas poslední zprávy medvídka, nebo null */
@@ -37,7 +37,18 @@ export function klicPredani({ device, navstevaId }: PohledZarizeni): string {
   return JSON.stringify([device.id, device.oddeleni, navstevaId, device.CHILD_NAME, device.CHILD_AGE]);
 }
 
-const AKTIVITA_TEXT: Record<string, string> = { klid: 'v klidu', 'poslouchá': 'poslouchá', 'přemýšlí': 'přemýšlí', 'mluví': 'mluví' };
+function stavPripojeneho(spojeni: SpojeniZarizeni): Pick<PohledZarizeni, 'stavText' | 'tone'> {
+  if (spojeni.v_rozhovoru) return { stavText: 'V rozhovoru', tone: 'ok' };
+  switch (spojeni.stav) {
+    case 'klid': return { stavText: 'Připojený', tone: 'ok' };
+    case 'start': return { stavText: 'Spouští se', tone: 'offline' };
+    case 'wifi': return { stavText: 'Připojuje se k Wi-Fi', tone: 'offline' };
+    case 'poslouchá':
+    case 'přemýšlí':
+    case 'mluví': return { stavText: `Připojený, ${spojeni.stav}`, tone: 'ok' };
+    default: return { stavText: 'Čekám na stav medvídka', tone: 'offline' };
+  }
+}
 
 export function pohledZarizeni(device: Device, snapshot: Pick<Snapshot, 'spojeni' | 'navstevy'>): PohledZarizeni {
   const spojeni = snapshot.spojeni?.[device.id] ?? null;
@@ -51,9 +62,9 @@ export function pohledZarizeni(device: Device, snapshot: Pick<Snapshot, 'spojeni
     stavText = 'Nespárovaný';
     tone = 'offline';
   } else if (!spojeni?.pripojeno) {
-    // spárovaný medvídek, který se od startu serveru neozval, je prostě offline
+    // Patří sem i spárovaný medvídek, který se od startu serveru neozval.
     stav = 'offline';
-    stavText = 'Offline';
+    stavText = 'Odpojený';
     tone = 'offline';
   } else if (spojeni.stav === 'chyba') {
     stav = 'chyba';
@@ -61,9 +72,7 @@ export function pohledZarizeni(device: Device, snapshot: Pick<Snapshot, 'spojeni
     tone = 'danger';
   } else {
     stav = 'online';
-    const akt = spojeni.stav ? AKTIVITA_TEXT[spojeni.stav] : undefined;
-    stavText = spojeni.v_rozhovoru ? 'V rozhovoru' : akt && akt !== 'v klidu' ? `Online, ${akt}` : 'Online';
-    tone = 'ok';
+    ({ stavText, tone } = stavPripojeneho(spojeni));
   }
   if (spojeni?.nepotvrzeno) {
     stavText = CEKA_NA_POTVRZENI[spojeni.nepotvrzeno];
@@ -113,10 +122,13 @@ export function videnoText(p: PohledZarizeni, now: number): string {
   return kratce.format(-Math.floor(s / 86_400), 'day');
 }
 
-/** „Medvídek je offline 12 min“ nebo „Online“ */
+/** Poslední kontakt doplníme jen ke známému času odpojeného medvídka. */
 export function stavVeVete(p: PohledZarizeni, now: number): string {
   if (p.spojeni?.nepotvrzeno) return p.stavText;
-  if (p.stav === 'offline') return `Offline, naposledy viděn ${videnoText(p, now)}`;
+  if (p.stav === 'offline') {
+    const kdy = videnoText(p, now);
+    if (kdy !== '—') return `Odpojený, naposledy připojen ${kdy}`;
+  }
   return p.stavText;
 }
 

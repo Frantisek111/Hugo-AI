@@ -2,8 +2,9 @@
  * Režim prezentace: čistá logika bez Reactu (přepis s překlady, nové přivolání, výběr upozornění).
  * Kroky vyšetření a strach počítají sdílené části z client/vysetreni/.
  */
-import type { UlozenaUdalost, Upozorneni } from '@shared/udalosti';
+import type { SpojeniZarizeni, UlozenaUdalost, Upozorneni } from '@shared/udalosti';
 import { jeMekkaProsba, jePrivolani, jeVCesta, mimoNavstevu } from '../../alerts/privolani';
+import { CEKA_NA_POTVRZENI } from '../../lib/zarizeni';
 
 export const POCET_VET = 8;
 /** bez vydaného dítěte se ukazuje jen nedávný rozhovor, ať na plátně nezůstane včerejší dítě */
@@ -95,19 +96,21 @@ export function kartaUpozorneni(
   return moje[0] ? { typ: 'posledni', u: moje[0] } : { typ: 'nic' };
 }
 
-const STAV_MEDVIDKA: Record<string, string> = {
-  klid: 'V klidu',
-  'poslouchá': 'Poslouchá',
-  'přemýšlí': 'Přemýšlí',
-  'mluví': 'Mluví',
-  chyba: 'Chyba',
-  wifi: 'Připojuje se k Wi-Fi',
-  start: 'Startuje',
-};
+type StavSpojeni = Pick<SpojeniZarizeni, 'pripojeno' | 'stav' | 'v_rozhovoru' | 'nepotvrzeno'>;
 
-/** Slovo o stavu medvídka pro dolní lištu; neznámý stav z firmwaru se čte jako klid. */
-export function stavMedvidka(spojeni: { pripojeno: boolean; stav: string | null } | null | undefined): { text: string; tone: 'ok' | 'offline' | 'danger' } {
-  if (!spojeni?.pripojeno) return { text: 'Offline', tone: 'offline' };
-  if (spojeni.stav === 'chyba') return { text: 'Chyba', tone: 'danger' };
-  return { text: STAV_MEDVIDKA[spojeni.stav ?? 'klid'] ?? STAV_MEDVIDKA.klid, tone: 'ok' };
+/** Na plátně ukážeme klid jen po výslovném hlášení medvídka mimo rozhovor. */
+export function stavMedvidka(spojeni: StavSpojeni | null | undefined): { text: string; tone: 'ok' | 'offline' | 'danger' | 'warn' } {
+  if (spojeni?.nepotvrzeno) return { text: CEKA_NA_POTVRZENI[spojeni.nepotvrzeno], tone: 'warn' };
+  if (!spojeni?.pripojeno) return { text: 'Odpojený', tone: 'offline' };
+  switch (spojeni.stav) {
+    case 'chyba': return { text: 'Chyba', tone: 'danger' };
+    case 'poslouchá': return { text: 'Poslouchá', tone: 'ok' };
+    case 'přemýšlí': return { text: 'Přemýšlí', tone: 'ok' };
+    case 'mluví': return { text: 'Mluví', tone: 'ok' };
+    case 'wifi': return { text: 'Připojuje se k Wi-Fi', tone: 'offline' };
+    case 'start': return { text: 'Spouští se', tone: 'offline' };
+  }
+  if (spojeni.v_rozhovoru) return { text: 'V rozhovoru', tone: 'ok' };
+  if (spojeni.stav === 'klid' && spojeni.v_rozhovoru === false) return { text: 'V klidu', tone: 'ok' };
+  return { text: 'Připojený', tone: 'offline' };
 }

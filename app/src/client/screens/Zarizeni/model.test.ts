@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import type { Device } from '@shared/schema';
+import { FIELDS } from '@shared/fields';
+import { FirmwareConfig, LED_POPIS, type Device } from '@shared/schema';
 import type { SpojeniZarizeni } from '@shared/udalosti';
 import type { Navsteva } from '@shared/vysetreni';
-import { pohledZarizeni, videnoText } from '../../lib/zarizeni';
+import { pohledZarizeni, stavVeVete, videnoText } from '../../lib/zarizeni';
 import {
-  ODLOZENO, duvodBezAktualizace, jdeDoMedvidka, odpovidaHledani, odpovidaStavu, omezitHlasitost, vyhodnotit, zpetnyPatch,
+  FILTRY_STAVU, ODLOZENO, duvodBezAktualizace, jdeDoMedvidka, odpovidaHledani, odpovidaStavu, omezitHlasitost, vyhodnotit, zpetnyPatch,
 } from './model';
 
 const zarizeni = (zmeny: Partial<Device> = {}) =>
@@ -34,7 +35,7 @@ describe('obsazenost medvídka', () => {
 
 describe('vyhodnotit', () => {
   it('odložená akce platí i bez potvrzení medvídka', () => {
-    expect(vyhodnotit({ ok: false, zprava: 'Medvídek je offline.', odlozeno: true }, 'x')).toEqual({ hotovo: true, tone: 'info', text: ODLOZENO });
+    expect(vyhodnotit({ ok: false, zprava: 'Medvídek je odpojený.', odlozeno: true }, 'x')).toEqual({ hotovo: true, tone: 'info', text: ODLOZENO });
   });
   it('odmítnutí ukáže českou zprávu serveru', () => {
     expect(vyhodnotit({ ok: false, zprava: 'Medvídek neodpověděl.' }, 'x')).toEqual({ hotovo: false, tone: 'danger', text: 'Medvídek neodpověděl.' });
@@ -45,7 +46,48 @@ describe('vyhodnotit', () => {
   });
 });
 
+describe('popisky a ověření údajů medvídka', () => {
+  it('zachová hodnoty stavů a přeloží popisky podle významu filtru', () => {
+    const moznosti = FIELDS.find((pole) => pole.klic === 'stav')?.moznosti;
+    expect(moznosti).toContainEqual({ hodnota: 'online', stitek: 'Připojený' });
+    expect(moznosti).toContainEqual({ hodnota: 'offline', stitek: 'Odpojený' });
+    expect(LED_POPIS.offline).toBe('Odpojený');
+    expect(FILTRY_STAVU).toContainEqual({ value: 'online', label: 'Připojený' });
+    expect(FILTRY_STAVU).toContainEqual({ value: 'offline', label: 'Bez připojení' });
+    expect(odpovidaStavu(pohled(null, { mac: '' }), 'offline')).toBe(true);
+  });
+
+  it('povolí prázdný věk a celé roky od 0 do 18', () => {
+    const vek = FirmwareConfig.shape.CHILD_AGE;
+    for (const v of ['', '0', '18']) expect(vek.safeParse(v).success).toBe(true);
+    for (const v of ['-1', '1.5', '19']) {
+      expect(() => vek.parse(v)).toThrow('Věk zadejte celým číslem od 0 do 18 nebo nechte pole prázdné.');
+    }
+  });
+});
+
 describe('filtry', () => {
+  it('připojení bez klidu ani čekající příkaz nestačí k vydání', () => {
+    expect(pohled()).toMatchObject({ stav: 'online', stavText: 'Připojený' });
+    for (const [stav, stavText] of [
+      [null, 'Čekám na stav medvídka'], ['start', 'Spouští se'], ['wifi', 'Připojuje se k Wi-Fi'], ['mluví', 'Připojený, mluví'],
+    ] as const) {
+      const p = pohled({ stav });
+      expect(p).toMatchObject({ stav: 'online', stavText });
+      expect(odpovidaStavu(p, 'volny')).toBe(false);
+    }
+    const ceka = pohled({ nepotvrzeno: 'vydat' });
+    expect(ceka.stavText).toBe('Čeká na potvrzení vydání');
+    expect(odpovidaStavu(ceka, 'volny')).toBe(false);
+  });
+
+  it('poslední připojení ukáže jen se známým časem a bez čekajícího příkazu', () => {
+    const ted = Date.parse('2026-11-27T10:00:15Z');
+    expect(stavVeVete(pohled(null), ted)).toBe('Odpojený');
+    expect(stavVeVete(pohled({ pripojeno: false }), ted)).toBe('Odpojený, naposledy připojen právě teď');
+    expect(stavVeVete(pohled({ pripojeno: false, nepotvrzeno: 'vratit' }), ted)).toBe('Čeká na potvrzení smazání');
+  });
+
   it('rozliší rozhovor, offline a neznámý stav', () => {
     expect(odpovidaStavu(pohled({ v_rozhovoru: true }), 'v_rozhovoru')).toBe(true);
     expect(pohled({ v_rozhovoru: true }).stavText).toBe('V rozhovoru');
@@ -56,7 +98,7 @@ describe('filtry', () => {
     expect(odpovidaStavu(pohled(), '')).toBe(true);
   });
   it('spárovaný medvídek, který se neozval, je offline; bez MAC je nespárovaný', () => {
-    expect(pohled(null, { mac: '24:58:7C:AB:12:34' })).toMatchObject({ stav: 'offline', stavText: 'Offline', videnoNaposled: null });
+    expect(pohled(null, { mac: '24:58:7C:AB:12:34' })).toMatchObject({ stav: 'offline', stavText: 'Odpojený', videnoNaposled: null });
     expect(pohled(null, { mac: '' })).toMatchObject({ stav: 'neznamy', stavText: 'Nespárovaný' });
   });
   it('volný je jen připojený medvídek bez dítěte', () => {
@@ -83,8 +125,8 @@ describe('filtry', () => {
 
 describe('akce', () => {
   it('firmware nejde aktualizovat offline ani v rozhovoru', () => {
-    expect(duvodBezAktualizace(pohled({ pripojeno: false }))).toBe('Medvídek je offline');
-    expect(duvodBezAktualizace(pohled(null))).toBe('Medvídek je offline');
+    expect(duvodBezAktualizace(pohled({ pripojeno: false }))).toBe('Medvídek je odpojený');
+    expect(duvodBezAktualizace(pohled(null))).toBe('Medvídek je odpojený');
     expect(duvodBezAktualizace(pohled({ v_rozhovoru: true }))).toBe('Medvídek je v rozhovoru');
     expect(duvodBezAktualizace(pohled())).toBeNull();
     expect(duvodBezAktualizace(pohled({ stav: 'chyba' }))).toBe('Chyba medvídka');

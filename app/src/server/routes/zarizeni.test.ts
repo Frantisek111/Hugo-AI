@@ -150,8 +150,8 @@ describe('Vydat dítěti', () => {
   });
 
   it.each([
-    ['offline', (s: TestovaciServer) => { s.link.pripojene.clear(); }, /offline/],
-    ['neodpověděl', (s: TestovaciServer) => { s.link.pripojene.add('hugo-01'); s.link.odpoved = { ok: false, zprava: 'Medvídek neodpověděl.' }; }, /po připojení/],
+    ['offline', (s: TestovaciServer) => { s.link.pripojene.clear(); }, /^Medvídek je odpojený\. Údaje jsou uložené a pošlou se po připojení\.$/],
+    ['neodpověděl', (s: TestovaciServer) => { s.link.pripojene.add('hugo-01'); s.link.odpoved = { ok: false, zprava: 'Medvídek neodpověděl.' }; }, /^Medvídek příkaz zatím nepotvrdil\..*po připojení\.$/],
   ])('medvídek %s → uloženo a odloženo (ok, ať UI neukáže chybu)', async (_n, nastav, zprava) => {
     const s = await server(true);
     nastav(s);
@@ -222,7 +222,7 @@ describe('jednoduché příkazy', () => {
   it('restart jen správce; offline 409; odmítnutí medvídkem se vrátí; nesmysl 400', async () => {
     const s = await server();
     const offline = await post(s, '/api/zarizeni/hugo-01/prikaz', { prikaz: 'najit' });
-    expect([offline.statusCode, offline.json().chyba]).toEqual([409, 'Medvídek je offline.']);
+    expect([offline.statusCode, offline.json().chyba]).toEqual([409, 'Medvídek je odpojený.']);
     expect(s.link.prikazy).toEqual([]);
     s.link.pripojene.add('hugo-01');
     expect((await post(s, '/api/zarizeni/hugo-01/prikaz', { prikaz: 'restart' }, s.spravce)).statusCode).toBe(200);
@@ -232,6 +232,16 @@ describe('jednoduché příkazy', () => {
       expect((await post(s, '/api/zarizeni/hugo-01/prikaz', telo)).statusCode).toBe(400);
     }
     expect((await post(s, '/api/zarizeni/hugo-09/prikaz', { prikaz: 'najit' })).statusCode).toBe(404);
+  });
+
+  it('odpojení během restartu vrátí 409 bez zápisu do činností', async () => {
+    const s = await server();
+    s.link.pripojene.add('hugo-01');
+    s.link.odpoved = { ok: false, zprava: 'Medvídek je odpojený.' };
+    const r = await post(s, '/api/zarizeni/hugo-01/prikaz', { prikaz: 'restart' }, s.spravce);
+    expect(s.link.prikazy).toEqual([['hugo-01', { prikaz: 'restart' }]]);
+    expect([r.statusCode, r.json().chyba]).toEqual([409, 'Medvídek je odpojený.']);
+    expect(s.ucty.zaznamy).toEqual([]);
   });
 
   it('restart a hlasitost jdou do záznamu činností, najít ne; offline se nezapíše nic', async () => {
