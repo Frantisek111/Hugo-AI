@@ -301,7 +301,7 @@ async function potvrzenyZapis<T>(
 
 const VYSLEDEK_PRIKAZU = z.object({ ok: z.boolean(), zprava: z.string().max(300) }).strict();
 const VYSLEDEK_PREDANI = VYSLEDEK_PRIKAZU.extend({ ok: z.literal(true), odlozeno: z.boolean() });
-const NEPOTVRZENO = {
+const NEPOTVRZENY_PRIKAZ = {
   vydat: 'Centrum nepotvrdilo vydání. Medvídka zatím nepředávejte dítěti. Zkontrolujte aktuální návštěvu a stav medvídka.',
   vratit: 'Centrum nepotvrdilo vrácení. Než medvídka předáte dalšímu dítěti, ověřte smazání údajů.',
   faze: 'Centrum nepotvrdilo krok vyšetření. Před dalším krokem zkontrolujte, co medvídek hlásí.',
@@ -317,9 +317,9 @@ const ZNAME_ODMITNUTI = new Set([
 ]);
 
 /** Server čeká na potvrzení až 8 s. Pouze vydání a vrácení mohou zůstat uložené k pozdějšímu doručení. */
-function prikazMedvidkovi(id: string, cesta: keyof typeof NEPOTVRZENO, data: unknown): Promise<PrikazVysledek> {
+function prikazMedvidkovi(id: string, cesta: keyof typeof NEPOTVRZENY_PRIKAZ, data: unknown): Promise<PrikazVysledek> {
   const predani = cesta === 'vydat' || cesta === 'vratit';
-  return potvrzenyZapis<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/${cesta}`, data, 15_000, NEPOTVRZENO[cesta], (raw) => {
+  return potvrzenyZapis<PrikazVysledek>('POST', `/api/zarizeni/${e(id)}/${cesta}`, data, 15_000, NEPOTVRZENY_PRIKAZ[cesta], (raw) => {
     if (predani) {
       const r = VYSLEDEK_PREDANI.safeParse(raw);
       if (!r.success) return null;
