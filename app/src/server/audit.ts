@@ -6,9 +6,8 @@
  */
 import { appendFileSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { z } from 'zod';
 import { fieldByKey } from '../shared/fields.js';
-import { AKCE, type ZaznamCinnosti } from '../shared/ucty.js';
+import { LIMIT_ZAZNAMU, ZaznamCinnosti } from '../shared/ucty.js';
 import { csvTabulka } from './csv.js';
 import { DATA_DIR } from './paths.js';
 
@@ -21,17 +20,6 @@ export function zapsatCinnost(z: Omit<ZaznamCinnosti, 'cas'>, soubor = AUDIT_SOU
 }
 
 export interface FiltrCinnosti { od?: string; do?: string; uzivatel?: string }
-
-// JSONL může pocházet ze starší verze. Do odpovědi patří jen pole veřejného záznamu,
-// včetně povolených polí uvnitř uživatele.
-const Radek = z.object({
-  cas: z.string().datetime({ offset: true }),
-  uzivatel: z.object({ id: z.string(), jmeno: z.string() }).nullable(),
-  akce: z.enum(AKCE),
-  popis: z.string(),
-  zarizeni: z.string().optional(),
-  reakce_s: z.number().finite().nonnegative().optional(),
-});
 
 const dalsiPole = new Map(Object.entries({
   vychozi: 'Výchozí nastavení', upozorneni: 'Upozornění', wifi_profily: 'Profily Wi-Fi',
@@ -74,6 +62,8 @@ function verejnyPopis({ akce, popis, zarizeni, reakce_s }: ZaznamCinnosti): stri
     }
     case 'nastaveni_zmeneno':
       return popisNastaveni(popis);
+    case 'export_zaznamu':
+      return /^Export záznamu činností do CSV \(počet řádků \d+\)$/.test(popis) ? popis : 'Export záznamu činností do CSV';
     case 'heslo_reset':
       return popis.replace(/^Reset hesla:/, 'Obnovení hesla:');
     case 'iris_seed':
@@ -84,7 +74,11 @@ function verejnyPopis({ akce, popis, zarizeni, reakce_s }: ZaznamCinnosti): stri
 }
 
 /** Nejnovější první, max `limit`. Poškozené řádky se přeskočí. */
-export function nacistCinnosti(filtr: FiltrCinnosti = {}, limit = 5000, soubor = AUDIT_SOUBOR): ZaznamCinnosti[] {
+export function nacistCinnosti(filtr: FiltrCinnosti = {}, limit = LIMIT_ZAZNAMU, soubor = AUDIT_SOUBOR): ZaznamCinnosti[] {
+  // Starší řádky mohou mít jiný posun než hranice období nebo postrádat milisekundy.
+  const od = filtr.od === undefined ? -Infinity : Date.parse(filtr.od);
+  const doCasu = filtr.do === undefined ? Infinity : Date.parse(filtr.do);
+  if (!(od <= doCasu)) throw new RangeError('Neplatné období záznamu činností.');
   let text = '';
   try {
     text = readFileSync(soubor, 'utf8');
@@ -98,12 +92,12 @@ export function nacistCinnosti(filtr: FiltrCinnosti = {}, limit = 5000, soubor =
     if (!radky[i]) continue;
     let radek: unknown;
     try { radek = JSON.parse(radky[i]); } catch { continue; }
-    const parsed = Radek.safeParse(radek);
+    const parsed = ZaznamCinnosti.safeParse(radek);
     if (!parsed.success) continue;
     const z = parsed.data;
-    if (filtr.od && z.cas < filtr.od) continue;
-    if (filtr.do && z.cas > filtr.do) continue;
-    if (filtr.uzivatel && z.uzivatel?.id !== filtr.uzivatel) continue;
+    const cas = Date.parse(z.cas);
+    if (cas < od || cas > doCasu) continue;
+    if (filtr.uzivatel !== undefined && z.uzivatel?.id !== filtr.uzivatel) continue;
     out.push({ ...z, popis: verejnyPopis(z) });
   }
   return out;

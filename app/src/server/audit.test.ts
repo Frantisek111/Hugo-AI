@@ -23,6 +23,37 @@ afterEach(() => {
 });
 
 describe('záznam činností bez údajů pacientů', () => {
+  it('omezuje výsledek až po výběru uživatele na 5 000 nejnovějších činností', () => {
+    const radky = Array.from({ length: 5001 }, (_, i) => ({ ...zaklad, akce: 'prihlaseni', popis: String(i) }));
+    const soubor = historie(...radky, { ...radky[0], uzivatel: null });
+    const data = nacistCinnosti({ uzivatel: kdo.id }, undefined, soubor);
+    expect(data).toHaveLength(5000);
+    expect(data[0].popis).toBe('5000');
+    expect(data.at(-1)?.popis).toBe('1');
+  });
+
+  it('porovnává skutečný čas i u starších řádků s jiným posunem nebo bez milisekund', () => {
+    const radek = { ...zaklad, akce: 'prihlaseni', popis: 'Přihlášení' };
+    const soubor = historie(
+      { ...radek, cas: '2024-02-29T22:59:59.999Z' },
+      { ...radek, cas: '2024-03-01T00:00:00+01:00' },
+      { ...radek, cas: '2024-02-29T23:00:00Z' },
+      { ...radek, cas: '2024-02-29T23:00:00.001Z' },
+    );
+    const mez = '2024-02-29T23:00:00.000Z';
+    expect(nacistCinnosti({ od: mez, do: mez }, 10, soubor).map((z) => z.cas))
+      .toEqual(['2024-02-29T23:00:00Z', '2024-03-01T00:00:00+01:00']);
+    expect(() => nacistCinnosti({ od: 'chyba' }, 10, soubor)).toThrow();
+  });
+
+  it('u exportu záznamu připustí v popisu jen počet řádků', () => {
+    const radek = { ...zaklad, akce: 'export_zaznamu', popis: 'Export záznamu činností do CSV (počet řádků 14)' };
+    const soubor = historie(radek, { ...radek, popis: radek.popis + ' jméno z filtru' });
+    const data = nacistCinnosti({}, 10, soubor);
+    expect(data.map((z) => z.popis)).toEqual(['Export záznamu činností do CSV', radek.popis]);
+    expect(cinnostiCsv(data)).not.toContain('jméno z filtru');
+  });
+
   it('odliší chybějící soubor od chyby čtení', () => {
     const slozka = path.dirname(historie());
     expect(nacistCinnosti({}, 1, path.join(slozka, 'chybi.jsonl'))).toEqual([]);

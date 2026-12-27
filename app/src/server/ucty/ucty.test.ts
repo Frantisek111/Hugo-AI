@@ -119,6 +119,15 @@ async function server() {
     return r;
   };
   const cookieZ = (r: Awaited<ReturnType<typeof volat>>) => String(r.headers['set-cookie']).split(';')[0];
+  const stahnoutZaznam = async (cookie: string, filtr = '') => {
+    const revize = sluzba.stav(tokenZCookie({ headers: { cookie } })).revize_pohledu!;
+    const r = await app.inject({
+      url: '/api/zaznam-cinnosti?format=csv' + (filtr ? '&' + filtr : ''),
+      headers: { cookie, 'X-Hugo-Pohled': revize },
+    });
+    telaOdpovedi.push(r.body);
+    return r;
+  };
   const prihlasit = (osobni_cislo: string, heslo: string, cookie?: string) => volat('POST', '/api/ucet/prihlasit', cookie, { osobni_cislo, heslo });
 
   const zalozitSpravce = async () => {
@@ -169,7 +178,7 @@ async function server() {
   const volani = (zarizeni: string, citace: string, ted = hodiny.ted) => f2.f2.prijmout(zarizeni, davka(
     udalost({ typ: 'upozorneni', uroven: 'dulezite', popis: `popis ${citace}`, citace, volat: true }, ted)));
 
-  return { app, cesty, sluzba, soubor, auditSoubor, hodiny, zaznamy, f2, link, volat, cookieZ, prihlasit, zalozitSpravce, zalozitSestru, sledovat, volani, telaOdpovedi };
+  return { app, cesty, sluzba, soubor, auditSoubor, hodiny, zaznamy, f2, link, volat, stahnoutZaznam, cookieZ, prihlasit, zalozitSpravce, zalozitSestru, sledovat, volani, telaOdpovedi };
 }
 
 describe('první spuštění', () => {
@@ -740,7 +749,7 @@ describe('dočasné heslo a povinná změna', () => {
     await s.volat('POST', `/api/uzivatele/${sestra.id}/deaktivovat`, spravce);
     await s.volat('POST', `/api/uzivatele/${sestra.id}/aktivovat`, spravce);
     await s.volat('GET', '/api/zaznam-cinnosti', spravce);
-    await s.volat('GET', '/api/zaznam-cinnosti?format=csv', spravce);
+    expect((await s.stahnoutZaznam(spravce)).statusCode).toBe(200);
     // V náhodné revizi se mohou čtyři číslice PINu vyskytnout i bez jeho vyzrazení.
     const vse = s.telaOdpovedi.join('\n').replace(/"revize_pohledu":"[a-f0-9-]{36}"/g, '');
     expect(vse).not.toMatch(/\$2[aby]\$|heslo_hash|pin_hash|4821/);
@@ -1022,6 +1031,73 @@ describe('zámek po 15 minutách', () => {
 });
 
 describe('záznam činností', () => {
+  it('neplatný, obrácený nebo zdvojený filtr nevrátí širší seznam ani soubor', async () => {
+    const s = await server();
+    const cookie = await s.zalozitSpravce();
+    const puvodni = fs.readFileSync(s.auditSoubor);
+    for (const dotaz of [
+      'od=2025-02-29', 'do=2024-04-31', 'od=2025-02-29T12:00:00Z', 'od=2026-03-01&do=2026-02-28',
+      'od=2026-03-01T10:00:00Z&do=2026-03-01T10:30:00%2B01:00', 'do=2025-07-12T24:61:00Z',
+      'od=', 'do=', 'uzivatel=', 'uzivatel=%20', 'uzivatel=neznamy', 'datum=2024-05-01', 'od=2024-02-29&od=2024-02-29',
+      'do=2024-03-01&do=2024-04-01', 'uzivatel=A&uzivatel=B', 'format=csv&format=json', 'format=tabulka',
+    ]) {
+      const json = await s.volat('GET', '/api/zaznam-cinnosti?' + dotaz, cookie);
+      const csv = await s.stahnoutZaznam(cookie, dotaz);
+      for (const r of [json, csv]) {
+        expect(r.statusCode, dotaz).toBe(400);
+        expect(r.headers['content-disposition']).toBeUndefined();
+        expect(r.json()).toEqual({ chyba: expect.any(String) });
+      }
+    }
+    expect(fs.readFileSync(s.auditSoubor)).toEqual(puvodni);
+  });
+
+  it('dodrží obě hranice místního dne i přesný čas s posunem', async () => {
+    const s = await server();
+    const cookie = await s.zalozitSpravce();
+    const radky = ['2024-02-28T23:59:59.999', '2024-02-29T00:00:00', '2024-02-29T23:59:59.999', '2024-03-01T00:00:00']
+      .map((cas) => ({ cas: new Date(cas).toISOString(), akce: 'prihlaseni', uzivatel: null, popis: 'Přihlášení' }));
+    fs.appendFileSync(s.auditSoubor, radky.map((z) => JSON.stringify(z)).join('\n') + '\n');
+    const den = await s.volat('GET', '/api/zaznam-cinnosti?od=2024-02-29&do=2024-02-29', cookie);
+    expect(den.json()).toEqual([radky[2], radky[1]]);
+    const cas = radky[1].cas;
+    const posun = new Date(Date.parse(cas) + 3600000).toISOString().replace('Z', '%2B01:00');
+    const okamzik = await s.volat('GET', `/api/zaznam-cinnosti?od=${posun}&do=${cas}`, cookie);
+    expect(okamzik.json()).toEqual([radky[1]]);
+  });
+
+  it('odmítne CSV bez aktuálního pohledu, po zamčení i při chybě zápisu', async () => {
+    const s = await server();
+    const cookie = await s.zalozitSpravce();
+    const url = '/api/zaznam-cinnosti?format=csv';
+    const puvodni = fs.readFileSync(s.auditSoubor);
+    const chybi = await s.volat('GET', url, cookie);
+    const stary = await s.app.inject({ url, headers: { cookie, 'X-Hugo-Pohled': 'stary' } });
+    const revize = s.sluzba.stav(tokenZCookie({ headers: { cookie } })).revize_pohledu!;
+    const vzdaleny = await s.app.inject({ url, headers: { cookie, 'X-Hugo-Pohled': revize }, remoteAddress: '192.0.2.9' });
+    const hlavicky = await s.app.inject({ method: 'HEAD', url, headers: { cookie, 'X-Hugo-Pohled': revize } });
+    for (const r of [chybi, stary]) {
+      expect(r.statusCode).toBe(409);
+      expect(r.headers['x-hugo-obnovit-ucet']).toBe('1');
+    }
+    expect(vzdaleny.statusCode).toBe(403);
+    expect(hlavicky.statusCode).toBe(405);
+    const zapis = vi.spyOn(s.sluzba, 'zaznamPovinny').mockImplementationOnce(() => { throw new Error('Zkušební chyba zápisu'); });
+    onTestFinished(() => { zapis.mockRestore(); });
+    const chyba = await s.stahnoutZaznam(cookie);
+    expect(chyba.statusCode).toBe(500);
+    expect(zapis).toHaveBeenCalledOnce();
+    expect(fs.readFileSync(s.auditSoubor)).toEqual(puvodni);
+    await s.volat('POST', '/api/ucet/zamknout', cookie);
+    const zamceno = await s.stahnoutZaznam(cookie);
+    expect(zamceno.statusCode).toBe(423);
+    for (const r of [chybi, stary, vzdaleny, hlavicky, chyba, zamceno]) {
+      expect(r.headers['content-disposition']).toBeUndefined();
+      expect(r.body).not.toMatch(/Marie|A100|Zkušební chyba|Čas;Uživatel/);
+    }
+    expect(s.zaznamy.some((z) => z.akce === 'export_zaznamu')).toBe(false);
+  });
+
   it('správce vidí v JSON i CSV stejný záznam bez starých údajů dítěte, sestra nemá přístup', async () => {
     const s = await server();
     const spravce = await s.zalozitSpravce();
@@ -1034,18 +1110,26 @@ describe('záznam činností', () => {
     };
     fs.appendFileSync(s.auditSoubor, JSON.stringify(stare) + '\n');
     const puvodni = fs.readFileSync(s.auditSoubor);
-    const cesta = `/api/zaznam-cinnosti?uzivatel=${sestra.id}&do=2024-05-05`;
+    const filtr = `uzivatel=${sestra.id}&do=2024-05-05`;
+    const cesta = '/api/zaznam-cinnosti?' + filtr;
     const json = await s.volat('GET', cesta, spravce);
-    const csv = await s.volat('GET', cesta + '&format=csv', spravce);
+    expect(fs.readFileSync(s.auditSoubor)).toEqual(puvodni);
+    const csv = await s.stahnoutZaznam(spravce, filtr);
     expect(json.json()).toEqual([{ cas, uzivatel, zarizeni: 'hugo-01', akce: 'vydat', popis: 'Medvídek vydán' }]);
     expect(csv.body).toBe('\uFEFFČas;Uživatel;Akce;Popis;Medvídek;Reakce (s)\r\n'
       + `${cas};'  =Zkušební sestra;vydat;Medvídek vydán;hugo-01;\r\n`);
     expect(csv.headers['content-disposition']).toBe('attachment; filename="zaznam-cinnosti.csv"');
     for (const odpoved of [json, csv]) expect(odpoved.headers['cache-control']).toBe('no-store');
-    expect(fs.readFileSync(s.auditSoubor)).toEqual(puvodni);
-    for (const format of ['json', 'csv']) {
-      expect((await s.volat('GET', cesta + '&format=' + format, sestra.cookie)).statusCode).toBe(403);
-    }
+    const poExportu = fs.readFileSync(s.auditSoubor);
+    expect(poExportu.subarray(0, puvodni.length)).toEqual(puvodni);
+    const zapis = JSON.parse(poExportu.subarray(puvodni.length).toString());
+    expect(zapis).toEqual({
+      cas: expect.any(String), uzivatel: { id: expect.any(String), jmeno: SPRAVCE.jmeno },
+      akce: 'export_zaznamu', popis: 'Export záznamu činností do CSV (počet řádků 1)',
+    });
+    expect(JSON.stringify(zapis)).not.toContain(sestra.id);
+    expect((await s.volat('GET', cesta + '&format=json', sestra.cookie)).statusCode).toBe(403);
+    expect((await s.stahnoutZaznam(sestra.cookie, filtr)).statusCode).toBe(403);
   });
 
   it('filtr podle uživatele a data, CSV s BOM bez spustitelných vzorců', async () => {
@@ -1058,7 +1142,7 @@ describe('záznam činností', () => {
     const dnes = new Date().toLocaleDateString('sv-SE');
     expect((await s.volat('GET', `/api/zaznam-cinnosti?od=${dnes}&do=${dnes}`, spravce)).json().length).toBeGreaterThan(3);
     expect((await s.volat('GET', '/api/zaznam-cinnosti?od=vcera', spravce)).statusCode).toBe(400);
-    const csv = await s.volat('GET', '/api/zaznam-cinnosti?format=csv', spravce);
+    const csv = await s.stahnoutZaznam(spravce);
     expect(csv.headers['content-type']).toMatch(/text\/csv/);
     expect(csv.body.startsWith('﻿Čas;')).toBe(true);
     expect(csv.body).not.toMatch(/(^|;)"?=HYPERLINK/m);
