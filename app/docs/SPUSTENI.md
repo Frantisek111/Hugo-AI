@@ -5,7 +5,7 @@ Web pro personál i jeho API obsluhuje jeden proces na počítači Centra. Ve v�
 ## Příprava a aktualizace
 
 1. Vyhraďte Centru účet operačního systému s přístupem k aplikaci, její složce dat a souboru `.env`. Omezte přístup ostatních uživatelů. Před aktualizací zastavte Centrum, zálohujte data i nastavení chráněným postupem pracoviště a ověřte, že je umíte obnovit.
-2. Nainstalujte podporovanou verzi Node.js s npm. Doporučujeme Node.js 22 nebo novější. Pracujte ve složce `app`. Při první instalaci vytvořte ze souboru `.env.example` vlastní `.env`. Při aktualizaci zachovejte dosavadní nastavení a zkontrolujte nové volby.
+2. Vyberte [řadu Node.js s platnou dlouhodobou podporou (LTS)](https://nodejs.org/en/about/previous-releases) od verze 22 výše. Nainstalujte její poslední opravné vydání včetně npm. Pracujte ve složce `app`. Při první instalaci vytvořte ze souboru `.env.example` vlastní `.env`. Při aktualizaci zachovejte dosavadní nastavení a zkontrolujte nové volby.
 3. Po instalaci i po každé změně vydání připravte obě rozhraní. Instalace vychází ze souboru `package-lock.json`. Ponechte i vývojové nástroje, protože spouštěč používá `tsx`.
 
 ```sh
