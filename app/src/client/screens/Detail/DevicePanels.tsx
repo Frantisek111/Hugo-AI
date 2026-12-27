@@ -6,6 +6,7 @@ import { FIRMWARE_KEYS, type Device, type Settings } from '@shared/schema';
 import { wifiProExport } from '@shared/wifi';
 import { api, ApiChyba } from '../../api';
 import { useLive } from '../../hooks/useLive';
+import { datumCas } from '../../lib/format';
 import { Button, ConfirmDialog, Dialog } from '../../ui';
 
 const CHYBI = '—';
@@ -23,11 +24,6 @@ function popisKlice(klic: string) {
 
 function errorMessage(error: unknown, fallback: string) {
   return error instanceof ApiChyba ? error.message : fallback;
-}
-
-function formatTime(value: string) {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? 'Neznámý čas' : date.toLocaleString('cs-CZ');
 }
 
 function useResource<T>(id: string, read: (id: string, signal: AbortSignal) => Promise<T>, timeoutMs?: number) {
@@ -208,7 +204,7 @@ export function DiagnosticsPanel({ id, mac }: { id: string; mac?: string }) {
   const cislo = (n: number | null | undefined, jednotka: string) => (n == null ? CHYBI : `${cz(n)}${jednotka}`);
   const rows: [string, string][] = [
     ['Spojení', stav],
-    ['Poslední kontakt', posledni ? formatTime(posledni) : CHYBI],
+    ['Poslední kontakt', posledni ? datumCas(posledni) : CHYBI],
     ['Poslední známá verze firmwaru', spojeni?.fw || data?.firmware_verze || CHYBI],
     ['Signál Wi-Fi', cislo(zive?.rssi, ' dBm')],
     ['Adresa v síti', zive?.ip || CHYBI],
@@ -217,14 +213,14 @@ export function DiagnosticsPanel({ id, mac }: { id: string; mac?: string }) {
     ['Doba běhu', zive?.uptime_s == null ? CHYBI : dobaBehu(zive.uptime_s)],
     ['Průměrná odezva', cislo(data?.prumerna_odezva_ms, ' ms')],
     ['Rozhovory dnes', cislo(data?.rozhovoru_dnes, '')],
-    ['Poslední restart', data?.posledni_restart ? formatTime(data.posledni_restart) : CHYBI],
+    ['Poslední restart', data?.posledni_restart ? datumCas(data.posledni_restart) : CHYBI],
   ];
   return (
     <div className="space-y-4">
       {ota && typeof ota.ok === 'boolean' && (
         <div className="space-y-1 border-b border-border pb-3" role="status">
           <h3 className="font-semibold">{hlaseniAktualizace(ota.ok)}</h3>
-          <time className="text-sm text-text-muted" dateTime={ota.cas}>{formatTime(ota.cas)}</time>
+          <time className="text-sm text-text-muted" dateTime={ota.cas}>{datumCas(ota.cas)}</time>
           <p>Po novém připojení medvídka ověřte verzi firmwaru.</p>
         </div>
       )}
@@ -246,7 +242,7 @@ export function DiagnosticsPanel({ id, mac }: { id: string; mac?: string }) {
           <ul className="space-y-3">
             {data.posledni_chyby.map((entry, index) => (
               <li key={index}>
-                <time dateTime={entry.cas} className="block text-sm text-text-muted">{formatTime(entry.cas)}</time>
+                <time dateTime={entry.cas} className="block text-sm text-text-muted">{datumCas(entry.cas)}</time>
                 {entry.zprava}
               </li>
             ))}

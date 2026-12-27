@@ -4,6 +4,7 @@
  */
 import { JAZYK_POPIS, KROKY_DYCHANI, krokyPro, KROK_POPIS, type Jazyk, type Krok } from '@shared/protokol';
 import type { KrokCas } from '@shared/vysetreni';
+import { jenCas } from '../lib/format';
 import type { Tone } from '../ui';
 
 export { KROK_POPIS };
@@ -39,11 +40,8 @@ export function casKroku(osa: readonly KrokCas[], krok: Krok): string | null {
   return null;
 }
 
-const hodiny = new Intl.DateTimeFormat('cs-CZ', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
 export function casSekundy(iso: string | null | undefined): string {
-  if (!iso) return '';
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '' : hodiny.format(d);
+  return iso ? jenCas(iso) : '';
 }
 
 /** „Vpich 10:42:15, Hotovo 10:43:02“ */

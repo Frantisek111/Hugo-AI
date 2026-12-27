@@ -2,7 +2,7 @@
 import { PROCEDURA_POPIS, type Procedura } from '@shared/schema';
 import { UROVEN_PORADI, type DnesKarta, type SouhrnDne, type Upozorneni, type Uroven } from '@shared/udalosti';
 import { textUpozorneni } from '../../alerts/text';
-import { sklonuj } from '../../lib/format';
+import { dlouheDatum, jenCas, sklonuj } from '../../lib/format';
 
 export interface Moment {
   /** stabilní klíč pro React */
@@ -32,18 +32,16 @@ export function textMomentu(moment: Moment): string {
 
 const stejnaVeta = (s: string) => s.toLocaleLowerCase('cs-CZ').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
-/** "HH:MM:SS" v místním čase. Přijme ISO čas i hotové "8:05"; neznámý tvar vrátí beze změny. */
+/** Čas oddělení. Souhrn může místo ISO okamžiku obsahovat už jen hodiny, např. "8:05". */
 export function casKlic(cas: string): string {
-  const hodiny = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(cas.trim());
+  if (typeof cas !== 'string') return '';
+  const hodiny = /^([01]?\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?$/.exec(cas.trim());
   if (hodiny) return `${hodiny[1]!.padStart(2, '0')}:${hodiny[2]}:${hodiny[3] ?? '00'}`;
-  const d = new Date(cas);
-  if (Number.isNaN(d.getTime())) return cas;
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+  return jenCas(cas);
 }
 
 /** Čas pro čtení: "09:05". */
-export const kratkyCas = (cas: string) => casKlic(cas).replace(/^(\d{2}:\d{2}):\d{2}$/, '$1');
+export const kratkyCas = (cas: string) => casKlic(cas).slice(0, 5) || '—';
 
 /**
  * Momenty ze souhrnu + všechna upozornění karty. Souhrn píše model se zpožděním (a může něco vynechat),
@@ -135,9 +133,7 @@ export function popisDitete(dite: DnesKarta['dite']): string {
 
 /** "Pátek 27. listopadu 2026" z klíče dne "2026-11-27". */
 export function nadpisDne(den: string): string {
-  const d = new Date(`${den}T12:00:00`);
-  if (Number.isNaN(d.getTime())) return den;
-  const s = d.toLocaleDateString('cs-CZ', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const s = dlouheDatum(den);
   return s.charAt(0).toLocaleUpperCase('cs-CZ') + s.slice(1);
 }
 

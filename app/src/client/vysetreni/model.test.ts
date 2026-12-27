@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bodu, casKroku, trvaniOsy, dalsiKrok, dychaniBezi, kodJazyka, krokyVysetreni, platnyKrok, stavKroku, stitekStrachu, strachTon, textCasoveOsy, zmenaStrachu } from './model';
+import { bodu, casKroku, casSekundy, trvaniOsy, dalsiKrok, dychaniBezi, kodJazyka, krokyVysetreni, platnyKrok, stavKroku, stitekStrachu, strachTon, textCasoveOsy, zmenaStrachu } from './model';
 
 const odber = krokyVysetreni('odber');
 
@@ -39,8 +39,8 @@ describe('kroky vyšetření', () => {
 
 describe('časová osa', () => {
   const osa = [
-    { krok: 'vpich' as const, cas: new Date(2026, 10, 28, 10, 42, 15).toISOString() },
-    { krok: 'hotovo' as const, cas: new Date(2026, 10, 28, 10, 43, 2).toISOString() },
+    { krok: 'vpich' as const, cas: '2026-11-28T10:42:15+01:00' },
+    { krok: 'hotovo' as const, cas: '2026-11-28T10:43:02+01:00' },
   ];
   it('vezme poslední čas kroku', () => {
     expect(casKroku(osa, 'vpich')).toBe(osa[0].cas);
@@ -51,10 +51,24 @@ describe('časová osa', () => {
     expect(textCasoveOsy(osa)).toBe('Vpich 10:42:15, Hotovo 10:43:02');
     expect(textCasoveOsy([])).toBe('');
   });
+  it('použije stejný čas na kroku i v popisu osy po půlnoci', () => {
+    const cas = '2026-07-14T22:04:09Z';
+    expect(casSekundy(cas)).toBe('00:04:09');
+    expect(textCasoveOsy([{ krok: 'vpich', cas }, { krok: 'hotovo', cas: 'chyba' }])).toBe('Vpich 00:04:09');
+    expect(casSekundy(null)).toBe('');
+  });
   it('spočítá trvání', () => {
     expect(trvaniOsy(osa)).toBe('0:47');
     expect(trvaniOsy([osa[0]])).toBeNull();
     expect(trvaniOsy([osa[1], osa[0]])).toBeNull();
+  });
+  it('při opakované hodině počítá uplynulý čas z původních okamžiků', () => {
+    const opakovani = [
+      { krok: 'vpich' as const, cas: '2026-10-25T00:59:51Z' },
+      { krok: 'hotovo' as const, cas: '2026-10-25T01:00:02Z' },
+    ];
+    expect(textCasoveOsy(opakovani)).toBe('Vpich 02:59:51, Hotovo 02:00:02');
+    expect(trvaniOsy(opakovani)).toBe('0:11');
   });
 });
 

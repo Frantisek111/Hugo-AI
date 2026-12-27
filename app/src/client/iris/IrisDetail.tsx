@@ -3,6 +3,7 @@ import { Send } from 'lucide-react';
 import { PROCEDURA_POPIS, PROCEDURY } from '@shared/schema';
 import type { FhirStav, NavstevaFhir } from '@shared/iris';
 import { api, ApiChyba } from '../api';
+import { datumHistorie } from '../lib/format';
 import { Badge, Button, Card, type Tone, useToast } from '../ui';
 import { ProfilEditor } from './ProfilHugo';
 
@@ -15,7 +16,6 @@ function druhVysetreni(kod: string) {
   const typ = PROCEDURY.find((v) => v === kod);
   return typ ? PROCEDURA_POPIS[typ] : undefined;
 }
-const datum = new Intl.DateTimeFormat('cs-CZ', { day: 'numeric', month: 'numeric', year: 'numeric' });
 
 /** Štítek stavu zápisu návštěvy do FHIR; bez IRIS nic. */
 export function FhirStitek({ stav }: { stav: FhirStav | undefined }) {
@@ -59,7 +59,7 @@ function PredchoziNavstevy({ patient, navsteva }: { patient: string; navsteva: s
       {navstevy.map((n) => (
         <li key={n.encounter} className="border-l-4 border-border pl-3">
           <p className="font-medium">
-            {[n.datum ? datum.format(new Date(n.datum)) : 'Dříve', druhVysetreni(n.vysetreni)].filter(Boolean).join(' · ')}
+            {[n.datum ? datumHistorie(n.datum) || 'Neznámé datum' : 'Dříve', druhVysetreni(n.vysetreni)].filter(Boolean).join(' · ')}
             {n.strach_pred != null ? <span className="num ml-2 font-normal text-text-muted">strach {n.strach_pred} → {n.strach_po ?? '?'}</span> : null}
           </p>
           {n.souhrn ? <p className="mt-1 whitespace-pre-line text-sm text-text-muted [overflow-wrap:anywhere]">{n.souhrn}</p> : null}
