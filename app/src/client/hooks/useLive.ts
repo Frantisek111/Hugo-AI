@@ -9,10 +9,15 @@
  */
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import type { Device, Snapshot } from '@shared/schema';
+import { hlasiZamek, platnaZmena, platnySnimek } from './snimek';
 
 export type Spojeni = 'pripojuji' | 'pripojeno' | 'odpojeno';
 
 interface LiveState { snapshot: Snapshot | null; spojeni: Spojeni }
+
+export const BEZ_SPOJENI = 'Přivolání se tady nemusí zobrazit. Použijte náhradní postup oddělení.';
+export const vypadek = ({ snapshot, spojeni }: LiveState) =>
+  spojeni === 'odpojeno' || (spojeni === 'pripojuji' && snapshot !== null);
 
 let state: LiveState = { snapshot: null, spojeni: 'pripojuji' };
 const listeners = new Set<() => void>();
@@ -31,8 +36,8 @@ function attach(name: string) {
   const spojeni = source;
   spojeni.addEventListener(name, (ev) => {
     if (source !== spojeni || !prijimatUdalosti || (pristup === 'zamceno' && name !== 'upozorneni')) return;
-    let data: unknown;
-    try { data = JSON.parse((ev as MessageEvent).data); } catch { return; }
+    const data = precist(ev);
+    if (!platnaZmena(name, data)) return prerusit(spojeni);
     jePripojeno(spojeni);
     eventHandlers.get(name)?.forEach((h) => { if (source === spojeni) h(data); });
   });
@@ -45,12 +50,36 @@ function set(next: Partial<LiveState>) {
 
 let dalsiPokus: number | null = null;
 
+function precist(ev: Event): unknown {
+  try { return JSON.parse((ev as MessageEvent).data); } catch { return null; }
+}
+
+/** Po vadné zprávě už tomuto zdroji nevěříme. Další ping by jinak udržoval starý seznam živý. */
+function prerusit(spojeni: EventSource, zamek = false) {
+  if (source !== spojeni) return;
+  source = null;
+  prijimatUdalosti = false;
+  spojeni.close();
+  zastavitCasovace();
+  const pokus = window.setTimeout(() => {
+    if (dalsiPokus !== pokus) return;
+    dalsiPokus = null;
+    if (jeOdberatel()) connect();
+  }, 3000);
+  dalsiPokus = pokus;
+  const skryt = zamek && pristup === 'plny';
+  if (skryt) pristup = 'zamceno';
+  set({ spojeni: 'odpojeno', ...(skryt && { snapshot: null }) });
+  naKonecSpojeni?.(skryt);
+}
+
 /**
  * Server posílá událost „ping“ každých 15 s. Spojení, které umře potichu (tablet vypadne z Wi-Fi),
  * prohlížeč neohlásí, takže po takovém tichu ho sami zahodíme: jinak by obrazovka dál hlásila
  * „Server připojen“ a nová naléhavá upozornění by nechodila.
  */
 const TICHO_MS = 35_000;
+const PRVNI_SNIMEK_MS = 15_000;
 let hlidac: number | null = null;
 
 function zastavitCasovace() {
@@ -70,11 +99,11 @@ function ziva(spojeni: EventSource) {
     set({ spojeni: 'odpojeno' });
     naKonecSpojeni?.();
     if (jeOdberatel()) connect();
-  }, TICHO_MS);
+  }, prijimatUdalosti ? TICHO_MS : PRVNI_SNIMEK_MS);
   hlidac = casovac;
 }
 
-/** Ping patří jen k už ověřenému snímku. Bez něj se po 35 s pokusíme znovu spojit. */
+/** Ping patří jen k už ověřenému snímku. Neprodlouží čekání na první snímek. */
 function jePripojeno(spojeni: EventSource) {
   if (source === spojeni && prijimatUdalosti) ziva(spojeni);
 }
@@ -89,57 +118,47 @@ function connect() {
   spojeni.addEventListener('ping', () => jePripojeno(spojeni));
   spojeni.addEventListener('snapshot', (ev) => {
     if (source !== spojeni) return;
-    try {
-      const snapshot = JSON.parse((ev as MessageEvent).data) as Snapshot;
-      if (snapshot.zamceno) pristup = 'zamceno';
-      prijimatUdalosti = pristup === 'plny' || snapshot.zamceno === true;
-      if (!prijimatUdalosti) {
-        // Po návratu sítě se server o místním zámku ještě nemusel dozvědět.
-        if (overitZamek) naKonecSpojeni?.();
-        overitZamek = false;
-        return;
-      }
-      overitZamek = true;
-      ziva(spojeni);
-      set({ snapshot, spojeni: 'pripojeno' });
-    } catch {
-      /* poškozená zpráva – počkáme na další */
+    const snapshot = precist(ev);
+    if (!platnySnimek(snapshot)) return prerusit(spojeni, hlasiZamek(snapshot));
+    if (snapshot.zamceno) pristup = 'zamceno';
+    if (pristup !== 'plny' && !snapshot.zamceno) {
+      // Po návratu sítě se server o místním zámku ještě nemusel dozvědět.
+      prijimatUdalosti = false;
+      if (state.spojeni === 'pripojeno') set({ spojeni: 'pripojuji' });
+      if (overitZamek) naKonecSpojeni?.();
+      overitZamek = false;
+      return;
     }
+    prijimatUdalosti = true;
+    overitZamek = true;
+    ziva(spojeni);
+    set({ snapshot, spojeni: 'pripojeno' });
   });
   attached.clear();
+  // Telefon používá pro zobrazení přivolání celý snímek, výpadek musí poznat i z jednotlivé zprávy.
+  attach('upozorneni');
   for (const name of eventHandlers.keys()) attach(name);
   // Samo připojení nepotvrzuje starý seznam volných medvídků. Počkáme na nový snímek.
   spojeni.onopen = () => {
-    if (source === spojeni && !prijimatUdalosti && state.spojeni === 'odpojeno') set({ spojeni: 'pripojuji' });
+    if (source === spojeni && !prijimatUdalosti && state.snapshot && state.spojeni === 'odpojeno') set({ spojeni: 'pripojuji' });
   };
   spojeni.onerror = () => {
     if (source !== spojeni) return;
     prijimatUdalosti = false;
     overitZamek = true;
-    if (spojeni.readyState === EventSource.CLOSED) {
-      // prohlížeč se už nepokusí znovu: zahodíme spojení a zkusíme to sami za 3 s
-      source = null;
-      zastavitCasovace();
-      const pokus = window.setTimeout(() => {
-        if (dalsiPokus !== pokus) return;
-        dalsiPokus = null;
-        if (jeOdberatel()) connect();
-      }, 3000);
-      dalsiPokus = pokus;
-      set({ spojeni: 'odpojeno' });
-      // Server spojení odmítl (401: odhlášen nebo deaktivován) nebo spadl: zeptáme se na stav účtu a zkusíme to znovu
-      naKonecSpojeni?.();
-      return;
-    }
+    if (spojeni.readyState === EventSource.CLOSED) return prerusit(spojeni);
     // spojení se zrovna rozpadlo: ověříme, jestli je uživatel pořád přihlášený (deaktivace končí relaci hned)
-    if (state.spojeni === 'pripojeno') set({ spojeni: 'pripojuji' });
+    if (state.spojeni === 'pripojeno') {
+      ziva(spojeni);
+      set({ spojeni: 'pripojuji' });
+    } else if (!state.snapshot) set({ spojeni: 'odpojeno' });
     naKonecSpojeni?.();
   };
 }
 
 /** Při výpadku nebo nesouladu zámku ověří účet přístup u serveru (ucty/ucet.ts). */
-let naKonecSpojeni: (() => void) | null = null;
-export function nastavitNaKonecSpojeni(fn: (() => void) | null): void {
+let naKonecSpojeni: ((zamceno?: boolean) => void) | null = null;
+export function nastavitNaKonecSpojeni(fn: typeof naKonecSpojeni): void {
   naKonecSpojeni = fn;
 }
 
@@ -151,6 +170,12 @@ const jeOdberatel = () => listeners.size > 0 || [...eventHandlers.values()].some
  */
 export function resetLive(novyPristup: Pristup = 'plny'): void {
   pristup = novyPristup;
+  prijimatUdalosti = false;
+  // Kontrola účtu po neplatném snímku nesmí roztočit okamžité pokusy o nové připojení.
+  if (dalsiPokus !== null && pristup !== 'odhlasen') {
+    set({ snapshot: null, spojeni: 'odpojeno' });
+    return;
+  }
   const stare = source;
   source = null;
   stare?.close();

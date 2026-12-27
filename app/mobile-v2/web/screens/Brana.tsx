@@ -5,8 +5,8 @@
  */
 import { useEffect, useId, useLayoutEffect, useState, type ReactNode } from 'react';
 import { Eye, EyeOff, LockKeyhole, Server } from 'lucide-react';
-import { OsobniCislo } from '@shared/ucty';
-import { useLive } from '@client/hooks/useLive';
+import { PrihlasovaciCislo } from '@shared/ucty';
+import { BEZ_SPOJENI, useLive, vypadek } from '@client/hooks/useLive';
 import { snapshotRekl, textChyby, ucet, ulozeneCislo, useObnoveniUctu, useUcet } from '@client/ucty/ucet';
 import { nativni } from '../lib/native';
 import { UpozorneniProvider, useUpozorneni } from '../lib/upozorneni';
@@ -65,19 +65,23 @@ function PrihlaseniForm({ tlacitko = 'Přihlásit' }: { tlacitko?: string }) {
   const idC = useId();
   const idH = useId();
   const [cislo, setCislo] = useState(ulozeneCislo);
+  const [chybaCisla, setChybaCisla] = useState<string>();
   const [heslo, setHeslo] = useState('');
   const [chyba, setChyba] = useState<string>();
   const [busy, setBusy] = useState(false);
 
   async function odeslat() {
-    if (!OsobniCislo.safeParse(cislo).success || !heslo) {
-      setChyba('Zadejte osobní číslo a heslo.');
+    if (busy) return;
+    const vstup = PrihlasovaciCislo.safeParse(cislo);
+    if (!vstup.success || !heslo) {
+      setChybaCisla(vstup.success ? undefined : vstup.error.issues[0].message);
+      setChyba(vstup.success ? 'Zadejte heslo.' : undefined);
       return;
     }
     setChyba(undefined);
     setBusy(true);
     try {
-      await ucet.prihlasit(cislo, heslo);
+      await ucet.prihlasit(vstup.data, heslo);
     } catch (e) {
       setHeslo('');
       setChyba(textChyby(e, 'Přihlášení se nepodařilo. Zkuste to znovu.'));
@@ -88,8 +92,9 @@ function PrihlaseniForm({ tlacitko = 'Přihlásit' }: { tlacitko?: string }) {
   return (
     <form onSubmit={(e) => { e.preventDefault(); void odeslat(); }}>
       {oznameni ? <p className="pruh prosba" role="status">{oznameni}</p> : null}
-      <Pole nazev="Osobní číslo" htmlFor={idC}>
-        <input id={idC} className="vstup" value={cislo} onChange={(e) => setCislo(e.target.value)} autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={30} autoFocus={!cislo} />
+      <Pole nazev="Osobní číslo" htmlFor={idC} chyba={chybaCisla}>
+        <input id={idC} className="vstup" value={cislo} onChange={(e) => { setCislo(e.target.value); setChybaCisla(undefined); }}
+          aria-invalid={!!chybaCisla} autoComplete="username" autoCapitalize="none" spellCheck={false} autoFocus={!cislo} />
       </Pole>
       <Pole nazev="Heslo" htmlFor={idH} chyba={chyba}>
         <HesloVstup id={idH} hodnota={heslo} onZmena={setHeslo} autoComplete="current-password" autoFocus={Boolean(cislo)} />
@@ -170,7 +175,7 @@ function ZmenaHesla() {
 
 /* ------------------------------------------------------------------ zámek obrazovky */
 
-function Zamek() {
+function Zamek({ bezSpojeni = false }: { bezSpojeni?: boolean }) {
   const { uzivatel } = useUcet();
   const maPin = uzivatel?.ma_pin ?? false;
   const [rezim, setRezim] = useState<'pin' | 'heslo' | 'prepnout'>(maPin ? 'pin' : 'heslo');
@@ -198,6 +203,7 @@ function Zamek() {
         nadpis={rezim === 'prepnout' ? 'Jiný uživatel' : `Zamčeno, ${krestni}`}
         uvod={rezim === 'prepnout' ? 'Předchozí uživatel bude odhlášen.' : 'Po 15 minutách bez používání se aplikace zamkne, ať údaje o dětech nevidí nikdo cizí.'}
       >
+        {bezSpojeni && <p className="pruh spojeni" role="alert">{BEZ_SPOJENI}</p>}
         {rezim === 'pin' ? (
           <PinKlavesnice onHotovo={(pin) => void odemknout({ pin })} chyba={chyba} zaneprazdneno={busy} />
         ) : rezim === 'heslo' ? (
@@ -227,7 +233,7 @@ function Nacitani({ nedostupny }: { nedostupny: boolean }) {
   if (!nedostupny) return <Stranka nadpis="Ověřuji přihlášení…" />;
   return (
     <Stranka nadpis="Centrum neodpovídá" uvod="Ověřte, že je telefon na Wi-Fi oddělení a HUGO Centrum běží. Spojení zkoušíme obnovit automaticky.">
-      <p className="pruh prosba" role="alert">Přivolání se tady nemusí zobrazit. Použijte náhradní postup oddělení.</p>
+      <p className="pruh prosba" role="alert">{BEZ_SPOJENI}</p>
       <Tlacitko varianta="primarni" velke cele nacita={zkousim} onClick={znovu}>Zkusit znovu</Tlacitko>
       <CentrumRadek />
     </Stranka>
@@ -235,16 +241,22 @@ function Nacitani({ nedostupny }: { nedostupny: boolean }) {
 }
 
 function HlidacZamku({ children }: { children: ReactNode }) {
-  const { snapshot } = useLive();
+  const zive = useLive();
+  const { snapshot } = zive;
   const ucet = useUcet();
   const { privolani } = useUpozorneni();
   const zamceno = snapshot?.zamceno;
   // Zámek ze živého spojení platí už před vykreslením dalšího snímku.
   useLayoutEffect(() => snapshotRekl(zamceno), [zamceno]);
   // Při zámku zahodit i rozepsaný formulář a seznam pacientů. Přivolání práci jen přeruší.
-  if (ucet.zamceno) return privolani.length ? null : <Zamek />;
+  if (ucet.zamceno) return privolani.length ? null : <Zamek bezSpojeni={vypadek(zive)} />;
   if (zamceno) return null;
-  return <div hidden={privolani.length > 0}>{children}</div>;
+  return (
+    <div hidden={privolani.length > 0}>
+      {vypadek(zive) && <div className="pruh spojeni" role="alert" style={{ margin: 'calc(var(--safe-t) + 0.75rem) 1rem 0' }}>{BEZ_SPOJENI}</div>}
+      {children}
+    </div>
+  );
 }
 
 export function Brana({ children, nadZamkem }: { children: ReactNode; nadZamkem: ReactNode }) {

@@ -10,7 +10,7 @@ import type { Device } from '@shared/schema';
 import { ikonaKomponenta, textUpozorneni } from '@client/alerts/text';
 import { jakDlouho, mimoNavstevu, popisMedvidka } from '@client/alerts/privolani';
 import { BEZ_ZVUKU, zapnoutZvuk } from '@client/alerts/zvuk';
-import { useLive } from '@client/hooks/useLive';
+import { BEZ_SPOJENI, useLive, vypadek } from '@client/hooks/useLive';
 import { textChyby, ucet, useUcet } from '@client/ucty/ucet';
 import { nativni } from '../lib/native';
 import { hhmm, let_, useTed, useZpet } from '../lib/stav';
@@ -30,7 +30,8 @@ function dite(d: Pick<Device, 'CHILD_NAME' | 'CHILD_AGE'> | null | undefined): s
 
 export function Volani() {
   const { privolani, zvuk, jduTam } = useUpozorneni();
-  const { snapshot } = useLive();
+  const zive = useLive();
+  const { snapshot } = zive;
   const { zamceno, uzivatel } = useUcet();
   const ted = useTed();
   const [vybrane, setVybrane] = useState<string | null>(null);
@@ -148,6 +149,7 @@ export function Volani() {
           </>
         )}
         {u.eskalovano ? <p style={{ fontWeight: 800 }}>{mimoNavstevu(u) ? 'Upozornění zatím nikdo nepřevzal. Vidí ho i správce a ostatní oddělení.' : 'Nikdo zatím nejde. Přivolání teď vidí i správce a ostatní oddělení.'}</p> : null}
+        {vypadek(zive) && <p role="alert" style={{ fontWeight: 600 }}>Poslední známý stav. {BEZ_SPOJENI}</p>}
         {zvuk !== 'pripraven' ? (
           <p style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', fontWeight: 600 }}>
             <VolumeX aria-hidden size={20} />
@@ -308,10 +310,10 @@ function ProsbaPruh({ u, zarizeni, onVyresit }: { u: Upozorneni; zarizeni?: Devi
   );
 }
 
-/** Prosby dětí, přivolání „na cestě“, výpadek spojení a zablokovaný zvuk. Nahoře na každé hlavní obrazovce. */
+/** Prosby dětí, přivolání „na cestě“ a zablokovaný zvuk. Nahoře na každé hlavní obrazovce. */
 export function Pruhy() {
   const { probihajici, prosby, zvuk, privolani } = useUpozorneni();
-  const { snapshot, spojeni } = useLive();
+  const { snapshot } = useLive();
   const { zamceno } = useUcet();
   const [vyresitId, setVyresit] = useState<string | null>(null);
   const vyresit = !zamceno && vyresitId
@@ -319,16 +321,11 @@ export function Pruhy() {
     : null;
   useEffect(() => { if (!vyresit) setVyresit(null); }, [vyresit]);
   const zarizeni = (id: string) => (zamceno ? undefined : snapshot?.zarizeni.find((d) => d.id === id));
-  const nic = probihajici.length === 0 && prosby.length === 0 && spojeni === 'pripojeno' && zvuk === 'pripraven';
+  const nic = probihajici.length === 0 && prosby.length === 0 && zvuk === 'pripraven';
   if (nic) return <VyreseniList u={vyresit} onZavrit={() => setVyresit(null)} />;
 
   return (
     <div className="pruhy">
-      {spojeni === 'odpojeno' ? (
-        <div className="pruh spojeni" role="alert">
-          <span>Centrum je nedostupné. Přivolání teď nepřijdou, dokud se spojení neobnoví.</span>
-        </div>
-      ) : null}
       {zvuk !== 'pripraven' && privolani.length === 0 ? (
         <div className="pruh zvuk" role="status">
           <VolumeX aria-hidden />

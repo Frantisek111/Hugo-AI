@@ -5,6 +5,7 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.Context;
 import android.content.Intent;
 import android.media.AudioAttributes;
 import android.media.RingtoneManager;
@@ -13,45 +14,105 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
+import cz.hugo.centrum.WebCallState.Session;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicReference;
 
 public final class VolaniService extends Service {
     private static final String LINK = "hugo-spojeni";
     private static final String NORMAL = "hugo-privolani";
     private static final String URGENT = "hugo-nalehave";
     private static final int LINK_ID = 3501, CALL_ID = 3502;
+    private static final Executor CLEANUP = Executors.newSingleThreadExecutor(
+        task -> new Thread(task, "hugo-nurse-calls-close"));
     static volatile boolean running;
-    private static volatile boolean visible;
     private static VolaniService instance;
-    private final AtomicBoolean stopping = new AtomicBoolean();
+    private boolean webReady;
+    private boolean stopping;
     private final Handler main = new Handler(Looper.getMainLooper());
     private NotificationManager notifications;
-    private volatile HttpURLConnection connection;
-    private Thread monitor;
+    private Session session;
+    private Monitor monitor;
+    private int pause = 800;
+    private boolean pripojeno;
+    private final Runnable reconnect = () -> {
+        Session current = syncSession();
+        if (current != null && monitor == null) connect(current);
+    };
     private Map<String, Integer> previous = Collections.emptyMap();
     private final Runnable repeat = new Runnable() {
         @Override public void run() {
-            if (visible || previous.isEmpty() || stopping.get()) return;
+            Session expected = session;
+            if (expected == null || syncSession() != expected || webReady || previous.isEmpty()) return;
             vibrate(isUrgent());
             main.postDelayed(this, 12_000);
         }
     };
 
-    static void setVisible(boolean foreground) {
-        visible = foreground;
-        if (instance == null) return;
-        instance.main.removeCallbacks(instance.repeat);
-        if (foreground) {
-            instance.notifications.cancel(CALL_ID);
-        } else if (!instance.previous.isEmpty()) {
-            instance.notifyCall();
-            instance.main.postDelayed(instance.repeat, 12_000);
+    static void signOut(Context context) {
+        if (instance != null) instance.stopMonitoring();
+        context.stopService(new Intent(context, VolaniService.class));
+    }
+
+    private void stopMonitoring() {
+        stopping = true;
+        clearSession();
+    }
+
+    private void clearSession() {
+        session = null;
+        webReady = false;
+        main.removeCallbacks(reconnect);
+        main.removeCallbacks(repeat);
+        previous = Collections.emptyMap();
+        notifications.cancel(CALL_ID);
+        if (monitor != null) monitor.close();
+        monitor = null;
+    }
+
+    // Jen na hlavním vlákně. Ověření předchází i opakování a doručení zpráv z fronty.
+    private Session syncSession() {
+        if (stopping) return null;
+        String origin = ServerAddress.read(this);
+        String cookie = origin.isEmpty() ? "" : ServerAddress.sessionCookie(origin);
+        Session current = Session.select(session, origin, cookie);
+        if (current == null) {
+            stopMonitoring();
+            stopSelf();
+        } else if (current != session) {
+            clearSession();
+            spojeni(false);
+            session = current;
+            pause = 800;
+            connect(current);
+        }
+        return current;
+    }
+
+    // Opakovaná kontrola stránky nesmí znovu zvonit ani odsunout vibraci o dalších 12 s.
+    static void setWebReady(String origin, String cookie, boolean ready) {
+        VolaniService s = instance;
+        if (s == null) return;
+        Session current = s.syncSession();
+        if (current == null) return;
+        ready = ready && current.matches(origin, cookie);
+        if (s.webReady == ready) return;
+        s.webReady = ready;
+        s.main.removeCallbacks(s.repeat);
+        if (ready) {
+            s.notifications.cancel(CALL_ID);
+        } else {
+            if (!s.previous.isEmpty()) {
+                s.notifyCall();
+                s.main.postDelayed(s.repeat, 12_000);
+            }
         }
     }
 
@@ -76,56 +137,103 @@ public final class VolaniService extends Service {
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
-        if (monitor != null) return START_NOT_STICKY;
-        Notification persistent = new Notification.Builder(this, LINK).setSmallIcon(R.drawable.hugo_notification)
-            .setContentTitle(getString(R.string.app_name)).setContentText("Sledování přivolání na oddělení je zapnuté.")
-            .setContentIntent(openApp()).setOngoing(true).setShowWhen(false).build();
-        startForeground(LINK_ID, persistent);
-        String origin = ServerAddress.read(this);
-        if (origin.isEmpty()) {
-            stopSelf();
-            return START_NOT_STICKY;
-        }
-        monitor = new Thread(() -> watch(origin), "hugo-nurse-calls");
-        monitor.start();
+        startForeground(LINK_ID, persistent(pripojeno));
+        syncSession();
         return START_NOT_STICKY;
     }
 
-    private void watch(String origin) {
-        int pause = 800;
-        while (!stopping.get() && !Thread.currentThread().isInterrupted()) {
-            if (!origin.equals(ServerAddress.read(this))) break;
-            String cookie = ServerAddress.sessionCookie(origin);
-            if (cookie.isEmpty()) break;
+    private Notification persistent(boolean ok) {
+        return new Notification.Builder(this, LINK).setSmallIcon(R.drawable.hugo_notification)
+            .setContentTitle(ok ? "Hlídám přivolání" : "Připojuji se k centru")
+            .setContentText(ok ? "Telefon je připojený k Centru." : "Čekám na spojení s Centrem.")
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setContentIntent(openApp()).setOngoing(true).setShowWhen(false).build();
+    }
+
+    private void spojeni(boolean ok) {
+        if (pripojeno == ok) return;
+        pripojeno = ok;
+        notifications.notify(LINK_ID, persistent(ok));
+    }
+
+    private void connect(Session current) {
+        monitor = new Monitor(current);
+        // Centrum posílá snímek ihned. Ani průběžná data nesmí prodloužit čekání za první ping.
+        main.postDelayed(monitor.initialTimeout, 15_000);
+        monitor.start();
+    }
+
+    private static void disconnect(HttpURLConnection current) {
+        if (current == null) return;
+        try {
+            current.disconnect();
+        } catch (RuntimeException ignored) {
+            // Chyba při uzavření starého spojení nesmí zastavit hlídání.
+        }
+    }
+
+    // Každý pokus vlastní jen své spojení. Zprávy předchozího účtu se ve frontě zahodí.
+    private final class Monitor extends Thread {
+        private final Session source;
+        private final AtomicReference<HttpURLConnection> connection = new AtomicReference<>();
+        private final Runnable initialTimeout = this::close;
+        private volatile boolean closed;
+
+        Monitor(Session source) {
+            super("hugo-nurse-calls");
+            this.source = source;
+        }
+
+        private void postUpdate(Runnable update) {
+            main.post(() -> source.deliver(syncSession(), update));
+        }
+
+        void close() {
+            main.removeCallbacks(initialTimeout);
+            closed = true;
+            interrupt();
+            // Spojení převezme buď úklidové vlákno, nebo samotný Monitor ve finally.
+            HttpURLConnection current = connection.getAndSet(null);
+            if (current != null) CLEANUP.execute(() -> disconnect(current));
+        }
+
+        @Override public void run() {
+            int status = 0;
             try {
+                String origin = source.origin;
+                if (closed || isInterrupted() || !origin.equals(ServerAddress.read(VolaniService.this))
+                    || !source.matches(origin, ServerAddress.sessionCookie(origin))) return;
                 HttpURLConnection current = ServerAddress.request(origin, ServerAddress.EVENTS, 35_000);
-                connection = current;
+                connection.set(current);
+                if (closed || isInterrupted()) return;
                 current.setRequestProperty("Accept", "text/event-stream");
-                current.setRequestProperty("Cookie", cookie);
-                int status = current.getResponseCode();
-                if (status == 401 || status == 403) break;
+                current.setRequestProperty("Cookie", source.cookie);
+                status = current.getResponseCode();
                 String type = current.getContentType();
                 if (status == 200 && type != null && type.startsWith("text/event-stream")) {
-                    pause = 800;
                     try (BufferedReader reader = new BufferedReader(new InputStreamReader(current.getInputStream(), StandardCharsets.UTF_8))) {
-                        new AlertStream().listen(reader, calls -> main.post(() -> publish(calls)));
+                        new AlertStream().listen(reader, calls -> postUpdate(() -> publish(calls)));
                     }
                 }
             } catch (Exception networkChanged) {
-                // Po výpadku znovu načteme autorizovaný snapshot, nikdy neukládáme údaje dítěte.
+                // Při výpadku stejné relace zachováme připomínky do nového snímku.
             } finally {
-                HttpURLConnection current = connection;
-                connection = null;
-                if (current != null) current.disconnect();
-            }
-            try {
-                Thread.sleep(pause);
-                pause = Math.min(10_000, pause * 2);
-            } catch (InterruptedException finish) {
-                Thread.currentThread().interrupt();
+                boolean denied = status == 401 || status == 403;
+                postUpdate(() -> {
+                    main.removeCallbacks(initialTimeout);
+                    monitor = null;
+                    spojeni(false);
+                    if (denied) {
+                        stopMonitoring();
+                        stopSelf();
+                        return;
+                    }
+                    main.postDelayed(reconnect, pause);
+                    pause = Math.min(10_000, pause * 2);
+                });
+                disconnect(connection.getAndSet(null));
             }
         }
-        if (!stopping.get()) main.post(this::stopSelf);
     }
 
     private PendingIntent openApp() {
@@ -134,17 +242,23 @@ public final class VolaniService extends Service {
     }
 
     private void publish(Map<String, Integer> calls) {
-        if (stopping.get()) return;
+        if (monitor == null || monitor.closed) return;
+        // První zpráva od AlertStream je vždy celý ověřený snímek.
+        if (!pripojeno) {
+            main.removeCallbacks(monitor.initialTimeout);
+            pause = 800;
+            spojeni(true);
+        }
         boolean newlyUrgent = calls.entrySet().stream().anyMatch(entry ->
             entry.getValue() > previous.getOrDefault(entry.getKey(), 0));
         previous = calls;
-        if (calls.isEmpty() || visible) {
+        if (calls.isEmpty() || webReady) {
             notifications.cancel(CALL_ID);
             main.removeCallbacks(repeat);
         }
         if (!newlyUrgent) return;
         vibrate(isUrgent());
-        if (!visible) {
+        if (!webReady) {
             notifyCall();
             main.removeCallbacks(repeat);
             main.postDelayed(repeat, 12_000);
@@ -173,12 +287,8 @@ public final class VolaniService extends Service {
     }
 
     @Override public void onDestroy() {
-        stopping.set(true);
-        HttpURLConnection current = connection;
-        if (current != null) current.disconnect();
-        if (monitor != null) monitor.interrupt();
+        stopMonitoring();
         main.removeCallbacksAndMessages(null);
-        notifications.cancel(CALL_ID);
         stopForeground(STOP_FOREGROUND_REMOVE);
         instance = null;
         running = false;

@@ -42,6 +42,7 @@ beforeEach(async () => {
   });
   live = await import('../hooks/useLive');
   vi.spyOn(live, 'resetLive');
+  vi.spyOn(live, 'nastavitNaKonecSpojeni');
   ({ api } = await import('../api'));
   klient = await import('./ucet');
   vi.spyOn(api.ucet, 'stav').mockResolvedValueOnce(stav('A'));
@@ -138,12 +139,13 @@ describe('platnost odpovědí účtu', () => {
     expect(klient.useUcet().uzivatel?.id).toBe('B');
   });
 
-  it.each(['snapshot', '423', '401'])('%s má přednost před dosud nevyřízeným dotazem', async (signal) => {
+  it.each(['snapshot', 'neúplný zamčený snímek', '423', '401'])('%s má přednost před dosud nevyřízeným dotazem', async (signal) => {
     const stare = odlozit<UcetStav>();
     const nove = odlozit<UcetStav>();
     vi.mocked(api.ucet.stav).mockReturnValueOnce(stare.slib).mockReturnValueOnce(nove.slib);
     const prvni = klient.obnovitUcet();
     if (signal === 'snapshot') klient.snapshotRekl(true);
+    else if (signal === 'neúplný zamčený snímek') vi.mocked(live.nastavitNaKonecSpojeni).mock.calls.at(-1)![0]!(true);
     else {
       vi.mocked(fetch).mockResolvedValueOnce(Response.json({ chyba: 'Odmítnuto' }, { status: Number(signal) }));
       await expect(api.stav()).rejects.toMatchObject({ status: Number(signal) });

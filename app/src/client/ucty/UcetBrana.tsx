@@ -1,6 +1,6 @@
 import { Fragment, useLayoutEffect, useState, type ReactNode } from 'react';
 import { LogIn, ShieldCheck } from 'lucide-react';
-import { OsobniCislo, PrvniSpravce } from '@shared/ucty';
+import { PrihlasovaciCislo, PrvniSpravce } from '@shared/ucty';
 import { useLive } from '../hooks/useLive';
 import { Banner, Button, Field, SkeletonRows, TextInput } from '../ui';
 import { HesloPole, Stranka, chybyPoli } from './prvky';
@@ -68,19 +68,23 @@ function PrvniSpravceObrazovka() {
 function PrihlaseniObrazovka() {
   const { oznameni } = useUcet();
   const [cislo, setCislo] = useState(ulozeneCislo);
+  const [chybaCisla, setChybaCisla] = useState<string>();
   const [heslo, setHeslo] = useState('');
   const [chyba, setChyba] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
 
   async function odeslat() {
-    if (!OsobniCislo.safeParse(cislo).success || !heslo) {
-      setChyba('Zadejte osobní číslo a heslo.');
+    if (busy) return;
+    const vstup = PrihlasovaciCislo.safeParse(cislo);
+    if (!vstup.success || !heslo) {
+      setChybaCisla(vstup.success ? undefined : vstup.error.issues[0].message);
+      setChyba(vstup.success ? 'Zadejte heslo.' : undefined);
       return;
     }
     setChyba(undefined);
     setBusy(true);
     try {
-      await ucet.prihlasit(cislo, heslo);
+      await ucet.prihlasit(vstup.data, heslo);
     } catch (e) {
       setHeslo('');
       setChyba(textChyby(e, 'Přihlášení se nepodařilo. Zkuste to znovu.'));
@@ -99,8 +103,9 @@ function PrihlaseniObrazovka() {
           void odeslat();
         }}
       >
-        <Field label="Osobní číslo">
-          <TextInput value={cislo} onChange={(e) => setCislo(e.target.value)} autoComplete="username" maxLength={30} spellCheck={false} autoFocus={!cislo} />
+        <Field label="Osobní číslo" error={chybaCisla}>
+          <TextInput value={cislo} onChange={(e) => { setCislo(e.target.value); setChybaCisla(undefined); }}
+            autoComplete="username" autoCapitalize="none" spellCheck={false} autoFocus={!cislo} />
         </Field>
         <HesloPole label="Heslo" value={heslo} onChange={setHeslo} autoComplete="current-password" autoFocus={Boolean(cislo)} />
         {chyba ? <p role="alert" className="font-medium text-danger-ink">{chyba}</p> : null}

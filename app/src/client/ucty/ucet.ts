@@ -266,7 +266,8 @@ function pripojitHlidani() {
     } else if (!state.stav.zamceno) skrytData();
     void obnovitUcet();
   });
-  nastavitNaKonecSpojeni(() => {
+  nastavitNaKonecSpojeni((zamceno) => {
+    if (zamceno) skrytData();
     if (state.stav?.uzivatel) poNavratu();
   });
 }

@@ -77,6 +77,13 @@ export const UcetStav = z.object({
 export type UcetStav = z.infer<typeof UcetStav>;
 
 const jmeno = z.string().trim().min(2, 'Zadejte jméno a příjmení').max(80);
+/** Starší účty mohou mít jiný tvar čísla. Při přihlášení kontrolujeme celou hodnotu po oříznutí mezer. */
+export const MAX_DELKA_PRIHLASOVACIHO_CISLA = 60;
+export const PrihlasovaciCislo = z.string().trim()
+  .min(1, 'Zadejte osobní číslo.')
+  .max(MAX_DELKA_PRIHLASOVACIHO_CISLA, `Osobní číslo může mít nejvýše ${MAX_DELKA_PRIHLASOVACIHO_CISLA} znaků.`);
+
+/** Pravidla pro založení nového účtu včetně prvního správce. */
 export const OsobniCislo = z.string().trim().regex(/^[A-Za-z0-9._-]{2,30}$/, 'Osobní číslo: 2–30 znaků, písmena, číslice, tečka, pomlčka');
 export const Heslo = z.string().min(8, 'Heslo musí mít aspoň 8 znaků').max(200);
 export const Pin = z.string().regex(/^\d{4}$/, 'PIN jsou 4 číslice');

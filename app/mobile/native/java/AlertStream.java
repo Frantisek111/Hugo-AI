@@ -3,7 +3,9 @@ package cz.hugo.centrum;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -14,12 +16,16 @@ final class AlertStream {
     private boolean locked;
 
     void listen(BufferedReader reader, Listener listener) throws IOException {
+        boolean initialized = false;
         String event = "";
         StringBuilder data = new StringBuilder();
         String line;
         while ((line = reader.readLine()) != null) {
             if (line.isEmpty()) {
+                if (event.isEmpty() && data.length() == 0) continue;
+                if (!initialized && !"snapshot".equals(event)) throw new IOException("Chybí úvodní snímek");
                 accept(event, data.toString(), listener);
+                initialized = true;
                 event = "";
                 data.setLength(0);
             } else if (line.startsWith("event:")) {
@@ -29,6 +35,7 @@ final class AlertStream {
                 data.append(line.substring(5)).append('\n');
             }
         }
+        if (!initialized) throw new IOException("Chybí úvodní snímek");
     }
 
     private void accept(String event, String data, Listener listener) throws IOException {
@@ -37,26 +44,58 @@ final class AlertStream {
             JSONObject object = new JSONObject(data);
             if ("snapshot".equals(event)) {
                 JSONArray alerts = object.getJSONArray("upozorneni");
-                locked = object.optBoolean("zamceno");
+                locked = flag(object, "zamceno", false);
+                Set<String> seen = new HashSet<>();
                 pending.clear();
-                for (int i = 0; i < alerts.length(); i++) ingest(alerts.getJSONObject(i));
+                for (int i = 0; i < alerts.length(); i++) {
+                    JSONObject alert = alerts.getJSONObject(i);
+                    String id = alertId(alert);
+                    if (!seen.add(id)) throw new IOException("Duplicitní upozornění");
+                    ingest(id, alert);
+                }
             } else {
-                ingest(object.getJSONObject("upozorneni"));
+                Object action = object.opt("akce");
+                if (!"nove".equals(action) && !"zmena".equals(action)) throw new IOException("Neplatná změna");
+                JSONObject alert = object.getJSONObject("upozorneni");
+                ingest(alertId(alert), alert);
             }
+            // Až po kontrole všech položek. Kopie chrání poslední úplný snímek i při další chybě.
             listener.changed(new HashMap<>(pending));
         } catch (JSONException malformed) {
             throw new IOException("Neplatná událost HUGO Centra");
         }
     }
 
-    private void ingest(JSONObject alert) throws JSONException {
-        String id = alert.getString("id");
-        String level = alert.optString("uroven");
+    private static String alertId(JSONObject alert) throws IOException {
+        Object id = alert.opt("id");
+        if (!(id instanceof String) || ((String) id).trim().isEmpty()) throw new IOException("Chybí ID upozornění");
+        return (String) id;
+    }
+
+    // Android u optBoolean převádí i text. Při vadných datech nesmíme zrušit čekající přivolání.
+    private static boolean flag(JSONObject object, String key, Boolean fallback) throws IOException {
+        if (fallback != null && !object.has(key)) return fallback;
+        Object value = object.opt(key);
+        if (!(value instanceof Boolean)) throw new IOException("Neplatný příznak upozornění");
+        return (Boolean) value;
+    }
+
+    private void ingest(String id, JSONObject alert) throws IOException {
+        Object level = alert.opt("uroven");
         boolean urgent = "nalehave".equals(level);
-        boolean escalated = alert.optBoolean("eskalovano");
-        boolean calls = alert.optBoolean("volat", urgent);
-        boolean soft = !locked && alert.optBoolean("prosba") && !urgent && !escalated;
-        if (calls && !soft && "nove".equals(alert.optString("stav"))) {
+        if (!urgent && !"info".equals(level) && !"dulezite".equals(level)) {
+            throw new IOException("Neplatná úroveň upozornění");
+        }
+        Object status = alert.opt("stav");
+        boolean ceka = "nove".equals(status);
+        if (!ceka && !"jde".equals(status) && !"prevzato".equals(status) && !"vyreseno".equals(status)) {
+            throw new IOException("Neplatný stav upozornění");
+        }
+        boolean escalated = flag(alert, "eskalovano", null);
+        boolean calls = flag(alert, "volat", urgent);
+        boolean prosba = flag(alert, "prosba", false);
+        boolean soft = !locked && prosba && !urgent && !escalated;
+        if (calls && !soft && ceka) {
             pending.put(id, escalated ? 3 : urgent ? 2 : 1);
         } else {
             pending.remove(id);

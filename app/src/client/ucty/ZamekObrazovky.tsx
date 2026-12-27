@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ArrowLeftRight, LockKeyhole, LockKeyholeOpen } from 'lucide-react';
-import { OsobniCislo, ROLE_POPIS } from '@shared/ucty';
-import { Button, Field, TextInput } from '../ui';
+import { PrihlasovaciCislo, ROLE_POPIS } from '@shared/ucty';
+import { BEZ_SPOJENI, useLive, vypadek } from '../hooks/useLive';
+import { Banner, Button, Field, TextInput } from '../ui';
 import { blokovatAplikaci } from '../ui/overlay';
 import { HesloPole, Stranka } from './prvky';
 import { textChyby, ucet, ulozeneCislo, useUcet } from './ucet';
@@ -12,6 +13,7 @@ import { textChyby, ucet, ulozeneCislo, useUcet } from './ucet';
  * Přivolání sestry se nad zámkem ukazuje a zvoní dál (PrivolaniOverlay leží nad ním, bez údajů o dítěti).
  */
 export function ZamekObrazovky() {
+  const zive = useLive();
   const { uzivatel } = useUcet();
   const [rezim, setRezim] = useState<'odemknout' | 'prepnout'>('odemknout');
   const koren = useRef<HTMLDivElement>(null);
@@ -39,6 +41,7 @@ export function ZamekObrazovky() {
         popis={rezim === 'odemknout' ? 'Po 15 minutách bez používání se obrazovka zamkne, ať údaje o dětech nevidí cizí lidé.' : 'Přihlaste se svým osobním číslem a heslem. Předchozí uživatel bude odhlášen.'}
       >
         <span id="zamek-nadpis" className="sr-only">Obrazovka je zamčená</span>
+        {vypadek(zive) && <Banner tone="warn">{BEZ_SPOJENI}</Banner>}
         {rezim === 'odemknout' ? <Odemknout onPrepnout={() => setRezim('prepnout')} /> : <Prepnout onZpet={() => setRezim('odemknout')} />}
       </Stranka>
     </div>
@@ -131,19 +134,23 @@ function Odemknout({ onPrepnout }: { onPrepnout: () => void }) {
 
 function Prepnout({ onZpet }: { onZpet: () => void }) {
   const [cislo, setCislo] = useState(ulozeneCislo);
+  const [chybaCisla, setChybaCisla] = useState<string>();
   const [heslo, setHeslo] = useState('');
   const [chyba, setChyba] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
 
   async function odeslat() {
-    if (!OsobniCislo.safeParse(cislo).success || !heslo) {
-      setChyba('Zadejte osobní číslo a heslo.');
+    if (busy) return;
+    const vstup = PrihlasovaciCislo.safeParse(cislo);
+    if (!vstup.success || !heslo) {
+      setChybaCisla(vstup.success ? undefined : vstup.error.issues[0].message);
+      setChyba(vstup.success ? 'Zadejte heslo.' : undefined);
       return;
     }
     setBusy(true);
     setChyba(undefined);
     try {
-      await ucet.prihlasit(cislo, heslo);
+      await ucet.prihlasit(vstup.data, heslo);
     } catch (e) {
       setHeslo('');
       setChyba(textChyby(e, 'Přihlášení se nepodařilo. Zkuste to znovu.'));
@@ -159,8 +166,9 @@ function Prepnout({ onZpet }: { onZpet: () => void }) {
         void odeslat();
       }}
     >
-      <Field label="Osobní číslo">
-        <TextInput value={cislo} onChange={(e) => setCislo(e.target.value)} autoComplete="username" maxLength={30} spellCheck={false} autoFocus />
+      <Field label="Osobní číslo" error={chybaCisla}>
+        <TextInput value={cislo} onChange={(e) => { setCislo(e.target.value); setChybaCisla(undefined); }}
+          autoComplete="username" autoCapitalize="none" spellCheck={false} autoFocus />
       </Field>
       <HesloPole label="Heslo" value={heslo} onChange={setHeslo} autoComplete="current-password" />
       {chyba ? <p role="alert" className="font-medium text-danger-ink">{chyba}</p> : null}

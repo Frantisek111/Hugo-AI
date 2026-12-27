@@ -10,7 +10,7 @@ import type { Snapshot } from '@shared/schema';
 import { useAlerts } from '../../alerts/AlertsProvider';
 import { PrivolaniOverlay } from '../../alerts/PrivolaniOverlay';
 import { mimoNavstevu, popisMedvidka } from '../../alerts/privolani';
-import { useLive } from '../../hooks/useLive';
+import { BEZ_SPOJENI, useLive, vypadek } from '../../hooks/useLive';
 import { useRole } from '../../hooks/useRole';
 import { detiText, pohledZarizeni } from '../../lib/zarizeni';
 import { useUcet } from '../../ucty/ucet';
@@ -45,7 +45,8 @@ function vychozi(snapshot: Snapshot, idcka: string[]): string {
 export default function PrezentaceScreen() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const { snapshot } = useLive();
+  const zive = useLive();
+  const { snapshot } = zive;
   const { vsechna, privolani, probihajici, prosby } = useAlerts();
   const [skrytePrevzeti, setSkrytePrevzeti] = useState<string>();
   const { zamceno } = useUcet();
@@ -148,6 +149,7 @@ export default function PrezentaceScreen() {
     return (
       <main id="aplikace" className="flex min-h-dvh items-center justify-center bg-bg p-4 text-text">
         <div className="flex w-full max-w-[52rem] flex-col gap-4">
+          {vypadek(zive) && <p role="alert" className="font-semibold text-danger-ink">{BEZ_SPOJENI}</p>}
           <KartaDole karta={prosba ? { typ: 'prosba', u: prosba, dalsich: prosby.length - 1 } : { typ: 'jde', u: mimo }} zarizeni={[]} />
           <Button size="lg" onClick={() => setSkrytePrevzeti(mimo.id)}>Zpět k prezentaci</Button>
         </div>
@@ -171,6 +173,7 @@ export default function PrezentaceScreen() {
             }}
             onZpet={ukoncit}
           >
+            {vypadek(zive) && <p role="alert" className="font-semibold text-danger-ink">{BEZ_SPOJENI}</p>}
             {privolani.length > 0 ? <KartaDole karta={kartaUpozorneni(vsechna, privolani, '', null)} zarizeni={snapshot?.zarizeni ?? []} /> : null}
           </Vyber>
         )}

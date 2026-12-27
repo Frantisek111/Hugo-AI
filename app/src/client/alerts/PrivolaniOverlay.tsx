@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { BellRing, Check, DoorOpen, HandHelping, Hand, VolumeX } from 'lucide-react';
 import type { Device } from '@shared/schema';
 import { UROVEN_POPIS, type Upozorneni } from '@shared/udalosti';
-import { useLive } from '../hooks/useLive';
+import { BEZ_SPOJENI, useLive, vypadek } from '../hooks/useLive';
 import { jenCas } from '../lib/format';
 import { textChyby, ucet, useUcet } from '../ucty/ucet';
 import { Badge, Button, Dialog, Field, TextInput, cn } from '../ui';
@@ -168,6 +168,7 @@ function KartaPrivolani({ u, prvni }: { u: Upozorneni; prvni: boolean }) {
  */
 export function PrivolaniOverlay() {
   const { privolani, zvuk } = useAlerts();
+  const zive = useLive();
   const koren = useRef<HTMLDivElement>(null);
   const otevreno = privolani.length > 0;
   const naleh = privolani.some((u) => u.uroven === 'nalehave' || u.eskalovano);
@@ -227,6 +228,7 @@ export function PrivolaniOverlay() {
             {privolani.some(mimoNavstevu) ? `Čeká na převzetí (${privolani.length})` : privolani.length === 1 ? 'Medvídek volá sestru' : `Medvídci volají sestru (${privolani.length})`}
           </h1>
         </div>
+        {vypadek(zive) && <p role="alert" className="font-semibold">Poslední známý stav. {BEZ_SPOJENI}</p>}
         {privolani.map((u, i) => (
           <KartaPrivolani key={`${u.id}:${mimoNavstevu(u)}`} u={u} prvni={i === 0} />
         ))}

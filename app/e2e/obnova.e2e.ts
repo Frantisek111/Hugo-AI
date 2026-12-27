@@ -87,8 +87,9 @@ for (const { nazev, url, modul } of varianty) {
 for (const url of ['/', telefon]) {
   const mobil = url === telefon;
   const nazev = mobil ? 'telefon' : 'počítač';
-  test(nazev + ' převezme přivolání od Androidu jen s živým spojením a funkčním zvukem', async ({ page }) => {
+  test(nazev + ' převezme přivolání od Androidu jen s živým spojením a funkčním zvukem', async ({ page }, info) => {
     await prihlasit(page);
+    if (mobil) await page.setViewportSize({ width: 320, height: 640 });
     await page.addInitScript(() => {
       class TichyVystup extends EventTarget {
         state = 'running';
@@ -108,6 +109,10 @@ for (const url of ['/', telefon]) {
             this.close();
             this.dispatchEvent(new Event('error'));
           }, { once: true });
+          window.addEventListener('zkusebni-vada', () => {
+            this.dispatchEvent(new MessageEvent('snapshot', { data: '{"upozorneni":null}' }));
+            this.dispatchEvent(new MessageEvent('ping', { data: '{}' }));
+          }, { once: true });
         }
       };
     });
@@ -123,6 +128,14 @@ for (const url of ['/', telefon]) {
     await page.evaluate(() => window.dispatchEvent(new Event('zkusebni-odpojeni')));
     await expect(priznak).toHaveCount(0);
     await expect(priznak).toHaveCount(1);
+    await page.evaluate(() => window.dispatchEvent(new Event('zkusebni-vada')));
+    const chybaSpojeni = page.getByRole('alert').filter({ hasText: varovani });
+    await expect(chybaSpojeni).toBeVisible();
+    await expect(priznak).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({ path: info.outputPath('neuplny-snimek.png') });
+    await expect(priznak).toHaveCount(1);
+    await expect(chybaSpojeni).toHaveCount(0);
   });
 
   test(nazev + ' při chybě celého rozhraní nabídne bezpečný návrat', async ({ page }) => {
