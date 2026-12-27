@@ -56,7 +56,7 @@ akce byly useknuté a texty radily klávesové zkratky. Teď:
 - **Najít centrum v síti** je jen v testovací aplikaci. Telefon využívá UDP `HUGO_DISCOVER` na portu 47800 a nabídne místní adresy ověřené na portu 5173.
 - **Oznámení Androidu** obsahují obecné výzvy. Jména, názvy zařízení, místnosti ani slova dítěte v nich nejsou. Naléhavé přivolání používá samostatný kanál, zvuk budíku a při dostupném oprávnění celoobrazovkové oznámení. Mírné prosby mají vlastní kanál **Prosba dítěte**.
 - **Most do stránky** (`window.HugoAndroid`): displej, hlídání přivolání hned po přihlášení (dřív až po kontrole cookie každých 1,8 s), barvy systémových lišt podle tématu, odezva pod prstem, stav a nastavení oznámení, návrat k ověření připojení.
-- Chyba spojení jako vlastní stránka ve vzhledu aplikace (*Zkusit znovu*, *Odhlásit z telefonu a obnovit připojení*) místo systémového dialogu.
+- Při chybě spojení zvolte **Zkusit znovu** nebo **Odhlásit z telefonu a obnovit připojení**. Když se ukončí proces WebView, nabídne telefon **Zkusit znovu** a **Odhlásit** i bez funkční stránky. Po odhlášení je třeba znovu ověřit adresu. Během výpadku postupujte podle pravidel oddělení.
 - **Adaptivní ikona** s pixelovým srdcem (plus jednobarevná pro tematické ikony Androidu 13+), stejná ikona oznámení a úvodní obrazovka Androidu 12+. Téma DayNight, takže WebView pozná tmavý režim telefonu.
 - Starší centrum bez složky `mobile-v2` nevadí: aplikace to pozná a otevře počítačové rozhraní jako verze 1.
 
@@ -83,5 +83,11 @@ Tato edice používá verzi 2.2 a kód 7. Obě edice mají stejné ID `cz.hugo.c
 Úspěšný příkaz vypíše SHA-256 a cestu k nepodepsané APK `android/hugo-release-XXXXXX/outputs/apk/release/app-release-unsigned.apk`. Ověřte údaje a soubor předejte k podpisu nemocnici podle společného postupu. Při chybě nic nepředávejte. Příkaz `npm run apk` vytváří ladicí verzi pro vývoj. Jen v oddělené testovací síti se smyšlenými údaji použijte `npm run apk -- --local-test`. Testovací aplikace má ID `cz.hugo.centrum.test` a označení **(test)**.
 
 Zkouška `node --test mobile-v2/tests/release.mjs` ze složky `app` ověřuje obě edice pomocí náhrad nástrojů. Skutečné sestavení, podpis a aktualizaci na telefonu je nutné ověřit zvlášť.
+
+### Přivolání při výpadku stránky
+
+Android přenechá přivolání a prosby viditelné stránce až po ověření přihlášení, adresy Centra, živých dat a spuštěného zvuku. Kontrola probíhá každých 1,8 sekundy i při použití počítačového rozhraní. Bez potvrzení do 5 sekund se obnoví systémová oznámení. Spojení služby Androidu musí být dál funkční. Zapnutý displej při vyšetření sám o sobě připravenost přivolání nepotvrzuje.
+
+V obou rozhraních ověřte i mírnou prosbu a naléhavé přivolání při načítání, po návratu z pozadí a při výpadku stránky. Na zamčeném telefonu smí být pouze obecná výzva. Při vyšetření ověřte také chování displeje nezávisle na tom, která část aplikace právě upozorňuje personál.
 
 Před pilotním provozem ověřte na stejné adrese přihlášení, mobilní rozhraní `/mobile-v2/web/`, živé spojení a [kontroly na skutečném zařízení](../mobile/README.md#kontroly-před-pilotním-provozem). Správa uživatelů, párování, firmware, IRIS a Profil pro Huga zůstávají na počítači.

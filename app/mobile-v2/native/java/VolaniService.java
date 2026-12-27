@@ -5,6 +5,7 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
 import android.media.AudioAttributes;
@@ -37,7 +38,7 @@ public final class VolaniService extends Service {
     private static final int TEAL = Color.rgb(101, 72, 199); // barva značky max
     private static final int RED = Color.rgb(184, 31, 53);
     static volatile boolean running;
-    private static volatile boolean visible;
+    private static volatile boolean webReady;
     private static VolaniService instance;
     private final AtomicBoolean stopping = new AtomicBoolean();
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -49,18 +50,27 @@ public final class VolaniService extends Service {
     private volatile boolean pripojeno;
     private final Runnable repeat = new Runnable() {
         @Override public void run() {
-            if (visible || previous.isEmpty() || stopping.get()) return;
+            if (webReady || previous.isEmpty() || stopping.get()) return;
             vibrate(isUrgent());
             main.postDelayed(this, 12_000);
         }
     };
 
-    static void setVisible(boolean foreground) {
-        visible = foreground;
+    static void signOut(Context context) {
+        // Při odhlášení znovu neohlašujeme přivolání předchozí relace.
+        if (instance != null) instance.stopping.set(true);
+        webReady = false;
+        context.stopService(new Intent(context, VolaniService.class));
+    }
+
+    // Opakovaná kontrola stránky nesmí znovu zvonit ani odsunout vibraci o dalších 12 s.
+    static void setWebReady(boolean ready) {
+        if (webReady == ready) return;
+        webReady = ready;
         VolaniService s = instance;
         if (s == null) return;
         s.main.removeCallbacks(s.repeat);
-        if (foreground) {
+        if (ready) {
             s.notifications.cancel(CALL_ID);
             s.notifications.cancel(PROSBA_ID);
         } else {
@@ -194,25 +204,25 @@ public final class VolaniService extends Service {
         previous = calls;
         prosby = requests;
 
-        if (calls.isEmpty() || visible) {
+        if (calls.isEmpty() || webReady) {
             notifications.cancel(CALL_ID);
             zobrazenePrivolani = "";
             main.removeCallbacks(repeat);
         }
-        if (requests.isEmpty() || visible) notifications.cancel(PROSBA_ID);
+        if (requests.isEmpty() || webReady) notifications.cancel(PROSBA_ID);
 
         if (newlyUrgent) {
             vibrate(isUrgent());
-            if (!visible) {
+            if (!webReady) {
                 notifyCall();
                 main.removeCallbacks(repeat);
                 main.postDelayed(repeat, 12_000);
             }
-        } else if (!calls.isEmpty() && !visible && !podpis(calls).equals(zobrazenePrivolani)) {
+        } else if (!calls.isEmpty() && !webReady && !podpis(calls).equals(zobrazenePrivolani)) {
             // jedno přivolání vyřešil někdo jiný: text se tiše obnoví, telefon znovu nezazvoní
             notifyCall(false);
         }
-        if (novaProsba && !visible) notifyProsba();
+        if (novaProsba && !webReady) notifyProsba();
     }
 
     private boolean isUrgent() {
@@ -284,6 +294,7 @@ public final class VolaniService extends Service {
         notifications.cancel(PROSBA_ID);
         stopForeground(STOP_FOREGROUND_REMOVE);
         instance = null;
+        webReady = false;
         running = false;
         super.onDestroy();
     }

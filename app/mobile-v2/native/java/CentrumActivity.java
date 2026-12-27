@@ -3,6 +3,7 @@ package cz.hugo.centrum;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
@@ -10,6 +11,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
@@ -18,6 +20,7 @@ import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -43,28 +46,79 @@ public final class CentrumActivity extends Activity {
     private FrameLayout root;
     private boolean visible;
     private boolean asked;
+    private AlertDialog connectionError;
     private boolean chceBdit;
     /** true = běží mobilní rozhraní s mostem; false = starší centrum, počítačové rozhraní */
     private boolean mobilni;
     /** zrovna je vidět naše místní stránka (připojování, chyba), ne centrum */
     private boolean lokalni = true;
+    private boolean chybovaStranka;
 
-    /** Pojistka pro starší centrum bez mostu: relaci a vyšetření zjišťujeme sami (méně často než dřív). */
+    private boolean committed;
+    private String checkedSession = "";
+    private final WebCallState callState = new WebCallState(SystemClock::elapsedRealtime);
+    private final Runnable expireWebState = this::applyWebState;
+
     private final Runnable watchWebState = new Runnable() {
         @Override public void run() {
-            if (!visible || web == null) return;
-            boolean signedIn = !ServerAddress.sessionCookie(origin).isEmpty();
-            hlidatPrivolani(signedIn);
-            String url = web.getUrl();
-            if (!mobilni && signedIn && url != null && ServerAddress.sameOrigin(origin, url)) {
-                web.evaluateJavascript("Boolean(document.querySelector('[data-hugo-vysetreni]'))", result -> {
-                    chceBdit = "true".equals(result);
-                    awake(visible && chceBdit);
-                });
-            }
-            main.postDelayed(this, mobilni ? 5000 : 1800);
+            if (!visible || isFinishing()) return;
+            String cookie = origin.equals(ServerAddress.read(CentrumActivity.this)) ? ServerAddress.sessionCookie(origin) : "";
+            hlidatPrivolani(!cookie.isEmpty());
+            if (cookie.isEmpty() || !canProbe()) resetWebState();
+            else probe(cookie);
+            main.postDelayed(this, WebCallState.POLL_MS);
         }
     };
+
+    private void probe(String cookie) {
+        if (!cookie.equals(checkedSession)) resetWebState();
+        checkedSession = cookie;
+        String url = web.getUrl();
+        long ticket = callState.begin();
+        try {
+            web.evaluateJavascript(WebCallState.PROBE, result -> {
+                // Relace ani adresa se do skriptu nepředávají. Po návratu znovu ověříme obojí.
+                boolean current = canProbe() && url.equals(web.getUrl())
+                    && origin.equals(ServerAddress.read(this))
+                    && checkedSession.equals(ServerAddress.sessionCookie(origin));
+                if (callState.accept(ticket, current, result)) applyWebState();
+            });
+        } catch (IllegalStateException unavailable) {
+            resetWebState();
+        }
+    }
+
+    private boolean canProbe() {
+        return visible && committed && !isFinishing() && hasWindowFocus() && web != null && !lokalni
+            && web.isShown() && web.getWindowVisibility() == View.VISIBLE && ServerAddress.sameOrigin(origin, web.getUrl());
+    }
+
+    private void resetWebState() {
+        checkedSession = "";
+        callState.reset();
+        applyWebState();
+    }
+
+    private void applyWebState() {
+        main.removeCallbacks(expireWebState);
+        long remaining = callState.remaining();
+        VolaniService.setWebReady(callState.handlesCalls());
+        if (!mobilni) awake(visible && callState.keepAwake());
+        // Lhůta běží od posledního ověřeného dotazu, další pokusy ji bez odpovědi neposunou.
+        if (remaining > 0) main.postDelayed(expireWebState, remaining);
+    }
+
+    private void leavePage() {
+        committed = false;
+        chceBdit = false;
+        awake(false);
+        resetWebState();
+    }
+
+    @Override public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (!hasFocus && visible) resetWebState();
+    }
 
     @SuppressLint({"SetJavaScriptEnabled", "JavascriptInterface"})
     @Override public void onCreate(Bundle state) {
@@ -135,22 +189,46 @@ public final class CentrumActivity extends Activity {
             }
 
             @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                if (view != web) return;
+                leavePage();
                 if (lokalni && "about:blank".equals(url)) return;
                 lokalni = false;
+                chybovaStranka = false;
                 if (!ServerAddress.sameOrigin(origin, url)) {
                     view.stopLoading();
                     chybaSpojeni();
                 }
             }
 
+            @Override public void onPageCommitVisible(WebView view, String url) {
+                if (view == web && !lokalni && ServerAddress.sameOrigin(origin, url)
+                    && url.equals(view.getUrl())) committed = true;
+            }
+
+            @Override public void doUpdateVisitedHistory(WebView view, String url, boolean reload) {
+                // Změna cesty nebo fragmentu může proběhnout i bez onPageStarted.
+                if (view == web) resetWebState();
+            }
+
+            @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                if (view != web) return true;
+                leavePage();
+                web = null;
+                if (view.getParent() instanceof FrameLayout) ((FrameLayout) view.getParent()).removeView(view);
+                view.destroy();
+                showConnectionError();
+                return true;
+            }
+
             @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
-                if (request.isForMainFrame()) chybaSpojeni();
+                if (view == web && request.isForMainFrame()) chybaSpojeni();
             }
 
             @Override public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse error) {
-                if (!request.isForMainFrame()) return;
+                if (view != web || !request.isForMainFrame()) return;
                 // starší centrum mobilní rozhraní nemá: použijeme počítačové
                 if (mobilni && error.getStatusCode() == 404) {
+                    leavePage();
                     mobilni = false;
                     view.loadUrl(origin + "/");
                     return;
@@ -204,15 +282,35 @@ public final class CentrumActivity extends Activity {
         }
     }
 
+    private void showConnectionError() {
+        if (isFinishing() || isDestroyed() || connectionError != null) return;
+        leavePage();
+        if (web != null) web.setVisibility(View.INVISIBLE);
+        connectionError = new AlertDialog.Builder(this)
+            .setTitle("Centrum není dostupné")
+            .setMessage("Zkontrolujte připojení k síti oddělení a zkuste to znovu. Po odhlášení znovu ověříte adresu Centra.")
+            .setCancelable(false)
+            .setPositiveButton("Zkusit znovu", (dialog, which) -> recreate())
+            .setNeutralButton("Odhlásit", (dialog, which) -> resetServer())
+            .create();
+        connectionError.show();
+    }
+
     private void chybaSpojeni() {
         if (isFinishing() || web == null) return;
+        if (chybovaStranka) {
+            showConnectionError();
+            return;
+        }
         mistniStranka("Centrum není dostupné",
             "Telefon se nespojil s " + origin + ". Zkontrolujte, že je ve Wi-Fi oddělení a že počítač s HUGO Centrem běží.", true);
     }
 
     /** Vlastní stránka místo systémového dialogu: stejný vzhled jako aplikace, tlačítka přes most. */
     private void mistniStranka(String nadpis, String text, boolean chyba) {
+        leavePage();
         lokalni = true;
+        chybovaStranka = chyba;
         String tlacitka = chyba
             ? "<button class=p onclick='HugoAndroid.retry()'>Zkusit znovu</button><button onclick='HugoAndroid.changeServer()'>Odhlásit z telefonu a obnovit připojení</button>"
             : "<div class=t aria-hidden=true></div>";
@@ -241,8 +339,10 @@ public final class CentrumActivity extends Activity {
                 requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 35);
             }
             if (!VolaniService.running) startForegroundService(new Intent(this, VolaniService.class));
-        } else if (VolaniService.running) {
-            stopService(new Intent(this, VolaniService.class));
+        } else {
+            if (VolaniService.running) VolaniService.signOut(this);
+            chceBdit = false;
+            awake(false);
         }
     }
 
@@ -276,19 +376,21 @@ public final class CentrumActivity extends Activity {
     }
 
     private void resetServer() {
-        stopService(new Intent(this, VolaniService.class));
+        VolaniService.signOut(this);
         ServerAddress.save(this, "");
         CookieManager.getInstance().removeAllCookies(null);
         goToSetup();
     }
 
     private void goToSetup() {
+        leavePage();
         startActivity(new Intent(this, MainActivity.class));
         finish();
     }
 
     /** Systémové Zpět: nejdřív stránka (zavřít list, o obrazovku zpět), pak historie, nakonec aplikace na pozadí. */
     private void zpet() {
+        if (connectionError != null) return;
         if (web == null) {
             finish();
             return;
@@ -298,8 +400,8 @@ public final class CentrumActivity extends Activity {
             return;
         }
         web.evaluateJavascript("(function(){try{return window.hugoBack?window.hugoBack():false}catch(e){return false}})()", r -> {
-            if ("true".equals(r)) return;
-            if (!mobilni && web != null && web.canGoBack()) web.goBack();
+            if (web == null || !visible || "true".equals(r)) return;
+            if (!mobilni && web.canGoBack()) web.goBack();
             else moveTaskToBack(true);
         });
     }
@@ -312,26 +414,27 @@ public final class CentrumActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
-        if (web == null) return;
+        if (isFinishing()) return;
         if (!origin.equals(ServerAddress.read(this))) {
             goToSetup();
             return;
         }
         visible = true;
-        VolaniService.setVisible(true);
+        resetWebState();
         awake(chceBdit);
         main.post(watchWebState);
     }
 
     @Override protected void onPause() {
         visible = false;
-        VolaniService.setVisible(false);
+        resetWebState();
         awake(false);
         main.removeCallbacks(watchWebState);
         super.onPause();
     }
 
     @Override protected void onDestroy() {
+        if (connectionError != null) connectionError.dismiss();
         main.removeCallbacksAndMessages(null);
         if (web != null) {
             web.removeJavascriptInterface("HugoAndroid");
@@ -368,7 +471,11 @@ public final class CentrumActivity extends Activity {
         }
 
         @JavascriptInterface public void session(boolean prihlaseno) {
-            naHlavnim(() -> hlidatPrivolani(prihlaseno && !ServerAddress.sessionCookie(origin).isEmpty()));
+            naHlavnim(() -> {
+                boolean signedIn = prihlaseno && !ServerAddress.sessionCookie(origin).isEmpty();
+                hlidatPrivolani(signedIn);
+                if (!signedIn) resetWebState();
+            });
         }
 
         @JavascriptInterface public void setChrome(String barva, boolean tmave) {

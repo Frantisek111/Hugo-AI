@@ -10,6 +10,12 @@ První verze otevírá přihlášení a obrazovky Centra pro počítač. [Druhá
 
 Otevřete aplikaci, zkontrolujte, odkud přivolání přišlo, a potvrďte ho. Telefon používá na pozadí samostatné spojení se stejnou relací. Oznámení Androidu obsahuje jen obecnou výzvu, bez jmen, místností a slov dítěte. Skutečné doručení závisí na spojení i nastavení telefonu.
 
+### Když se Centrum neotevře
+
+Pokud se zobrazí **Centrum není dostupné**, ověřte Wi-Fi oddělení a zvolte **Zkusit znovu**. Aplikace znovu otevře ověřenou adresu. Volba **Odhlásit** ukončí místní přihlášení i hlídání přivolání a vrátí vás k ověření adresy. Při výpadku používejte náhradní postup oddělení.
+
+Po otevření aplikace dál hlídá přivolání Android. Až když přihlášená stránka Centra v popředí hlásí živé spojení a spuštěný zvuk, přebírá upozornění stránka. Telefon ji kontroluje každých 1,8 sekundy. Po přechodu na pozadí nebo při chybě stránky se systémová oznámení znovu zapnou. Pokud stránka přestane odpovídat, poslední potvrzení platí nejvýše 5 sekund. U staršího Centra bez této signalizace může přivolání zaznít dvakrát.
+
 ## Sestavení obou verzí pro správce
 
 Obě edice mají stejný identifikátor `cz.hugo.centrum`. Na jednom telefonu se tedy při aktualizaci nahrazují. Vyberte jednu edici podle toho, jaké rozhraní personál potřebuje. Pro sestavení použijte celý repozitář. Obě edice používají společný skript `app/mobile/scripts/build.mjs`.
@@ -65,8 +71,14 @@ Pro vývoj v oddělené síti lze spustit Centrum s `HUGO_MOBIL=1`. Tento přep�
 
 Ve složce `app` spusťte `node --test mobile-v2/tests/release.mjs`. Zkouška používá dočasné soubory a náhrady nástrojů Capacitor, Gradle a aapt2. Skutečné sestavení APK, podpis a přechod na novou verzi v telefonu zůstávají k ověření nemocnicí.
 
-Ve složce `app` s nainstalovanými závislostmi, prohlížečem Chromium pro Playwright a JDK 21 spusťte `node --test --test-concurrency=1 mobile-v2/tests/trust.mjs mobile-v2/tests/android.mjs`. Java testuje skutečné rozhodování o adrese s náhradou rozhraní Androidu. Prohlížeč nahrazuje nativní most.
+Ve složce `app` s nainstalovanými závislostmi, prohlížečem Chromium pro Playwright a JDK 21 spusťte `node --test --test-concurrency=1 mobile-v2/tests/trust.mjs mobile-v2/tests/android.mjs`. Zkouška v Javě ověří v obou edicích adresu a předání přivolání mezi telefonem a stránkou. Používá řízený čas a náhrady rozhraní Androidu. Prohlížeč nahrazuje nativní most. Tyto kontroly neověří skutečnou hlasitost ani doručení na telefonu.
 
 Na spravovaném telefonu vyzkoušejte první připojení i přechod ze starší verze, odmítnutí chybného certifikátu, přesměrování mimo Centrum, odhlášení a návrat po ztrátě Wi-Fi. Zkontrolujte, že běžné i naléhavé přivolání funguje v popředí, na pozadí i při zamčení. Vyzkoušejte zvuk, vibrace, režim Nerušit a úsporu baterie. V2 ověřte také s povoleným a zakázaným celoobrazovkovým oznámením.
+
+Na oddělené zkušební síti se smyšlenými údaji vyzkoušejte v obou edicích také předání přivolání. Po celou dobu musí být dostupné samostatné spojení služby Androidu s Centrem.
+
+1. Vyvolejte zkušební přivolání při načítání stránky a při vypnutém zvuku stránky. Ověřte, že systémové oznámení zůstane dostupné a při povolených vibracích se připomínka opakuje po 12 sekundách. Po obnovení živých dat a zvuku ověřte přivolání přímo na stránce.
+2. S otevřeným přivoláním rychle přepněte aplikaci na pozadí a zpět. Zkuste i přechod na jinou stránku, zamčení telefonu a zastavení odpovědí stránky na déle než 5 sekund. Opožděná odpověď z předchozí obrazovky nesmí skrýt oznámení.
+3. S technikem ověřte chybu načtení i ukončení procesu WebView. Při chybě musí být dostupná česká volba opakování a odhlášení. Nesmí se objevit technický výpis ani docházet k opakovaným restartům. Po odhlášení nesmí pokračovat hlídání předchozí relace.
 
 Ověřte skrytí údajů v přehledu posledních aplikací a při pořizování snímku. Obě verze používají [ochranu okna Androidu](https://developer.android.com/security/fraud-prevention/activities). Zkontrolujte také, že se relace neobnoví ze zálohy ani přenosem na jiný telefon. Manifest vypíná zálohování a explicitní [pravidla pro přenos dat](https://developer.android.com/identity/data/autobackup) vylučují soukromá data aplikace. Chování konkrétního výrobce ověřte na používaném zařízení.

@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { runInNewContext } from 'node:vm';
 import { fileURLToPath } from 'node:url';
 
 // Jen rozhraní používaná třídou ServerAddress. Při zkoušce se nečtou žádné soubory ani cookies telefonu.
@@ -84,6 +85,56 @@ for (const edice of ['mobile', 'mobile-v2']) {
       execFileSync('java', ['-ea', '-cp', tmp, 'cz.hugo.centrum.ServerAddressTest', edice]);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test(edice + ' • přivolání přebírá jen viditelná a připravená stránka do pěti sekund od kontroly', () => {
+    const tmp = mkdtempSync(join(tmpdir(), 'hugo-volani-'));
+    try {
+      execFileSync('javac', ['-encoding', 'UTF-8', '-d', tmp, cesta('native/java/WebCallState.java'),
+        fileURLToPath(new URL('WebCallStateTest.java', import.meta.url))]);
+      const probe = execFileSync('java', ['-ea', '-cp', tmp, 'cz.hugo.centrum.WebCallStateTest'], { encoding: 'utf8' });
+      for (const visibilityState of ['visible', 'hidden', 'prerender']) {
+        for (const flags of [0, 1, 2, 3]) {
+          const document = {
+            visibilityState,
+            querySelector(selector) {
+              assert.ok(['[data-hugo-volani]', '[data-hugo-vysetreni]'].includes(selector));
+              return (flags & (selector === '[data-hugo-volani]' ? 1 : 2)) ? {} : null;
+            },
+          };
+          assert.equal(runInNewContext(probe, { document }), visibilityState === 'visible' ? flags : 0);
+        }
+      }
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test(edice + ' • návrat do popředí, ztráta stránky a opakování přivolání', () => {
+    const okno = precist('java/CentrumActivity.java');
+    const sluzba = precist('java/VolaniService.java');
+    assert.match(okno, /evaluateJavascript\(WebCallState\.PROBE,/);
+    assert.match(okno, /postDelayed\(this, WebCallState\.POLL_MS\)/);
+    assert.match(okno, /postDelayed\(expireWebState, remaining\)/);
+    assert.match(okno, /checkedSession\.equals\(ServerAddress\.sessionCookie\(origin\)\)/);
+    assert.match(okno, /ServerAddress\.sameOrigin\(origin, web\.getUrl\(\)\)/);
+    assert.match(okno, /onPageStarted[^}]*leavePage\(\)/);
+    assert.match(okno, /onResume\(\)[^]*?visible = true;\s*resetWebState\(\)/);
+    assert.match(okno, /onPause\(\)[^]*?visible = false;\s*resetWebState\(\)/);
+    assert.match(okno, /onRenderProcessGone[^]*?web = null;[^]*?removeView\(view\);[^]*?view\.destroy\(\);[^]*?showConnectionError\(\)/);
+    assert.match(okno, /setCancelable\(false\)[^]*?Zkusit znovu[^]*?Odhlásit/);
+    assert.match(okno, /VolaniService\.setWebReady\(callState\.handlesCalls\(\)\)/);
+    assert.doesNotMatch(okno, /VolaniService\.set(?:WebReady|Visible)\(true\)/);
+    // Beze změny stavu nesmí každé měření odstranit a přeplánovat vibrace.
+    assert.match(sluzba, /setWebReady\(boolean ready\) \{\s*if \(webReady == ready\) return;[^]*?removeCallbacks\([^)]*repeat\)/);
+    assert.match(sluzba, /postDelayed\(this, 12_000\)/);
+    if (edice === 'mobile-v2') {
+      assert.match(okno, /if \(!mobilni\) awake\(visible && callState\.keepAwake\(\)\)/);
+      assert.match(okno, /@JavascriptInterface public void keepAwake\(boolean on\)/);
+      assert.match(sluzba, /if \(!s\.prosby\.isEmpty\(\)\) s\.notifyProsba\(\)/);
+    } else {
+      assert.match(okno, /web\.setVisibility\(View\.INVISIBLE\)/);
     }
   });
 

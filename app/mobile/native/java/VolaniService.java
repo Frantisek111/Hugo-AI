@@ -5,6 +5,7 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.Context;
 import android.content.Intent;
 import android.media.AudioAttributes;
 import android.media.RingtoneManager;
@@ -27,7 +28,7 @@ public final class VolaniService extends Service {
     private static final String URGENT = "hugo-nalehave";
     private static final int LINK_ID = 3501, CALL_ID = 3502;
     static volatile boolean running;
-    private static volatile boolean visible;
+    private static volatile boolean webReady;
     private static VolaniService instance;
     private final AtomicBoolean stopping = new AtomicBoolean();
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -37,17 +38,26 @@ public final class VolaniService extends Service {
     private Map<String, Integer> previous = Collections.emptyMap();
     private final Runnable repeat = new Runnable() {
         @Override public void run() {
-            if (visible || previous.isEmpty() || stopping.get()) return;
+            if (webReady || previous.isEmpty() || stopping.get()) return;
             vibrate(isUrgent());
             main.postDelayed(this, 12_000);
         }
     };
 
-    static void setVisible(boolean foreground) {
-        visible = foreground;
+    static void signOut(Context context) {
+        // Při odhlášení znovu neohlašujeme přivolání předchozí relace.
+        if (instance != null) instance.stopping.set(true);
+        webReady = false;
+        context.stopService(new Intent(context, VolaniService.class));
+    }
+
+    // Opakovaná kontrola stránky nesmí znovu zvonit ani odsunout vibraci o dalších 12 s.
+    static void setWebReady(boolean ready) {
+        if (webReady == ready) return;
+        webReady = ready;
         if (instance == null) return;
         instance.main.removeCallbacks(instance.repeat);
-        if (foreground) {
+        if (ready) {
             instance.notifications.cancel(CALL_ID);
         } else if (!instance.previous.isEmpty()) {
             instance.notifyCall();
@@ -138,13 +148,13 @@ public final class VolaniService extends Service {
         boolean newlyUrgent = calls.entrySet().stream().anyMatch(entry ->
             entry.getValue() > previous.getOrDefault(entry.getKey(), 0));
         previous = calls;
-        if (calls.isEmpty() || visible) {
+        if (calls.isEmpty() || webReady) {
             notifications.cancel(CALL_ID);
             main.removeCallbacks(repeat);
         }
         if (!newlyUrgent) return;
         vibrate(isUrgent());
-        if (!visible) {
+        if (!webReady) {
             notifyCall();
             main.removeCallbacks(repeat);
             main.postDelayed(repeat, 12_000);
@@ -181,6 +191,7 @@ public final class VolaniService extends Service {
         notifications.cancel(CALL_ID);
         stopForeground(STOP_FOREGROUND_REMOVE);
         instance = null;
+        webReady = false;
         running = false;
         super.onDestroy();
     }
