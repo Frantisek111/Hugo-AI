@@ -24,11 +24,34 @@ describe('FÁZE 4: přivolání sestry (volat)', () => {
     const r = t.f2.upozorneni.jdu(id, 'Novotná')!;
     expect(r.reakce_s).toBe(18);
     expect(r.u).toMatchObject({ stav: 'jde', jde_kdo: 'Novotná', jde_cas: new Date(START + 18 * S).toISOString() });
-    expect(t.f2.upozorneni.jdu(id, 'Jiná')!.u.jde_kdo).toBe('Novotná');
     t.hodiny.ted += 120 * S;
+    expect(t.f2.upozorneni.jdu(id, 'Jiná')).toEqual({ ...r, uz: true });
     const v = t.f2.upozorneni.vyreseno(id, 'Novotná', '  maminka přišla ')!;
     expect(v.u).toMatchObject({ stav: 'vyreseno', vyreseno_kdo: 'Novotná', poznamka: 'maminka přišla' });
     expect(v.reakce_s).toBe(138);
+    t.hodiny.ted += 30 * S;
+    const pocet = t.sse.length;
+    expect(t.f2.upozorneni.vyreseno(id, 'Jiná', 'jiná poznámka')).toEqual({ ...v, uz: true });
+    expect(t.f2.upozorneni.jdu(id, 'Jiná')).toEqual({ u: v.u, uz: true, reakce_s: 18 });
+    expect(t.sse).toHaveLength(pocet);
+  });
+
+  it('staré převzetí přežije restart a umožní vyřešení bez přepisu prvního podpisu', () => {
+    const t = testovaciFaze2();
+    t.f2.prijmout('hugo-01', davka(znacka('nalehave', 'pomoc')));
+    const [{ id }] = t.f2.upozorneni.vse();
+    t.hodiny.ted += 9 * S;
+    const prijato = t.f2.upozorneni.prevzit(id, 'Jana')!;
+    const po = testovaciFaze2({ dir: t.dir });
+    po.hodiny.ted += 30 * S;
+    expect(po.f2.upozorneni.jdu(id, 'Eva')).toEqual({ u: prijato, uz: true, reakce_s: 9 });
+    expect(po.sse).toHaveLength(0);
+    const vysledek = po.f2.upozorneni.vyreseno(id, 'Eva', 'hotovo')!;
+    expect(vysledek).toMatchObject({ uz: false, reakce_s: 30, u: {
+      stav: 'vyreseno', prevzal: 'Jana', prevzato_cas: prijato.prevzato_cas, vyreseno_kdo: 'Eva', poznamka: 'hotovo',
+    } });
+    expect(vysledek.u.jde_kdo).toBeUndefined();
+    expect(testovaciFaze2({ dir: t.dir }).f2.upozorneni.ziskej(id)).toEqual(vysledek.u);
   });
 
   it('eskalace: naléhavé po 20 s, důležité po 60 s, jen bez Jdu tam; tichá poznámka nikdy', async () => {
