@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { Navsteva } from '../src/shared/vysetreni';
-import { MEDVIDEK, SESTRA, pripravit, prihlasitUI, ukliditCekajici } from './pomocnici';
+import { MEDVIDEK, ODDELENI, SESTRA, pripravit, prihlasitUI, ukliditCekajici } from './pomocnici';
 
 // V prohlížeči je při obou českých změnách času ještě předchozí den.
 test.use({ locale: 'en-US', timezoneId: 'America/New_York' });
@@ -13,6 +13,11 @@ async function zadani(page: Page) {
   await page.goto('/navstevy');
   await page.getByRole('button', { name: 'Nová návštěva' }).click();
   const okno = page.getByRole('dialog', { name: 'Nová návštěva' });
+  const oddeleni = okno.getByRole('combobox', { name: 'Oddělení' });
+  await expect(oddeleni).toHaveValue(ODDELENI);
+  const popis = okno.locator('select + span[aria-hidden]').filter({ hasText: ODDELENI });
+  await expect(popis).toHaveText(ODDELENI);
+  await expect.poll(() => popis.evaluate((p) => p.scrollWidth <= p.clientWidth && p.scrollHeight <= p.clientHeight)).toBe(true);
   await okno.getByLabel('Křestní jméno dítěte').fill('Lucie');
   const pridat = okno.getByRole('button', { name: 'Přidat termín' });
   await pridat.click();

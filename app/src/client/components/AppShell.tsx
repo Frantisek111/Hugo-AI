@@ -227,7 +227,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <Select ariaLabel="Oddělení" value={oddeleni} onChange={nastavit} options={oddeleniMoznosti} placeholder={spravce ? 'Všechna oddělení' : 'Všechna moje oddělení'} />
               </div>
             )}
-            {!vyber && povolena.length === 1 && <span className="hidden min-w-0 flex-1 truncate font-medium md:block" title={povolena[0]}>{povolena[0]}</span>}
+            {!vyber && povolena.length === 1 && <span className="hidden min-w-0 flex-1 font-medium [overflow-wrap:anywhere] md:block" title={povolena[0]}>{povolena[0]}</span>}
             <div className="ml-auto flex items-center gap-1">
               <span role="status" title={s.text} className="mr-2 hidden items-center gap-2 font-medium md:inline-flex">
                 <StatusDot tone={s.tone} />

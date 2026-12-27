@@ -207,7 +207,7 @@ function Zadost({ medvidek, onClose, spravce }: { medvidek: CekajiciMedvidek; on
                 <p className="font-medium">Obnovení pro {puvodni.nazev} ({puvodni.id})</p>
               ) : dostupne.length > 0 && (
                 <Field label="Záznam medvídka">
-                  <Select zalomit value={cil?.id ?? ''} disabled={busy} onChange={vybrat}
+                  <Select value={cil?.id ?? ''} disabled={busy} onChange={vybrat}
                     options={dostupne.map((c) => ({ value: c.id, label: `${c.nazev} (${c.id})${c.sparovany ? ' – výměna' : ''}` }))}
                     placeholder="Vytvořit nový záznam" />
                 </Field>
@@ -219,7 +219,7 @@ function Zadost({ medvidek, onClose, spravce }: { medvidek: CekajiciMedvidek; on
               </Field>
               <Field label="Oddělení" error={chyby.oddeleni}
                 help={!oddeleni.length ? 'Nejdřív v Nastavení přidejte oddělení.' : undefined}>
-                <Select zalomit value={udaje.oddeleni} onChange={(o) => upravit('oddeleni', o)}
+                <Select value={udaje.oddeleni} onChange={(o) => upravit('oddeleni', o)}
                   options={oddeleni.map((o) => ({ value: o, label: o }))} disabled={busy || !oddeleni.length} placeholder="Vyberte oddělení" />
               </Field>
               <Field label="Místnost (nepovinné)" error={chyby.umisteni}>
