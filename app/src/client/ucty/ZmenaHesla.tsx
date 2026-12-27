@@ -12,7 +12,7 @@ export function ZmenaHeslaForm({ onHotovo, potvrzeni = 'Změnit heslo', starePop
   const [nove2, setNove2] = useState('');
   const [chyby, setChyby] = useState<{ stare?: string; nove?: string; nove2?: string; server?: string }>({});
   const [busy, setBusy] = useState(false);
-  const { formular, zameritChybu } = useChybnePole();
+  const { formular, zameritChybu, odmitnuti } = useChybnePole();
 
   function opravit(pole: keyof typeof chyby) {
     if (chyby[pole]) setChyby((c) => ({ ...c, [pole]: undefined }));
@@ -55,11 +55,11 @@ export function ZmenaHeslaForm({ onHotovo, potvrzeni = 'Změnit heslo', starePop
         void odeslat();
       }}
     >
-      <HesloPole disabled={busy} label={starePopisek} value={stare} error={chyby.stare}
+      <HesloPole odmitnuti={odmitnuti} disabled={busy} label={starePopisek} value={stare} error={chyby.stare}
         onChange={(v) => { setStare(v); opravit('stare'); }} autoComplete="current-password" autoFocus />
-      <HesloPole disabled={busy} label="Nové heslo" help="Aspoň 8 znaků." value={nove} error={chyby.nove}
+      <HesloPole odmitnuti={odmitnuti} disabled={busy} label="Nové heslo" help="Aspoň 8 znaků." value={nove} error={chyby.nove}
         onChange={(v) => { setNove(v); opravit('nove'); }} autoComplete="new-password" />
-      <HesloPole disabled={busy} label="Nové heslo znovu" value={nove2} error={chyby.nove2}
+      <HesloPole odmitnuti={odmitnuti} disabled={busy} label="Nové heslo znovu" value={nove2} error={chyby.nove2}
         onChange={(v) => { setNove2(v); opravit('nove2'); }} autoComplete="new-password" />
       {chyby.server ? <p role="alert" className="font-medium text-danger-ink">{chyby.server}</p> : null}
       <div>

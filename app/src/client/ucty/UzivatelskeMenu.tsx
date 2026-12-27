@@ -32,7 +32,7 @@ function PinDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   usePriSkryti(() => { setPin(''); setHeslo(''); });
   const maPin = uzivatel?.ma_pin ?? false;
-  const { formular, zameritChybu } = useChybnePole();
+  const { formular, zameritChybu, odmitnuti } = useChybnePole();
 
   useEffect(() => {
     if (open) {
@@ -107,7 +107,7 @@ function PinDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
           />
           {chyby.pin ? <p id="pin-novy-chyba" role="alert" className="text-sm font-medium text-danger-ink">{chyby.pin}</p> : null}
         </div>
-        <HesloPole disabled={busy} label="Vaše heslo" value={heslo} onChange={(v) => { setHeslo(v); setChyby((c) => ({ ...c, heslo: undefined })); }} autoComplete="current-password" error={chyby.heslo} />
+        <HesloPole odmitnuti={odmitnuti} disabled={busy} label="Vaše heslo" value={heslo} onChange={(v) => { setHeslo(v); setChyby((c) => ({ ...c, heslo: undefined })); }} autoComplete="current-password" error={chyby.heslo} />
         {chyby.server ? <p role="alert" className="font-medium text-danger-ink">{chyby.server}</p> : null}
         <button type="submit" className="hidden" aria-hidden tabIndex={-1} />
       </form>

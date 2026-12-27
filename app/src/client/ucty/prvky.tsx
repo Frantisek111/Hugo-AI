@@ -10,17 +10,17 @@ import { Card, Field, TextInput, cn, type TextInputProps } from '../ui';
 /** Po každém neplatném odeslání počkáme na aria-invalid i popis chyby v témže formuláři. */
 export function useChybnePole() {
   const formular = useRef<HTMLFormElement>(null);
-  const [pokus, zameritChybu] = useReducer((n: number) => n + 1, 0);
+  const [odmitnuti, zameritChybu] = useReducer((n: number) => n + 1, 0);
   useLayoutEffect(() => {
-    if (!pokus || document.hidden) return;
+    if (!odmitnuti || document.hidden) return;
     const pole = formular.current?.querySelector<HTMLInputElement>('input[aria-invalid="true"]');
     if (!pole || pole.closest('[hidden], [inert]')) return;
     pole.focus();
     // Field řadí nápovědu před chybu. Při odeslání klávesnicí už může být pole zaměřené.
     const popis = pole.getAttribute('aria-describedby')?.split(' ').at(-1);
     if (popis) document.getElementById(popis)?.scrollIntoView({ block: 'nearest' });
-  }, [pokus]);
-  return { formular, zameritChybu };
+  }, [odmitnuti]);
+  return { formular, zameritChybu, odmitnuti };
 }
 
 /** U stávajících hesel nevyžadujeme dnešní minimum pro nové heslo. */
@@ -55,10 +55,11 @@ export function Stranka({ titulek, popis, children, siroka }: { titulek: string;
 }
 
 /** Heslo se dá na přání ukázat: u dočasných hesel z 12 znaků se jinak špatně opisuje. */
-export function HesloPole({ label, help, error, value, onChange, autoComplete, autoFocus, disabled, id }: {
+export function HesloPole({ label, help, error, odmitnuti, value, onChange, autoComplete, autoFocus, disabled, id }: {
   label: string;
   help?: string;
   error?: string;
+  odmitnuti: number;
   value: string;
   onChange: (v: string) => void;
   autoComplete: TextInputProps['autoComplete'];
@@ -67,7 +68,8 @@ export function HesloPole({ label, help, error, value, onChange, autoComplete, a
   id?: string;
 }) {
   const [viditelne, setViditelne] = useViditelnostHesla(value, onChange);
-  useLayoutEffect(() => { if (error) setViditelne(false); }, [error, setViditelne]);
+  // Stejná chyba se může opakovat nebo patřit jinému poli. Skryjeme všechna hesla v tomto formuláři.
+  useLayoutEffect(() => { setViditelne(false); }, [odmitnuti, setViditelne]);
   return (
     <Field
       label={label}

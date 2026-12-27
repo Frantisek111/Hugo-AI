@@ -54,7 +54,7 @@ function Odemknout({ onPrepnout }: { onPrepnout: () => void }) {
   const maPin = uzivatel?.ma_pin ?? false;
   const [heslem, setHeslem] = useState(!maPin);
   const [kod, setKod] = useState('');
-  const { formular, zameritChybu } = useChybnePole();
+  const { formular, zameritChybu, odmitnuti } = useChybnePole();
   const [chyba, setChyba] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
 
@@ -103,7 +103,7 @@ function Odemknout({ onPrepnout }: { onPrepnout: () => void }) {
         </p>
       </div>
       {heslem ? (
-        <HesloPole disabled={busy} label="Heslo" value={kod} onChange={zmenaKodu} autoComplete="current-password" error={chyba} autoFocus />
+        <HesloPole odmitnuti={odmitnuti} disabled={busy} label="Heslo" value={kod} onChange={zmenaKodu} autoComplete="current-password" error={chyba} autoFocus />
       ) : (
         <Field label="PIN" help="Čtyři číslice." error={chyba}>
           <TextInput
@@ -141,7 +141,7 @@ function Odemknout({ onPrepnout }: { onPrepnout: () => void }) {
 }
 
 function Prepnout({ onZpet }: { onZpet: () => void }) {
-  const { formular, zameritChybu } = useChybnePole();
+  const { formular, zameritChybu, odmitnuti } = useChybnePole();
   const [cislo, setCislo] = useState('');
   usePriSkryti(() => setCislo(''));
   const [chybaCisla, setChybaCisla] = useState<string>();
@@ -186,7 +186,7 @@ function Prepnout({ onZpet }: { onZpet: () => void }) {
         <TextInput disabled={busy} value={cislo} onChange={(e) => { setCislo(e.target.value); setChybaCisla(undefined); }}
           autoComplete="username" autoCapitalize="none" spellCheck={false} autoFocus />
       </Field>
-      <HesloPole disabled={busy} label="Heslo" value={heslo} error={chybaPoleHesla}
+      <HesloPole odmitnuti={odmitnuti} disabled={busy} label="Heslo" value={heslo} error={chybaPoleHesla}
         onChange={(v) => { setHeslo(v); setChybaPoleHesla(undefined); }} autoComplete="current-password" />
       {chyba ? <p role="alert" className="font-medium text-danger-ink">{chyba}</p> : null}
       <div className="flex flex-wrap items-center gap-3">

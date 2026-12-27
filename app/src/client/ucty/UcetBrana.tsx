@@ -18,7 +18,7 @@ function PrvniSpravceObrazovka() {
   usePriSkryti(() => { setJmeno(''); setCislo(''); });
   const [chyby, setChyby] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
-  const { formular, zameritChybu } = useChybnePole();
+  const { formular, zameritChybu, odmitnuti } = useChybnePole();
 
   function opravit(pole: string) {
     if (chyby[pole]) setChyby((c) => ({ ...c, [pole]: '' }));
@@ -67,8 +67,8 @@ function PrvniSpravceObrazovka() {
         <Field label="Osobní číslo" help="Pod ním se budete přihlašovat." error={chyby.osobni_cislo}>
           <TextInput disabled={busy} value={cislo} onChange={(e) => { setCislo(e.target.value); opravit('osobni_cislo'); }} autoComplete="username" autoCapitalize="none" spellCheck={false} />
         </Field>
-        <HesloPole disabled={busy} label="Heslo" help="Aspoň 8 znaků." value={heslo} onChange={(v) => { setHeslo(v); opravit('heslo'); }} autoComplete="new-password" error={chyby.heslo} />
-        <HesloPole disabled={busy} label="Heslo znovu" value={heslo2} onChange={(v) => { setHeslo2(v); opravit('heslo2'); }} autoComplete="new-password" error={chyby.heslo2} />
+        <HesloPole odmitnuti={odmitnuti} disabled={busy} label="Heslo" help="Aspoň 8 znaků." value={heslo} onChange={(v) => { setHeslo(v); opravit('heslo'); }} autoComplete="new-password" error={chyby.heslo} />
+        <HesloPole odmitnuti={odmitnuti} disabled={busy} label="Heslo znovu" value={heslo2} onChange={(v) => { setHeslo2(v); opravit('heslo2'); }} autoComplete="new-password" error={chyby.heslo2} />
         {chyby.server ? <p role="alert" className="font-medium text-danger-ink">{chyby.server}</p> : null}
         <div>
           <Button type="submit" variant="primary" size="lg" loading={busy} icon={<ShieldCheck className="h-4 w-4" />}>Vytvořit správce a přihlásit</Button>
@@ -88,7 +88,7 @@ function PrihlaseniObrazovka() {
   const [chybaPoleHesla, setChybaPoleHesla] = useState<string>();
   const [chyba, setChyba] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
-  const { formular, zameritChybu } = useChybnePole();
+  const { formular, zameritChybu, odmitnuti } = useChybnePole();
 
   async function odeslat() {
     if (busy) return;
@@ -128,7 +128,7 @@ function PrihlaseniObrazovka() {
           <TextInput disabled={busy} value={cislo} onChange={(e) => { setCislo(e.target.value); setChybaCisla(undefined); }}
             autoComplete="username" autoCapitalize="none" spellCheck={false} autoFocus />
         </Field>
-        <HesloPole disabled={busy} label="Heslo" value={heslo} error={chybaPoleHesla}
+        <HesloPole odmitnuti={odmitnuti} disabled={busy} label="Heslo" value={heslo} error={chybaPoleHesla}
           onChange={(v) => { setHeslo(v); setChybaPoleHesla(undefined); }} autoComplete="current-password" />
         {chyba ? <p role="alert" className="font-medium text-danger-ink">{chyba}</p> : null}
         <div>
