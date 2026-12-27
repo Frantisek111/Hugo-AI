@@ -5,7 +5,7 @@
  */
 import { useEffect, useId, useLayoutEffect, useState, type ReactNode } from 'react';
 import { Eye, EyeOff, LockKeyhole, Server } from 'lucide-react';
-import { PrihlasovaciCislo } from '@shared/ucty';
+import { DLOUHE_HESLO, PrihlasovaciCislo, prilisDlouheHeslo } from '@shared/ucty';
 import { BEZ_SPOJENI, useLive, vypadek } from '@client/hooks/useLive';
 import { snapshotRekl, textChyby, ucet, useObnoveniUctu, useUcet } from '@client/ucty/ucet';
 import { usePriSkryti, useViditelnostHesla } from '@client/ucty/heslo';
@@ -31,35 +31,60 @@ function Stranka({ nadpis, uvod, children }: { nadpis: string; uvod?: ReactNode;
   );
 }
 
-function HesloVstup({ id, hodnota, onZmena, autoComplete, autoFocus, disabled }: { id: string; hodnota: string; onZmena: (v: string) => void; autoComplete: string; disabled?: boolean; autoFocus?: boolean }) {
+/** Zobrazíme jen první chybu. Po zobrazení klávesnice má zůstat u pole i vysvětlení. */
+export function useChybaPole() {
+  const [chyba, nastavit] = useState<{ id: string; text: string }>();
+  useLayoutEffect(() => {
+    if (!chyba || document.hidden) return;
+    const pole = document.getElementById(chyba.id);
+    if (!pole || pole.closest('[hidden], [inert]')) return;
+    pole.focus({ preventScroll: true });
+    pole.closest('.pole, .volani-pin')?.scrollIntoView({ block: 'nearest' });
+  }, [chyba]);
+  return {
+    pro: (id: string) => chyba?.id === id ? chyba.text : undefined,
+    ohlasit: (id: string, text: string) => nastavit({ id, text }),
+    zrusit: () => nastavit(undefined),
+  };
+}
+
+function HesloVstup({ id, nazev = 'Heslo', napoveda, chyba, hodnota, onZmena, autoComplete, autoFocus, disabled }: {
+  id: string; nazev?: string; napoveda?: string; chyba?: string; hodnota: string;
+  onZmena: (v: string) => void; autoComplete: string; disabled?: boolean; autoFocus?: boolean;
+}) {
   const [videt, setVidet] = useViditelnostHesla(hodnota, onZmena);
+  useLayoutEffect(() => { if (chyba) setVidet(false); }, [chyba, setVidet]);
   return (
-    <div style={{ position: 'relative' }}>
-      <input
-        id={id}
-        className="vstup"
-        type={videt ? 'text' : 'password'}
-        disabled={disabled}
-        value={hodnota}
-        onChange={(e) => onZmena(e.target.value)}
-        autoComplete={autoComplete}
-        autoCapitalize="none"
-        spellCheck={false}
-        autoFocus={autoFocus}
-        style={{ paddingRight: '3.25rem' }}
-      />
-      <button
-        type="button"
-        className="back"
-        style={{ position: 'absolute', right: '0.25rem', top: '0.25rem', margin: 0 }}
-        aria-label={videt ? 'Skrýt heslo' : 'Ukázat heslo'}
-        disabled={disabled}
-        aria-pressed={videt}
-        onClick={() => setVidet((v) => !v)}
-      >
-        {videt ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
-      </button>
-    </div>
+    <Pole nazev={nazev} htmlFor={id} napoveda={napoveda} chyba={chyba}>
+      <div style={{ position: 'relative' }}>
+        <input
+          id={id}
+          aria-invalid={!!chyba}
+          aria-description={chyba}
+          className="vstup"
+          type={videt ? 'text' : 'password'}
+          disabled={disabled}
+          value={hodnota}
+          onChange={(e) => onZmena(e.target.value)}
+          autoComplete={autoComplete}
+          autoCapitalize="none"
+          spellCheck={false}
+          autoFocus={autoFocus}
+          style={{ paddingRight: '3.25rem' }}
+        />
+        <button
+          type="button"
+          className="back"
+          style={{ position: 'absolute', right: '0.25rem', top: '0.25rem', margin: 0 }}
+          aria-label={videt ? 'Skrýt heslo' : 'Ukázat heslo'}
+          disabled={disabled}
+          aria-pressed={videt}
+          onClick={() => setVidet((v) => !v)}
+        >
+          {videt ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
+        </button>
+      </div>
+    </Pole>
   );
 }
 
@@ -71,27 +96,24 @@ function PrihlaseniForm({ priOdesilani }: { priOdesilani?: (busy: boolean) => vo
   const idH = useId();
   const [cislo, setCislo] = useState('');
   usePriSkryti(() => setCislo(''));
-  const [chybaCisla, setChybaCisla] = useState<string>();
   const [heslo, setHeslo] = useState('');
-  const [chyba, setChyba] = useState<string>();
+  const chyba = useChybaPole();
   const [busy, setBusy] = useState(false);
 
   async function odeslat() {
     if (busy) return;
     const vstup = PrihlasovaciCislo.safeParse(cislo);
-    if (!vstup.success || !heslo) {
-      setChybaCisla(vstup.success ? undefined : vstup.error.issues[0].message);
-      setChyba(vstup.success ? 'Zadejte heslo.' : undefined);
-      return;
-    }
-    setChyba(undefined);
+    if (!vstup.success) return chyba.ohlasit(idC, vstup.error.issues[0].message);
+    if (!heslo) return chyba.ohlasit(idH, 'Zadejte heslo.');
+    if (prilisDlouheHeslo(heslo)) return chyba.ohlasit(idH, DLOUHE_HESLO);
+    chyba.zrusit();
     setBusy(true);
     priOdesilani?.(true);
     setHeslo('');
     try {
       await ucet.prihlasit(vstup.data, heslo);
     } catch (e) {
-      setChyba(textChyby(e, 'Přihlášení se nepodařilo. Zkuste to znovu.'));
+      chyba.ohlasit(idH, textChyby(e, 'Přihlášení se nepodařilo. Zkuste to znovu.'));
     } finally {
       priOdesilani?.(false);
       setBusy(false);
@@ -101,13 +123,11 @@ function PrihlaseniForm({ priOdesilani }: { priOdesilani?: (busy: boolean) => vo
   return (
     <form onSubmit={(e) => { e.preventDefault(); void odeslat(); }}>
       {oznameni ? <p className="pruh prosba" role="status">{oznameni}</p> : null}
-      <Pole nazev="Osobní číslo" htmlFor={idC} chyba={chybaCisla}>
-        <input disabled={busy} id={idC} className="vstup" value={cislo} onChange={(e) => { setCislo(e.target.value); setChybaCisla(undefined); }}
-          aria-invalid={!!chybaCisla} autoComplete="username" autoCapitalize="none" spellCheck={false} autoFocus />
+      <Pole nazev="Osobní číslo" htmlFor={idC} chyba={chyba.pro(idC)}>
+        <input disabled={busy} id={idC} className="vstup" value={cislo} onChange={(e) => { setCislo(e.target.value); chyba.zrusit(); }}
+          aria-invalid={!!chyba.pro(idC)} aria-description={chyba.pro(idC)} autoComplete="username" autoCapitalize="none" spellCheck={false} autoFocus />
       </Pole>
-      <Pole nazev="Heslo" htmlFor={idH} chyba={chyba}>
-        <HesloVstup disabled={busy} id={idH} hodnota={heslo} onZmena={setHeslo} autoComplete="current-password" />
-      </Pole>
+      <HesloVstup disabled={busy} id={idH} chyba={chyba.pro(idH)} hodnota={heslo} onZmena={(v) => { setHeslo(v); chyba.zrusit(); }} autoComplete="current-password" />
       <Tlacitko type="submit" varianta="primarni" velke cele nacita={busy}>Přihlásit</Tlacitko>
     </form>
   );
@@ -146,17 +166,20 @@ function ZmenaHesla() {
   const [stare, setStare] = useState('');
   const [nove, setNove] = useState('');
   const [nove2, setNove2] = useState('');
-  const [chyba, setChyba] = useState<string>();
+  const chyba = useChybaPole();
   const [busy, setBusy] = useState(false);
   const ids = [useId(), useId(), useId()];
 
   async function odeslat() {
     if (busy) return;
-    if (!stare) return setChyba('Zadejte dočasné heslo.');
-    if (nove === stare) return setChyba('Nové heslo musí být jiné než současné.');
-    if (nove.length < 8) return setChyba('Nové heslo musí mít aspoň 8 znaků.');
-    if (nove !== nove2) return setChyba('Nová hesla se neshodují.');
-    setChyba(undefined);
+    if (!stare) return chyba.ohlasit(ids[0], 'Zadejte dočasné heslo.');
+    if (prilisDlouheHeslo(stare)) return chyba.ohlasit(ids[0], DLOUHE_HESLO);
+    if (prilisDlouheHeslo(nove)) return chyba.ohlasit(ids[1], DLOUHE_HESLO);
+    if (nove === stare) return chyba.ohlasit(ids[1], 'Nové heslo musí být jiné než současné.');
+    if (nove.length < 8) return chyba.ohlasit(ids[1], 'Nové heslo musí mít aspoň 8 znaků.');
+    if (prilisDlouheHeslo(nove2)) return chyba.ohlasit(ids[2], DLOUHE_HESLO);
+    if (nove !== nove2) return chyba.ohlasit(ids[2], 'Nová hesla se neshodují.');
+    chyba.zrusit();
     setBusy(true);
     setStare('');
     setNove('');
@@ -164,7 +187,7 @@ function ZmenaHesla() {
     try {
       await ucet.zmenitHeslo(stare, nove);
     } catch (e) {
-      setChyba(textChyby(e, 'Heslo se nepodařilo změnit.'));
+      chyba.ohlasit(ids[0], textChyby(e, 'Heslo se nepodařilo změnit.'));
       setBusy(false);
     }
   }
@@ -172,15 +195,12 @@ function ZmenaHesla() {
   return (
     <Stranka nadpis="Nastavte si vlastní heslo" uvod={`${uzivatel?.jmeno ?? ''}, dočasné heslo platí jen pro první přihlášení.`}>
       <form onSubmit={(e) => { e.preventDefault(); void odeslat(); }}>
-        <Pole nazev="Dočasné heslo" htmlFor={ids[0]}>
-          <HesloVstup disabled={busy} id={ids[0]} hodnota={stare} onZmena={setStare} autoComplete="current-password" autoFocus />
-        </Pole>
-        <Pole nazev="Nové heslo" htmlFor={ids[1]} napoveda="Aspoň 8 znaků.">
-          <HesloVstup disabled={busy} id={ids[1]} hodnota={nove} onZmena={setNove} autoComplete="new-password" />
-        </Pole>
-        <Pole nazev="Nové heslo znovu" htmlFor={ids[2]} chyba={chyba}>
-          <HesloVstup disabled={busy} id={ids[2]} hodnota={nove2} onZmena={setNove2} autoComplete="new-password" />
-        </Pole>
+        <HesloVstup nazev="Dočasné heslo" disabled={busy} id={ids[0]} chyba={chyba.pro(ids[0])} hodnota={stare}
+          onZmena={(v) => { setStare(v); chyba.zrusit(); }} autoComplete="current-password" autoFocus />
+        <HesloVstup nazev="Nové heslo" napoveda="Aspoň 8 znaků." disabled={busy} id={ids[1]} chyba={chyba.pro(ids[1])} hodnota={nove}
+          onZmena={(v) => { setNove(v); chyba.zrusit(); }} autoComplete="new-password" />
+        <HesloVstup nazev="Nové heslo znovu" disabled={busy} id={ids[2]} chyba={chyba.pro(ids[2])} hodnota={nove2}
+          onZmena={(v) => { setNove2(v); chyba.zrusit(); }} autoComplete="new-password" />
         <Tlacitko type="submit" varianta="primarni" velke cele nacita={busy}>Uložit heslo</Tlacitko>
         <Tlacitko varianta="tiche" onClick={() => void ucet.odhlasit()}>Odhlásit</Tlacitko>
       </form>
@@ -195,19 +215,23 @@ function Zamek({ bezSpojeni = false }: { bezSpojeni?: boolean }) {
   const maPin = uzivatel?.ma_pin ?? false;
   const [rezim, setRezim] = useState<'pin' | 'heslo' | 'prepnout'>(maPin ? 'pin' : 'heslo');
   const [heslo, setHeslo] = useState('');
-  const [chyba, setChyba] = useState<string>();
+  const chyba = useChybaPole();
   const [busy, setBusy] = useState(false);
   const idH = useId();
 
-  async function odemknout(b: { pin?: string; heslo?: string }) {
+  async function odemknout(b: { pin: string } | { heslo: string }) {
     if (busy) return;
+    if ('heslo' in b) {
+      if (!b.heslo) return chyba.ohlasit(idH, 'Zadejte heslo.');
+      if (prilisDlouheHeslo(b.heslo)) return chyba.ohlasit(idH, DLOUHE_HESLO);
+    }
     setHeslo('');
     setBusy(true);
-    setChyba(undefined);
+    chyba.zrusit();
     try {
       await ucet.odemknout(b);
     } catch (e) {
-      setChyba(textChyby(e, 'Odemčení se nezdařilo. Zkuste to znovu.'));
+      chyba.ohlasit(idH, textChyby(e, 'Odemčení se nezdařilo. Zkuste to znovu.'));
       setBusy(false);
     }
   }
@@ -215,7 +239,7 @@ function Zamek({ bezSpojeni = false }: { bezSpojeni?: boolean }) {
   function zmenitRezim(dalsi: typeof rezim) {
     if (busy) return;
     setHeslo('');
-    setChyba(undefined);
+    chyba.zrusit();
     setRezim(dalsi);
   }
 
@@ -228,12 +252,11 @@ function Zamek({ bezSpojeni = false }: { bezSpojeni?: boolean }) {
       >
         {bezSpojeni && <p className="pruh spojeni" role="alert">{BEZ_SPOJENI}</p>}
         {rezim === 'pin' ? (
-          <PinKlavesnice onHotovo={(pin) => void odemknout({ pin })} chyba={chyba} zaneprazdneno={busy} />
+          <PinKlavesnice onHotovo={(pin) => void odemknout({ pin })} chyba={chyba.pro(idH)} zaneprazdneno={busy} />
         ) : rezim === 'heslo' ? (
-          <form onSubmit={(e) => { e.preventDefault(); if (heslo) void odemknout({ heslo }); }}>
-            <Pole nazev="Heslo" htmlFor={idH} chyba={chyba}>
-              <HesloVstup disabled={busy} id={idH} hodnota={heslo} onZmena={setHeslo} autoComplete="current-password" autoFocus />
-            </Pole>
+          <form onSubmit={(e) => { e.preventDefault(); void odemknout({ heslo }); }}>
+            <HesloVstup disabled={busy} id={idH} chyba={chyba.pro(idH)} hodnota={heslo}
+              onZmena={(v) => { setHeslo(v); chyba.zrusit(); }} autoComplete="current-password" autoFocus />
             <Tlacitko type="submit" varianta="primarni" velke cele nacita={busy} ikona={<LockKeyhole aria-hidden />}>Odemknout</Tlacitko>
           </form>
         ) : (

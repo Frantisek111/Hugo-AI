@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { BellRing, Check, DoorOpen, Hand, HandHelping, VolumeX } from 'lucide-react';
 import { UROVEN_POPIS, type Upozorneni } from '@shared/udalosti';
+import { DLOUHE_HESLO, prilisDlouheHeslo } from '@shared/ucty';
 import type { Device } from '@shared/schema';
 import { ikonaKomponenta, textUpozorneni } from '@client/alerts/text';
 import { useReakce } from '@client/alerts/reakce';
@@ -18,6 +19,7 @@ import { nativni } from '../lib/native';
 import { hhmm, let_, useTed, useZpet } from '../lib/stav';
 import { useUpozorneni } from '../lib/upozorneni';
 import { Kruh, List, PinKlavesnice, Tlacitko } from '../ui/prvky';
+import { useChybaPole } from './Brana';
 
 const POJISTKA_MS = 800;
 
@@ -197,12 +199,26 @@ export function Volani() {
 
 function HesloPotvrzeni({ prevzeti, jmeno, chyba, busy, onPotvrdit }: { prevzeti: boolean; jmeno: string; chyba?: string; busy: boolean; onPotvrdit: (h: string) => void }) {
   const [h, setH] = useState('');
-  usePriSkryti(() => setH(''));
+  const kontrola = useChybaPole();
+  const zprava = kontrola.pro('volani-heslo') ?? (h ? undefined : chyba);
+  usePriSkryti(() => { setH(''); kontrola.zrusit(); });
+
+  function potvrdit() {
+    if (busy) return;
+    if (!h) return kontrola.ohlasit('volani-heslo', 'Zadejte heslo.');
+    if (prilisDlouheHeslo(h)) return kontrola.ohlasit('volani-heslo', DLOUHE_HESLO);
+    kontrola.zrusit();
+    setH('');
+    onPotvrdit(h);
+  }
+
   return (
-    <form className="volani-pin" onSubmit={(e) => { e.preventDefault(); if (h && !busy) { setH(''); onPotvrdit(h); } }}>
+    <form className="volani-pin" onSubmit={(e) => { e.preventDefault(); potvrdit(); }}>
       <label htmlFor="volani-heslo" style={{ fontWeight: 600 }}>Heslo: {jmeno}</label>
-      <input id="volani-heslo" disabled={busy} className="vstup" type="password" value={h} onChange={(e) => setH(e.target.value)} autoComplete="current-password" autoFocus style={{ color: 'var(--ink)' }} />
-      {chyba ? <p role="alert" style={{ fontWeight: 600 }}>{chyba}</p> : null}
+      <input id="volani-heslo" disabled={busy} className="vstup" type="password" value={h}
+        aria-invalid={!!zprava} aria-describedby={zprava ? 'volani-chyba' : undefined}
+        onChange={(e) => { setH(e.target.value); kontrola.zrusit(); }} autoComplete="current-password" autoFocus style={{ color: 'var(--ink)' }} />
+      {zprava ? <p id="volani-chyba" role="alert" style={{ fontWeight: 600 }}>{zprava}</p> : null}
       <button type="submit" className="jdu" disabled={busy}>{prevzeti ? 'Potvrdit převzetí' : 'Potvrdit a jít'}</button>
     </form>
   );
