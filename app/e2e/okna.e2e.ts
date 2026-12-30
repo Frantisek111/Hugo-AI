@@ -101,6 +101,7 @@ async function stalePrivolani(page: Page, stav: 'nove' | 'jde') {
           const obsah = JSON.parse((e as MessageEvent).data);
           obsah.upozorneni = [{
             id: 'zkouska', zarizeni, nazev_zarizeni: 'Bruno', umisteni: 'Odběry', cas: new Date().toISOString(),
+            revize_vyreseni: obsah.zamceno ? undefined : 'a'.repeat(64),
             uroven: 'nalehave', popis: '', citace: '', zdroj: 'medvidek', stav, volat: true,
             jde_kdo: stav === 'jde' ? 'Sestra' : undefined, eskalovano: false, ponechat: false,
           }];
@@ -184,7 +185,7 @@ test('zámek zruší rozepsanou poznámku i fokus vyřízení, trvající přivo
   const pruh = page.locator('[data-prubeh-privolani]');
   const vyresit = pruh.getByRole('button', { name: 'Vyřešeno' });
   await vyresit.click();
-  const okno = page.getByRole('dialog', { name: 'Přivolání vyřešeno' });
+  const okno = page.getByRole('dialog', { name: 'Vyřešit přivolání' });
   await okno.getByLabel('Poznámka').fill('Soukromá poznámka');
   expect((await page.request.post('/api/ucet/zamknout')).status()).toBe(200);
   const zamek = page.getByRole('dialog', { name: 'Obrazovka je zamčená' });
@@ -222,7 +223,9 @@ for (const mobil of [false, true]) {
       jde_kdo: 'Sestra', eskalovano: false, ponechat: false,
     };
     let predano = false;
-    await page.route('**/api/upozorneni', (r) => r.fulfill({ json: [{ ...hlaseni, predchozi: predano }] }));
+    await page.route('**/api/upozorneni', (r) => r.fulfill({ json: [{
+      ...hlaseni, predchozi: predano, revize_vyreseni: (predano ? 'b' : 'a').repeat(64),
+    }] }));
     await page.addInitScript((u) => {
       let zmena = 0;
       window.EventSource = class extends EventSource {
@@ -236,6 +239,7 @@ for (const mobil of [false, true]) {
             if (d) Object.assign(d, { CHILD_NAME: zmena ? 'Anežka' : 'Anička', CHILD_AGE: '7', umisteni: zmena ? 'pokoj 9' : 'pokoj 8' });
             obsah.upozorneni = [{
               ...u, predchozi: zmena > 0, stav: zmena >= 2 ? 'nove' : 'jde',
+              revize_vyreseni: (zmena > 0 ? 'b' : 'a').repeat(64),
               ...(zmena === 3 ? {
                 id: 'zkouska-neurcene', neurcene: true, eskalovano: true, nazev_zarizeni: u.zarizeni,
                 umisteni: '', popis: 'Ověřte, odkud upozornění přišlo. Medvídek už může být jinde.',

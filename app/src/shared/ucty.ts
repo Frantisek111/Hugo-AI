@@ -45,7 +45,9 @@
  *          CSV vyžaduje X-Hugo-Pohled a záznam exportu. Prázdné filtry vynechte.
  *   POST   /api/upozorneni/:id/jdu              -> Upozorneni    (sestra svého oddělení nebo kdokoli u eskalovaného; jen volat:true)
  *                                               Zamčená relace: klient nejdřív odemkne (PIN/heslo), pak /jdu – „Jdu tam“ musí mít jméno.
- *   POST   /api/upozorneni/:id/vyreseno         body { poznamka?: string } -> Upozorneni
+ *   POST   /api/upozorneni/:id/vyreseno         body { revize: string, poznamka?: string } -> Upozorneni
+ *   Revize je revize_vyreseni z odemčeného upozornění. Chybějící či neplatná vrací 400, změna 409.
+ *   Přivolání se nejprve přebírá. Poznámku bez přivolání lze označit za přečtenou rovnou.
  *   U již převzatého přivolání vrací /jdu i starší /prevzit 409. U vyřešeného vrátí všechny tři akce 409 bez nového zápisu.
  *   Přihlášená stránka přikládá X-Hugo-Pohled. Při změně účtu nebo oprávnění vrátí server 409
  *   s X-Hugo-Obnovit-Ucet: 1. Stránka skryje data a znovu načte /api/ucet/stav bez této hlavičky.

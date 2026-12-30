@@ -59,6 +59,10 @@ function MedvidciOddeleni() {
   const [rictPro, setRictPro] = useState<PohledZarizeni | null>(null);
   const [souhrnPro, setSouhrnPro] = useState<PohledZarizeni | null>(null);
   const [vyresit, setVyresit] = useState<Upozorneni | null>(null);
+  const aktualni = vyresit && vsechna.find((u) => u.id === vyresit.id);
+  useEffect(() => {
+    if (!aktualni || aktualni.stav === 'vyreseno') setVyresit(null);
+  }, [aktualni]);
 
   const skupiny = useMemo(() => rozdelit(pohledy), [pohledy]);
 
@@ -230,7 +234,9 @@ function MedvidciOddeleni() {
       <VratitDialog pohled={vratitPro} onClose={() => setVratitPro(null)} />
       <RictOkno puvodni={rictPro} onClose={() => setRictPro(null)} />
       <SouhrnOkno puvodni={souhrnPro} onClose={() => setSouhrnPro(null)} />
-      <VyreseniDialog u={vyresit} onClose={() => setVyresit(null)} />
+      {aktualni && aktualni.stav !== 'vyreseno' && (
+        <VyreseniDialog u={vyresit} aktualni={aktualni} onClose={() => setVyresit(null)} />
+      )}
     </div>
   );
 }

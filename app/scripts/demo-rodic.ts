@@ -143,7 +143,12 @@ async function ukazatPrubeh(volat: Volat, ws: WebSocket, id: string, navsteva: s
     return (await volat<Upozorneni[]>('upozorneni')).find((u) => u.zarizeni === id && !u.domov && !u.predchozi
       && u.prosba && u.vzkaz === 'Prosí o deku.' && u.stav === 'nove');
   }, 'Ukázková prosba se nezobrazila. Ověřte ji v Centru.');
-  await volat('upozorneni/' + encodeURIComponent(prosba.id) + '/vyreseno', { poznamka: 'Ema dostala deku.' });
+  if (!prosba.revize_vyreseni || prosba.volat !== false) {
+    throw new ChybaUkazky('Ukázkovou prosbu nelze potvrdit. Zkontrolujte ji v Centru.');
+  }
+  await volat('upozorneni/' + encodeURIComponent(prosba.id) + '/vyreseno', {
+    revize: prosba.revize_vyreseni, poznamka: 'Ema dostala deku.',
+  });
   console.log('Ema dostala deku. Prosba je vyřízená.');
 }
 

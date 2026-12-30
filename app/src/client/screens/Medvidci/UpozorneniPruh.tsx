@@ -3,6 +3,7 @@ import { Check, CircleAlert, HandHelping } from 'lucide-react';
 import type { Upozorneni } from '@shared/udalosti';
 import { useAlerts } from '../../alerts/AlertsProvider';
 import { jePrivolani } from '../../alerts/privolani';
+import { klicAkce } from '../../alerts/reakce';
 import { ikonaKomponenta, textUpozorneni } from '../../alerts/text';
 import { jenCas } from '../../lib/format';
 import { Button, cn } from '../../ui';
@@ -19,14 +20,16 @@ function Radek({ u, druh, onVyresit }: { u: Upozorneni; druh: 'prosba' | 'dulezi
   const text = textUpozorneni(u);
   const Ikona = ikonaKomponenta(u) ?? CircleAlert;
   const prosba = druh === 'prosba';
+  const vola = jePrivolani(u);
+  const akceText = !vola ? 'Přečteno' : prosba ? 'Vyřizuji' : 'Jdu tam';
   const popisek = prosba ? 'Dítě prosí' : 'Důležité';
 
   async function akce() {
     if (busy || Date.now() - zobrazeno.current < OCHRANA_MS) return;
     setBusy(true);
-    // poznámka bez přivolání se „přečte“ (vyřeší), na přivolání a prosbu se jde
-    if (!prosba && !jePrivolani(u)) await vyresit(u);
-    else await jduTam(u);
+    // I prosba může být výslovně bez přivolání.
+    if (vola) await jduTam(u);
+    else await vyresit(u);
     setBusy(false);
   }
 
@@ -51,9 +54,9 @@ function Radek({ u, druh, onVyresit }: { u: Upozorneni; druh: 'prosba' | 'dulezi
           loading={busy}
           icon={prosba ? <HandHelping className="h-4 w-4" /> : undefined}
           onClick={() => void akce()}
-          aria-label={`${prosba ? 'Vyřizuji' : jePrivolani(u) ? 'Jdu tam' : 'Přečteno'}: ${text}`}
+          aria-label={`${akceText}: ${text}`}
         >
-          {prosba ? 'Vyřizuji' : jePrivolani(u) ? 'Jdu tam' : 'Přečteno'}
+          {akceText}
         </Button>
       ) : (
         <Button className="min-h-11" icon={<Check className="h-4 w-4" />} onClick={() => onVyresit(u)} aria-label={`Vyřešeno: ${text}`}>
@@ -73,8 +76,8 @@ export function UpozorneniPruh({ upozorneni, onVyresit }: { upozorneni: Upozorne
   if (prosby.length === 0 && dulezite.length === 0) return null;
   return (
     <ul aria-label="Prosby a upozornění" className="m-0 flex list-none flex-col gap-2 p-0">
-      {prosby.map((u) => <Radek key={u.id} u={u} druh="prosba" onVyresit={onVyresit} />)}
-      {dulezite.map((u) => <Radek key={u.id} u={u} druh="dulezite" onVyresit={onVyresit} />)}
+      {prosby.map((u) => <Radek key={klicAkce(u)} u={u} druh="prosba" onVyresit={onVyresit} />)}
+      {dulezite.map((u) => <Radek key={klicAkce(u)} u={u} druh="dulezite" onVyresit={onVyresit} />)}
     </ul>
   );
 }

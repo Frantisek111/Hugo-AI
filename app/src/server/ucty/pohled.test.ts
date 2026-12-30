@@ -98,7 +98,8 @@ it('ani zamčený správce nedostane plán, FHIR, PAS, diagnostiku či zprávu d
       chybySouboru: [{ zprava: tajne }], demo: false, cas: '', pinNastaven: false,
       navstevy: { [d.id]: { plan: { text: tajne }, fhir_patient: tajne, priprava: [{ krok: tajne }], fhir_stav: { chyba: tajne } } },
       spojeni: { [d.id]: { posledni_chyba: { zprava: tajne }, ota_revize: 'potvrzení', nepotvrzeno: 'ota' } }, zive: { [d.id]: { chyba: tajne } },
-      upozorneni: [{ zarizeni: d.id, umisteni: d.umisteni, uroven: 'nalehave', popis: tajne, citace: tajne, kratce: tajne, prosba: true, vzkaz: tajne }],
+      upozorneni: [{ zarizeni: d.id, umisteni: d.umisteni, uroven: 'nalehave', popis: tajne, citace: tajne,
+        kratce: tajne, prosba: true, vzkaz: tajne, revize_vyreseni: tajne }],
     } as unknown as Snapshot;
     const uzivatel = { role: 'spravce', oddeleni: [] } as unknown as UzivatelVerejny;
     const zamek = snapshotProPohled(s, { uzivatel, zamceno: true });
@@ -113,6 +114,9 @@ it('ani zamčený správce nedostane plán, FHIR, PAS, diagnostiku či zprávu d
     expect(bezSpravy).not.toHaveProperty('ota_revize');
     expect(snapshotProPohled(s, { uzivatel, zamceno: false }).spojeni?.[d.id].ota_revize).toBe('potvrzení');
     expect(zamek.upozorneni).toMatchObject([{ umisteni: d.umisteni, uroven: 'nalehave', citace: '' }]);
+    expect(zamek.upozorneni[0]).not.toHaveProperty('revize_vyreseni');
+    expect(snapshotProPohled(s, { uzivatel, zamceno: false }).upozorneni[0].revize_vyreseni).toMatch(/^[a-f0-9]{64}$/);
+    expect(s.upozorneni[0].revize_vyreseni).toBe(tajne);
     expect(snapshotProPohled(s, { uzivatel, zamceno: false }).navstevy?.[d.id].fhir_patient).toBe(tajne);
   } finally { rmSync(t.dir, { recursive: true, force: true }); }
 });

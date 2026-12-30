@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { BellOff, Check, CircleAlert, DoorOpen, Hand, Info, MessageSquareText, OctagonAlert, Pin, type LucideIcon } from 'lucide-react';
 import { UROVEN_POPIS, type Uroven, type Upozorneni } from '@shared/udalosti';
@@ -6,6 +6,7 @@ import { api, ApiChyba } from '../../api';
 import { VyreseniDialog } from '../../alerts/PrivolaniOverlay';
 import { seraditUpozorneni, useAlerts } from '../../alerts/AlertsProvider';
 import { useSeznamUpozorneni } from '../../alerts/useSeznamUpozorneni';
+import { klicAkce } from '../../alerts/reakce';
 import { cekaNaPrevzeti, mimoNavstevu, popisMedvidka, jeMekkaProsba, jeVCesta, jePrivolani, jenVSeznamu } from '../../alerts/privolani';
 import { ikonaKomponenta, textUpozorneni } from '../../alerts/text';
 import { datumCas, jenCas, relativniCas } from '../../lib/format';
@@ -40,6 +41,7 @@ function Polozka({ u, onZmena, onVyresit }: { u: Upozorneni; onZmena: () => void
   const toast = useToast();
   const [busy, setBusy] = useState(false);
   const privolani = jePrivolani(u);
+  const zobrazeno = useRef(Date.now());
   const jde = jeVCesta(u);
   const Prevzeti = mimoNavstevu(u) ? Hand : DoorOpen;
   const jdeCas = u.jde_cas ?? u.prevzato_cas;
@@ -51,6 +53,7 @@ function Polozka({ u, onZmena, onVyresit }: { u: Upozorneni; onZmena: () => void
   const vzkaz = !u.domov && u.vzkaz?.trim() && u.vzkaz.trim() !== text && u.vzkaz.trim() !== popis ? u.vzkaz.trim() : '';
 
   async function jit() {
+    if (busy || (jeMekkaProsba(u) && Date.now() - zobrazeno.current < 800)) return;
     setBusy(true);
     const ok = await jduTam(u);
     setBusy(false);
@@ -59,9 +62,9 @@ function Polozka({ u, onZmena, onVyresit }: { u: Upozorneni; onZmena: () => void
 
   async function prectene() {
     setBusy(true);
-    const ok = await vyresit(u);
+    await vyresit(u);
     setBusy(false);
-    if (ok) onZmena();
+    onZmena();
   }
 
   async function prepnoutPonechat(v: boolean) {
@@ -108,7 +111,9 @@ function Polozka({ u, onZmena, onVyresit }: { u: Upozorneni; onZmena: () => void
       <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-border pt-4">
         {u.stav === 'nove' ? (
           privolani ? (
-            <Button variant={u.uroven === 'nalehave' ? 'danger' : 'primary'} loading={busy} icon={<Prevzeti className="h-4 w-4" />} onClick={() => void jit()}>{mimoNavstevu(u) ? 'Přebírám' : 'Jdu tam'}</Button>
+            <Button variant={u.uroven === 'nalehave' ? 'danger' : 'primary'} loading={busy} icon={<Prevzeti className="h-4 w-4" />} onClick={() => void jit()}>
+              {mimoNavstevu(u) ? 'Přebírám' : jeMekkaProsba(u) ? 'Vyřizuji' : 'Jdu tam'}
+            </Button>
           ) : (
             <Button loading={busy} icon={<Check className="h-4 w-4" />} onClick={() => void prectene()}>Označit jako přečtené</Button>
           )
@@ -148,7 +153,10 @@ function Seznam() {
   const { vsechna } = useAlerts();
   const { seznam, chyba, nacist } = useSeznamUpozorneni(vsechna, seraditUpozorneni);
   const [vyresit, setVyresit] = useState<Upozorneni | null>(null);
-  const vybrane = seznam?.find((u) => u.id === vyresit?.id && jeVCesta(u)) ?? null;
+  const vybrane = seznam?.find((u) => u.id === vyresit?.id) ?? null;
+  useEffect(() => {
+    if (!vybrane || vybrane.stav === 'vyreseno') setVyresit(null);
+  }, [vybrane]);
 
   if (chyba) return <Banner tone="danger" title="Seznam se nenačetl"><p>{chyba}</p><Button className="mt-2" onClick={nacist}>Načíst znovu</Button></Banner>;
   if (!seznam) return <p role="status" className="text-text-muted">Načítám upozornění…</p>;
@@ -170,7 +178,7 @@ function Seznam() {
     l.length > 0 ? (
       <section aria-labelledby={id} className="flex flex-col gap-3">
         <h2 id={id} className="text-lg">{nadpis} ({l.length})</h2>
-        <ul className="flex flex-col gap-4">{l.map((u) => <Polozka key={u.id} u={u} onZmena={nacist} onVyresit={setVyresit} />)}</ul>
+        <ul className="flex flex-col gap-4">{l.map((u) => <Polozka key={klicAkce(u)} u={u} onZmena={nacist} onVyresit={setVyresit} />)}</ul>
       </section>
     ) : null;
   return (
@@ -181,8 +189,8 @@ function Seznam() {
       {sekce('u-info', 'Informace bez převzetí', informace)}
       {sekce('u-hotova', 'Vyřešená a přečtená', hotova)}
       <VyreseniDialog
-        key={vybrane?.id}
-        u={vybrane}
+        u={vybrane && vybrane.stav !== 'vyreseno' ? vyresit : null}
+        aktualni={vybrane}
         onClose={() => {
           setVyresit(null);
           void nacist();

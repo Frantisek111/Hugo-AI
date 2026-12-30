@@ -5,6 +5,7 @@
 import type { Device, Snapshot } from '../../shared/schema.js';
 import type { Upozorneni } from '../../shared/udalosti.js';
 import type { UzivatelVerejny } from '../../shared/ucty.js';
+import { sReviziVyreseni } from '../alerts/revize.js';
 import { revizeNastaveni } from '../storage/revizeNastaveni.js';
 import { revizePameti } from './pamet.js';
 import { vidiOddeleni, vidiUpozorneni } from './pristup.js';
@@ -22,11 +23,12 @@ export const jePrivolani = (u: Pick<Upozorneni, 'volat' | 'uroven'>) => u.volat 
 /** upozornění pro daný pohled, nebo null když ho nemá vidět vůbec */
 export function upozorneniProPohled(u: Upozorneni, pohled: Pohled, oddeleniZarizeni: string | undefined): Upozorneni | null {
   if (!vidiUpozorneni(pohled.uzivatel, u, oddeleniZarizeni)) return null;
-  if (!pohled.zamceno) return u;
+  if (!pohled.zamceno) return sReviziVyreseni(u);
   if (!jePrivolani(u)) return null;
   // volný text může obsahovat slova nebo jméno dítěte
   // FÁZE 11: kratce se skládá z popisu a slov dítěte, ikona prozradí druh potíže → na zámek ani jedno
-  const { duvod: _duvod, poznamka: _poznamka, replika_id: _replika, kratce: _kratce, ikona: _ikona, vzkaz: _vzkaz, ...zbytek } = u;
+  const { duvod: _duvod, poznamka: _poznamka, replika_id: _replika, kratce: _kratce, ikona: _ikona,
+    vzkaz: _vzkaz, revize_vyreseni: _revize, ...zbytek } = u;
   return { ...zbytek, popis: '', citace: '', ...(u.prosba ? { vzkaz: '' } : {}) };
 }
 
