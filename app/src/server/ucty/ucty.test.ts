@@ -1071,6 +1071,10 @@ describe('sestra jen svoje oddělení', () => {
     s.volani('hugo-01', 'moje věta');
     const upozorneni = (await jeji.dalsi('upozorneni'))!;
     expect(upozorneni.data.upozorneni).toMatchObject({ zarizeni: 'hugo-01', citace: 'moje věta' });
+    const revize = upozorneni.data.upozorneni.revize_vyreseni;
+    expect(revize).toMatch(/^[a-f0-9]{64}$/);
+    expect((await s.volat('GET', '/api/upozorneni', sestra.cookie)).json()).toMatchObject([{ revize_vyreseni: revize }]);
+    expect((await s.volat('GET', '/api/stav', sestra.cookie)).json().upozorneni).toMatchObject([{ revize_vyreseni: revize }]);
 
     // eskalované cizí přivolání už vidí
     s.f2.hodiny.ted += 61_000;
@@ -1160,6 +1164,8 @@ describe('zámek po 15 minutách', () => {
     s.volani('hugo-01', 'chci maminku');
     const volani = (await spojeni.dalsi('upozorneni'))!.data.upozorneni;
     expect(volani).toMatchObject({ volat: true, citace: '', popis: '', umisteni: 'pokoj 12' });
+    expect(volani).not.toHaveProperty('revize_vyreseni');
+    expect((await s.volat('POST', `/api/upozorneni/${volani.id}/vyreseno`, cookie, { revize: 'a'.repeat(64) })).statusCode).toBe(423);
     const jdu = () => s.volat('POST', `/api/upozorneni/${volani.id}/jdu`, cookie);
     expect((await jdu()).statusCode).toBe(423);
     await s.volat('POST', '/api/ucet/odemknout', cookie, { heslo: 'sesterske-heslo' });
@@ -1277,12 +1283,14 @@ describe('zámek po 15 minutách', () => {
     expect(zamceny.zarizeni[0]).toMatchObject({ id: 'hugo-01', umisteni: 'pokoj 12', CHILD_NAME: '', CHILD_AGE: '', PROCEDURE: '', pamet: [], poznamka: '' });
     expect(zamceny.upozorneni).toHaveLength(1);
     expect(zamceny.upozorneni[0]).toMatchObject({ popis: '', citace: '', umisteni: 'pokoj 12', uroven: 'dulezite', volat: true });
+    expect(zamceny.upozorneni[0]).not.toHaveProperty('revize_vyreseni');
     expect(JSON.stringify(zamceny)).not.toMatch(/Ema|chci maminku|Rexe|jehly|poznámka/);
 
     s.volani('hugo-01', 'bolí to', s.hodiny.ted + 60 * 60_000);
     publishSse('rozhovor', { zarizeni: 'hugo-01' });
     const zive = (await spojeni.dalsi('upozorneni'))!;
     expect(zive.data.upozorneni).toMatchObject({ citace: '', popis: '', volat: true });
+    expect(zive.data.upozorneni).not.toHaveProperty('revize_vyreseni');
 
     await s.volat('POST', '/api/ucet/odemknout', cookie, { heslo: 'sesterske-heslo' });
     let udalosti = await spojeni.dalsi();

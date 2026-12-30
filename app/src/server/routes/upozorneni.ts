@@ -1,12 +1,13 @@
 /** Upozornění: sestra jen svá oddělení a eskalovaná přivolání (viz shared/ucty.ts a udalosti.ts). */
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import type { Upozorneni } from '../../shared/udalosti.js';
-import type { KnihaUpozorneni } from '../alerts/engine.js';
+import { NEPREVZATE_PRIVOLANI, RevizeVyreseni, ZMENA_UPOZORNENI, type Upozorneni } from '../../shared/udalosti.js';
+import { vychoziVolat, type KnihaUpozorneni } from '../alerts/engine.js';
+import { revizeVyreseni, sReviziVyreseni } from '../alerts/revize.js';
 import { BEZ_OPRAVNENI, requireUzivatel, uzivatelZRelace, vidiUpozorneni, zaznamenatCinnost } from '../ucty/pristup.js';
 
 const Ponechani = z.object({ ponechat: z.boolean() });
-const Vyreseni = z.object({ poznamka: z.string().max(300).optional() }).default({});
+const Vyreseni = z.object({ revize: RevizeVyreseni, poznamka: z.string().max(300).optional() }).strict();
 
 const nenalezeno = (reply: FastifyReply) => reply.code(404).send({ chyba: 'Upozornění nebylo nalezeno.' });
 
@@ -47,7 +48,7 @@ export const upozorneniRoutes = (
   };
 
   app.get('/api/upozorneni', async (request) =>
-    kniha.vse().filter((u) => vidiUpozorneni(request.uzivatel!, u, oddeleniZarizeni(u.zarizeni))));
+    kniha.vse().filter((u) => vidiUpozorneni(request.uzivatel!, u, oddeleniZarizeni(u.zarizeni))).map(sReviziVyreseni));
 
   // jméno vždy z přihlášení: z těla požadavku se nebere, ať se nejde vydávat za kolegu
   app.post<{ Params: { id: string } }>('/api/upozorneni/:id/prevzit', async (request, reply) => {
@@ -72,10 +73,17 @@ export const upozorneniRoutes = (
   });
 
   app.post<{ Params: { id: string } }>('/api/upozorneni/:id/vyreseno', async (request, reply) => {
-    const telo = Vyreseni.safeParse(request.body ?? {});
-    if (!telo.success) return reply.code(400).send({ chyba: 'Poznámka může mít nejvýše 300 znaků.' });
     const u = predZmenou(request, reply);
     if (!u) return reply;
+    if (u.stav === 'vyreseno') return konflikt(reply, u.stav);
+    const telo = Vyreseni.safeParse(request.body);
+    if (!telo.success) {
+      const dlouha = telo.error.issues.some((i) => i.path[0] === 'poznamka' && i.code === 'too_big');
+      return reply.code(400).send({ chyba: dlouha ? 'Poznámka může mít nejvýše 300 znaků.' : 'Načtěte upozornění znovu a zkontrolujte ho.' });
+    }
+    // Stejné ID může mít po sloučení jiné znění nebo nově přivolávat sestru.
+    if (telo.data.revize !== revizeVyreseni(u)) return reply.code(409).send({ chyba: ZMENA_UPOZORNENI });
+    if (u.stav === 'nove' && vychoziVolat(u)) return reply.code(409).send({ chyba: NEPREVZATE_PRIVOLANI });
     const r = kniha.vyreseno(u.id, request.uzivatel!.jmeno, telo.data.poznamka)!;
     if (r.uz) return konflikt(reply, r.u.stav);
     zaznamenatCinnost(request, { akce: 'vyreseno', zarizeni: u.zarizeni, reakce_s: r.reakce_s,

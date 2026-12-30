@@ -1,7 +1,7 @@
 /** Typovaný klient API. Kontrakt viz src/shared/api.ts. */
 import type { FhirOperace, HledaniPacientu, IrisStav, IrisTest, NabidkaPacientu, NavstevaFhir, ProfilHugo, ProfilRequest, UcinekHuga } from '@shared/iris';
 import { Diagnostika, type ApiError, type ExportNahled, type NewDeviceRequest, type UpravaZarizeni, type ZapisVysledek } from '@shared/api';
-import { Upozorneni, type Dnes, type FirmwareSoubor, type ParovaniRequest, type PrikazRequest, type PrikazVysledek, type PuvodniZarizeniParovani, type SouhrnDne, type UlozenaUdalost, type VydatRequest } from '@shared/udalosti';
+import { NEPREVZATE_PRIVOLANI, RevizeVyreseni, Upozorneni, ZMENA_UPOZORNENI, type Dnes, type FirmwareSoubor, type ParovaniRequest, type PrikazRequest, type PrikazVysledek, type PuvodniZarizeniParovani, type SouhrnDne, type UlozenaUdalost, type VydatRequest } from '@shared/udalosti';
 import type { Jazyk, Krok } from '@shared/protokol';
 import { SpravovanyUcet, UcetSHeslem, UcetStav, type NovyUzivatel, type PrvniSpravce, type UpravaUzivatele, type UzivatelVerejny, type ZaznamCinnosti } from '@shared/ucty';
 import type { NovaNavsteva, StavNavstevy } from '@shared/rodic';
@@ -218,9 +218,23 @@ async function zmenitUzivatele(z: ZmenaUzivatele, signal?: AbortSignal) {
   throw new ApiChyba(200, { chyba });
 }
 
+async function upozorneni(signal?: AbortSignal): Promise<Upozorneni[]> {
+  const chyba = 'Seznam upozornění se nepodařilo ověřit. Načtěte ho znovu.';
+  let data: unknown;
+  try {
+    data = await call<unknown>('GET', '/api/upozorneni', undefined, signal, 200);
+  } catch (e) {
+    throw new ApiChyba(e instanceof ApiChyba ? e.status : 0, { chyba });
+  }
+  const r = Upozorneni.array().safeParse(data);
+  if (!r.success || r.data.some((u) => !u.id.trim() || !u.zarizeni.trim())
+      || new Set(r.data.map((u) => u.id)).size !== r.data.length) throw new ApiChyba(200, { chyba });
+  return r.data;
+}
+
 type Reakce =
   | { akce: 'jdu'; telo?: undefined }
-  | { akce: 'vyreseno'; telo: { poznamka?: string } }
+  | { akce: 'vyreseno'; telo: { revize: string; poznamka?: string } }
   | { akce: 'ponechat'; telo: { ponechat: boolean } };
 
 const NEPOTVRZENO = {
@@ -233,7 +247,7 @@ function odpovidaZmena(u: Upozorneni, r: Reakce) {
   if (r.akce === 'ponechat') return u.ponechat === r.telo.ponechat;
   if (r.akce === 'jdu') return u.stav === 'jde' && !!u.jde_kdo?.trim() && Number.isFinite(Date.parse(u.jde_cas ?? ''));
   return u.stav === 'vyreseno' && !!u.vyreseno_kdo?.trim() && Number.isFinite(Date.parse(u.vyreseno_cas ?? ''))
-    && (!r.telo.poznamka || u.poznamka === r.telo.poznamka);
+    && u.poznamka === r.telo.poznamka;
 }
 
 /** I po ztrátě odpovědi mohl být zápis úspěšný. Další krok určí obsluha podle živého seznamu. */
@@ -242,13 +256,13 @@ async function potvrditUpozorneni(id: string, r: Reakce): Promise<Upozorneni> {
   let data: unknown;
   try {
     data = await sLhutou(
-      (signal) => call<unknown>('POST', `/api/upozorneni/${e(id)}/${r.akce}`, r.telo, signal),
+      (signal) => call<unknown>('POST', `/api/upozorneni/${e(id)}/${r.akce}`, r.telo, signal, 200),
       10_000, () => nejiste(408),
     );
   } catch (e) {
     const status = e instanceof ApiChyba ? e.status : 0;
     if (status === 409 && e instanceof ApiChyba && [
-      'Upozornění už bylo převzato.', 'Upozornění už bylo vyřešeno.',
+      'Upozornění už bylo převzato.', 'Upozornění už bylo vyřešeno.', ZMENA_UPOZORNENI, NEPREVZATE_PRIVOLANI,
       'Tohle upozornění nikoho nepřivolává. Označte ho jako vyřešené.',
     ].includes(e.message)) throw new ApiChyba(409, { chyba: e.message });
     const duvod: Record<number, string> = {
@@ -261,6 +275,14 @@ async function potvrditUpozorneni(id: string, r: Reakce): Promise<Upozorneni> {
   const odpoved = Upozorneni.safeParse(data);
   if (!odpoved.success || odpoved.data.id !== id || !odpovidaZmena(odpoved.data, r)) throw nejiste(200);
   return odpoved.data;
+}
+
+async function vyreseno(id: string, poznamka: string | undefined, revize: string | undefined) {
+  if (!revizePohledu()) throw new ApiChyba(401, { chyba: 'Přihlaste se znovu.' });
+  if (!id.trim() || !revize || !RevizeVyreseni.safeParse(revize).success) throw new ApiChyba(409, { chyba: ZMENA_UPOZORNENI });
+  const text = poznamka?.trim();
+  if (text && text.length > 300) throw new ApiChyba(400, { chyba: 'Poznámka může mít nejvýše 300 znaků.' });
+  return potvrditUpozorneni(id, { akce: 'vyreseno', telo: { revize, ...(text && { poznamka: text }) } });
 }
 
 async function ulozitZarizeni(id: string, uprava: UpravaZarizeni): Promise<Device> {
@@ -505,10 +527,10 @@ export const api = {
   otevritSlozku: () => call<{ ok: true }>('POST', '/api/system/otevrit-slozku'),
 
   /* FÁZE 2 – upozornění a rozhovory (vyžadují přihlášení) */
-  upozorneni: (signal?: AbortSignal) => call<Upozorneni[]>('GET', '/api/upozorneni', undefined, signal),
+  upozorneni,
   /** FÁZE 4: „Jdu tam“ a „Vyřešeno“ podepisuje server přihlášeným uživatelem */
   jduTam: (id: string) => potvrditUpozorneni(id, { akce: 'jdu' }),
-  vyreseno: (id: string, poznamka?: string) => potvrditUpozorneni(id, { akce: 'vyreseno', telo: poznamka?.trim() ? { poznamka: poznamka.trim() } : {} }),
+  vyreseno,
   ponechat: (id: string, ponechat: boolean) => potvrditUpozorneni(id, { akce: 'ponechat', telo: { ponechat } }),
   rozhovory: (id: string, navsteva: string | null, jenDulezite = false, signal?: AbortSignal) =>
     call<UlozenaUdalost[]>('GET', `/api/zarizeni/${e(id)}/rozhovory?navsteva=${e(navsteva ?? '')}${jenDulezite ? '&jen_dulezite=1' : ''}`, undefined, signal),
