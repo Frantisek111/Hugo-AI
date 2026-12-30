@@ -11,11 +11,15 @@ function napln(t: TestovaciFaze2, id: string, kdy: number, znak: string) {
     udalost({ typ: 'replika', kdo: 'dite', text: `replika ${znak}` }, kdy),
     udalost({ typ: 'upozorneni', uroven: 'nalehave', popis: `naléhavé nevyřízené ${znak}`, citace: `naléhavé nevyřízené ${znak}` }, kdy),
     udalost({ typ: 'upozorneni', uroven: 'nalehave', popis: `naléhavé převzaté ${znak}`, citace: `naléhavé převzaté ${znak}` }, kdy),
+    udalost({ typ: 'upozorneni', uroven: 'nalehave', volat: false, popis: `tichý zápis ${znak}`, citace: `tichý zápis ${znak}` }, kdy),
+    udalost({ typ: 'upozorneni', uroven: 'dulezite', volat: true, popis: `prosím o deku ${znak}`, citace: `prosím o deku ${znak}` }, kdy),
     udalost({ typ: 'upozorneni', uroven: 'dulezite', popis: `ponechané ${znak}`, citace: `ponechané ${znak}` }, kdy),
     udalost({ typ: 'upozorneni', uroven: 'dulezite', popis: `obyčejné ${znak}`, citace: `obyčejné ${znak}` }, kdy),
   ));
   const najdi = (c: string) => t.f2.upozorneni.vse().find((u) => u.citace === `${c} ${znak}`)!.id;
   t.f2.upozorneni.prevzit(najdi('naléhavé převzaté'), 'J');
+  t.f2.upozorneni.prevzit(najdi('tichý zápis'), 'J');
+  t.f2.upozorneni.prevzit(najdi('prosím o deku'), 'J');
   t.f2.upozorneni.ponechat(najdi('ponechané'), true);
 }
 
@@ -27,6 +31,7 @@ function souhrn(dir: string, den: string, id: string, vygenerovano: number) {
 }
 
 const citace = (t: TestovaciFaze2) => t.f2.upozorneni.vse().map((u) => u.citace).sort();
+const chranene = (znak: string) => [`naléhavé nevyřízené ${znak}`, `naléhavé převzaté ${znak}`, `ponechané ${znak}`];
 
 describe('retence', () => {
   it('smaže staré přepisy a souhrny, ale nikdy nevyřízené naléhavé ani „ponechat"', async () => {
@@ -38,17 +43,21 @@ describe('retence', () => {
     t.hodiny.ted = START;
     await t.f2.dokoncit();
 
+    const prevzata = t.f2.hooks.snapshot().upozorneni.filter((u) => u.stav === 'prevzato');
+    expect(prevzata.map((u) => u.citace).sort()).toEqual([
+      'naléhavé převzaté staré', 'naléhavé převzaté čerstvé', 'tichý zápis čerstvé', 'prosím o deku čerstvé',
+    ].sort());
     t.f2.smazatStare();
 
     expect(t.f2.prepisy.nacti('hugo-01').filter((u) => u.typ === 'replika').map((u) => u.typ === 'replika' && u.text)).toEqual(['replika čerstvé']);
     expect(citace(t)).toEqual([
-      'naléhavé nevyřízené staré', 'naléhavé nevyřízené čerstvé', 'naléhavé převzaté čerstvé', 'obyčejné čerstvé', 'ponechané staré', 'ponechané čerstvé',
+      ...chranene('staré'), ...chranene('čerstvé'), 'tichý zápis čerstvé', 'prosím o deku čerstvé', 'obyčejné čerstvé',
     ].sort());
     expect(fs.existsSync(staryS)).toBe(false);
     expect(fs.existsSync(novyS)).toBe(true);
     // smazaná slova dítěte nesmí zůstat na disku (ani v jsonl upozornění)
     const disk = obsahDisku(t.dir);
-    for (const pryc of ['replika staré', 'naléhavé převzaté staré', 'obyčejné staré']) expect(disk).not.toContain(pryc);
+    for (const pryc of ['replika staré', 'tichý zápis staré', 'prosím o deku staré', 'obyčejné staré']) expect(disk).not.toContain(pryc);
     expect(citace(testovaciFaze2({ dir: t.dir }))).toEqual(citace(t));
   });
 
@@ -61,7 +70,7 @@ describe('retence', () => {
     t.f2.smazatStare();
     t.hodiny.ted += 30 * 24 * H;
     t.f2.smazatStare();
-    expect(citace(t)).toEqual(['naléhavé nevyřízené a', 'ponechané a']);
+    expect(citace(t)).toEqual(chranene('a'));
     expect(fs.existsSync(path.join(t.dir, 'udalosti', '2026-11-27'))).toBe(false);
   });
 
@@ -87,8 +96,8 @@ describe('retence', () => {
     expect(fs.existsSync(s1)).toBe(false);
     expect(fs.existsSync(s2)).toBe(true);
     expect(t.f2.upozorneni.vse().filter((u) => u.zarizeni === 'hugo-01').map((u) => u.citace).sort())
-      .toEqual(['naléhavé nevyřízené jedna', 'ponechané jedna']);
-    expect(t.f2.upozorneni.vse().filter((u) => u.zarizeni === 'hugo-02')).toHaveLength(4);
+      .toEqual(chranene('jedna'));
+    expect(t.f2.upozorneni.vse().filter((u) => u.zarizeni === 'hugo-02')).toHaveLength(6);
     for (const u of t.f2.upozorneni.vse()) expect(Boolean(u.predchozi)).toBe(u.zarizeni === 'hugo-01');
     expect(obsahDisku(t.dir)).not.toContain('replika jedna');
     expect(testovaciFaze2({ dir: t.dir }).f2.zive.seq('hugo-01')).toBe(1); // přežije restart
@@ -101,7 +110,7 @@ describe('retence', () => {
     fs.mkdirSync(path.join(t.dir, 'zive.json', 'prekazka'), { recursive: true });
     await expect(t.f2.hooks.noveDite('hugo-01')).rejects.toThrow();
     expect(t.f2.prepisy.nacti('hugo-01')).toEqual([]);
-    expect(citace(t)).toEqual(['naléhavé nevyřízené y', 'ponechané y']);
+    expect(citace(t)).toEqual(chranene('y'));
   });
 
   it('smazání zařízení uklidí jeho data kromě chráněných upozornění', async () => {
@@ -112,6 +121,6 @@ describe('retence', () => {
     await t.f2.hooks.smazano('hugo-01');
     expect(t.f2.hooks.snapshot().zive).toEqual({});
     expect(t.f2.prepisy.nacti('hugo-01')).toEqual([]);
-    expect(citace(t)).toEqual(['naléhavé nevyřízené x', 'ponechané x']);
+    expect(citace(t)).toEqual(chranene('x'));
   });
 });

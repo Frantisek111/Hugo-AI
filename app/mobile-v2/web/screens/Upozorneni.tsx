@@ -1,7 +1,7 @@
 /** Upozornění: co čeká na reakci, kam už někdo jde a co je vyřešené. Plný text načítá server jen přihlášeným. */
-import { useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Check, DoorOpen, Hand, MessageSquareText } from 'lucide-react';
+import { DoorOpen, Hand, MessageSquareText } from 'lucide-react';
 import { UROVEN_POPIS, type Upozorneni } from '@shared/udalosti';
 import { api, ApiChyba } from '@client/api';
 import { useSeznamUpozorneni } from '@client/alerts/useSeznamUpozorneni';
@@ -11,12 +11,12 @@ import { relativniCas } from '@client/lib/format';
 import { hhmm } from '../lib/stav';
 import { jePrivolani, seradit, useUpozorneni } from '../lib/upozorneni';
 import { Prepinac, Tlacitko, useOznam } from '../ui/prvky';
-import { Pruhy, VyreseniList } from './Volani';
+import { Pruhy, TlacitkoVyreseni, VyreseniList } from './Volani';
 
 const ZDROJ = { medvidek: 'Zachytil medvídek', klasifikator: 'Zachytila kontrola v centru', oba: 'Zachytil medvídek i kontrola v centru' } as const;
 
 function Polozka({ u, onZmena, onVyresit }: { u: Upozorneni; onZmena: () => void; onVyresit: (u: Upozorneni) => void }) {
-  const { jduTam, vyresit } = useUpozorneni();
+  const { jduTam } = useUpozorneni();
   const oznam = useOznam();
   const [busy, setBusy] = useState(false);
   const privolani = jePrivolani(u);
@@ -76,12 +76,12 @@ function Polozka({ u, onZmena, onVyresit }: { u: Upozorneni; onZmena: () => void
         privolani ? (
           <Tlacitko varianta="primarni" nacita={busy} ikona={<Prevzeti aria-hidden />} onClick={() => void akce(() => jduTam(u))}>{mimoNavstevu(u) ? 'Přebírám' : u.prosba ? 'Vyřizuji' : 'Jdu tam'}</Tlacitko>
         ) : (
-          <Tlacitko nacita={busy} ikona={<Check aria-hidden />} onClick={() => void akce(() => vyresit(u))}>Přečteno</Tlacitko>
+          <TlacitkoVyreseni u={u} nacist={onZmena} />
         )
       ) : jde ? (
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap', justifyContent: 'space-between' }}>
           <p className="kdo">{mimoNavstevu(u) ? 'Převzal/a' : 'Jde'} {u.jde_kdo ?? u.prevzal ?? 'někdo ze sester'}{u.jde_cas ? ` od ${hhmm(u.jde_cas)}` : ''}</p>
-          <Tlacitko male varianta="primarni" ikona={<Check aria-hidden size={18} />} onClick={() => onVyresit(u)}>Vyřešeno</Tlacitko>
+          <TlacitkoVyreseni u={u} nacist={onZmena} otevrit={() => onVyresit(u)} />
         </div>
       ) : (
         <p className="kdo">
@@ -103,8 +103,11 @@ function Polozka({ u, onZmena, onVyresit }: { u: Upozorneni; onZmena: () => void
 export default function UpozorneniScreen() {
   const { vsechna } = useUpozorneni();
   const { seznam, chyba, nacist } = useSeznamUpozorneni(vsechna, seradit);
-  const [vyresit, setVyresit] = useState<Upozorneni | null>(null);
-  const vybrane = seznam?.find((u) => u.id === vyresit?.id && jeVCesta(u)) ?? null;
+  const [vybrane, setVybrane] = useState<Upozorneni | null>(null);
+  const aktualni = vybrane && seznam?.find((u) => u.id === vybrane.id);
+  useLayoutEffect(() => {
+    if (aktualni?.stav === 'vyreseno') setVybrane(null);
+  }, [aktualni]);
 
   const cekaji = seznam?.filter(cekaNaPrevzeti) ?? [];
   const informace = seznam?.filter((u) => u.stav === 'nove' && !cekaNaPrevzeti(u)) ?? [];
@@ -115,7 +118,7 @@ export default function UpozorneniScreen() {
       <section className="sekce" aria-labelledby={id}>
         <h2 id={id}>{nadpis} <span className="num">{l.length}</span></h2>
         <ul style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-          {l.map((u) => <Polozka key={u.id} u={u} onZmena={() => void nacist()} onVyresit={setVyresit} />)}
+          {l.map((u) => <Polozka key={u.id} u={u} onZmena={nacist} onVyresit={setVybrane} />)}
         </ul>
       </section>
     ) : null;
@@ -124,7 +127,7 @@ export default function UpozorneniScreen() {
     <>
       <header className="top"><span className="top-title">Upozornění</span></header>
       <main className="screen" id="obsah">
-        <Pruhy />
+        <Pruhy onVyresit={setVybrane} nacist={nacist} />
         <p className="citlive">Co dítě řeklo, je citlivý údaj jen pro zdravotnický personál.</p>
         {chyba ? <div className="pruh spojeni" role="alert"><p>{chyba}</p><Tlacitko onClick={nacist}>Načíst znovu</Tlacitko></div> : null}
         {!seznam && !chyba ? <p className="muted" role="status">Načítám…</p> : null}
@@ -140,7 +143,10 @@ export default function UpozorneniScreen() {
         {sekce('u-informace', 'Informace a tiché záznamy', informace)}
         {sekce('u-hotova', 'Vyřešené a přečtené', hotova)}
       </main>
-      <VyreseniList key={vybrane?.id} u={vybrane} onZavrit={(zmena) => { setVyresit(null); if (zmena) void nacist(); }} />
+      {vybrane && (
+        <VyreseniList key={JSON.stringify([vybrane.id, vybrane.revize_vyreseni])} u={vybrane}
+          aktualni={aktualni ?? undefined} nacist={nacist} onZavrit={() => setVybrane(null)} />
+      )}
     </>
   );
 }
