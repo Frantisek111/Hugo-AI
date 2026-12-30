@@ -1547,6 +1547,32 @@ test('Z tiché poznámky se stane přivolání se stejným číslem. Pozdní vý
   assert.deepEqual(zapisy, [{ pohled: zive.revize_pohledu, revize: tiche.revize_vyreseni }]);
 });
 
+test('Při změně „Přečteno“ na „Vyřizuji“ u téže prosby se pojistka spustí znovu jen jednou', async t => {
+  const prosba = { ...zkusebniVolani('a'), uroven: 'dulezite', prosba: true, vzkaz: 'Prosí o deku', revize_vyreseni: revize('prosba') };
+  const { page, zmenit, zapisy } = await hlaseni(t, { ...prosba, volat: false, revize_vyreseni: revize('tichá') });
+  const pruh = page.locator('.pruh.prosba');
+  const pokusy = [];
+  page.on('request', req => {
+    if (new URL(req.url()).pathname === '/api/upozorneni/a/jdu') pokusy.push(req.method());
+  });
+  await expect(tlacitko(pruh, 'Přečteno')).toBeVisible();
+  const zacatek = await page.evaluate(() => Date.now());
+  await page.clock.setFixedTime(new Date(zacatek + 850));
+  await zmenit(prosba);
+  const prevzit = tlacitko(pruh, 'Vyřizuji');
+  await prevzit.tap();
+
+  await page.clock.setFixedTime(new Date(zacatek + 1700));
+  await zmenit({ ...prosba, kratce: 'Prosí o teplou deku', revize_vyreseni: revize('doplnění') });
+  await expect(pruh).toContainText('Prosí o teplou deku');
+  assert.deepEqual(pokusy, []);
+  const prevzeti = page.waitForResponse('**/api/upozorneni/a/jdu');
+  await prevzit.tap();
+  await prevzeti;
+  assert.deepEqual(pokusy, ['POST']);
+  assert.deepEqual(zapisy, []);
+});
+
 test('Tichá prosba se čte. Skutečná prosba, zápůjčka a dřívější návštěva se přebírají jedním krokem', async t => {
   const prosba = { ...zkusebniVolani('a'), uroven: 'dulezite', prosba: true, vzkaz: 'Prosí o deku' };
   const tiche = { ...prosba, volat: false, revize_vyreseni: revize('tichá prosba') };

@@ -5,7 +5,7 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import { UROVEN_PORADI, ZMENA_UPOZORNENI, type Upozorneni } from '@shared/udalosti';
 import { ApiChyba } from '@client/api';
-import { odpovedet, useReakce } from '@client/alerts/reakce';
+import { odpovedet, odpovidaVyreseni as odpovida, useReakce } from '@client/alerts/reakce';
 import { aktualniZiveUdaje, useLive } from '@client/hooks/useLive';
 import { revizePohledu as platnyPohled } from '@client/ucty/pohled';
 import { useUcet } from '@client/ucty/ucet';
@@ -43,19 +43,6 @@ export function seradit(l: Upozorneni[]): Upozorneni[] {
 
 /** Popis může kvůli soukromí chybět (zamčená relace). */
 export const popisNebo = (u: Pick<Upozorneni, 'popis'>) => (u.popis?.trim() ? u.popis : 'Podrobnosti uvidíte po odemknutí.');
-
-export function stejnaRevize(u: Upozorneni, ted?: Upozorneni): boolean {
-  return typeof u.revize_vyreseni === 'string' && /^[a-f0-9]{64}$/.test(u.revize_vyreseni)
-    && ted?.id === u.id && ted.revize_vyreseni === u.revize_vyreseni && ted.stav === u.stav;
-}
-
-// Seznam obsahuje i starší záznamy. Nová hlášení a probíhající přivolání musí být i v živém přehledu.
-function odpovida(u: Upozorneni, pohled: string | undefined, { snapshot, spojeni }: ReturnType<typeof useLive>) {
-  if (!pohled || spojeni !== 'pripojeno' || !snapshot || snapshot.zamceno || snapshot.revize_pohledu !== pohled) return false;
-  const ted = snapshot.upozorneni.find((v) => v.id === u.id);
-  const jenHistorie = u.stav === 'prevzato' && !(u.uroven === 'nalehave' && jePrivolani(u));
-  return stejnaRevize(u, !ted && jenHistorie ? u : ted);
-}
 
 /** Volající ponechá původní řádek až do zavření. Pozdní výsledek nemůže zavřít další list. */
 export function useVyreseni(u: Upozorneni, nacist?: () => void, souhlasiSeznam = true) {

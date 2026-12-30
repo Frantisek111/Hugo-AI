@@ -10,7 +10,7 @@ import { UROVEN_POPIS, ZMENA_UPOZORNENI, type Upozorneni } from '@shared/udalost
 import { DLOUHE_HESLO, prilisDlouheHeslo } from '@shared/ucty';
 import type { Device } from '@shared/schema';
 import { ikonaKomponenta, textUpozorneni } from '@client/alerts/text';
-import { useReakce } from '@client/alerts/reakce';
+import { stejnaRevize, useReakce } from '@client/alerts/reakce';
 import { jakDlouho, mimoNavstevu, popisMedvidka } from '@client/alerts/privolani';
 import { BEZ_ZVUKU, zapnoutZvuk } from '@client/alerts/zvuk';
 import { BEZ_SPOJENI, useLive, vypadek } from '@client/hooks/useLive';
@@ -18,7 +18,7 @@ import { usePriSkryti } from '@client/ucty/heslo';
 import { textChyby, ucet, useUcet } from '@client/ucty/ucet';
 import { nativni } from '../lib/native';
 import { hhmm, let_, useTed, useZpet } from '../lib/stav';
-import { jePrivolani, stejnaRevize, useUpozorneni, useVyreseni } from '../lib/upozorneni';
+import { jePrivolani, useUpozorneni, useVyreseni } from '../lib/upozorneni';
 import { Kruh, List, PinKlavesnice, Tlacitko } from '../ui/prvky';
 import { useChybaPole } from './Brana';
 
@@ -330,7 +330,10 @@ export function VyreseniList({ u, aktualni, nacist, onZavrit }: AkceVyreseni & {
 function ProsbaPruh({ u, zarizeni, onVyresit, nacist }: AkceVyreseni & { zarizeni?: Device; onVyresit: () => void }) {
   const { jduTam } = useUpozorneni();
   const ted = useTed();
-  const zobrazeno = useRef(Date.now());
+  const prevzit = u.stav === 'nove' && jePrivolani(u);
+  const zobrazeno = useRef(0);
+  // „Vyřizuji“ může nahradit „Přečteno“ na stejném místě i u stejného ID.
+  useLayoutEffect(() => { zobrazeno.current = Date.now(); }, [u.id, prevzit]);
   const [busy, setBusy] = useState(false);
   const vzkaz = textUpozorneni(u);
   const IkonaUpozorneni = ikonaKomponenta(u) ?? HandHelping;
@@ -380,7 +383,7 @@ function ProsbaPruh({ u, zarizeni, onVyresit, nacist }: AkceVyreseni & { zarizen
           </details>
         ) : null}
       </div>
-      {!jePrivolani(u) ? <TlacitkoVyreseni u={u} nacist={nacist} /> : <Tlacitko
+      {!prevzit ? <TlacitkoVyreseni u={u} nacist={nacist} /> : <Tlacitko
         varianta="primarni"
         cele
         nacita={busy}
