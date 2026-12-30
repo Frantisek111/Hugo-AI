@@ -33,7 +33,9 @@ Při upozornění **Zkontrolujte časové pásmo služby** požádejte správce,
 
 ## Když web Centra není úplný nebo se změnil
 
-Před prvním spuštěním této verze připravte nové sestavení. Centrum potřebuje ve složce `dist` soupis `vydani.json` ve verzi 2. Starší sestavení mají jinou verzi soupisu nebo jim soupis chybí. Příkazy `npm run kontrola` i `npm start` ověřují podle soupisu obě stránky pro personál, obrázky, písma, styly a skripty včetně částí, které se načítají až při otevření příslušné obrazovky. Kontrolují seznam souborů, jejich velikosti a otisky SHA-256. Tak se pozná i neúplná aktualizace, při které by se úvodní stránka ještě otevřela.
+Před prvním spuštěním této verze připravte nové sestavení. Centrum potřebuje ve složce `dist` soupis `vydani.json` ve verzi 3. Při volbě „Přečteno“ nebo „Vyřešeno“ musí počítač i telefon odeslat údaj o tom, kterou podobu upozornění pracovník viděl. Starší web tento údaj neposílá. Pokud se mezitím z poznámky stalo přivolání, pracovník musí zkontrolovat aktuální upozornění.
+
+Příkazy `npm run kontrola` i `npm start` ověřují podle soupisu obě stránky pro personál, obrázky, písma, styly a skripty včetně částí, které se načítají až při otevření příslušné obrazovky. Kontrolují seznam souborů, jejich velikosti a otisky SHA-256. Tak se pozná i neúplná aktualizace, při které by se úvodní stránka ještě otevřela.
 
 1. Na schváleném počítači ve složce `app` připravené z důvěryhodného vydání spusťte `npm run build`. Pracujte v čisté kopii mimo běžící instalaci. Při chybě sestavení výsledek nepoužívejte.
 2. Při odstávce Centra nahraďte celou složku `dist` z téhož vydání včetně `vydani.json`. Nekombinujte jednotlivé soubory z různých verzí. Nepoužívejte odkazy ani připojené složky. Data a nastavení ponechte beze změny.

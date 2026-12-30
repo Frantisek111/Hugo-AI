@@ -124,11 +124,13 @@ test('obě chybějící rozhraní a shodné porty ohlásí najednou', (t) => {
   assert.match(vystup, /shodují/);
 });
 
-test('odmítne i kompletní web určený pro starší server a po sestavení přijme oba vstupy', (t) => {
+test('odmítne i kompletní web pro jinou verzi serveru a po obnově přijme oba vstupy', (t) => {
   const { spust, vloz, vydani } = priprav(t);
-  assert.equal(vydani.verze, 2);
-  vloz('dist/vydani.json', JSON.stringify({ ...vydani, verze: 1 }));
-  assert.match(spust(1), /CHYBA.*neodpovídá verzi serveru.*npm run build/);
+  assert.equal(vydani.verze, 3);
+  for (const verze of [1, 2, 4]) {
+    vloz('dist/vydani.json', JSON.stringify({ ...vydani, verze }));
+    assert.match(spust(1), /CHYBA.*neodpovídá verzi serveru.*npm run build/);
+  }
   vloz('dist/vydani.json', JSON.stringify(vydani));
   spust(0);
 });

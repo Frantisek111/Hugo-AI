@@ -44,7 +44,7 @@ function odmitne() {
 
 it('zahrne oba vstupy, odloženou část, styly, písma a obrázky včetně počtu bajtů a otisku', () => {
   const sha256 = createHash('sha256').update('síť').digest('hex');
-  expect(vydani).toEqual({ verze: 2, soubory: [...soubory].sort().map((cesta) => ({ cesta, bajtu: 5, sha256 })) });
+  expect(vydani).toEqual({ verze: 3, soubory: [...soubory].sort().map((cesta) => ({ cesta, bajtu: 5, sha256 })) });
   const { chyby, web } = zkontrolovatVydani(app, dist);
   expect(chyby).toEqual([]);
   for (const cesta of soubory) expect(web?.soubor(cesta)).toEqual(Buffer.from('síť'));
@@ -52,7 +52,7 @@ it('zahrne oba vstupy, odloženou část, styly, písma a obrázky včetně poč
   expect(zkontrolovatVydani(app, dist).chyby).toEqual([]);
 });
 
-it.each([1, 3, '2'])('odmítne verzi %j i při shodě všech velikostí a otisků', (verze) => {
+it.each([1, 2, 4, '3'])('odmítne verzi %j i při shodě všech velikostí a otisků', (verze) => {
   soupis({ ...vydani, verze });
   const otevrit = vi.spyOn(fs, 'openSync');
   odmitne();

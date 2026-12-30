@@ -10,7 +10,7 @@ test('Centrum poskytuje obě stránky i všechny části ověřeného sestavení
   const server = await spustit(t);
   assert.equal(server.kod, null, server.log());
   const vydani = JSON.parse(await readFile(new URL('../dist/vydani.json', import.meta.url), 'utf8'));
-  assert.equal(vydani.verze, 2);
+  assert.equal(vydani.verze, 3);
   const cesty = new Set();
   // Soupis smí odkazovat jen na místní webové soubory. Přesměrování by zde bylo chybou.
   const povolena = /^(?:(?:mobile-v2\/web\/)?index\.html|(?:favicon|hugo-logo(?:-dark)?)\.svg|assets\/[a-zA-Z0-9_-]+\.(?:js|css|woff2?|svg))$/;
