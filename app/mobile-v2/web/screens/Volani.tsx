@@ -3,9 +3,10 @@
  * Tlačítko je dole pod palcem a první 0,8 s se „nabíjí“: přivolání se objeví samo a nesmí nikoho poslat omylem.
  * Na zamčené obrazovce se „Jdu tam“ potvrdí PINem, ať je vidět, kdo jde. Údaje o dítěti se pak neukazují.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { BellRing, Check, DoorOpen, Hand, HandHelping, VolumeX } from 'lucide-react';
-import { UROVEN_POPIS, type Upozorneni } from '@shared/udalosti';
+import { UROVEN_POPIS, ZMENA_UPOZORNENI, type Upozorneni } from '@shared/udalosti';
 import { DLOUHE_HESLO, prilisDlouheHeslo } from '@shared/ucty';
 import type { Device } from '@shared/schema';
 import { ikonaKomponenta, textUpozorneni } from '@client/alerts/text';
@@ -17,7 +18,7 @@ import { usePriSkryti } from '@client/ucty/heslo';
 import { textChyby, ucet, useUcet } from '@client/ucty/ucet';
 import { nativni } from '../lib/native';
 import { hhmm, let_, useTed, useZpet } from '../lib/stav';
-import { useUpozorneni } from '../lib/upozorneni';
+import { jePrivolani, stejnaRevize, useUpozorneni, useVyreseni } from '../lib/upozorneni';
 import { Kruh, List, PinKlavesnice, Tlacitko } from '../ui/prvky';
 import { useChybaPole } from './Brana';
 
@@ -44,11 +45,13 @@ export function Volani() {
   const [chyba, setChyba] = useState<string>();
   const [overujiUcet, setOverujiUcet] = useState(false);
   const zobrazeno = useRef(0);
+  const nadpis = useRef<HTMLHeadingElement>(null);
 
   const u = privolani.find((p) => p.id === vybrane) ?? privolani[0];
   const reakce = useReakce(u?.id, 'jdu');
   const busy = overujiUcet || !!reakce?.ceka;
   const otevreno = Boolean(u);
+  useLayoutEffect(() => { nadpis.current?.focus(); }, [u?.id]);
 
   // pojistka se nabíjí znovu pro každé nově zobrazené přivolání
   useEffect(() => {
@@ -123,7 +126,7 @@ export function Volani() {
         <div className="volani-kdo">
           {!mimoNavstevu(u) && <Kruh nazev={nazevMedvidka(u.nazev_zarizeni)} stav="online" mluvi velky />}
           <div>
-            <h1 id="volani-kdo" className={u.predchozi ? 'drive' : u.domov ? 'domov' : undefined}>
+            <h1 id="volani-kdo" ref={nadpis} tabIndex={-1} className={u.predchozi ? 'drive' : u.domov ? 'domov' : undefined}>
               {u.domov ? kratce : u.predchozi ? popisMedvidka(u) : nazevMedvidka(u.nazev_zarizeni)}
             </h1>
             {!u.predchozi && <p className="volani-misto">{u.domov ? popisMedvidka(u) : u.umisteni || 'Místnost neznámá'}</p>}
@@ -226,38 +229,105 @@ function HesloPotvrzeni({ prevzeti, jmeno, chyba, busy, onPotvrdit }: { prevzeti
 
 /* ------------------------------------------------------------------ pruhy nahoře */
 
-export function VyreseniList({ u, onZavrit }: { u: Upozorneni | null; onZavrit: (potvrzeno: boolean) => void }) {
-  const { vyresit } = useUpozorneni();
+interface AkceVyreseni {
+  u: Upozorneni;
+  nacist?: () => void;
+}
+
+/** Tichý záznam lze přečíst přímo. U převzatého přivolání se nejprve otevře list. */
+export function TlacitkoVyreseni({ u, nacist, otevrit }: AkceVyreseni & { otevrit?: () => void }) {
+  const { platne, busy, chyba, vyresit } = useVyreseni(u, nacist);
+  const zprava = !platne ? ZMENA_UPOZORNENI : !otevrit ? chyba : undefined;
+  const chybaRef = useRef<HTMLParagraphElement>(null);
+  const odeslano = useRef(false);
+  useLayoutEffect(() => {
+    if (odeslano.current && zprava && !chybaRef.current?.closest('[hidden]')) chybaRef.current?.focus();
+    if (!busy) odeslano.current = false;
+  }, [zprava, busy]);
+
+  return (
+    <>
+      {platne ? (
+        <Tlacitko
+          varianta={otevrit ? 'primarni' : ''}
+          male={!!otevrit}
+          nacita={busy}
+          ikona={<Check aria-hidden size={18} />}
+          onClick={() => {
+            if (otevrit) return otevrit();
+            odeslano.current = true;
+            void vyresit();
+          }}
+        >
+          {otevrit ? 'Vyřešeno' : 'Přečteno'}
+        </Tlacitko>
+      ) : null}
+      {zprava ? (
+        <div className="pruh spojeni" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
+          <p role="alert" ref={chybaRef} tabIndex={-1}>{zprava}</p>
+          {nacist ? <Tlacitko male onClick={nacist}>Načíst znovu</Tlacitko>
+            : <Link className="btn male" to="/upozorneni">Otevřít upozornění</Link>}
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+export function VyreseniList({ u, aktualni, nacist, onZavrit }: AkceVyreseni & {
+  aktualni?: Upozorneni;
+  onZavrit: () => void;
+}) {
   const [poznamka, setPoznamka] = useState('');
-  const reakce = useReakce(u?.id, 'vyreseno');
-  const busy = !!reakce?.ceka;
-  useEffect(() => setPoznamka(''), [u?.id]);
+  const [zruseno, setZruseno] = useState(false);
+  const { platne, busy, chyba, vyresit } = useVyreseni(u, nacist, !zruseno && stejnaRevize(u, aktualni));
+  const zmena = !platne;
+  const zprava = zmena ? ZMENA_UPOZORNENI : chyba;
+  const chybaRef = useRef<HTMLParagraphElement>(null);
+  const { privolani } = useUpozorneni();
+  const zakryto = privolani.length > 0;
+
+  // Odmítnutá revize už nesmí ožít ani po vypršení hlášení chyby či opětovném připojení.
+  useLayoutEffect(() => {
+    if (zmena) {
+      setPoznamka('');
+      setZruseno(true);
+    }
+    if (!zakryto && zprava) chybaRef.current?.focus();
+  }, [zmena, zprava, zakryto]);
+
   async function potvrdit() {
-    if (u && !busy && await vyresit(u, poznamka)) onZavrit(true);
+    if (!zmena && !busy && !zakryto && await vyresit(poznamka)) onZavrit();
   }
+
   return (
     <List
-      otevreno={u != null}
-      onZavrit={() => onZavrit(false)}
-      nadpis={u?.domov ? 'Vyřešit upozornění z domova' : 'Vyřešeno'}
-      popis={u ? `${popisMedvidka(u)}. Nepovinná poznámka se uloží k upozornění.` : undefined}
+      otevreno
+      onZavrit={onZavrit}
+      nadpis={zmena ? 'Zkontrolujte upozornění' : u.domov ? 'Vyřešit upozornění z domova' : 'Vyřešeno'}
+      popis={zmena ? undefined : popisMedvidka(u)}
       pata={
         <>
-          <Tlacitko onClick={() => onZavrit(false)}>Zrušit</Tlacitko>
-          <Tlacitko varianta="primarni" nacita={busy} ikona={<Check aria-hidden />} onClick={() => void potvrdit()}>Vyřešeno</Tlacitko>
+          <Tlacitko onClick={onZavrit}>{zmena ? 'Zavřít' : 'Zrušit'}</Tlacitko>
+          {!zmena && <Tlacitko varianta="primarni" nacita={busy} ikona={<Check aria-hidden />} onClick={() => void potvrdit()}>Vyřešeno</Tlacitko>}
         </>
       }
     >
-      {reakce?.ceka === false && <p className="pruh spojeni" role="alert">{reakce.chyba}</p>}
-      <div className="pole">
-        <label htmlFor="poznamka-vyreseni">Poznámka</label>
-        <textarea id="poznamka-vyreseni" className="vstup" rows={3} maxLength={300} readOnly={busy} value={poznamka} onChange={(e) => setPoznamka(e.target.value)} />
-      </div>
+      {zprava && <p className="pruh spojeni" ref={chybaRef} role="alert" tabIndex={-1}>{zprava}</p>}
+      {!zmena && (
+        <>
+          <p style={{ overflowWrap: 'anywhere' }}>{textUpozorneni(u)}</p>
+          <div className="pole">
+            <label htmlFor="poznamka-vyreseni">Poznámka</label>
+            <textarea id="poznamka-vyreseni" className="vstup" rows={3} maxLength={300} readOnly={busy} value={poznamka} onChange={(e) => setPoznamka(e.target.value)} />
+            <p className="muted">Nepovinná poznámka se uloží k upozornění.</p>
+          </div>
+        </>
+      )}
     </List>
   );
 }
 
-function ProsbaPruh({ u, zarizeni, onVyresit }: { u: Upozorneni; zarizeni?: Device; onVyresit: () => void }) {
+function ProsbaPruh({ u, zarizeni, onVyresit, nacist }: AkceVyreseni & { zarizeni?: Device; onVyresit: () => void }) {
   const { jduTam } = useUpozorneni();
   const ted = useTed();
   const zobrazeno = useRef(Date.now());
@@ -289,7 +359,7 @@ function ProsbaPruh({ u, zarizeni, onVyresit }: { u: Upozorneni; zarizeni?: Devi
             {u.citace?.trim() ? <q>{u.citace.trim()}</q> : null}
           </details>
         ) : null}
-        <Tlacitko male ikona={<Check aria-hidden size={18} />} onClick={onVyresit}>Vyřešeno</Tlacitko>
+        <TlacitkoVyreseni u={u} nacist={nacist} otevrit={onVyresit} />
       </section>
     );
   }
@@ -310,7 +380,7 @@ function ProsbaPruh({ u, zarizeni, onVyresit }: { u: Upozorneni; zarizeni?: Devi
           </details>
         ) : null}
       </div>
-      <Tlacitko
+      {!jePrivolani(u) ? <TlacitkoVyreseni u={u} nacist={nacist} /> : <Tlacitko
         varianta="primarni"
         cele
         nacita={busy}
@@ -323,21 +393,20 @@ function ProsbaPruh({ u, zarizeni, onVyresit }: { u: Upozorneni; zarizeni?: Devi
         }}
       >
         Vyřizuji
-      </Tlacitko>
+      </Tlacitko>}
     </section>
   );
 }
 
 /** Prosby dětí, přivolání „na cestě“ a zablokovaný zvuk. Nahoře na každé hlavní obrazovce. */
-export function Pruhy() {
+export function Pruhy({ onVyresit, nacist }: { onVyresit?: (u: Upozorneni) => void; nacist?: () => void }) {
   const { probihajici, prosby, zvuk, privolani } = useUpozorneni();
   const { snapshot } = useLive();
   const { zamceno } = useUcet();
-  const [vyresitId, setVyresit] = useState<string | null>(null);
-  const vyresit = !zamceno && vyresitId
-    ? probihajici.find((u) => u.id === vyresitId) ?? prosby.find((u) => u.id === vyresitId) ?? null
-    : null;
-  useEffect(() => { if (!vyresit) setVyresit(null); }, [vyresit]);
+  const [vybrane, setVybrane] = useState<Upozorneni | null>(null);
+  const otevrit = onVyresit ?? setVybrane;
+  const aktualni = vybrane && (probihajici.find((u) => u.id === vybrane.id) ?? prosby.find((u) => u.id === vybrane.id));
+  useLayoutEffect(() => { if (!aktualni || zamceno) setVybrane(null); }, [aktualni, zamceno]);
   const zarizeni = (id: string) => (zamceno ? undefined : snapshot?.zarizeni.find((d) => d.id === id));
   const nic = probihajici.length === 0 && prosby.length === 0 && zvuk === 'pripraven';
   if (nic) return null;
@@ -351,7 +420,7 @@ export function Pruhy() {
           {zvuk === 'zablokovano' ? <Tlacitko male onClick={zapnoutZvuk}>Zapnout</Tlacitko> : null}
         </div>
       ) : null}
-      {prosby.map((u) => <ProsbaPruh key={u.id} u={u} zarizeni={mimoNavstevu(u) ? undefined : zarizeni(u.zarizeni)} onVyresit={() => setVyresit(u.id)} />)}
+      {prosby.map((u) => <ProsbaPruh key={u.id} u={u} zarizeni={mimoNavstevu(u) ? undefined : zarizeni(u.zarizeni)} onVyresit={() => otevrit(u)} nacist={nacist} />)}
       {probihajici.map((u) => {
         const d = mimoNavstevu(u) ? undefined : zarizeni(u.zarizeni);
         const Ikona = mimoNavstevu(u) ? Hand : DoorOpen;
@@ -364,11 +433,14 @@ export function Pruhy() {
                 <p style={{ fontSize: 'var(--t-s)' }}>{u.domov ? `Upozornění z domova – ${popisMedvidka(u)}` : u.predchozi ? popisMedvidka(u) : [nazevMedvidka(u.nazev_zarizeni), u.umisteni, dite(d)].filter(Boolean).join(', ')}</p>
               </div>
             </div>
-            {zamceno ? null : <Tlacitko male ikona={<Check aria-hidden size={18} />} onClick={() => setVyresit(u.id)}>Vyřešeno</Tlacitko>}
+            {!zamceno && <TlacitkoVyreseni u={u} otevrit={() => otevrit(u)} nacist={nacist} />}
           </section>
         );
       })}
-      <VyreseniList key={vyresit?.id} u={vyresit} onZavrit={() => setVyresit(null)} />
+      {vybrane && aktualni && !zamceno && (
+        <VyreseniList key={JSON.stringify([vybrane.id, vybrane.revize_vyreseni])} u={vybrane}
+          aktualni={aktualni} onZavrit={() => setVybrane(null)} />
+      )}
     </div>
   );
 }

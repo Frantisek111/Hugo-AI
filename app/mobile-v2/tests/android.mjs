@@ -1498,6 +1498,170 @@ test('Po zamčení během prvního přihlášení je možné nejdřív odemknout
   await expect(page.getByLabel('Nové heslo')).toHaveCount(0);
 });
 
+const zmenaUpozorneni = 'Upozornění se změnilo. Zkontrolujte aktuální znění a stav.';
+const prijate = (text) => ({
+  ...zkusebniVolani('a'), popis: text, stav: 'jde', jde_kdo: sestra.jmeno,
+  jde_cas: new Date().toISOString(), revize_vyreseni: revize(text),
+});
+const vyrizene = (u, poznamka) => ({
+  ...u, stav: 'vyreseno', vyreseno_cas: new Date().toISOString(), vyreseno_kdo: sestra.jmeno,
+  poznamka, revize_vyreseni: revize('Vyřešeno ' + u.popis),
+});
+
+async function hlaseni(t, prvni) {
+  const { page, list, api, snapshot } = await oddeleni(t);
+  const zapisy = [];
+  let aktualni = prvni;
+  await page.route('**/api/upozorneni', route => route.fulfill({ json: [aktualni] }));
+  page.on('request', req => {
+    if (new URL(req.url()).pathname === '/api/upozorneni/a/vyreseno') {
+      zapisy.push({ pohled: req.headers()['x-hugo-pohled'], ...req.postDataJSON() });
+    }
+  });
+  const zmenit = u => {
+    aktualni = u;
+    return snapshot({ ...zive, upozorneni: [u] });
+  };
+  await zmenit(prvni);
+  return { page, api, list, snapshot, zapisy, zmenit };
+}
+
+test('Z tiché poznámky se stane přivolání se stejným číslem. Pozdní výsledek neruší „Jdu tam“', async t => {
+  const tiche = { ...zkusebniVolani('a'), uroven: 'info', volat: false, popis: 'Tichý záznam', revize_vyreseni: revize('tiché') };
+  const { page, zmenit, zapisy } = await hlaseni(t, tiche);
+  await page.getByRole('link', { name: /Upozornění/ }).click();
+  const precist = tlacitko(page.locator('li.upozorneni'), 'Přečteno');
+  const dokoncit = await pozastavit(page, '**/api/upozorneni/a/vyreseno', () => precist.click());
+  await expect(precist).toBeDisabled();
+  await zmenit({ ...zkusebniVolani('a'), popis: 'Nové přivolání', revize_vyreseni: revize('naléhavé') });
+  const volani = page.getByRole('alertdialog');
+  await expect(volani).toContainText('Nové přivolání');
+  await dokoncit({ status: 409, json: { chyba: zmenaUpozorneni } });
+  await expect(volani).toBeVisible();
+  await expect(volani).not.toContainText(zmenaUpozorneni);
+  await expect(page.locator('.toast')).toHaveCount(0);
+  await page.waitForTimeout(850);
+  const prevzeti = page.waitForRequest('**/api/upozorneni/a/jdu');
+  await tlacitko(volani, 'Jdu tam').click();
+  assert.equal((await prevzeti).method(), 'POST');
+  assert.deepEqual(zapisy, [{ pohled: zive.revize_pohledu, revize: tiche.revize_vyreseni }]);
+});
+
+test('Tichá prosba se čte. Skutečná prosba, zápůjčka a dřívější návštěva se přebírají jedním krokem', async t => {
+  const prosba = { ...zkusebniVolani('a'), uroven: 'dulezite', prosba: true, vzkaz: 'Prosí o deku' };
+  const tiche = { ...prosba, volat: false, revize_vyreseni: revize('tichá prosba') };
+  const { page, zmenit, zapisy } = await hlaseni(t, tiche);
+  const pruh = page.locator('.pruhy');
+  await page.route('**/api/upozorneni/a/vyreseno', route => route.fulfill({ json: vyrizene(tiche) }));
+  const odpoved = page.waitForResponse('**/api/upozorneni/a/vyreseno');
+  await tlacitko(pruh, 'Přečteno').click();
+  await odpoved;
+  for (const [u, popis] of [
+    [prosba, 'Vyřizuji'],
+    [{ ...zkusebniVolani('a'), domov: true }, 'Přebírám'],
+    [{ ...zkusebniVolani('a'), predchozi: true }, 'Přebírám'],
+  ]) {
+    await zmenit(u);
+    const tl = tlacitko(page, popis);
+    await expect(tl).toBeVisible();
+    await page.waitForTimeout(850);
+    const prevzeti = page.waitForResponse('**/api/upozorneni/a/jdu');
+    await tl.click();
+    assert.equal((await prevzeti).request().method(), 'POST');
+    await zmenit(vyrizene(u));
+    await expect(tl).toHaveCount(0);
+  }
+  assert.deepEqual(zapisy, [{ pohled: zive.revize_pohledu, revize: tiche.revize_vyreseni }]);
+});
+
+test('Změna přivolání zruší rozepsanou poznámku. Pozdní potvrzení nezavře další list', async t => {
+  const prvni = prijate('První zpráva');
+  const { page, list, zmenit, zapisy, snapshot, api } = await hlaseni(t, prvni);
+  const otevrit = tlacitko(page.locator('.pruhy'), 'Vyřešeno');
+  const pole = list.getByLabel('Poznámka');
+  await otevrit.click();
+  await pole.fill('Pouze k první zprávě');
+  const druhe = prijate('Druhá zpráva');
+  await zmenit(druhe);
+  await expect(list.getByRole('alert')).toHaveText(zmenaUpozorneni);
+  await expect(list.getByRole('alert')).toBeFocused();
+  await expect(page.locator('#poznamka-vyreseni')).toHaveCount(0);
+  await expect(tlacitko(list, 'Vyřešeno')).toHaveCount(0);
+  await obrazovka(page, 'upozorneni-zmenene', false);
+  await page.keyboard.press('Escape');
+  await expect(otevrit).toBeFocused();
+  assert.deepEqual(zapisy, []);
+  await otevrit.press('Enter');
+  await expect(list).toContainText(druhe.popis);
+  await expect(pole).toHaveValue('');
+  await pole.fill('Jen druhá');
+  const dokoncit = await pozastavit(page, '**/api/upozorneni/a/vyreseno', () => tlacitko(list, 'Vyřešeno').click());
+  await expect(tlacitko(list, 'Vyřešeno')).toBeDisabled();
+  await zmenit(prijate('Třetí zpráva'));
+  await tlacitko(list, 'Zavřít').click();
+  await otevrit.click();
+  await expect(pole).toHaveValue('');
+  await pole.fill('Jen třetí');
+  await page.evaluate(() => { window.odezvy = []; window.HugoAndroid = { haptic: druh => window.odezvy.push(druh) }; });
+  await dokoncit({ json: vyrizene(druhe, 'Jen druhá') });
+  await expect(list).toContainText('Třetí zpráva');
+  await expect(pole).toHaveValue('Jen třetí');
+  await expect(tlacitko(list, 'Vyřešeno')).toBeEnabled();
+  assert.deepEqual(await page.evaluate(() => window.odezvy), []);
+  assert.deepEqual(zapisy, [{ pohled: zive.revize_pohledu, revize: druhe.revize_vyreseni, poznamka: 'Jen druhá' }]);
+  api.zamceno = true;
+  await snapshot({ ...zive, zarizeni: [], zamceno: true, upozorneni: [zkusebniVolani('a')] });
+  await expect(page.getByRole('alertdialog')).toBeVisible();
+  await expect(page.locator('#poznamka-vyreseni')).toHaveCount(0);
+  await expect(page.locator('body')).not.toContainText(/Jen třetí|Třetí zpráva/);
+});
+
+test('Bez revize ani po chybě telefon nic sám neodešle. Novou verzi lze zkontrolovat a jednou vyřešit', async t => {
+  const u = prijate('Ověřit na oddělení');
+  const { page, list, zmenit, zapisy } = await hlaseni(t, { ...u, revize_vyreseni: undefined });
+  await page.getByRole('link', { name: /Upozornění/ }).click();
+  const radek = page.locator('li.upozorneni');
+  const otevrit = tlacitko(radek, 'Vyřešeno');
+  await expect(radek.getByRole('alert')).toHaveText(zmenaUpozorneni);
+  await expect(otevrit).toHaveCount(0);
+  const nacteno = page.waitForResponse('**/api/upozorneni');
+  await tlacitko(radek, 'Načíst znovu').click();
+  await nacteno;
+  assert.deepEqual(zapisy, []);
+  await zmenit(u);
+  await otevrit.click();
+  const pole = list.getByLabel('Poznámka');
+  await pole.fill('Ověřit výsledek');
+  const potvrdit = tlacitko(list, 'Vyřešeno');
+  await page.route('**/api/upozorneni/a/vyreseno', route => route.fulfill({ status: 204 }), { times: 1 });
+  await potvrdit.click();
+  await expect(list.getByRole('alert')).toContainText(/Centrum nepotvrdilo/);
+  await expect(pole).toHaveValue('Ověřit výsledek');
+  await obrazovka(page, 'upozorneni-nejisty-vysledek', false);
+  assert.equal(zapisy.length, 1);
+  await page.route('**/api/upozorneni/a/vyreseno', route => route.fulfill({ status: 409, json: { chyba: zmenaUpozorneni } }), { times: 1 });
+  await potvrdit.click();
+  await expect(list.getByRole('alert')).toHaveText(zmenaUpozorneni);
+  await expect(pole).toHaveCount(0);
+  await tlacitko(list, 'Zavřít').click();
+  const nove = prijate('Aktuální znění');
+  await zmenit(nove);
+  await otevrit.click();
+  await expect(pole).toHaveValue('');
+  await pole.fill('Vyřízeno na místě');
+  const hotovo = vyrizene(nove, 'Vyřízeno na místě');
+  const dokoncit = await pozastavit(page, '**/api/upozorneni/a/vyreseno', () => potvrdit.evaluate(el => { el.click(); el.click(); }));
+  assert.deepEqual(zapisy, [
+    ...Array(2).fill({ pohled: zive.revize_pohledu, revize: u.revize_vyreseni, poznamka: 'Ověřit výsledek' }),
+    { pohled: zive.revize_pohledu, revize: nove.revize_vyreseni, poznamka: 'Vyřízeno na místě' },
+  ]);
+  await dokoncit({ json: hotovo });
+  await expect(list).toHaveCount(0);
+  await zmenit(hotovo);
+  await expect(radek).toContainText('Vyřízeno na místě');
+  await expect(otevrit).toHaveCount(0);
+});
+
 test('Po PINu zůstane nepotvrzené převzetí u správného přivolání', async t => {
   const { page, api, snapshot } = await oddeleni(t);
   const a = zkusebniVolani('a');
