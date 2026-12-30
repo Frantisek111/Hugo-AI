@@ -91,8 +91,13 @@ export function seradit(seznam: Upozorneni[]): Upozorneni[] {
     || b.cas.localeCompare(a.cas));
 }
 
+/** Starší klient potvrzoval i tiché poznámky. Do vyřešení chráníme jen převzaté naléhavé volání. */
+export const jePrevzateNalehaveVolani = (u: Upozorneni) =>
+  u.stav === 'prevzato' && u.uroven === 'nalehave' && vychoziVolat(u);
+
 /** Nevyřízené naléhavé a „ponechat pro hlášení" se nemažou nikdy. */
-export const jeChranene = (u: Upozorneni) => u.ponechat || (u.uroven === 'nalehave' && (u.stav === 'nove' || u.stav === 'jde'));
+export const jeChranene = (u: Upozorneni) =>
+  u.ponechat || (u.uroven === 'nalehave' && (u.stav === 'nove' || u.stav === 'jde')) || jePrevzateNalehaveVolani(u);
 
 function pouzitZmenu(u: Upozorneni, zmena: Partial<Upozorneni>): Upozorneni {
   const nove = { ...u, ...zmena };

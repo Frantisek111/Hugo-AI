@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { davka, START, testovaciFaze2, udalost } from '../events/testovaci-jadro.js';
 
@@ -52,6 +54,47 @@ describe('FÁZE 4: přivolání sestry (volat)', () => {
     } });
     expect(vysledek.u.jde_kdo).toBeUndefined();
     expect(testovaciFaze2({ dir: t.dir }).f2.upozorneni.ziskej(id)).toEqual(vysledek.u);
+  });
+
+  it('převzaté naléhavé volání bez volat zůstane po úklidu a předání viditelné až do vyřešení', async () => {
+    const t = testovaciFaze2();
+    const { id } = t.f2.upozorneni.nahlasit({
+      zarizeni: 'hugo-01', nazev_zarizeni: 'Bruno', oddeleni: 'Odběry', umisteni: 'Pokoj 8',
+      cas: new Date(START).toISOString(), uroven: 'nalehave', popis: 'Přivolání', citace: 'Pomoc',
+      replika_id: 'p-1', zdroj: 'medvidek',
+    });
+    t.hodiny.ted += 9 * S;
+    const prijato = t.f2.upozorneni.prevzit(id, 'Jana')!;
+    await t.f2.dokoncit();
+    // Starý formát po úklidu obsahuje jediný řádek bez příznaku volat.
+    const soubor = path.join(t.dir, 'upozorneni.jsonl');
+    fs.writeFileSync(soubor, JSON.stringify({ typ: 'nove', upozorneni: { ...prijato, volat: undefined } }) + '\n');
+
+    const dalsi = testovaciFaze2({ dir: t.dir });
+    dalsi.hodiny.ted += 25 * 3600 * S;
+    dalsi.f2.smazatStare();
+    expect(dalsi.f2.hooks.snapshot().upozorneni).toEqual([prijato]);
+    await dalsi.f2.hooks.noveDite('hugo-01');
+    const po = testovaciFaze2({ dir: t.dir });
+    po.hodiny.ted = dalsi.hodiny.ted;
+    const [stare] = po.f2.hooks.snapshot().upozorneni;
+    expect(stare).toMatchObject({
+      id, stav: 'prevzato', prevzal: 'Jana', prevzato_cas: prijato.prevzato_cas,
+      predchozi: true, volat: true, umisteni: 'Pokoj 8', oddeleni: 'Odběry',
+    });
+    expect(stare.replika_id).toBeUndefined();
+    expect(po.f2.upozorneni.jdu(id, 'Eva')).toEqual({ u: stare, uz: true, reakce_s: 9 });
+    await po.f2.eskalovat();
+    expect(po.sse).toHaveLength(0);
+    expect(po.push).toHaveLength(0);
+
+    const vyreseno = po.f2.upozorneni.vyreseno(id, 'Eva')!;
+    expect(vyreseno.u).toMatchObject({ stav: 'vyreseno', prevzal: 'Jana', vyreseno_kdo: 'Eva' });
+    expect(po.f2.hooks.snapshot().upozorneni).toEqual([vyreseno.u]);
+    po.hodiny.ted += 25 * 3600 * S;
+    expect(po.f2.hooks.snapshot().upozorneni).toEqual([]);
+    po.f2.smazatStare();
+    expect(testovaciFaze2({ dir: t.dir }).f2.upozorneni.vse()).toEqual([]);
   });
 
   it('eskalace: naléhavé po 20 s, důležité po 60 s, jen bez Jdu tam; tichá poznámka nikdy', async () => {
