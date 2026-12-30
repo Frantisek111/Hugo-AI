@@ -12,7 +12,7 @@ const maxSoubor = 16 * 1024 * 1024;
 const maxCelkem = 64 * 1024 * 1024;
 
 // Zvyšujeme při nekompatibilní změně rozhraní mezi webem a Centrem.
-const verze = 2;
+const verze = 3;
 type Polozka = { cesta: string; bajtu: number; sha256: string };
 type Vydani = { verze: typeof verze; soubory: Polozka[] };
 export type OverenyWeb = { readonly soubor: (jmeno: string) => Buffer | undefined };

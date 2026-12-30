@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import YAML from 'yaml';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Device, Settings } from '@shared/schema';
+import { NEPREVZATE_PRIVOLANI, ZMENA_UPOZORNENI } from '@shared/udalosti';
 import { api, odebiratZmenyRelace } from './api';
 import { upravaZarizeni } from './lib/upravaZarizeni';
 import { nastavitPohled } from './ucty/pohled';
@@ -813,6 +814,8 @@ describe('česká odezva pro Centrum a mobil', () => {
 });
 
 describe('potvrzení upozornění', () => {
+  const revize = 'a'.repeat(64);
+  const pohled = '00000000-0000-4000-8000-000000000001';
   const cas = '2026-03-03T08:30:00Z';
   const u = {
     id: 'a', zarizeni: 'bruno', nazev_zarizeni: 'Bruno', umisteni: 'Pokoj 1', cas,
@@ -822,28 +825,80 @@ describe('potvrzení upozornění', () => {
   const vyreseno = { ...prijato, stav: 'vyreseno', vyreseno_kdo: 'Eva', vyreseno_cas: cas, poznamka: 'Hotovo' };
 
   it('přijme odpovídající změnu se jménem a časem ze serveru', async () => {
+    nastavitPohled(pohled);
     const sit = vi.fn().mockResolvedValueOnce(Response.json(prijato))
       .mockResolvedValueOnce(Response.json(vyreseno))
       .mockResolvedValueOnce(Response.json({ ...vyreseno, ponechat: true }));
     vi.stubGlobal('fetch', sit);
     await expect(api.jduTam('a')).resolves.toEqual(prijato);
-    await expect(api.vyreseno('a', '  Hotovo  ')).resolves.toEqual(vyreseno);
+    await expect(api.vyreseno('a', '  Hotovo  ', revize)).resolves.toEqual(vyreseno);
     await expect(api.ponechat('a', true)).resolves.toEqual({ ...vyreseno, ponechat: true });
     expect(sit.mock.calls.map(([url, o]) => [url, o.method, o.body])).toEqual([
       ['/api/upozorneni/a/jdu', 'POST', undefined],
-      ['/api/upozorneni/a/vyreseno', 'POST', '{"poznamka":"Hotovo"}'],
+      ['/api/upozorneni/a/vyreseno', 'POST', JSON.stringify({ revize, poznamka: 'Hotovo' })],
       ['/api/upozorneni/a/ponechat', 'POST', '{"ponechat":true}'],
     ]);
+    expect(sit.mock.calls[1][1].headers.get('X-Hugo-Pohled')).toBe(pohled);
+  });
+
+  it('neodešle poznámku bez původní revize a přihlášení ani po překročení limitu', async () => {
+    const sit = vi.fn();
+    vi.stubGlobal('fetch', sit);
+    await expect(api.vyreseno('a', 'Hotovo', revize)).rejects.toMatchObject({ status: 401 });
+    nastavitPohled(pohled);
+    for (const spatna of [undefined, '', 'b'.repeat(63), 'x'.repeat(64)]) {
+      await expect(api.vyreseno('a', 'Hotovo', spatna)).rejects.toMatchObject({ status: 409, message: ZMENA_UPOZORNENI });
+    }
+    await expect(api.vyreseno('a', 'ř'.repeat(301), revize)).rejects.toMatchObject({ status: 400 });
+    expect(sit).not.toHaveBeenCalled();
+  });
+
+  it('prázdnou poznámku neodesílá a nepřijme cizí poznámku ani nepotvrzený zápis', async () => {
+    nastavitPohled(pohled);
+    const bez = { ...vyreseno, poznamka: undefined };
+    const sit = vi.fn().mockResolvedValueOnce(Response.json(vyreseno))
+      .mockResolvedValueOnce(Response.json(bez, { status: 202 }))
+      .mockResolvedValueOnce(Response.json(bez));
+    vi.stubGlobal('fetch', sit);
+    for (let n = 0; n < 2; n++) await expect(api.vyreseno('a', '   ', revize)).rejects.toThrow(/^Centrum nepotvrdilo změnu/);
+    await expect(api.vyreseno('a', undefined, revize)).resolves.toMatchObject({ stav: 'vyreseno' });
+    expect(sit.mock.calls.map(([, o]) => JSON.parse(o.body))).toEqual([{ revize }, { revize }, { revize }]);
+  });
+
+  it('potvrdí jen čitelný seznam s jednoznačnými řádky a nezveřejní obsah chyby', async () => {
+    nastavitPohled(pohled);
+    const zive = { ...prijato, revize_vyreseni: revize };
+    const sit = vi.fn().mockResolvedValueOnce(Response.json([zive]))
+      .mockResolvedValueOnce(Response.json({ chyba: 'Soukromá poznámka' }, { status: 500 }));
+    vi.stubGlobal('fetch', sit);
+    await expect(api.upozorneni()).resolves.toEqual([zive]);
+    await expect(api.upozorneni()).rejects.toMatchObject({ message: expect.stringMatching(/^Seznam upozornění/) });
+    for (const data of [null, {}, [prijato, zive], [{ ...zive, id: ' ' }], [{ ...zive, revize_vyreseni: 'vadná' }]]) {
+      sit.mockResolvedValueOnce(Response.json(data));
+      await expect(api.upozorneni()).rejects.toThrow(/^Seznam upozornění/);
+    }
+  });
+
+  it('u změny a čekajícího přivolání předá jen českou výzvu bez cizích údajů', async () => {
+    nastavitPohled(pohled);
+    for (const chyba of [ZMENA_UPOZORNENI, NEPREVZATE_PRIVOLANI]) {
+      const sit = vi.fn().mockResolvedValueOnce(Response.json({ chyba, citace: 'Tajná věta' }, { status: 409 }));
+      vi.stubGlobal('fetch', sit);
+      const e = await api.vyreseno('a', 'Hotovo', revize).catch((e) => e);
+      expect(e.data).toEqual({ chyba });
+      expect(sit).toHaveBeenCalledOnce();
+    }
   });
 
   it('bez stejného ID, podpisu, času a výsledku nehlásí úspěch', async () => {
+    nastavitPohled(pohled);
     for (const data of [null, {}, { ...prijato, id: 'b' }, vyreseno, { ...prijato, jde_kdo: ' ' }, { ...prijato, jde_cas: 'x' }]) {
       vi.stubGlobal('fetch', async () => Response.json(data));
       await expect(api.jduTam('a')).rejects.toThrow(/^Centrum nepotvrdilo převzetí/);
     }
     for (const data of [prijato, { ...vyreseno, vyreseno_kdo: undefined }, { ...vyreseno, poznamka: 'Jiná' }]) {
       vi.stubGlobal('fetch', async () => Response.json(data));
-      await expect(api.vyreseno('a', 'Hotovo')).rejects.toThrow(/^Centrum nepotvrdilo změnu/);
+      await expect(api.vyreseno('a', 'Hotovo', revize)).rejects.toThrow(/^Centrum nepotvrdilo změnu/);
     }
     vi.stubGlobal('fetch', async () => Response.json(vyreseno));
     await expect(api.ponechat('a', true)).rejects.toThrow(/Ponechat pro hlášení/);

@@ -10,19 +10,19 @@
  *   GET  /api/zarizeni/:id/config          -> FirmwareConfig
  *   Špatný/chybějící token -> 401; DEVICE_TOKEN není v .env -> 503 (brána vypnutá). Jiné cesty brána nemá.
  *
- * LOKÁLNÍ API (127.0.0.1:8787) – chráněné hlavičkou X-Hugo-Relace (token z POST /api/relace):
- *   POST /api/relace                       body { jmeno, pin } -> Relace   (bez STAFF_PIN v .env stačí jméno)
+ * API personálu vyžaduje odemčenou relaci. Přihlášení a hlavičku X-Hugo-Pohled popisuje ucty.ts.
  *   GET  /api/upozorneni                   -> Upozorneni[] (nevyřízená naléhavost desc, pak čas desc)
- *   POST /api/upozorneni/:id/prevzit       body { jmeno } -> Upozorneni
+ *   POST /api/upozorneni/:id/prevzit       -> Upozorneni (starší klienti)
+ *   POST /api/upozorneni/:id/jdu           -> Upozorneni
+ *   POST /api/upozorneni/:id/vyreseno      body { revize: string, poznamka?: string } -> Upozorneni
  *   POST /api/upozorneni/:id/ponechat      body { ponechat: boolean } -> Upozorneni
  *   GET  /api/zarizeni/:id/rozhovory       ?jen_dulezite=1 -> UlozenaUdalost[] (repliky + start/konec, čas asc)
  *                                          každé zobrazení zapíše řádek do historie.log (kdo, kdy, které zařízení)
  *   GET  /api/dnes                         -> Dnes
  *   POST /api/dnes/:id/pregenerovat        -> SouhrnDne
- *   (401 { chyba: 'Zadejte PIN personálu.' } bez platné relace)
  *
- * SOUKROMÍ: když je nastaven STAFF_PIN, snapshot i SSE "upozorneni" posílají citace/popis/duvod PRÁZDNÉ
- * u všech upozornění KROMĚ nevyřízených naléhavých (banner je musí ukázat bez PINu). Plný text: GET /api/upozorneni s relací.
+ * Na zámku dostane personál jen přivolání bez volného textu a revize. Pro vyřízení se použije
+ * revize_vyreseni ze zkontrolovaného odemčeného snímku, události nebo seznamu.
  *
  * SSE /api/udalosti navíc posílá (vedle "snapshot"):
  *   event "upozorneni"  data { akce: 'nove' | 'zmena', upozorneni: Upozorneni }   – hned, kvůli zvuku/toastu
@@ -140,8 +140,14 @@ export const KRATCE_MAX = 60;
 export const IKONY_UPOZORNENI = ['deka', 'piti', 'jidlo', 'zachod', 'rodic', 'bolest', 'strach', 'nevolnost', 'hracka', 'jine'] as const;
 export type IkonaUpozorneni = (typeof IKONY_UPOZORNENI)[number];
 
+export const RevizeVyreseni = z.string().regex(/^[a-f0-9]{64}$/);
+export const ZMENA_UPOZORNENI = 'Upozornění se změnilo. Zkontrolujte aktuální znění a stav.';
+export const NEPREVZATE_PRIVOLANI = 'Než přivolání označíte jako vyřešené, převezměte ho.';
+
 export const Upozorneni = z.object({
   id: z.string(),
+  /** Jen pro odemčené rozhraní personálu. Není součástí knihy upozornění. */
+  revize_vyreseni: RevizeVyreseni.optional(),
   zarizeni: z.string(),
   /** Upozornění ze zápůjčky domů. Patří k původní zápůjčce, nikdy k aktuální návštěvě zařízení. */
   domov: z.boolean().optional(),

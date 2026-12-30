@@ -19,7 +19,8 @@ Zkoušky proběhly na Windows se smyšlenými údaji v oddělené pracovní kopi
 
 **Před předáním zopakujte dotčené zkoušky na stejné revizi.** Na společné ověření čekají tyto změny.
 
-- V `e2e/nacitani.mjs` porovnejte obě stránky, všechny skripty, styly, písma a obrázky poskytnuté přes HTTP s ověřeným soupisem. V `src/server/provoz/web.test.ts` ověřte, že změna zkušební složky po spuštění nezmění poskytovaný web. Starší verzi soupisu musí kontrola před spuštěním odmítnout.
+- V `e2e/nacitani.mjs` porovnejte obě stránky, všechny skripty, styly, písma a obrázky poskytnuté přes HTTP s ověřeným soupisem verze 3. V `src/server/provoz/web.test.ts` ověřte, že změna zkušební složky po spuštění nezmění poskytovaný web. Kontrola před spuštěním musí odmítnout soupisy verzí 1, 2 a 4 i při shodě všech souborů.
+- Na počítači i telefonu otevřete zkušební poznámku. Než Centrum přijme odpověď „Přečteno“, změňte tutéž poznámku na přivolání. Ověřte, že přivolání zůstane aktivní a „Jdu tam“ ho převezme jedním stiskem. Pokud se upozornění změní při psaní poznámky k vyřešení, původní text se nesmí připojit ke změněnému upozornění.
 - Zkontrolujte přihlášení personálu, zadávání kódu rodičem, schránku rodiče, ovládání medvídka, práci s klávesnicí a záložky na úzkých obrazovkách.
 - Ověřte novou verzi spouštěče a chování odkazů ve Windows. V `e2e/provoz.mjs` ověřte, že spuštěné Centrum zabrání druhému spuštění i záloze stejných dat, po vypnutí záloha i obnova projdou a správce se přihlásí k obnovené kopii. Soubor `e2e/ukazka.mjs` ověřuje i obsazenou složku a zákaz spuštění vývojového API v provozním režimu.
 - Zkontrolujte shodu časů přepisu mezi telefonem a počítačem v `e2e/prepis.e2e.ts` a upozornění na odlišné časové pásmo služby v `scripts/kontrola.test.ts`.

@@ -10,7 +10,7 @@ import path from 'node:path';
 import type { FastifyPluginAsync } from 'fastify';
 import type { Device } from '../../shared/schema.js';
 import { vytvorKlasifikator, type Klasifikator } from '../ai/klasifikator.js';
-import { KnihaUpozorneni, type KratceNaPozadi } from '../alerts/engine.js';
+import { jePrevzateNalehaveVolani, KnihaUpozorneni, type KratceNaPozadi } from '../alerts/engine.js';
 import { doplnitKratce } from '../alerts/kratce.js';
 import { FrontaNtfy } from '../alerts/ntfy.js';
 import { Retence } from '../retence.js';
@@ -116,9 +116,10 @@ export function vytvorFazi2(volby: {
       snapshot: () => {
         const od = now() - VE_SNAPSHOTU_MS;
         return {
-          // nevyřízená včetně „jde“ (ostatní musí vidět, kdo jde); vyřízená ještě 24 h
+          // Převzaté naléhavé volání zůstane stejně jako „jde“ viditelné až do vyřešení.
           upozorneni: kniha.vse()
-            .filter((u) => u.stav === 'nove' || u.stav === 'jde' || Date.parse(u.vyreseno_cas ?? u.prevzato_cas ?? '') >= od),
+            .filter((u) => u.stav === 'nove' || u.stav === 'jde' || jePrevzateNalehaveVolani(u)
+              || Date.parse(u.vyreseno_cas ?? u.prevzato_cas ?? '') >= od),
           zive: {}, // nahrazeno snapshot.spojeni (link/spravce.ts)
           pinNastaven: false,
           navstevy: navstevy.aktivniVsechny(),

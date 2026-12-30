@@ -5,7 +5,7 @@ import { UPOZORNENI_Z_DOMOVA, UROVEN_POPIS, type Upozorneni } from '@shared/udal
 import type { Device } from '@shared/schema';
 import { popisNeboNahrada, useAlerts } from '../../alerts/AlertsProvider';
 import { VyreseniDialog } from '../../alerts/PrivolaniOverlay';
-import { useReakce } from '../../alerts/reakce';
+import { klicAkce, useReakce } from '../../alerts/reakce';
 import { jakDlouho, jePrivolani, mimoNavstevu, popisMedvidka } from '../../alerts/privolani';
 import { jenCas } from '../../lib/format';
 import { Button, TONE_SOFT, cn } from '../../ui';
@@ -30,15 +30,17 @@ const RAMECEK = 'flex shrink-0 flex-col gap-[0.35rem] rounded-lg border bg-surfa
 
 /** Běžnou prosbu sestra převezme tlačítkem „Vyřizuji“. */
 function ProsbaVelka({ u, dite, dalsich }: { u: Upozorneni; dite: Device | undefined; dalsich: number }) {
-  const { jduTam } = useAlerts();
+  const { jduTam, vyresit } = useAlerts();
   const ted = useTed();
-  const reakce = useReakce(u.id, 'jdu');
+  const vola = jePrivolani(u);
+  const reakce = useReakce(u.id, vola ? 'jdu' : 'vyreseno', u.revize_vyreseni);
   const busy = !!reakce?.ceka;
   const zobrazeno = useRef(Date.now());
 
   async function vyrizuji() {
     if (busy || Date.now() - zobrazeno.current < OCHRANA_MS) return;
-    await jduTam(u);
+    if (vola) await jduTam(u);
+    else await vyresit(u);
   }
 
   return (
@@ -53,7 +55,7 @@ function ProsbaVelka({ u, dite, dalsich }: { u: Upozorneni; dite: Device | undef
 
       <div className="flex flex-wrap items-center gap-[1rem]">
         <Button variant="primary" size="lg" icon={<HandHelping className="h-[1.5rem] w-[1.5rem]" />} className={velkeTlacitko} loading={busy} onClick={() => void vyrizuji()}>
-          Vyřizuji
+          {vola ? 'Vyřizuji' : 'Přečteno'}
         </Button>
         <span className="text-[1.4rem] text-text-muted">čeká {jakDlouho(u.cas, ted)}{dalsich > 0 ? `, další prosby: ${dalsich}` : ''}</span>
       </div>
@@ -63,14 +65,14 @@ function ProsbaVelka({ u, dite, dalsich }: { u: Upozorneni; dite: Device | undef
 
 /** Kartu převzetí lze otevřít i samostatně pro dřívější návštěvu. */
 export function KartaDole({ karta, zarizeni }: { karta: KartaUpozorneni; zarizeni: Device[] }) {
-  const [vyresitId, setVyresit] = useState<string | null>(null);
-  const vyresit = karta.typ === 'jde' && karta.u.id === vyresitId ? karta.u : null;
-  useEffect(() => { if (!vyresit) setVyresit(null); }, [vyresit]);
+  const [vyresit, setVyresit] = useState<Upozorneni | null>(null);
+  const aktualni = karta.typ === 'jde' && karta.u.id === vyresit?.id ? karta.u : null;
+  useEffect(() => { if (!aktualni) setVyresit(null); }, [aktualni]);
   const diteU = (u: Upozorneni) => mimoNavstevu(u) ? undefined : zarizeni.find((d) => d.id === u.zarizeni);
 
   let obsah;
   if (karta.typ === 'prosba') {
-    obsah = <ProsbaVelka key={karta.u.id} u={karta.u} dite={diteU(karta.u)} dalsich={karta.dalsich} />;
+    obsah = <ProsbaVelka key={klicAkce(karta.u)} u={karta.u} dite={diteU(karta.u)} dalsich={karta.dalsich} />;
   } else if (karta.typ === 'jde') {
     const u = karta.u;
     obsah = (
@@ -81,7 +83,7 @@ export function KartaDole({ karta, zarizeni }: { karta: KartaUpozorneni; zarizen
         </p>
         <p className="line-clamp-2 text-[1.5rem] leading-snug">{u.domov ? `Upozornění z domova – ${popisMedvidka(u)}` : u.predchozi ? popisMedvidka(u) : popisNeboNahrada(u)}</p>
         <div>
-          <Button size="lg" icon={<Check className="h-[1.5rem] w-[1.5rem]" />} className={velkeTlacitko} onClick={() => setVyresit(u.id)}>
+          <Button size="lg" icon={<Check className="h-[1.5rem] w-[1.5rem]" />} className={velkeTlacitko} onClick={() => setVyresit(u)}>
             Vyřešeno
           </Button>
         </div>
@@ -119,7 +121,7 @@ export function KartaDole({ karta, zarizeni }: { karta: KartaUpozorneni; zarizen
   return (
     <>
       {obsah}
-      <VyreseniDialog key={vyresit?.id} u={vyresit} onClose={() => setVyresit(null)} />
+      {aktualni && <VyreseniDialog u={vyresit} aktualni={aktualni} onClose={() => setVyresit(null)} />}
     </>
   );
 }

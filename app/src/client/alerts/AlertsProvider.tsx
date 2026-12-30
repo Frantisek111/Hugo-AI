@@ -1,8 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useSyncExternalStore, type ReactNode } from 'react';
-import { UROVEN_PORADI, type Upozorneni } from '@shared/udalosti';
+import { UROVEN_PORADI, ZMENA_UPOZORNENI, type Upozorneni } from '@shared/udalosti';
 import { ApiChyba } from '../api';
-import { odpovedet } from './reakce';
-import { useLive, useSseEvent } from '../hooks/useLive';
+import { odpovedet, odpovidaVyreseni } from './reakce';
+import { aktualniZiveUdaje, useLive, useSseEvent } from '../hooks/useLive';
 import { useToast } from '../ui';
 import { ukazOznameni } from './oznameni';
 import { useUcet } from '../ucty/ucet';
@@ -71,7 +71,8 @@ export function AlertsProvider({ children }: { children: ReactNode }) {
   const prosby = useMemo(() => aktivniProsby(vsechna, zamceno), [vsechna, zamceno]);
   const poznamky = useMemo(() => tichePoznamky(vsechna), [vsechna]);
   const cekajiciProsby = useMemo(() => prosby.filter((u) => u.stav === 'nove'), [prosby]);
-  const nova = useMemo(() => cekajiciNaPrevzeti([...privolani, ...cekajiciProsby, ...poznamky]), [privolani, cekajiciProsby, poznamky]);
+  // Tichá prosba patří také mezi poznámky. Do počtu čekajících patří jen jednou.
+  const nova = useMemo(() => cekajiciNaPrevzeti(vsechna), [vsechna]);
   const nalehave = useMemo(() => privolani.filter((u) => u.uroven === 'nalehave'), [privolani]);
 
   // Zvuk přivolání se NEDÁ ztlumit ani vypnout v nastavení: jde o bezpečí dítěte. Hraje, dokud někdo neklikne „Jdu tam“.
@@ -126,8 +127,13 @@ export function AlertsProvider({ children }: { children: ReactNode }) {
 
   const vyresit = useCallback(
     async (u: Upozorneni, poznamka?: string): Promise<boolean> => {
+      if (document.querySelector('[role="alertdialog"]')) return false;
+      if (!odpovidaVyreseni(u, revizePohledu, aktualniZiveUdaje())) {
+        toast.show({ tone: 'warn', text: ZMENA_UPOZORNENI });
+        return false;
+      }
       try {
-        return await odpovedet(revizePohledu, u.id, 'vyreseno', poznamka);
+        return await odpovedet(revizePohledu, u.id, 'vyreseno', poznamka, u.revize_vyreseni);
       } catch (e) {
         toast.show({ tone: 'danger', text: e instanceof ApiChyba ? e.message : 'Nepodařilo se uložit „Vyřešeno“. Zkuste to znovu.', durationMs: 10000 });
         return false;

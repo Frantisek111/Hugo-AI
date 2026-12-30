@@ -1,7 +1,7 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { BellRing, Check, DoorOpen, HandHelping, Hand, VolumeX } from 'lucide-react';
 import type { Device } from '@shared/schema';
-import { UROVEN_POPIS, type Upozorneni } from '@shared/udalosti';
+import { UROVEN_POPIS, ZMENA_UPOZORNENI, type Upozorneni } from '@shared/udalosti';
 import { BEZ_SPOJENI, useLive, vypadek } from '../hooks/useLive';
 import { jenCas } from '../lib/format';
 import { usePriSkryti } from '../ucty/heslo';
@@ -11,9 +11,9 @@ import { Badge, Button, Dialog, Field, TextInput, cn } from '../ui';
 import { blokovatAplikaci } from '../ui/overlay';
 import { useUkoncitPredaniKodu } from '../ui/predaniKodu';
 import { useAlerts } from './AlertsProvider';
-import { useReakce } from './reakce';
+import { klicAkce, odpovidaVyreseni, stejnaRevize, useReakce } from './reakce';
 import { BEZ_ZVUKU } from './zvuk';
-import { jakDlouho, mimoNavstevu, popisMedvidka } from './privolani';
+import { jakDlouho, jePrivolani, mimoNavstevu, popisMedvidka } from './privolani';
 import { ikonaKomponenta, textUpozorneni } from './text';
 
 /** Čas „teď“, který se každou sekundu obnoví (čekací doba a eskalace se mají hýbat před očima). */
@@ -277,38 +277,79 @@ export function PrivolaniOverlay() {
 
 /* ------------------------------------------------------------------ „Jde: Novotná, 10:42“ */
 
-export function VyreseniDialog({ u, onClose }: { u: Upozorneni | null; onClose: () => void }) {
-  const { vyresit } = useAlerts();
-  const [poznamka, setPoznamka] = useState('');
-  const reakce = useReakce(u?.id, 'vyreseno');
-  const busy = !!reakce?.ceka;
+interface VyreseniProps {
+  /** Přesná položka, u které obsluha zvolila „Vyřešeno“. */
+  u: Upozorneni;
+  aktualni?: Upozorneni | null;
+  onClose: () => void;
+}
 
-  useEffect(() => setPoznamka(''), [u?.id]);
+export function VyreseniDialog({ u, ...props }: Omit<VyreseniProps, 'u'> & { u: Upozorneni | null }) {
+  const { zamceno, revizePohledu } = useUcet();
+  return u && !zamceno && revizePohledu
+    ? <PotvrzeniVyreseni key={JSON.stringify([revizePohledu, u.id, u.revize_vyreseni])} u={u} {...props} />
+    : null;
+}
+
+function PotvrzeniVyreseni({ u, aktualni = u, onClose }: VyreseniProps) {
+  const { vyresit, privolani } = useAlerts();
+  const { revizePohledu } = useUcet();
+  const zive = useLive();
+  const [poznamka, setPoznamka] = useState('');
+  const [zastaveno, setZastaveno] = useState(false);
+  const reakce = useReakce(u.id, 'vyreseno', u.revize_vyreseni);
+  const chyba = reakce?.ceka === false ? reakce.chyba : undefined;
+  const zmena = zastaveno || chyba === ZMENA_UPOZORNENI || !stejnaRevize(u, aktualni ?? undefined)
+    || !odpovidaVyreseni(u, revizePohledu, zive);
+  const busy = !!reakce?.ceka;
+  const zavrit = useRef<HTMLButtonElement>(null);
+  const aktivni = useRef(false);
+  const zakryto = privolani.length > 0;
+
+  // Ani návrat ke starému znění neobnoví poznámku. Přivolání má přednost před fokusem okna.
+  useLayoutEffect(() => {
+    aktivni.current = !zmena && !zakryto;
+    if (zmena) {
+      setZastaveno(true);
+      setPoznamka('');
+      if (!zakryto && !zavrit.current?.closest('[inert]')) zavrit.current?.focus();
+    }
+    return () => { aktivni.current = false; };
+  }, [zmena, zakryto]);
 
   async function potvrdit() {
-    if (u && !busy && await vyresit(u, poznamka)) onClose();
+    if (!aktivni.current || busy || zmena) return;
+    if (await vyresit(u, poznamka) && aktivni.current) onClose();
   }
 
   return (
     <Dialog
-      open={u != null}
+      open
       onClose={onClose}
-      title={u?.domov ? 'Vyřešit upozornění z domova' : 'Přivolání vyřešeno'}
-      description={u ? `${popisMedvidka(u)}. Nepovinná poznámka se uloží k upozornění.` : undefined}
+      title={zmena ? 'Zkontrolujte upozornění' : u.domov ? 'Vyřešit upozornění z domova'
+        : jePrivolani(u) ? 'Vyřešit přivolání' : 'Vyřešit upozornění'}
+      description={zmena ? undefined : popisMedvidka(u)}
       size="sm"
       footer={
         <>
-          <Button onClick={onClose}>Zrušit</Button>
-          <Button variant="primary" loading={busy} icon={<Check className="h-4 w-4" />} onClick={() => void potvrdit()}>Vyřešeno</Button>
+          <Button ref={zavrit} onClick={onClose}>{zmena ? 'Zavřít' : 'Zrušit'}</Button>
+          {!zmena && (
+            <Button variant="primary" loading={busy} icon={<Check className="h-4 w-4" />} onClick={() => void potvrdit()}>Vyřešeno</Button>
+          )}
         </>
       }
     >
-      <form onSubmit={(e) => { e.preventDefault(); void potvrdit(); }}>
-        {reakce?.ceka === false && <p role="alert" className="mb-3 font-medium text-danger-ink">{reakce.chyba}</p>}
-        <Field label="Poznámka">
-          <TextInput readOnly={busy} value={poznamka} onChange={(e) => setPoznamka(e.target.value)} maxLength={300} autoFocus autoComplete="off" />
-        </Field>
-      </form>
+      {zmena ? (
+        <p role="alert" className="font-medium text-warn-ink">{ZMENA_UPOZORNENI}</p>
+      ) : (
+        <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); void potvrdit(); }}>
+          {!u.predchozi && <p className="font-semibold [overflow-wrap:anywhere]">{textUpozorneni(u)}</p>}
+          {chyba && <p role="alert" className="font-medium text-danger-ink">{chyba}</p>}
+          <Field label="Poznámka" help="Nepovinná poznámka se uloží k upozornění.">
+            <TextInput readOnly={busy} value={poznamka} onChange={(e) => setPoznamka(e.target.value)} maxLength={300} autoFocus autoComplete="off" />
+          </Field>
+        </form>
+      )}
     </Dialog>
   );
 }
@@ -323,13 +364,13 @@ export function PrubehPrivolani() {
   const { zamceno } = useUcet();
   const { snapshot } = useLive();
   const koren = useRef<HTMLDivElement>(null);
-  const [vyresit, setVyresit] = useState<string | null>(null);
+  const [vyresit, setVyresit] = useState<Upozorneni | null>(null);
   const vybrane = !zamceno && vyresit
-    ? probihajici.find((u) => u.id === vyresit) ?? prosby.find((u) => u.id === vyresit)
+    ? probihajici.find((u) => u.id === vyresit.id) ?? prosby.find((u) => u.id === vyresit.id)
     : undefined;
   useEffect(() => {
-    if (!vybrane) setVyresit(null);
-  }, [vybrane]);
+    if (!vybrane || ukoncitPredani) setVyresit(null);
+  }, [vybrane, ukoncitPredani]);
   const prazdny = probihajici.length === 0 && prosby.length === 0;
 
   useEffect(() => {
@@ -365,7 +406,7 @@ export function PrubehPrivolani() {
           </div>
         ) : <>
           {prosby.map((u) => (
-            <ProsbaKarta key={u.id} u={u} zarizeni={mimoNavstevu(u) ? undefined : snapshot?.zarizeni.find((d) => d.id === u.zarizeni)} onVyresit={() => setVyresit(u.id)} />
+            <ProsbaKarta key={klicAkce(u)} u={u} zarizeni={mimoNavstevu(u) ? undefined : snapshot?.zarizeni.find((d) => d.id === u.zarizeni)} onVyresit={() => setVyresit(u)} />
           ))}
           <div role="status">
             {probihajici.map((u) => {
@@ -382,7 +423,7 @@ export function PrubehPrivolani() {
                     {zamceno ? (
                       <span>Po odemknutí obrazovky potvrdíte „Vyřešeno“.</span>
                     ) : (
-                      <Button icon={<Check className="h-4 w-4" />} onClick={() => setVyresit(u.id)} className="border-ok bg-surface-1 text-ok-ink hover:bg-surface-2">
+                      <Button icon={<Check className="h-4 w-4" />} onClick={() => setVyresit(u)} className="border-ok bg-surface-1 text-ok-ink hover:bg-surface-2">
                         Vyřešeno
                       </Button>
                     )}
@@ -393,7 +434,7 @@ export function PrubehPrivolani() {
           </div>
         </>}
       </div>
-      {!ukoncitPredani && vybrane && <VyreseniDialog key={vybrane.id} u={vybrane} onClose={() => setVyresit(null)} />}
+      {!ukoncitPredani && vybrane && <VyreseniDialog u={vyresit} aktualni={vybrane} onClose={() => setVyresit(null)} />}
     </>
   );
 }
@@ -406,7 +447,8 @@ const OCHRANA_PROSBY_MS = 800;
  * „Vyřizuji“ = stejné potvrzení jako „Jdu tam“; pak karta zešedne a čeká na „Vyřešeno“.
  */
 function ProsbaKarta({ u, zarizeni, onVyresit }: { u: Upozorneni; zarizeni: Device | undefined; onVyresit: () => void }) {
-  const { jduTam } = useAlerts();
+  const { jduTam, vyresit } = useAlerts();
+  const vola = jePrivolani(u);
   const ted = useTed();
   const zobrazeno = useRef(Date.now());
   const [busy, setBusy] = useState(false);
@@ -419,7 +461,8 @@ function ProsbaKarta({ u, zarizeni, onVyresit }: { u: Upozorneni; zarizeni: Devi
   async function vyrizuji() {
     if (busy || Date.now() - zobrazeno.current < OCHRANA_PROSBY_MS) return;
     setBusy(true);
-    await jduTam(u);
+    if (vola) await jduTam(u);
+    else await vyresit(u);
     setBusy(false);
   }
 
@@ -453,7 +496,7 @@ function ProsbaKarta({ u, zarizeni, onVyresit }: { u: Upozorneni; zarizeni: Devi
           {u.popis?.trim() && u.popis.trim() !== vzkaz ? <p className="mt-1 break-words text-text-muted">{u.popis.trim()}</p> : null}
         </div>
         <Button variant="primary" size="lg" className="max-sm:w-full" icon={<HandHelping className="h-5 w-5" />} loading={busy} onClick={() => void vyrizuji()}>
-          Vyřizuji
+          {vola ? 'Vyřizuji' : 'Přečteno'}
         </Button>
       </div>
     </section>
