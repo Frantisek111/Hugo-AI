@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { jakoRadky } from '../events/soubory.js';
 import { davka, START, testovaciFaze2, udalost } from '../events/testovaci-jadro.js';
 
 const S = 1000;
@@ -54,6 +55,37 @@ describe('FÁZE 4: přivolání sestry (volat)', () => {
     } });
     expect(vysledek.u.jde_kdo).toBeUndefined();
     expect(testovaciFaze2({ dir: t.dir }).f2.upozorneni.ziskej(id)).toEqual(vysledek.u);
+  });
+
+  it.each(['a'.repeat(64), 'vadná revize'])('revize na řádku nove i zmena se při přehrání a přepisu zahodí (%#)', (revize_vyreseni) => {
+    const { dir } = testovaciFaze2();
+    const soubor = path.join(dir, 'upozorneni.jsonl');
+    const cas = new Date(START).toISOString();
+    const volani = {
+      id: 'a', zarizeni: 'hugo-01', nazev_zarizeni: 'Bruno', umisteni: 'Pokoj 8', cas,
+      uroven: 'nalehave', popis: 'Přivolání', citace: 'Pomoc', zdroj: 'medvidek',
+      stav: 'nove', volat: true, eskalovano: false, ponechat: false,
+    };
+    const prevzeti = { stav: 'prevzato', prevzal: 'Jana', prevzato_cas: cas };
+    const prijate = { ...volani, id: 'b', ...prevzeti };
+    fs.writeFileSync(soubor, jakoRadky([
+      { typ: 'nove', upozorneni: { ...volani, revize_vyreseni } },
+      { typ: 'nove', upozorneni: { ...volani, id: 'b' } },
+      { typ: 'zmena', id: 'b', cas, zmena: { ...prevzeti, revize_vyreseni } },
+      // Po vypršení poznámky retence přepíše soubor včetně obou volání.
+      { typ: 'nove', upozorneni: { ...volani, id: 'c', uroven: 'info', volat: false } },
+    ]));
+
+    const t = testovaciFaze2({ dir });
+    t.hodiny.ted += 25 * 3600 * S;
+    expect(t.f2.upozorneni.ziskej('a')).toStrictEqual(volani);
+    expect(t.f2.upozorneni.ziskej('b')).toStrictEqual(prijate);
+    t.f2.smazatStare();
+    expect(t.f2.hooks.snapshot().upozorneni).toStrictEqual([volani, prijate]);
+    const obsah = fs.readFileSync(soubor, 'utf8');
+    expect(obsah).not.toContain('revize_vyreseni');
+    expect(obsah).not.toContain(revize_vyreseni);
+    expect(testovaciFaze2({ dir }).f2.upozorneni.vse()).toStrictEqual([volani, prijate]);
   });
 
   it('převzaté naléhavé volání bez volat zůstane po úklidu a předání viditelné až do vyřešení', async () => {

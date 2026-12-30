@@ -10,6 +10,9 @@ import { normalizujText } from '../ai/klasifikator.js';
 import { jakoRadky, nactiRadky, pridejRadek, zapisAtomicky } from '../events/soubory.js';
 import { kratceRychle, type Kratce } from './kratce.js';
 
+// Revize patří jen odemčenému pohledu. Ani neplatná revize na disku nesmí skrýt volání.
+const UlozeneUpozorneni = Upozorneni.omit({ revize_vyreseni: true });
+
 /** značka medvídka a klasifikátor ke stejné větě v tomhle okně dají jedno upozornění */
 export const OKNO_SPOJENI_MS = 2 * 60_000;
 /** i uvnitř jednoho rozhovoru: po takhle dlouhé pauze už vznikne nové upozornění (pojistka při ztraceném konci) */
@@ -140,7 +143,7 @@ export class KnihaUpozorneni {
     let vadne = 0;
     for (const radek of nactiRadky(soubor) as UpozorneniZaznam[]) {
       if (radek?.typ === 'nove') {
-        const u = Upozorneni.safeParse(radek.upozorneni);
+        const u = UlozeneUpozorneni.safeParse(radek.upozorneni);
         if (!u.success) { vadne++; continue; }
         const zaznam = u.data;
         if (Array.isArray(radek.prijate)) {
@@ -162,6 +165,7 @@ export class KnihaUpozorneni {
         if (u) {
           this.zapamatovat(u.id, radek.prijata);
           const dalsi = pouzitZmenu(u, radek.zmena);
+          delete dalsi.revize_vyreseni;
           if (u.predchozi) delete dalsi.replika_id;
           this.mapa.set(u.id, dalsi);
         }
@@ -330,7 +334,7 @@ export class KnihaUpozorneni {
   }
 
   private zalozit(udaje: Omit<Upozorneni, 'id' | 'stav' | 'eskalovano' | 'ponechat'>, klic?: string): Upozorneni {
-    const u = Upozorneni.parse({
+    const u = UlozeneUpozorneni.parse({
       ...udaje, id: `u-${randomBytes(8).toString('hex')}`, stav: 'nove', eskalovano: false, ponechat: false,
     });
     this.zapsat(this.zaznam(u, klic));
